@@ -29,7 +29,7 @@ import {
   Video, Mic, Square, ChevronRight, Monitor, GitMerge, BookOpen, BarChart2,
   Cpu, AlertTriangle, CheckCircle2, Loader2, RefreshCw, GripVertical,
   Pencil, Scissors, Sparkles, User, Plus, Trash2, ChevronDown, ChevronUp,
-  Users, FolderOpen, Eye, EyeOff, LayoutList, Settings2
+  Users, FolderOpen, Eye, EyeOff, LayoutList, Settings2, Upload, ImagePlus, X
 } from "lucide-react";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
@@ -487,6 +487,13 @@ export default function CapturePage({ params }: Props) {
   const [newSessionRecorder, setNewSessionRecorder] = useState("");
   const [creatingSession, setCreatingSession] = useState(false);
 
+  // Image upload state
+  const [uploadedImages, setUploadedImages] = useState<{ dataUrl: string; name: string; preview: string }[]>([]);
+  const [uploadDescription, setUploadDescription] = useState("");
+  const [uploadingImages, setUploadingImages] = useState(false);
+  const [uploadDragOver, setUploadDragOver] = useState(false);
+  const uploadFileInputRef = useRef<HTMLInputElement>(null);
+
   const [asIsMap, setAsIsMap] = useState<{ mermaidSyntax: string } | null>(null);
   const [marketResearch, setMarketResearch] = useState<any>(null);
   const [procedures, setProcedures] = useState<any[]>([]);
@@ -627,6 +634,57 @@ export default function CapturePage({ params }: Props) {
         toast({ title: "Processing failed", description: err.message, variant: "destructive" });
       } finally { setProcessing(false); }
     }
+  };
+
+  // ── Image upload handler ───────────────────────────────────────────────────
+
+  const handleImageFiles = (files: FileList | null) => {
+    if (!files) return;
+    const allowed = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+    Array.from(files).forEach(file => {
+      if (!allowed.includes(file.type)) { toast({ title: `${file.name}: unsupported type (use JPEG, PNG, WEBP, GIF)`, variant: "destructive" }); return; }
+      if (file.size > 10 * 1024 * 1024) { toast({ title: `${file.name} is too large (max 10MB)`, variant: "destructive" }); return; }
+      const reader = new FileReader();
+      reader.onload = e => {
+        const dataUrl = e.target?.result as string;
+        setUploadedImages(prev => {
+          if (prev.length >= 20) { toast({ title: "Maximum 20 images", variant: "destructive" }); return prev; }
+          return [...prev, { dataUrl, name: file.name, preview: dataUrl }];
+        });
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
+  const handleAnalyseUploadedImages = async () => {
+    if (!uploadedImages.length) return;
+    setUploadingImages(true);
+    toast({ title: `Analysing ${uploadedImages.length} image(s) with AI vision...` });
+    try {
+      const result = await apiFetch<any>(`/capture/${engId}/upload-images`, token, {
+        method: "POST",
+        body: JSON.stringify({
+          images: uploadedImages.map(i => i.dataUrl),
+          description: uploadDescription.trim() || undefined,
+          sessionId: activeSessionId,
+        }),
+      });
+      toast({
+        title: `Extracted ${result.steps?.length ?? 0} steps from ${result.imagesAnalysed} image(s)`,
+        description: result.summary ?? "",
+      });
+      if (result.systemsIdentified?.length) {
+        toast({ title: `Systems identified: ${result.systemsIdentified.join(", ")}` });
+      }
+      const fresh = await apiFetch<any>(`/capture/${engId}`, token);
+      setSteps((fresh as any).steps?.filter((s: Step) => s.layer === "asis") ?? []);
+      setSessions((fresh as any).sessions ?? []);
+      setUploadedImages([]);
+      setUploadDescription("");
+      setTab("steps");
+    } catch (err: any) {
+      toast({ title: "Image analysis failed", description: err.message, variant: "destructive" });
+    } finally { setUploadingImages(false); }
   };
 
   // ── Step actions ──────────────────────────────────────────────────────────
@@ -1087,6 +1145,99 @@ export default function CapturePage({ params }: Props) {
                   </CardContent>
                 </Card>
               </div>
+
+              {/* ── Image Upload Section ─────────────────────────────── */}
+              <div className="relative">
+                <div className="absolute inset-0 flex items-center"><div className="w-full border-t border-dashed" /></div>
+                <div className="relative flex justify-center text-xs uppercase">
+                  <span className="bg-background px-3 text-muted-foreground font-medium">Or upload existing images</span>
+                </div>
+              </div>
+
+              <Card>
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm flex items-center gap-2">
+                    <ImagePlus className="h-4 w-4 text-primary" />Upload Process Images
+                  </CardTitle>
+                  <CardDescription className="text-xs">
+                    Upload photos of whiteboards, existing process diagrams (BPMN, swimlane, flowchart), printed procedures, or any images that show the process. AI vision will extract the steps automatically.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  {/* Drop zone */}
+                  <div
+                    className={cn(
+                      "border-2 border-dashed rounded-lg p-6 text-center cursor-pointer transition-colors",
+                      uploadDragOver ? "border-primary bg-primary/5" : "hover:border-primary/50 hover:bg-muted/20"
+                    )}
+                    onClick={() => uploadFileInputRef.current?.click()}
+                    onDragOver={e => { e.preventDefault(); setUploadDragOver(true); }}
+                    onDragLeave={() => setUploadDragOver(false)}
+                    onDrop={e => { e.preventDefault(); setUploadDragOver(false); handleImageFiles(e.dataTransfer.files); }}
+                  >
+                    <Upload className="h-8 w-8 mx-auto mb-2 text-muted-foreground" />
+                    <p className="text-sm font-medium">Drop images here or click to browse</p>
+                    <p className="text-xs text-muted-foreground mt-1">JPEG · PNG · WEBP · GIF · Max 10MB each · Up to 20 images</p>
+                    <input
+                      ref={uploadFileInputRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/gif"
+                      multiple
+                      className="hidden"
+                      onChange={e => handleImageFiles(e.target.files)}
+                    />
+                  </div>
+
+                  {/* Uploaded image thumbnails */}
+                  {uploadedImages.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap gap-2">
+                        {uploadedImages.map((img, i) => (
+                          <div key={i} className="relative group">
+                            <img src={img.preview} alt={img.name} className="h-16 w-16 object-cover rounded border" />
+                            <button
+                              type="button"
+                              onClick={() => setUploadedImages(prev => prev.filter((_, j) => j !== i))}
+                              className="absolute -top-1.5 -right-1.5 h-5 w-5 bg-red-500 text-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                      <p className="text-xs text-muted-foreground">{uploadedImages.length} image{uploadedImages.length !== 1 ? "s" : ""} ready to analyse</p>
+                    </div>
+                  )}
+
+                  {/* Optional description */}
+                  {uploadedImages.length > 0 && (
+                    <div>
+                      <label className="text-xs font-medium text-muted-foreground">Additional context (optional)</label>
+                      <textarea
+                        value={uploadDescription}
+                        onChange={e => setUploadDescription(e.target.value)}
+                        placeholder="e.g. These are photos from a whiteboard session mapping the Purchase-to-Pay process for the Finance department..."
+                        rows={2}
+                        className="mt-1 w-full text-sm border rounded-md p-2 resize-none focus:outline-none focus:ring-1 focus:ring-primary"
+                      />
+                    </div>
+                  )}
+
+                  {uploadedImages.length > 0 && (
+                    <Button
+                      type="button"
+                      onClick={handleAnalyseUploadedImages}
+                      disabled={uploadingImages}
+                      className="w-full gap-2"
+                    >
+                      {uploadingImages
+                        ? <><Loader2 className="h-4 w-4 animate-spin" />Analysing {uploadedImages.length} image(s) with AI...</>
+                        : <><Cpu className="h-4 w-4" />Analyse {uploadedImages.length} Image{uploadedImages.length !== 1 ? "s" : ""} with AI Vision</>
+                      }
+                    </Button>
+                  )}
+                </CardContent>
+              </Card>
             </div>
           </TabsContent>
 

@@ -1,101 +1,342 @@
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useLocation } from "wouter";
-import { useGetEngagements, useGetOrganisations } from "@workspace/api-client-react";
 import { ConsoleLayout } from "@/components/ConsoleLayout";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Plus, Search, Briefcase } from "lucide-react";
+import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/hooks/use-auth";
+import { apiFetch } from "@/lib/api";
+import {
+  Plus, Search, Briefcase, Users, Link2, ChevronRight, Loader2,
+  UserPlus, X, Building2, Layers, Shield, UserCheck, Eye, GitMerge
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const PHASE_NAMES = ["", "Discovery", "Capture", "Diagnose", "Design", "Plan", "Enable", "Implement", "Measure"];
+const PHASE_COLORS = ["", "bg-slate-100", "bg-blue-100", "bg-amber-100", "bg-violet-100", "bg-green-100", "bg-orange-100", "bg-rose-100", "bg-emerald-100"];
+
 const STATUS_COLORS: Record<string, string> = {
   active: "bg-green-100 text-green-800",
   complete: "bg-blue-100 text-blue-800",
   paused: "bg-amber-100 text-amber-800",
+  cancelled: "bg-red-100 text-red-800",
 };
+
+const ROLE_ICONS: Record<string, any> = {
+  actimise_admin: Shield, actimise_consultant: UserCheck, client_owner: Building2, client_viewer: Eye,
+};
+const ROLE_COLORS: Record<string, string> = {
+  actimise_admin: "bg-red-100 text-red-700", actimise_consultant: "bg-blue-100 text-blue-700",
+  client_owner: "bg-green-100 text-green-700", client_viewer: "bg-slate-100 text-slate-600",
+};
+const ACCESS_ROLE_OPTIONS = [
+  { value: "lead_consultant", label: "Lead Consultant" },
+  { value: "consultant", label: "Consultant" },
+  { value: "client_owner", label: "Client Owner" },
+  { value: "client_viewer", label: "Client Viewer" },
+];
+
+interface EngagementListItem {
+  id: number; title: string; description: string | null; status: string;
+  currentPhase: number; organisationId: number; organisationName: string | null;
+  leadConsultantId: number | null; leadConsultantName: string | null;
+  parentEngagementId: number | null; subEngagementCount: number; accessUserCount: number;
+  createdAt: string; updatedAt: string;
+}
+
+interface AccessUser {
+  id: number; name: string; email: string; role: string; accessRole: string;
+}
+
+interface AllUser {
+  id: number; name: string; email: string; role: string; organisationId: number | null;
+}
 
 export default function EngagementsPage() {
   const [, setLocation] = useLocation();
+  const { token } = useAuth();
+  const { toast } = useToast();
   const [search, setSearch] = useState("");
-  const { data: engagements, isLoading } = useGetEngagements();
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [viewMode, setViewMode] = useState<"all" | "parent">("all");
 
-  const filtered = (engagements as any[] | undefined)?.filter(e =>
-    e.title.toLowerCase().includes(search.toLowerCase()) ||
-    (e.organisationName ?? "").toLowerCase().includes(search.toLowerCase())
-  ) ?? [];
+  const [engagements, setEngagements] = useState<EngagementListItem[]>([]);
+  const [allUsers, setAllUsers] = useState<AllUser[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const [managingEng, setManagingEng] = useState<EngagementListItem | null>(null);
+  const [accessUsers, setAccessUsers] = useState<AccessUser[]>([]);
+  const [loadingAccess, setLoadingAccess] = useState(false);
+  const [addingUser, setAddingUser] = useState(false);
+  const [selectedUserId, setSelectedUserId] = useState("none");
+  const [selectedAccessRole, setSelectedAccessRole] = useState("consultant");
+  const [removingUserId, setRemovingUserId] = useState<number | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [engs, users] = await Promise.all([
+        apiFetch<EngagementListItem[]>("/engagements", token),
+        apiFetch<AllUser[]>("/users", token),
+      ]);
+      setEngagements(engs);
+      setAllUsers(users);
+    } catch (err: any) {
+      toast({ title: "Failed to load", description: err.message, variant: "destructive" });
+    } finally { setLoading(false); }
+  }, [token]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const loadAccess = async (engId: number) => {
+    setLoadingAccess(true);
+    try {
+      const users = await apiFetch<AccessUser[]>(`/engagements/${engId}/access`, token);
+      setAccessUsers(users);
+    } catch { /* silent */ } finally { setLoadingAccess(false); }
+  };
+
+  const openManage = (eng: EngagementListItem) => {
+    setManagingEng(eng); setAccessUsers([]);
+    setSelectedUserId("none"); setSelectedAccessRole("consultant");
+    loadAccess(eng.id);
+  };
+
+  const handleAddUser = async () => {
+    if (!managingEng || selectedUserId === "none") return;
+    setAddingUser(true);
+    try {
+      await apiFetch(`/engagements/${managingEng.id}/access`, token, {
+        method: "POST",
+        body: JSON.stringify({ userId: parseInt(selectedUserId, 10), role: selectedAccessRole }),
+      });
+      await loadAccess(managingEng.id);
+      setSelectedUserId("none");
+      setEngagements(prev => prev.map(e => e.id === managingEng.id ? { ...e, accessUserCount: e.accessUserCount + 1 } : e));
+      toast({ title: "User added to engagement" });
+    } catch (err: any) {
+      toast({ title: "Failed", description: err.message, variant: "destructive" });
+    } finally { setAddingUser(false); }
+  };
+
+  const handleRemoveUser = async (userId: number) => {
+    if (!managingEng) return;
+    setRemovingUserId(userId);
+    try {
+      await apiFetch(`/engagements/${managingEng.id}/access/${userId}`, token, { method: "DELETE" });
+      setAccessUsers(prev => prev.filter(u => u.id !== userId));
+      setEngagements(prev => prev.map(e => e.id === managingEng.id ? { ...e, accessUserCount: Math.max(0, e.accessUserCount - 1) } : e));
+      toast({ title: "User removed" });
+    } catch (err: any) {
+      toast({ title: "Failed", description: err.message, variant: "destructive" });
+    } finally { setRemovingUserId(null); }
+  };
+
+  const parentEngagements = engagements.filter(e => !e.parentEngagementId);
+  const subEngagements = engagements.filter(e => !!e.parentEngagementId);
+  const displayList = viewMode === "parent" ? parentEngagements : engagements;
+
+  const filtered = displayList.filter(e => {
+    const matchSearch = !search || e.title.toLowerCase().includes(search.toLowerCase()) || (e.organisationName ?? "").toLowerCase().includes(search.toLowerCase());
+    const matchStatus = statusFilter === "all" || e.status === statusFilter;
+    return matchSearch && matchStatus;
+  });
+
+  const usersNotYetAdded = allUsers.filter(u => !accessUsers.find(a => a.id === u.id));
+  const totalActive = engagements.filter(e => e.status === "active").length;
+  const totalComplete = engagements.filter(e => e.status === "complete").length;
 
   return (
     <ConsoleLayout title="Engagements">
-      <div className="space-y-6">
-        <div className="flex items-center justify-between">
-          <h1 className="text-2xl font-bold">Engagements</h1>
-          <Button onClick={() => setLocation("/console/engagements/new")}>
-            <Plus className="h-4 w-4 mr-2" /> New Engagement
+      <div className="space-y-5">
+        <div className="flex items-start justify-between">
+          <div>
+            <h1 className="text-2xl font-bold">Engagements</h1>
+            <p className="text-sm text-muted-foreground mt-0.5">
+              {engagements.length} total · {totalActive} active · {totalComplete} complete · {subEngagements.length} sub-engagements
+            </p>
+          </div>
+          <Button onClick={() => setLocation("/console/engagements/new")} className="gap-2 shrink-0">
+            <Plus className="h-4 w-4" />New Engagement
           </Button>
         </div>
 
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input
-            placeholder="Search engagements..."
-            className="pl-9"
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-          />
+        <div className="flex flex-col sm:flex-row gap-3">
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search by title or organisation..." className="pl-9" />
+          </div>
+          <Select value={statusFilter} onValueChange={setStatusFilter}>
+            <SelectTrigger className="w-full sm:w-36"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Statuses</SelectItem>
+              <SelectItem value="active">Active</SelectItem>
+              <SelectItem value="paused">Paused</SelectItem>
+              <SelectItem value="complete">Complete</SelectItem>
+            </SelectContent>
+          </Select>
+          <div className="flex gap-1 border rounded-lg p-1 bg-muted/20 shrink-0">
+            <button type="button" onClick={() => setViewMode("all")} className={cn("px-3 py-1 text-xs rounded-md font-medium transition-colors", viewMode === "all" ? "bg-white shadow-sm" : "text-muted-foreground")}>
+              All ({engagements.length})
+            </button>
+            <button type="button" onClick={() => setViewMode("parent")} className={cn("px-3 py-1 text-xs rounded-md font-medium transition-colors", viewMode === "parent" ? "bg-white shadow-sm" : "text-muted-foreground")}>
+              Top-level ({parentEngagements.length})
+            </button>
+          </div>
         </div>
 
-        {isLoading ? (
-          <div className="space-y-3">{[1, 2, 3, 4].map(i => <Skeleton key={i} className="h-20 w-full" />)}</div>
+        {loading ? (
+          <div className="space-y-3">{[1, 2, 3].map(i => <Skeleton key={i} className="h-24 w-full rounded-xl" />)}</div>
         ) : filtered.length === 0 ? (
-          <div className="text-center py-16 text-muted-foreground">
+          <div className="text-center py-16 border-2 border-dashed rounded-xl text-muted-foreground">
             <Briefcase className="h-10 w-10 mx-auto mb-3 opacity-40" />
-            <p className="font-medium">{search ? "No matching engagements" : "No engagements yet"}</p>
-            {!search && (
-              <Button className="mt-4" onClick={() => setLocation("/console/engagements/new")}>
-                <Plus className="h-4 w-4 mr-2" /> Create First Engagement
+            <p className="font-medium">{search || statusFilter !== "all" ? "No matching engagements" : "No engagements yet"}</p>
+            {!search && statusFilter === "all" && (
+              <Button className="mt-4 gap-2" onClick={() => setLocation("/console/engagements/new")}>
+                <Plus className="h-4 w-4" />Create First Engagement
               </Button>
             )}
           </div>
         ) : (
-          <div className="grid gap-3">
-            {filtered.map((eng: any) => (
-              <Card
-                key={eng.id}
-                className="cursor-pointer hover:shadow-md transition-shadow"
-                onClick={() => setLocation(`/console/engagement/${eng.id}/discovery`)}
-              >
-                <CardContent className="p-4">
-                  <div className="flex items-center justify-between">
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 mb-1">
-                        <h3 className="font-semibold truncate">{eng.title}</h3>
-                        <span className={cn("text-xs px-2 py-0.5 rounded-full font-medium flex-shrink-0", STATUS_COLORS[eng.status] ?? "bg-gray-100 text-gray-800")}>
-                          {eng.status}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-3 text-sm text-muted-foreground">
-                        <span>{eng.organisationName}</span>
-                        {eng.description && <span className="truncate">· {eng.description}</span>}
-                      </div>
-                    </div>
-                    <div className="ml-4 flex items-center gap-3">
-                      <div className="text-right hidden sm:block">
-                        <p className="text-xs text-muted-foreground">Current Phase</p>
-                        <p className="text-sm font-medium">{PHASE_NAMES[eng.currentPhase] ?? `Phase ${eng.currentPhase}`}</p>
-                      </div>
-                      <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold">
+          <div className="space-y-2">
+            {filtered.map(eng => {
+              const children = subEngagements.filter(s => s.parentEngagementId === eng.id);
+              const parentTitle = eng.parentEngagementId ? engagements.find(e => e.id === eng.parentEngagementId)?.title : null;
+              return (
+                <Card key={eng.id} className="group hover:shadow-md transition-all cursor-pointer" onClick={() => setLocation(`/console/engagement/${eng.id}/discovery`)}>
+                  <CardContent className="p-4">
+                    <div className="flex items-start gap-3">
+                      <div className={cn("h-10 w-10 rounded-lg flex items-center justify-center text-sm font-bold shrink-0 mt-0.5", PHASE_COLORS[eng.currentPhase] ?? "bg-slate-100")}>
                         {eng.currentPhase}
                       </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              {eng.parentEngagementId && <Layers className="h-3.5 w-3.5 text-muted-foreground shrink-0" />}
+                              <h3 className="font-semibold truncate">{eng.title}</h3>
+                              <Badge className={cn("text-xs border-0 shrink-0", STATUS_COLORS[eng.status] ?? "bg-gray-100 text-gray-700")}>{eng.status}</Badge>
+                            </div>
+                            <div className="flex items-center gap-2 mt-0.5 text-sm text-muted-foreground flex-wrap">
+                              <span className="flex items-center gap-1"><Building2 className="h-3 w-3" />{eng.organisationName ?? "No org"}</span>
+                              {parentTitle && (
+                                <span className="flex items-center gap-1 text-xs bg-violet-50 text-violet-700 px-2 py-0.5 rounded">
+                                  <GitMerge className="h-3 w-3" />Part of: {parentTitle}
+                                </span>
+                              )}
+                              {eng.leadConsultantName && <span className="hidden sm:inline text-xs">Lead: {eng.leadConsultantName}</span>}
+                              {eng.description && <span className="hidden md:inline truncate max-w-40 text-xs">· {eng.description}</span>}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0" onClick={e => e.stopPropagation()}>
+                            <span className="text-xs font-medium text-muted-foreground hidden sm:block">{PHASE_NAMES[eng.currentPhase]}</span>
+                            {eng.accessUserCount > 0 && (
+                              <div className="flex -space-x-1">
+                                {Array.from({ length: Math.min(eng.accessUserCount, 3) }).map((_, i) => (
+                                  <div key={i} className="h-6 w-6 rounded-full bg-primary/20 border-2 border-white flex items-center justify-center text-xs font-semibold text-primary">{i + 1}</div>
+                                ))}
+                                {eng.accessUserCount > 3 && (
+                                  <div className="h-6 w-6 rounded-full bg-muted border-2 border-white flex items-center justify-center text-xs text-muted-foreground">+{eng.accessUserCount - 3}</div>
+                                )}
+                              </div>
+                            )}
+                            {eng.subEngagementCount > 0 && (
+                              <Badge variant="outline" className="text-xs gap-1 hidden sm:flex">
+                                <Layers className="h-3 w-3" />{eng.subEngagementCount}
+                              </Badge>
+                            )}
+                            <button type="button" onClick={() => openManage(eng)} className="h-7 px-2 text-xs flex items-center gap-1 rounded border hover:bg-muted text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity">
+                              <UserPlus className="h-3.5 w-3.5" />Users
+                            </button>
+                            <button type="button" onClick={() => setLocation(`/console/engagements/new?parent=${eng.id}`)} className="h-7 px-2 text-xs flex items-center gap-1 rounded border hover:bg-muted text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity">
+                              <Link2 className="h-3.5 w-3.5" />Sub
+                            </button>
+                            <ChevronRight className="h-4 w-4 text-muted-foreground/40" />
+                          </div>
+                        </div>
+                        {children.length > 0 && (
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {children.map(c => (
+                              <button key={c.id} type="button" onClick={e => { e.stopPropagation(); setLocation(`/console/engagement/${c.id}/discovery`); }} className={cn("flex items-center gap-1.5 text-xs px-2 py-1 rounded-md border hover:shadow-sm transition-shadow", PHASE_COLORS[c.currentPhase] ?? "bg-slate-50")}>
+                                <Layers className="h-3 w-3" />{c.title} <span className="opacity-60">(Phase {c.currentPhase})</span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
+                  </CardContent>
+                </Card>
+              );
+            })}
           </div>
         )}
       </div>
+
+      {/* ── Manage Access Dialog ──────────────────────────────────────────── */}
+      <Dialog open={!!managingEng} onOpenChange={open => { if (!open) setManagingEng(null); }}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2"><Users className="h-5 w-5 text-primary" />Manage Access</DialogTitle>
+            <DialogDescription>Control who can see and work on <strong>{managingEng?.title}</strong>. Client users added here will see this engagement in their portal.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2 max-h-52 overflow-y-auto">
+            {loadingAccess ? (
+              <div className="flex items-center justify-center py-4"><Loader2 className="h-5 w-5 animate-spin" /></div>
+            ) : accessUsers.length === 0 ? (
+              <div className="text-center py-4 text-sm text-muted-foreground border-2 border-dashed rounded-lg">
+                <Users className="h-6 w-6 mx-auto mb-1 opacity-30" />No users assigned yet
+              </div>
+            ) : accessUsers.map(u => (
+              <div key={u.id} className="flex items-center justify-between p-2.5 border rounded-lg hover:bg-muted/30">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className={cn("h-8 w-8 rounded-full flex items-center justify-center text-xs font-semibold shrink-0", ROLE_COLORS[u.role] ?? "bg-slate-100 text-slate-600")}>
+                    {u.name.charAt(0).toUpperCase()}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium truncate">{u.name}</p>
+                    <p className="text-xs text-muted-foreground truncate">{u.email}</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <Badge variant="outline" className="text-xs">{u.accessRole.replace(/_/g, " ")}</Badge>
+                  <button type="button" onClick={() => handleRemoveUser(u.id)} disabled={removingUserId === u.id} className="h-6 w-6 flex items-center justify-center rounded hover:bg-red-100 text-red-500 disabled:opacity-50">
+                    {removingUserId === u.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <X className="h-3 w-3" />}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="border-t pt-3 space-y-2">
+            <p className="text-xs font-medium text-muted-foreground">Add a user</p>
+            <div className="flex gap-2">
+              <Select value={selectedUserId} onValueChange={setSelectedUserId}>
+                <SelectTrigger className="flex-1 text-sm"><SelectValue placeholder="Select user..." /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">— Select user —</SelectItem>
+                  {usersNotYetAdded.map(u => <SelectItem key={u.id} value={String(u.id)}>{u.name} ({u.email})</SelectItem>)}
+                </SelectContent>
+              </Select>
+              <Select value={selectedAccessRole} onValueChange={setSelectedAccessRole}>
+                <SelectTrigger className="w-36 text-sm"><SelectValue /></SelectTrigger>
+                <SelectContent>{ACCESS_ROLE_OPTIONS.map(r => <SelectItem key={r.value} value={r.value}>{r.label}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+            <Button type="button" onClick={handleAddUser} disabled={addingUser || selectedUserId === "none"} className="w-full gap-2" size="sm">
+              {addingUser ? <><Loader2 className="h-3.5 w-3.5 animate-spin" />Adding...</> : <><UserPlus className="h-3.5 w-3.5" />Add to Engagement</>}
+            </Button>
+          </div>
+          <div className="bg-blue-50 border border-blue-200 rounded p-2.5 text-xs text-blue-800">
+            <strong>Roles:</strong> Lead Consultant / Consultant = full access · Client Owner = portal + approvals · Client Viewer = read-only portal
+          </div>
+          <DialogFooter><Button type="button" variant="ghost" onClick={() => setManagingEng(null)}>Done</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
     </ConsoleLayout>
   );
 }

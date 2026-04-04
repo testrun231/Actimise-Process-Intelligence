@@ -427,6 +427,146 @@ Return valid JSON:
   });
 });
 
+// ── AI: Analyse uploaded images (process diagrams, photos, docs) ─────────────
+
+router.post("/capture/:engId/upload-images", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const { images, description, sessionId } = req.body as {
+    images: string[];          // base64 data URLs (jpeg/png/webp/gif)
+    description?: string;      // optional context from the user
+    sessionId?: number;
+  };
+
+  if (!images?.length) { res.status(400).json({ error: "At least one image required" }); return; }
+  if (images.length > 20) { res.status(400).json({ error: "Maximum 20 images per upload" }); return; }
+
+  const [context] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+
+  const content: any[] = [
+    {
+      type: "text",
+      text: `You are a senior Business Analyst analysing images uploaded by a process consultant.
+
+${context ? `ENGAGEMENT CONTEXT: Sector: ${context.sector ?? "N/A"}, Process Area: ${context.targetProcess ?? "N/A"}` : ""}
+${description ? `\nUSER CONTEXT: ${description}` : ""}
+
+The images may include:
+- Photos of whiteboards with process flows
+- Existing process diagrams (BPMN, swim lane, flowchart, value stream maps)
+- Screenshots from systems or presentations
+- Scanned documents describing procedures
+- Organisational charts showing roles
+- Sticky-note process maps from workshops
+
+Carefully analyse ALL images and extract ALL process steps you can identify. For each step, fill in as much detail as you can infer from the image(s).
+
+Return ONLY valid JSON (no markdown, no prose):
+{
+  "steps": [
+    {
+      "stepName": "Verb-noun step name (BPMN convention, e.g. 'Raise Purchase Order')",
+      "description": "What happens in this step",
+      "ownerRole": "Role or department performing this step",
+      "systemTool": "Any system or tool used (or null)",
+      "stepClass": "manual|automated|decision|review",
+      "stepType": "task|decision|start|end|subprocess",
+      "bpmnElementType": "userTask|serviceTask|businessRuleTask|gatewayExclusive|startEvent|endEvent",
+      "isBottleneck": false,
+      "isRework": false,
+      "isValueAdd": true,
+      "isAutomationCandidate": false,
+      "painPoints": "Any pain points shown or implied (or null)",
+      "inputs": "What is needed to start this step",
+      "outputs": "What is produced",
+      "swimlane": "Department or role lane this step belongs to"
+    }
+  ],
+  "processName": "Name of the process identified",
+  "systemsIdentified": ["Any systems or tools visible in the images"],
+  "summary": "2-3 sentence summary of what was found across all images",
+  "observedPainPoints": "Key pain points or issues visible in the images",
+  "imageTypes": "Description of what types of images were uploaded (e.g. 'whiteboard photo, swimlane diagram')"
+}`
+    }
+  ];
+
+  // Attach images — detect mime type from data URL
+  for (const image of images) {
+    const mimeMatch = image.match(/^data:(image\/[^;]+);base64,/);
+    const mimeType = mimeMatch?.[1] ?? "image/jpeg";
+    const base64 = image.replace(/^data:image\/[^;]+;base64,/, "");
+    content.push({
+      type: "image_url",
+      image_url: { url: `data:${mimeType};base64,${base64}`, detail: "high" }
+    });
+  }
+
+  const { openai } = await import("@workspace/integrations-openai-ai-server");
+  const response = await openai.chat.completions.create({
+    model: "gpt-4o",
+    max_completion_tokens: 8192,
+    messages: [{ role: "user", content }],
+  });
+
+  const raw = response.choices[0]?.message?.content ?? "";
+  let extracted: {
+    steps: Record<string, unknown>[];
+    processName: string;
+    summary: string;
+    systemsIdentified?: string[];
+    observedPainPoints?: string;
+    imageTypes?: string;
+  } = { steps: [], processName: "", summary: "" };
+  try {
+    const jsonMatch = raw.match(/\{[\s\S]*\}/);
+    if (jsonMatch) extracted = JSON.parse(jsonMatch[0]);
+  } catch {
+    req.log.warn("Failed to parse upload-images analysis JSON");
+  }
+
+  const existingSteps = await db.select().from(processStepsTable)
+    .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis")));
+  let sortOrder = existingSteps.length;
+  const inserted = [];
+
+  for (const step of extracted.steps ?? []) {
+    const [s] = await db.insert(processStepsTable).values({
+      engagementId: engId,
+      captureSessionId: sessionId ?? null,
+      layer: "asis",
+      stepName: String(step.stepName ?? "Unnamed step"),
+      description: step.description ? String(step.description) : null,
+      ownerRole: step.ownerRole ? String(step.ownerRole) : null,
+      systemTool: step.systemTool ? String(step.systemTool) : null,
+      stepClass: String(step.stepClass ?? "manual"),
+      stepType: String(step.stepType ?? "task"),
+      bpmnElementType: step.bpmnElementType ? String(step.bpmnElementType) : null,
+      swimlane: step.swimlane ? String(step.swimlane) : null,
+      isBottleneck: Boolean(step.isBottleneck),
+      isRework: Boolean(step.isRework),
+      isValueAdd: step.isValueAdd !== false,
+      isAutomationCandidate: Boolean(step.isAutomationCandidate),
+      painPoints: step.painPoints ? String(step.painPoints) : null,
+      inputs: step.inputs ? String(step.inputs) : null,
+      outputs: step.outputs ? String(step.outputs) : null,
+      sortOrder: sortOrder++,
+      aiGenerated: true,
+      confidenceScore: 0.80,
+    }).returning();
+    inserted.push(s);
+  }
+
+  res.json({
+    steps: inserted,
+    summary: extracted.summary,
+    processName: extracted.processName,
+    systemsIdentified: extracted.systemsIdentified ?? [],
+    observedPainPoints: extracted.observedPainPoints ?? "",
+    imageTypes: extracted.imageTypes ?? "",
+    imagesAnalysed: images.length,
+  });
+});
+
 // ── AI: Process transcript from video recording ──────────────────────────────
 
 router.post("/capture/:engId/process-from-transcript", requireAuth, async (req, res): Promise<void> => {

@@ -1,13 +1,14 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { engagementsTable, engagementAccessTable, organisationsTable, usersTable } from "@workspace/db";
-import { eq, and, sql, desc } from "drizzle-orm";
+import { eq, and, sql, desc, inArray } from "drizzle-orm";
 import { requireAuth, requireConsultant } from "../lib/auth";
 import { CreateEngagementBody, UpdateEngagementBody, SetEngagementPhaseBody, AddEngagementAccessBody } from "@workspace/api-zod";
+import { z } from "zod";
 
 const router = Router();
 
-function withOrgAndConsultant() {
+function baseQuery() {
   return db
     .select({
       id: engagementsTable.id,
@@ -19,6 +20,7 @@ function withOrgAndConsultant() {
       organisationName: organisationsTable.name,
       leadConsultantId: engagementsTable.leadConsultantId,
       leadConsultantName: usersTable.name,
+      parentEngagementId: engagementsTable.parentEngagementId,
       createdAt: engagementsTable.createdAt,
       updatedAt: engagementsTable.updatedAt,
     })
@@ -27,65 +29,132 @@ function withOrgAndConsultant() {
     .leftJoin(usersTable, eq(engagementsTable.leadConsultantId, usersTable.id));
 }
 
+async function getAccessUsers(engagementId: number) {
+  return db.select({
+    id: usersTable.id,
+    name: usersTable.name,
+    email: usersTable.email,
+    role: usersTable.role,
+    accessRole: engagementAccessTable.role,
+    organisationId: usersTable.organisationId,
+  })
+    .from(engagementAccessTable)
+    .innerJoin(usersTable, eq(engagementAccessTable.userId, usersTable.id))
+    .where(eq(engagementAccessTable.engagementId, engagementId));
+}
+
 router.get("/engagements", requireAuth, async (req, res): Promise<void> => {
   const user = req.user!;
   let engagements;
   if (["actimise_admin", "actimise_consultant"].includes(user.role)) {
-    engagements = await withOrgAndConsultant().orderBy(desc(engagementsTable.updatedAt));
+    engagements = await baseQuery().orderBy(desc(engagementsTable.updatedAt));
   } else {
     const access = await db.select({ engagementId: engagementAccessTable.engagementId })
       .from(engagementAccessTable)
       .where(eq(engagementAccessTable.userId, user.userId));
     const ids = access.map(a => a.engagementId);
     if (ids.length === 0) { res.json([]); return; }
-    engagements = await withOrgAndConsultant()
-      .where(sql`${engagementsTable.id} = ANY(ARRAY[${sql.join(ids.map(id => sql`${id}`), sql`, `)}]::int[])`)
+    engagements = await baseQuery()
+      .where(inArray(engagementsTable.id, ids))
       .orderBy(desc(engagementsTable.updatedAt));
   }
-  res.json(engagements);
+
+  // Attach sub-engagement counts and access user counts
+  const ids = engagements.map(e => e.id);
+  const subCounts: Record<number, number> = {};
+  const accessCounts: Record<number, number> = {};
+
+  if (ids.length > 0) {
+    const subs = await db.select({ parentEngagementId: engagementsTable.parentEngagementId })
+      .from(engagementsTable)
+      .where(sql`${engagementsTable.parentEngagementId} = ANY(ARRAY[${sql.join(ids.map(id => sql`${id}`), sql`, `)}]::int[])`);
+    subs.forEach(s => {
+      if (s.parentEngagementId) subCounts[s.parentEngagementId] = (subCounts[s.parentEngagementId] ?? 0) + 1;
+    });
+
+    const accesses = await db.select({
+      engagementId: engagementAccessTable.engagementId,
+      userId: engagementAccessTable.userId,
+    }).from(engagementAccessTable)
+      .where(sql`${engagementAccessTable.engagementId} = ANY(ARRAY[${sql.join(ids.map(id => sql`${id}`), sql`, `)}]::int[])`);
+    accesses.forEach(a => {
+      accessCounts[a.engagementId] = (accessCounts[a.engagementId] ?? 0) + 1;
+    });
+  }
+
+  res.json(engagements.map(e => ({
+    ...e,
+    subEngagementCount: subCounts[e.id] ?? 0,
+    accessUserCount: accessCounts[e.id] ?? 0,
+  })));
 });
 
 router.get("/engagements/dashboard", requireConsultant, async (_req, res): Promise<void> => {
   const engagements = await db.select().from(engagementsTable);
   const total = engagements.length;
   const active = engagements.filter(e => e.status === "active").length;
-  const completed = engagements.filter(e => e.status === "complete").length;
-  const orgs = await db.select({ id: organisationsTable.id }).from(organisationsTable);
-  const recent = await withOrgAndConsultant().orderBy(desc(engagementsTable.updatedAt)).limit(5);
-  const phases: Record<number, number> = {};
-  engagements.forEach(e => { phases[e.currentPhase] = (phases[e.currentPhase] || 0) + 1; });
-  const phaseBreakdown = Object.entries(phases).map(([p, c]) => ({ phase: parseInt(p), count: c }));
-  res.json({
-    totalEngagements: total,
-    activeEngagements: active,
-    completedEngagements: completed,
-    totalOrganisations: orgs.length,
-    recentEngagements: recent,
-    phaseBreakdown,
-  });
+  const byPhase = Array.from({ length: 8 }, (_, i) => ({
+    phase: i + 1,
+    count: engagements.filter(e => e.currentPhase === i + 1).length,
+  }));
+  res.json({ total, active, byPhase });
 });
 
 router.post("/engagements", requireConsultant, async (req, res): Promise<void> => {
-  const parsed = CreateEngagementBody.safeParse(req.body);
-  if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
-  const [eng] = await db.insert(engagementsTable).values({ ...parsed.data, leadConsultantId: req.user!.userId }).returning();
-  const full = await withOrgAndConsultant().where(eq(engagementsTable.id, eng.id));
-  res.status(201).json(full[0] ?? eng);
+  const body = z.object({
+    title: z.string().min(1),
+    description: z.string().optional().nullable(),
+    organisationId: z.number(),
+    parentEngagementId: z.number().optional().nullable(),
+    userIds: z.array(z.object({ userId: z.number(), role: z.string() })).optional(),
+  }).safeParse(req.body);
+  if (!body.success) { res.status(400).json({ error: body.error.message }); return; }
+
+  const { userIds, ...data } = body.data;
+  const [eng] = await db.insert(engagementsTable).values({
+    title: data.title,
+    description: data.description ?? null,
+    organisationId: data.organisationId,
+    parentEngagementId: data.parentEngagementId ?? null,
+    leadConsultantId: req.user!.userId,
+  }).returning();
+
+  // Grant access to specified users
+  if (userIds && userIds.length > 0) {
+    await db.insert(engagementAccessTable).values(
+      userIds.map(u => ({ engagementId: eng.id, userId: u.userId, role: u.role }))
+    );
+  }
+
+  const result = await baseQuery().where(eq(engagementsTable.id, eng.id));
+  res.status(201).json(result[0]);
 });
 
 router.get("/engagements/:id", requireAuth, async (req, res): Promise<void> => {
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
-  const result = await withOrgAndConsultant().where(eq(engagementsTable.id, id));
+  const result = await baseQuery().where(eq(engagementsTable.id, id));
   if (!result[0]) { res.status(404).json({ error: "Not found" }); return; }
-  res.json(result[0]);
+
+  const [accessUsers, subEngagements] = await Promise.all([
+    getAccessUsers(id),
+    baseQuery().where(eq(engagementsTable.parentEngagementId, id)).orderBy(engagementsTable.createdAt),
+  ]);
+
+  res.json({ ...result[0], accessUsers, subEngagements });
 });
 
 router.patch("/engagements/:id", requireConsultant, async (req, res): Promise<void> => {
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
-  const parsed = UpdateEngagementBody.safeParse(req.body);
-  if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
-  await db.update(engagementsTable).set(parsed.data).where(eq(engagementsTable.id, id));
-  const result = await withOrgAndConsultant().where(eq(engagementsTable.id, id));
+  const body = z.object({
+    title: z.string().min(1).optional(),
+    description: z.string().nullable().optional(),
+    status: z.string().optional(),
+    leadConsultantId: z.number().nullable().optional(),
+    parentEngagementId: z.number().nullable().optional(),
+  }).safeParse(req.body);
+  if (!body.success) { res.status(400).json({ error: body.error.message }); return; }
+  await db.update(engagementsTable).set(body.data).where(eq(engagementsTable.id, id));
+  const result = await baseQuery().where(eq(engagementsTable.id, id));
   if (!result[0]) { res.status(404).json({ error: "Not found" }); return; }
   res.json(result[0]);
 });
@@ -96,7 +165,7 @@ router.post("/engagements/:id/advance-phase", requireConsultant, async (req, res
   if (!eng) { res.status(404).json({ error: "Not found" }); return; }
   const newPhase = Math.min(eng.currentPhase + 1, 8);
   await db.update(engagementsTable).set({ currentPhase: newPhase }).where(eq(engagementsTable.id, id));
-  const result = await withOrgAndConsultant().where(eq(engagementsTable.id, id));
+  const result = await baseQuery().where(eq(engagementsTable.id, id));
   res.json(result[0]);
 });
 
@@ -105,16 +174,28 @@ router.post("/engagements/:id/set-phase", requireConsultant, async (req, res): P
   const parsed = SetEngagementPhaseBody.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
   await db.update(engagementsTable).set({ currentPhase: parsed.data.phase }).where(eq(engagementsTable.id, id));
-  const result = await withOrgAndConsultant().where(eq(engagementsTable.id, id));
+  const result = await baseQuery().where(eq(engagementsTable.id, id));
   if (!result[0]) { res.status(404).json({ error: "Not found" }); return; }
   res.json(result[0]);
 });
 
+// ── Access management ──────────────────────────────────────────────────────
+
+router.get("/engagements/:id/access", requireAuth, async (req, res): Promise<void> => {
+  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  const users = await getAccessUsers(id);
+  res.json(users);
+});
+
 router.post("/engagements/:id/access", requireConsultant, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
-  const parsed = AddEngagementAccessBody.safeParse(req.body);
-  if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
-  const [access] = await db.insert(engagementAccessTable).values({ engagementId: engId, ...parsed.data }).returning();
+  const body = z.object({ userId: z.number(), role: z.string() }).safeParse(req.body);
+  if (!body.success) { res.status(400).json({ error: body.error.message }); return; }
+
+  // Upsert — remove existing and re-add
+  await db.delete(engagementAccessTable)
+    .where(and(eq(engagementAccessTable.engagementId, engId), eq(engagementAccessTable.userId, body.data.userId)));
+  const [access] = await db.insert(engagementAccessTable).values({ engagementId: engId, ...body.data }).returning();
   res.json(access);
 });
 
