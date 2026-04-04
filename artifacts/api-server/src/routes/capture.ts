@@ -599,35 +599,73 @@ router.post("/capture/:engId/market-research/generate", requireAuth, async (req,
   const [context] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
   const steps = await db.select().from(processStepsTable).where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis"))).orderBy(asc(processStepsTable.sortOrder));
 
-  const painPoints = steps.filter(s => s.painPoints).map(s => `${s.stepName}: ${s.painPoints}`).join("\n");
+  const sector = context?.sector ?? "general business";
+  const process = context?.targetProcess ?? "business process";
+  const problemStatement = context?.problemStatement ?? "";
+  const companySize = context?.companySize ?? "";
+  const systemsInUse = context?.systemsInUse ?? "";
+  const painPoints = steps.filter(s => s.painPoints).map(s => `• ${s.stepName}: ${s.painPoints}`).join("\n");
   const bottlenecks = steps.filter(s => s.isBottleneck).map(s => s.stepName).join(", ");
   const automationCandidates = steps.filter(s => s.isAutomationCandidate).map(s => s.stepName).join(", ");
+  const systemsFound = [...new Set(steps.filter(s => s.systemTool).map(s => s.systemTool))].join(", ");
 
-  const prompt = `Generate comprehensive market research for a process improvement engagement.
+  // Use OpenAI Responses API with web_search_preview tool for live data
+  const { openai } = await import("@workspace/integrations-openai-ai-server");
+  let webResearchText = "";
 
-CLIENT CONTEXT:
-${context ? JSON.stringify({ sector: context.sector, targetProcess: context.targetProcess, problemStatement: context.problemStatement, systemsInUse: context.systemsInUse, companySize: context.companySize }) : "No context captured yet"}
+  try {
+    const searchResponse = await (openai as any).responses.create({
+      model: "gpt-4o",
+      tools: [{ type: "web_search_preview" }],
+      input: `Search for current market research data for: "${process}" process improvement in the "${sector}" sector.
+Find:
+1. Current industry benchmarks and KPIs for ${process} processes in ${sector}
+2. Leading technology vendors and automation solutions for ${process} in ${sector} (2024-2025)
+3. Regulatory requirements for ${process} in ${sector}
+4. How industry leaders handle ${process}
+5. Case studies of successful ${process} improvements in ${sector}
+Provide specific, cited, real-world data with numbers where available.`,
+    });
+    webResearchText = searchResponse.output_text ?? "";
+  } catch (err) {
+    req.log.warn({ err }, "Web search failed, falling back to training data");
+  }
 
-PROCESS INTELLIGENCE:
-- Total steps: ${steps.length}
-- Pain points identified: ${painPoints || "None yet"}
-- Bottlenecks: ${bottlenecks || "None identified"}
-- Automation candidates: ${automationCandidates || "None identified"}
-- Systems in use: ${[...new Set(steps.filter(s => s.systemTool).map(s => s.systemTool))].join(", ") || "Unknown"}
+  const prompt = `You are a senior management consultant and market research expert. Generate comprehensive, evidence-based market research for a process improvement engagement.
 
-Return valid JSON:
+ENGAGEMENT CONTEXT:
+- Sector: ${sector}
+- Target Process: ${process}
+- Company Size: ${companySize || "Not specified"}
+- Problem Statement: ${problemStatement || "Not specified"}
+- Systems Currently in Use: ${systemsInUse || systemsFound || "Not specified"}
+
+CAPTURED PROCESS INTELLIGENCE:
+- Total process steps mapped: ${steps.length}
+- Pain points identified:
+${painPoints || "• Not yet captured"}
+- Bottlenecks: ${bottlenecks || "None identified yet"}
+- Automation candidates: ${automationCandidates || "None identified yet"}
+- Systems visible in recordings: ${systemsFound || "Not identified yet"}
+
+${webResearchText ? `LIVE MARKET RESEARCH (from web):
+${webResearchText}` : ""}
+
+Using ALL of the above context, produce highly specific, accurate, and actionable research. Cite real vendors, real regulations, real benchmarks with numbers. Do NOT generate generic content — everything must be specific to "${process}" in "${sector}".
+
+Return valid JSON only:
 {
-  "sectorBenchmarks": "Key performance benchmarks for this sector/process type with specific numbers",
-  "bestPractices": "Top 5-7 established best practices for this process type",
-  "regulatoryContext": "Relevant regulations, compliance standards and audit requirements",
-  "technologyLandscape": "Leading technologies and vendors for automating/improving this process, with notes on fit",
-  "competitorApproaches": "How leading organisations in this sector handle this process",
-  "improvementOpportunities": "Specific improvement opportunities identified from the process data above",
-  "estimatedImprovementPotential": "Estimated % improvement potential for time, cost, error rate"
+  "sectorBenchmarks": "Specific KPI benchmarks with real numbers: e.g. average cycle time, error rates, cost per transaction, FTE ratios — specific to ${process} in ${sector}",
+  "bestPractices": "Top 6-8 proven best practices adopted by leading organisations for ${process}, with specific techniques and approaches",
+  "regulatoryContext": "Specific regulations, standards, audit requirements and compliance frameworks applicable to ${process} in ${sector} (e.g. ISO standards, sector-specific regulations)",
+  "technologyLandscape": "Named technology vendors and platforms that specifically address ${process} automation in ${sector}, with brief notes on fit and market position",
+  "competitorApproaches": "How the top 3-5 organisations/competitors in ${sector} handle ${process} — their approaches, tools and maturity levels",
+  "improvementOpportunities": "Specific, prioritised improvement opportunities directly derived from the pain points and process data captured above — tied to actual steps where possible",
+  "estimatedImprovementPotential": "Evidence-based estimates for time reduction %, cost reduction %, error rate improvement, and FTE efficiency gains based on comparable implementations"
 }`;
 
   const raw = await generateText(
-    "You are a market research and management consulting expert with deep sector knowledge. Be specific, evidence-based, and reference real benchmarks where possible.",
+    "You are a market research and management consulting expert. Use ALL provided context including the web research data. Be highly specific — name real vendors, cite real regulations, provide real benchmark numbers. Never generate generic placeholder content.",
     prompt,
     8192
   );

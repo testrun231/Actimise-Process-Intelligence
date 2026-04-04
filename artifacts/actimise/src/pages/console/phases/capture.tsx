@@ -56,89 +56,132 @@ interface Step {
 
 // ── Recorder Hook ────────────────────────────────────────────────────────────
 
-function useRecorder(mode: "audio" | "screen") {
+type RecordMode = "audio" | "screen" | "screen+audio";
+
+function captureScaledScreenshot(video: HTMLVideoElement, canvas: HTMLCanvasElement): string {
+  const MAX_W = 1024;
+  const scale = video.videoWidth > MAX_W ? MAX_W / video.videoWidth : 1;
+  canvas.width = Math.round(video.videoWidth * scale);
+  canvas.height = Math.round(video.videoHeight * scale);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return "";
+  ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/jpeg", 0.3); // compressed JPEG
+}
+
+function useRecorder() {
+  const [mode, setMode] = useState<RecordMode>("audio");
   const [recording, setRecording] = useState(false);
   const [transcript, setTranscript] = useState("");
   const [duration, setDuration] = useState(0);
   const [screenshots, setScreenshots] = useState<string[]>([]);
   const recognitionRef = useRef<any>(null);
-  const streamRef = useRef<MediaStream | null>(null);
+  const screenStreamRef = useRef<MediaStream | null>(null);
+  const audioStreamRef = useRef<MediaStream | null>(null);
   const mediaRef = useRef<MediaRecorder | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const screenIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const finalTranscriptRef = useRef("");
+
+  const startSpeechRecognition = useCallback(() => {
+    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SR) return;
+    const r = new SR(); r.continuous = true; r.interimResults = true; r.lang = "en-GB";
+    recognitionRef.current = r;
+    finalTranscriptRef.current = "";
+    r.onresult = (e: any) => {
+      let final = finalTranscriptRef.current;
+      let interim = "";
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        if (e.results[i].isFinal) { final += e.results[i][0].transcript + " "; finalTranscriptRef.current = final; }
+        else interim += e.results[i][0].transcript;
+      }
+      setTranscript(final + (interim ? `[${interim}]` : ""));
+    };
+    r.onerror = () => {};
+    try { r.start(); } catch {}
+  }, []);
 
   const start = useCallback(async () => {
-    setTranscript(""); setScreenshots([]); setDuration(0);
-    let stream: MediaStream;
+    setTranscript(""); setScreenshots([]); setDuration(0); finalTranscriptRef.current = "";
 
-    if (mode === "screen") {
-      stream = await (navigator.mediaDevices as any).getDisplayMedia({ video: { frameRate: 2 }, audio: true });
-      streamRef.current = stream;
+    if (mode === "screen" || mode === "screen+audio") {
+      // Screen capture
+      const screenStream = await (navigator.mediaDevices as any).getDisplayMedia({
+        video: { frameRate: 2, width: { ideal: 1920 }, height: { ideal: 1080 } },
+        audio: false, // never capture system audio (noisy)
+      });
+      screenStreamRef.current = screenStream;
 
       const video = document.createElement("video");
-      video.srcObject = stream; video.muted = true;
+      video.srcObject = screenStream; video.muted = true;
       await video.play();
       videoRef.current = video;
       canvasRef.current = document.createElement("canvas");
 
-      // Capture screenshots every 4 seconds
+      // Screenshot every 5s — JPEG compressed to ~30KB each
       screenIntervalRef.current = setInterval(() => {
-        if (!videoRef.current || !canvasRef.current) return;
-        const v = videoRef.current; const c = canvasRef.current;
-        c.width = v.videoWidth; c.height = v.videoHeight;
-        c.getContext("2d")?.drawImage(v, 0, 0);
-        setScreenshots(prev => [...prev, c.toDataURL("image/png", 0.7)]);
-      }, 4000);
+        if (!videoRef.current || !canvasRef.current || !videoRef.current.videoWidth) return;
+        const shot = captureScaledScreenshot(videoRef.current, canvasRef.current);
+        if (shot) setScreenshots(prev => [...prev, shot]);
+      }, 5000);
+
+      // Handle user stopping share from browser chrome
+      screenStream.getVideoTracks()[0]?.addEventListener("ended", () => {
+        stop();
+      });
+
+      if (mode === "screen+audio") {
+        // Also get mic for speech recognition
+        try {
+          const micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          audioStreamRef.current = micStream;
+          const rec = new MediaRecorder(micStream);
+          mediaRef.current = rec; rec.start();
+        } catch {}
+        startSpeechRecognition();
+      }
     } else {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      streamRef.current = stream;
+      // Audio only
+      const micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      audioStreamRef.current = micStream;
+      const rec = new MediaRecorder(micStream);
+      mediaRef.current = rec; rec.start();
+      startSpeechRecognition();
     }
 
-    const rec = new MediaRecorder(stream);
-    mediaRef.current = rec; rec.start();
     setRecording(true);
     timerRef.current = setInterval(() => setDuration(d => d + 1), 1000);
-
-    // Web Speech for live transcript
-    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (SR) {
-      const r = new SR(); r.continuous = true; r.interimResults = true; r.lang = "en-GB";
-      recognitionRef.current = r;
-      let final = "";
-      r.onresult = (e: any) => {
-        let interim = "";
-        for (let i = e.resultIndex; i < e.results.length; i++) {
-          if (e.results[i].isFinal) final += e.results[i][0].transcript + " ";
-          else interim += e.results[i][0].transcript;
-        }
-        setTranscript(final + (interim ? `[${interim}]` : ""));
-      };
-      try { r.start(); } catch {}
-    }
-  }, [mode]);
+  }, [mode, startSpeechRecognition]);
 
   const stop = useCallback(() => {
     mediaRef.current?.stop();
     recognitionRef.current?.stop();
-    streamRef.current?.getTracks().forEach(t => t.stop());
+    screenStreamRef.current?.getTracks().forEach(t => t.stop());
+    audioStreamRef.current?.getTracks().forEach(t => t.stop());
     if (timerRef.current) clearInterval(timerRef.current);
     if (screenIntervalRef.current) clearInterval(screenIntervalRef.current);
-    // Final screenshot
-    if (videoRef.current && canvasRef.current) {
-      const v = videoRef.current; const c = canvasRef.current;
-      c.width = v.videoWidth; c.height = v.videoHeight;
-      c.getContext("2d")?.drawImage(v, 0, 0);
-      setScreenshots(prev => [...prev, c.toDataURL("image/png", 0.7)]);
+    // Capture final screenshot
+    if (videoRef.current && canvasRef.current && videoRef.current.videoWidth > 0) {
+      const shot = captureScaledScreenshot(videoRef.current, canvasRef.current);
+      if (shot) setScreenshots(prev => [...prev, shot]);
     }
+    screenStreamRef.current = null; audioStreamRef.current = null;
     setRecording(false);
   }, []);
 
-  const reset = useCallback(() => { stop(); setTranscript(""); setScreenshots([]); setDuration(0); }, [stop]);
-  const fmt = (s: number) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+  const reset = useCallback(() => {
+    stop();
+    setTranscript(""); setScreenshots([]); setDuration(0); finalTranscriptRef.current = "";
+  }, [stop]);
 
-  return { recording, transcript, setTranscript, duration, fmt, screenshots, start, stop, reset };
+  const fmt = (s: number) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+  const hasScreenData = screenshots.length > 0;
+  const hasAudioData = transcript.trim().length > 0;
+
+  return { mode, setMode, recording, transcript, setTranscript, duration, fmt, screenshots, hasScreenData, hasAudioData, start, stop, reset };
 }
 
 // ── BPMN type label ──────────────────────────────────────────────────────────
@@ -356,49 +399,54 @@ function SortableStepRow({
 // ── Session Form ─────────────────────────────────────────────────────────────
 
 function SessionCard({
-  session, onUpdate, onDelete, stepCount
+  session, onUpdate, onDelete, stepCount, isActive, onActivate, onStartRecording
 }: {
   session: Session; onUpdate: (s: Partial<Session>) => void; onDelete: () => void; stepCount: number;
+  isActive: boolean; onActivate: () => void; onStartRecording: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(session);
 
-  const TYPE_ICONS: Record<string, string> = { audio: "🎙️", screen: "🖥️", manual: "✍️", multi: "👥" };
+  const TYPE_ICONS: Record<string, string> = { audio: "🎙️", screen: "🖥️", "screen+audio": "🖥️🎙️", manual: "✍️", multi: "👥", screen_recording: "🖥️", hybrid: "🖥️🎙️" };
 
   return (
-    <div className="border rounded-lg p-3 space-y-2">
+    <div className={cn("border rounded-lg p-3 space-y-2 transition-all cursor-pointer", isActive ? "ring-2 ring-primary border-primary bg-primary/5" : "hover:border-muted-foreground/30")} onClick={onActivate}>
       <div className="flex items-start justify-between">
-        <div>
+        <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
-            <span>{TYPE_ICONS[session.type] ?? "📁"}</span>
-            <p className="font-medium text-sm">{session.name}</p>
+            <span className="text-base">{TYPE_ICONS[session.type] ?? "📁"}</span>
+            <p className="font-medium text-sm truncate">{session.name}</p>
+            {isActive && <Badge className="text-xs bg-primary/20 text-primary border-primary/30 shrink-0">Active</Badge>}
           </div>
-          {session.processAreaFocus && <p className="text-xs text-muted-foreground mt-0.5">{session.processAreaFocus}</p>}
-          {session.recordedByName && <p className="text-xs text-muted-foreground">Recorded by: {session.recordedByName}</p>}
-          <div className="flex gap-2 mt-1">
+          {session.processAreaFocus && <p className="text-xs text-muted-foreground mt-0.5 truncate">{session.processAreaFocus}</p>}
+          {session.recordedByName && <p className="text-xs text-muted-foreground">By: {session.recordedByName}</p>}
+          <div className="flex gap-2 mt-1 flex-wrap">
             <Badge variant="secondary" className="text-xs">{stepCount} steps</Badge>
             <Badge variant="outline" className="text-xs capitalize">{session.status}</Badge>
           </div>
         </div>
-        <div className="flex gap-1">
-          <button onClick={() => { setDraft(session); setEditing(!editing); }} className="h-6 w-6 flex items-center justify-center rounded hover:bg-muted text-muted-foreground">
+        <div className="flex gap-1 ml-2 shrink-0" onClick={e => e.stopPropagation()}>
+          <button type="button" onClick={e => { e.stopPropagation(); onStartRecording(); }} title="Record for this session" className="h-7 px-2 flex items-center gap-1 text-xs rounded hover:bg-green-100 text-green-700 border border-green-200">
+            <Mic className="h-3 w-3" />Record
+          </button>
+          <button type="button" onClick={e => { e.stopPropagation(); setDraft(session); setEditing(!editing); }} className="h-7 w-7 flex items-center justify-center rounded hover:bg-muted text-muted-foreground">
             <Pencil className="h-3 w-3" />
           </button>
-          <button onClick={onDelete} className="h-6 w-6 flex items-center justify-center rounded hover:bg-red-100 text-red-500">
+          <button type="button" onClick={e => { e.stopPropagation(); onDelete(); }} className="h-7 w-7 flex items-center justify-center rounded hover:bg-red-100 text-red-500">
             <Trash2 className="h-3 w-3" />
           </button>
         </div>
       </div>
 
       {editing && (
-        <div className="space-y-2 pt-2 border-t">
+        <div className="space-y-2 pt-2 border-t" onClick={e => e.stopPropagation()}>
           <Input placeholder="Session name" value={draft.name} onChange={e => setDraft(d => ({ ...d, name: e.target.value }))} className="text-sm" />
           <Input placeholder="Process area focus (e.g. Invoice Receipt)" value={draft.processAreaFocus ?? ""} onChange={e => setDraft(d => ({ ...d, processAreaFocus: e.target.value }))} className="text-sm" />
           <Input placeholder="Recorded by (name)" value={draft.recordedByName ?? ""} onChange={e => setDraft(d => ({ ...d, recordedByName: e.target.value }))} className="text-sm" />
           <Textarea placeholder="Notes" value={draft.notes ?? ""} onChange={e => setDraft(d => ({ ...d, notes: e.target.value }))} rows={2} className="text-sm" />
           <div className="flex gap-2">
-            <Button size="sm" onClick={() => { onUpdate(draft); setEditing(false); }}>Save</Button>
-            <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>Cancel</Button>
+            <Button type="button" size="sm" onClick={() => { onUpdate(draft); setEditing(false); }}>Save</Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setEditing(false)}>Cancel</Button>
           </div>
         </div>
       )}
@@ -417,10 +465,8 @@ export default function CapturePage({ params }: Props) {
   const { data: engagement } = useGetEngagement(engId);
 
   const [tab, setTab] = useState("sessions");
-  const [recordMode, setRecordMode] = useState<"audio" | "screen">("audio");
-  const audioRecorder = useRecorder("audio");
-  const screenRecorder = useRecorder("screen");
-  const recorder = recordMode === "audio" ? audioRecorder : screenRecorder;
+  const [confirmAdvance, setConfirmAdvance] = useState(false);
+  const recorder = useRecorder();
 
   const [steps, setSteps] = useState<Step[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
@@ -524,64 +570,63 @@ export default function CapturePage({ params }: Props) {
 
   const startRecording = async () => {
     try { await recorder.start(); }
-    catch (err: any) { toast({ title: "Recording failed", description: err.message, variant: "destructive" }); }
-  };
-
-  const processRecording = async () => {
-    if (recordMode === "screen" && screenRecorder.screenshots.length > 0) {
-      await processScreenRecording();
-    } else if (recorder.transcript.trim()) {
-      await processTranscript();
-    } else {
-      toast({ title: "Nothing to process — no transcript or screenshots", variant: "destructive" });
+    catch (err: any) {
+      toast({ title: "Recording failed", description: String(err?.message ?? err), variant: "destructive" });
     }
   };
 
-  const processTranscript = async () => {
-    setProcessing(true);
-    try {
-      const result = await apiFetch<any>(`/capture/${engId}/process-from-transcript`, token, {
-        method: "POST",
-        body: JSON.stringify({ transcript: recorder.transcript, sessionId: activeSessionId }),
-      });
-      toast({ title: `Extracted ${result.steps?.length ?? 0} process steps`, description: result.processName ?? "" });
-      const fresh = await apiFetch<any>(`/capture/${engId}`, token);
-      setSteps((fresh as any).steps?.filter((s: Step) => s.layer === "asis") ?? []);
-      setSessions((fresh as any).sessions ?? []);
-      recorder.reset();
-      setTab("steps");
-    } catch (err: any) {
-      toast({ title: "Processing failed", description: err.message, variant: "destructive" });
-    } finally { setProcessing(false); }
-  };
+  const processRecording = async () => {
+    const hasScreen = recorder.hasScreenData;
+    const hasTranscript = recorder.hasAudioData;
 
-  const processScreenRecording = async () => {
-    setProcessing(true);
-    toast({ title: `Analysing ${screenRecorder.screenshots.length} screenshots with AI vision...` });
-    try {
-      const result = await apiFetch<any>(`/capture/${engId}/analyse-screenshots`, token, {
-        method: "POST",
-        body: JSON.stringify({
-          screenshots: screenRecorder.screenshots,
-          transcript: screenRecorder.transcript || undefined,
-          sessionId: activeSessionId,
-        }),
-      });
-      toast({
-        title: `Extracted ${result.steps?.length ?? 0} steps from ${result.screenshotsAnalysed} screenshots`,
-        description: result.summary ?? "",
-      });
-      if (result.systemsIdentified?.length) {
-        toast({ title: `Systems identified: ${result.systemsIdentified.join(", ")}` });
-      }
-      const fresh = await apiFetch<any>(`/capture/${engId}`, token);
-      setSteps((fresh as any).steps?.filter((s: Step) => s.layer === "asis") ?? []);
-      setSessions((fresh as any).sessions ?? []);
-      screenRecorder.reset();
-      setTab("steps");
-    } catch (err: any) {
-      toast({ title: "Screen analysis failed", description: err.message, variant: "destructive" });
-    } finally { setProcessing(false); }
+    if (!hasScreen && !hasTranscript) {
+      toast({ title: "Nothing to process — record something first", variant: "destructive" }); return;
+    }
+
+    if (hasScreen) {
+      // Screen analysis (with optional transcript)
+      setProcessing(true);
+      toast({ title: `Analysing ${recorder.screenshots.length} screenshots with AI vision...` });
+      try {
+        const result = await apiFetch<any>(`/capture/${engId}/analyse-screenshots`, token, {
+          method: "POST",
+          body: JSON.stringify({
+            screenshots: recorder.screenshots,
+            transcript: hasTranscript ? recorder.transcript : undefined,
+            sessionId: activeSessionId,
+          }),
+        });
+        toast({
+          title: `Extracted ${result.steps?.length ?? 0} steps from ${result.screenshotsAnalysed} screenshots`,
+          description: result.summary ?? "",
+        });
+        if (result.systemsIdentified?.length) {
+          toast({ title: `Systems identified: ${result.systemsIdentified.join(", ")}` });
+        }
+        const fresh = await apiFetch<any>(`/capture/${engId}`, token);
+        setSteps((fresh as any).steps?.filter((s: Step) => s.layer === "asis") ?? []);
+        setSessions((fresh as any).sessions ?? []);
+        recorder.reset(); setTab("steps");
+      } catch (err: any) {
+        toast({ title: "Screen analysis failed", description: err.message, variant: "destructive" });
+      } finally { setProcessing(false); }
+    } else {
+      // Audio transcript only
+      setProcessing(true);
+      try {
+        const result = await apiFetch<any>(`/capture/${engId}/process-from-transcript`, token, {
+          method: "POST",
+          body: JSON.stringify({ transcript: recorder.transcript, sessionId: activeSessionId }),
+        });
+        toast({ title: `Extracted ${result.steps?.length ?? 0} process steps`, description: result.processName ?? "" });
+        const fresh = await apiFetch<any>(`/capture/${engId}`, token);
+        setSteps((fresh as any).steps?.filter((s: Step) => s.layer === "asis") ?? []);
+        setSessions((fresh as any).sessions ?? []);
+        recorder.reset(); setTab("steps");
+      } catch (err: any) {
+        toast({ title: "Processing failed", description: err.message, variant: "destructive" });
+      } finally { setProcessing(false); }
+    }
   };
 
   // ── Step actions ──────────────────────────────────────────────────────────
@@ -814,7 +859,7 @@ export default function CapturePage({ params }: Props) {
             <div className="grid gap-4 lg:grid-cols-2">
               <div className="space-y-3">
                 <h3 className="font-medium flex items-center gap-2"><FolderOpen className="h-4 w-4 text-primary" />Recording Sessions</h3>
-                <p className="text-sm text-muted-foreground">Create a session for each part of the process you're capturing. Assign it to the person who recorded it. Steps extracted from recordings will be linked to the active session.</p>
+                <p className="text-sm text-muted-foreground">Create a session for each part of the process. Click a session to activate it, then hit "Record" to jump straight to recording for that session.</p>
 
                 {sessions.length === 0 ? (
                   <div className="text-center py-8 border-2 border-dashed rounded-xl text-muted-foreground text-sm">
@@ -824,16 +869,17 @@ export default function CapturePage({ params }: Props) {
                 ) : (
                   <div className="space-y-2">
                     {sessions.map(s => (
-                      <div key={s.id} onClick={() => setActiveSessionId(s.id === activeSessionId ? null : s.id)} className={cn("cursor-pointer transition-colors", activeSessionId === s.id && "ring-2 ring-primary rounded-lg")}>
-                        <SessionCard
-                          session={s}
-                          stepCount={steps.filter(st => st.captureSessionId === s.id).length}
-                          onUpdate={updates => updateSession(s.id, updates)}
-                          onDelete={() => deleteSession(s.id)}
-                        />
-                      </div>
+                      <SessionCard
+                        key={s.id}
+                        session={s}
+                        stepCount={steps.filter(st => st.captureSessionId === s.id).length}
+                        isActive={activeSessionId === s.id}
+                        onActivate={() => setActiveSessionId(s.id === activeSessionId ? null : s.id)}
+                        onUpdate={updates => updateSession(s.id, updates)}
+                        onDelete={() => deleteSession(s.id)}
+                        onStartRecording={() => { setActiveSessionId(s.id); setTab("record"); }}
+                      />
                     ))}
-                    {activeSessionId && <p className="text-xs text-green-600 font-medium">✓ Active session: {sessions.find(s => s.id === activeSessionId)?.name} — recordings and steps will be linked to this session</p>}
                   </div>
                 )}
               </div>
@@ -843,7 +889,13 @@ export default function CapturePage({ params }: Props) {
                 <div className="space-y-2 border rounded-xl p-4 bg-muted/20">
                   <div>
                     <Label className="text-xs">Session Name *</Label>
-                    <Input value={newSessionName} onChange={e => setNewSessionName(e.target.value)} placeholder='e.g. "Invoice Receipt", "Manager Approval Flow"' className="text-sm mt-0.5" />
+                    <Input
+                      value={newSessionName}
+                      onChange={e => setNewSessionName(e.target.value)}
+                      onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); createSession(); } }}
+                      placeholder='e.g. "Invoice Receipt", "Manager Approval Flow"'
+                      className="text-sm mt-0.5"
+                    />
                   </div>
                   <div>
                     <Label className="text-xs">Recording Type</Label>
@@ -851,7 +903,8 @@ export default function CapturePage({ params }: Props) {
                       <SelectTrigger className="text-sm mt-0.5"><SelectValue /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="audio">🎙️ Audio (voice walkthrough)</SelectItem>
-                        <SelectItem value="screen">🖥️ Screen recording (digital process)</SelectItem>
+                        <SelectItem value="screen">🖥️ Screen only (digital, no mic)</SelectItem>
+                        <SelectItem value="screen+audio">🖥️🎙️ Screen + Audio (best accuracy)</SelectItem>
                         <SelectItem value="manual">✍️ Manual entry</SelectItem>
                         <SelectItem value="multi">👥 Multi-user</SelectItem>
                       </SelectContent>
@@ -865,15 +918,15 @@ export default function CapturePage({ params }: Props) {
                     <Label className="text-xs">Recorded by</Label>
                     <Input value={newSessionRecorder} onChange={e => setNewSessionRecorder(e.target.value)} placeholder="Team member's name" className="text-sm mt-0.5" />
                   </div>
-                  <Button onClick={createSession} disabled={creatingSession || !newSessionName.trim()} className="w-full gap-2">
+                  <Button type="button" onClick={createSession} disabled={creatingSession || !newSessionName.trim()} className="w-full gap-2">
                     {creatingSession ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
                     Create Session
                   </Button>
                 </div>
 
                 <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 text-sm text-blue-800">
-                  <p className="font-semibold mb-1">💡 Multi-user capture</p>
-                  <p className="text-xs">Create one session per person or process area. Each team member records their part separately. All steps merge into a single combined process map. Click a session to set it as active before recording.</p>
+                  <p className="font-semibold mb-1">💡 How capture works</p>
+                  <p className="text-xs">Create one session per person or process area. Click "Record" on any session to activate it and go straight to recording. All steps are automatically linked to the active session and merge into one process map.</p>
                 </div>
               </div>
             </div>
@@ -883,95 +936,127 @@ export default function CapturePage({ params }: Props) {
           <TabsContent value="record" className="mt-4 space-y-4">
             <div className="grid gap-4 lg:grid-cols-2">
               <Card>
-                <CardHeader>
+                <CardHeader className="pb-3">
                   <CardTitle className="flex items-center gap-2 text-base">
-                    {recordMode === "screen" ? <Monitor className="h-5 w-5 text-primary" /> : <Mic className="h-5 w-5 text-primary" />}
-                    {recordMode === "screen" ? "Screen Recording" : "Audio Recording"}
+                    {recorder.mode === "screen" ? <Monitor className="h-5 w-5 text-primary" /> : recorder.mode === "screen+audio" ? <Monitor className="h-5 w-5 text-primary" /> : <Mic className="h-5 w-5 text-primary" />}
+                    {recorder.mode === "audio" ? "Audio Recording" : recorder.mode === "screen" ? "Screen Only Recording" : "Screen + Audio Recording"}
                   </CardTitle>
-                  <CardDescription>
-                    {recordMode === "screen"
-                      ? "Shares your screen. AI vision analyses screenshots to extract steps automatically — ideal for digital processes."
-                      : "Describe the process out loud. AI transcribes and extracts steps — ideal for manual or hybrid processes."}
+                  <CardDescription className="text-xs">
+                    {recorder.mode === "audio" && "Describe the process out loud — AI transcribes and extracts steps. Best for manual/paper-based processes."}
+                    {recorder.mode === "screen" && "Shares your screen only. AI vision analyses screenshots every 5s to extract steps. Best for digital processes with clear screens."}
+                    {recorder.mode === "screen+audio" && "Shares your screen AND records your voice. AI combines visual and audio analysis for maximum accuracy."}
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  {/* Mode toggle */}
-                  <div className="flex items-center gap-3 p-3 border rounded-lg bg-muted/30">
-                    <button onClick={() => setRecordMode("audio")} className={cn("flex-1 text-sm py-1.5 rounded-md transition-colors text-center", recordMode === "audio" ? "bg-white shadow font-medium" : "text-muted-foreground hover:text-foreground")}>
-                      🎙️ Audio
-                    </button>
-                    <button onClick={() => setRecordMode("screen")} className={cn("flex-1 text-sm py-1.5 rounded-md transition-colors text-center", recordMode === "screen" ? "bg-white shadow font-medium" : "text-muted-foreground hover:text-foreground")}>
-                      🖥️ Screen + Audio
-                    </button>
+                  {/* 3-mode selector */}
+                  <div className="grid grid-cols-3 gap-1 p-1 border rounded-lg bg-muted/30">
+                    {([
+                      { key: "audio" as RecordMode, label: "Audio Only", icon: "🎙️" },
+                      { key: "screen" as RecordMode, label: "Screen Only", icon: "🖥️" },
+                      { key: "screen+audio" as RecordMode, label: "Screen + Audio", icon: "🎬" },
+                    ] as { key: RecordMode; label: string; icon: string }[]).map(({ key, label, icon }) => (
+                      <button
+                        key={key}
+                        type="button"
+                        disabled={recorder.recording}
+                        onClick={() => recorder.setMode(key)}
+                        className={cn(
+                          "py-2 px-1 rounded-md text-xs font-medium transition-all text-center",
+                          recorder.mode === key
+                            ? "bg-white shadow-sm text-foreground"
+                            : "text-muted-foreground hover:text-foreground",
+                          recorder.recording && "opacity-50 cursor-not-allowed"
+                        )}
+                      >
+                        <span className="block text-base">{icon}</span>
+                        <span className="block leading-tight mt-0.5">{label}</span>
+                      </button>
+                    ))}
                   </div>
 
                   {/* Active session indicator */}
                   {activeSessionId ? (
                     <div className="flex items-center gap-2 text-xs text-green-700 bg-green-50 border border-green-200 rounded px-3 py-2">
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      Active session: <strong>{sessions.find(s => s.id === activeSessionId)?.name}</strong>
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                      <span>Active session: <strong>{sessions.find(s => s.id === activeSessionId)?.name}</strong></span>
                     </div>
                   ) : (
                     <div className="flex items-center gap-2 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-3 py-2">
-                      <AlertTriangle className="h-3.5 w-3.5" />
-                      No session selected — steps won't be linked to a session. <button className="underline" onClick={() => setTab("sessions")}>Create one</button>
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                      <span>No session selected — <button type="button" className="underline font-medium" onClick={() => setTab("sessions")}>pick or create one</button></span>
                     </div>
                   )}
 
                   {/* Recording controls */}
                   <div className="flex items-center gap-3 p-3 bg-muted/50 rounded-xl border">
                     {!recorder.recording ? (
-                      <Button onClick={startRecording} className="gap-2 bg-red-500 hover:bg-red-600 text-white">
-                        {recordMode === "screen" ? <Monitor className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+                      <Button type="button" onClick={startRecording} className="gap-2 bg-red-500 hover:bg-red-600 text-white">
+                        {recorder.mode.startsWith("screen") ? <Monitor className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
                         Start Recording
                       </Button>
                     ) : (
-                      <Button onClick={recorder.stop} variant="destructive" className="gap-2 animate-pulse">
-                        <Square className="h-4 w-4" /> Stop
+                      <Button type="button" onClick={recorder.stop} variant="destructive" className="gap-2 animate-pulse">
+                        <Square className="h-4 w-4" /> Stop Recording
                       </Button>
                     )}
                     {recorder.recording && (
-                      <div className="flex items-center gap-2">
-                        <div className="h-2 w-2 rounded-full bg-red-500 animate-pulse" />
-                        <span className="text-sm font-mono text-red-600">{recorder.fmt(recorder.duration)}</span>
-                        {recordMode === "screen" && screenRecorder.screenshots.length > 0 && (
-                          <span className="text-xs text-muted-foreground">{screenRecorder.screenshots.length} frames</span>
+                      <div className="flex items-center gap-3">
+                        <div className="flex items-center gap-1.5">
+                          <div className="h-2 w-2 rounded-full bg-red-500 animate-pulse" />
+                          <span className="text-sm font-mono text-red-600 tabular-nums">{recorder.fmt(recorder.duration)}</span>
+                        </div>
+                        {recorder.mode !== "audio" && recorder.screenshots.length > 0 && (
+                          <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">{recorder.screenshots.length} frames</span>
+                        )}
+                        {(recorder.mode === "audio" || recorder.mode === "screen+audio") && recorder.transcript && (
+                          <span className="text-xs text-green-600">● Transcribing</span>
                         )}
                       </div>
                     )}
                   </div>
 
-                  {/* Live transcript */}
-                  {(recordMode === "audio" || !recorder.recording) && (
+                  {/* Live transcript (audio modes) */}
+                  {(recorder.mode === "audio" || recorder.mode === "screen+audio") && (
                     <div>
                       <div className="flex items-center justify-between mb-1">
                         <Label className="text-sm">{recorder.recording ? "🔴 Live Transcript" : "Transcript"}</Label>
                         {!recorder.recording && recorder.transcript && (
-                          <Button variant="ghost" size="sm" onClick={recorder.reset} className="text-xs h-6"><RefreshCw className="h-3 w-3 mr-1" />Clear</Button>
+                          <Button type="button" variant="ghost" size="sm" onClick={recorder.reset} className="text-xs h-6">
+                            <RefreshCw className="h-3 w-3 mr-1" />Clear
+                          </Button>
                         )}
                       </div>
                       <Textarea
                         value={recorder.transcript}
                         onChange={e => recorder.setTranscript(e.target.value)}
-                        placeholder="Transcript will appear here as you speak, or type a process description manually..."
-                        rows={6} className={cn("font-mono text-xs", recorder.recording && "border-red-300 bg-red-50/30")}
+                        placeholder="Live transcript appears here as you speak, or type manually..."
+                        rows={5}
+                        className={cn("font-mono text-xs", recorder.recording && "border-red-300 bg-red-50/30")}
                       />
                     </div>
                   )}
 
-                  {recordMode === "screen" && !recorder.recording && screenRecorder.screenshots.length > 0 && (
-                    <div className="text-sm bg-green-50 border border-green-200 rounded p-3 text-green-800">
-                      ✓ {screenRecorder.screenshots.length} screenshots captured — ready for AI analysis
+                  {/* Screen capture summary */}
+                  {!recorder.recording && recorder.hasScreenData && (
+                    <div className="text-sm bg-green-50 border border-green-200 rounded p-3 text-green-800 flex items-center gap-2">
+                      <CheckCircle2 className="h-4 w-4 shrink-0" />
+                      <span><strong>{recorder.screenshots.length} screenshots</strong> captured — ready for AI vision analysis</span>
                     </div>
                   )}
 
                   {/* Process button */}
-                  {!recorder.recording && (recorder.transcript.trim() || (recordMode === "screen" && screenRecorder.screenshots.length > 0)) && (
-                    <Button onClick={processRecording} disabled={processing} className="w-full gap-2" size="lg">
-                      {processing
-                        ? <><Loader2 className="h-4 w-4 animate-spin" />{recordMode === "screen" ? "Analysing screenshots with AI..." : "Extracting steps with AI..."}</>
-                        : <><Cpu className="h-4 w-4" />{recordMode === "screen" ? `Analyse ${screenRecorder.screenshots.length} Screenshots with AI` : "Extract Process Steps with AI"}</>
-                      }
+                  {!recorder.recording && (recorder.hasScreenData || recorder.hasAudioData) && (
+                    <Button type="button" onClick={processRecording} disabled={processing} className="w-full gap-2" size="lg">
+                      {processing ? (
+                        <><Loader2 className="h-4 w-4 animate-spin" />
+                          {recorder.hasScreenData ? "Analysing screenshots with AI vision..." : "Extracting steps from transcript..."}</>
+                      ) : (
+                        <><Cpu className="h-4 w-4" />
+                          {recorder.hasScreenData
+                            ? `Analyse ${recorder.screenshots.length} Screenshots with AI`
+                            : "Extract Process Steps with AI"
+                          }</>
+                      )}
                     </Button>
                   )}
                 </CardContent>
@@ -980,25 +1065,25 @@ export default function CapturePage({ params }: Props) {
               {/* Tips */}
               <div className="space-y-3">
                 <Card>
-                  <CardHeader className="pb-2"><CardTitle className="text-sm">🎙️ Audio Recording Tips</CardTitle></CardHeader>
+                  <CardHeader className="pb-2"><CardTitle className="text-sm">🎙️ Audio Tips</CardTitle></CardHeader>
                   <CardContent className="text-xs text-muted-foreground space-y-1">
-                    <p>• Walk through each step as you would explain it to a new starter</p>
-                    <p>• Say who does each step: <em>"The Finance Manager opens SAP and..."</em></p>
-                    <p>• Mention systems by name: <em>"...enters the PO number in the ERP system..."</em></p>
-                    <p>• Flag pain points: <em>"This often takes 3 days because..."</em></p>
-                    <p>• Mention decisions: <em>"If the amount is over £10k, it goes to the Director..."</em></p>
-                    <p>• Note manual workarounds: <em>"We have to copy this into a spreadsheet because..."</em></p>
+                    <p>• Walk through each step as you'd explain it to a new starter</p>
+                    <p>• Say who does it: <em>"The Finance Manager opens SAP and..."</em></p>
+                    <p>• Name systems: <em>"...enters the PO in the ERP system..."</em></p>
+                    <p>• Flag pain points: <em>"This takes 3 days because..."</em></p>
+                    <p>• Mention decisions: <em>"If over £10k, it goes to the Director..."</em></p>
+                    <p>• Note workarounds: <em>"We copy this to a spreadsheet because..."</em></p>
                   </CardContent>
                 </Card>
                 <Card>
-                  <CardHeader className="pb-2"><CardTitle className="text-sm">🖥️ Screen Recording Tips</CardTitle></CardHeader>
+                  <CardHeader className="pb-2"><CardTitle className="text-sm">🖥️ Screen Tips</CardTitle></CardHeader>
                   <CardContent className="text-xs text-muted-foreground space-y-1">
                     <p>• Walk through the process as you normally would</p>
-                    <p>• Pause briefly on each important screen so AI can capture it</p>
-                    <p>• AI analyses screenshots every 4 seconds automatically</p>
-                    <p>• Talk while recording — audio transcript improves accuracy</p>
-                    <p>• Include login screens — AI identifies system names</p>
-                    <p>• Show error messages or workarounds if they happen</p>
+                    <p>• Pause 2-3s on each important screen — AI captures every 5s</p>
+                    <p>• Screenshots are compressed automatically (no size errors)</p>
+                    <p>• Show login screens — AI identifies the system name</p>
+                    <p>• Show any error messages or manual workarounds</p>
+                    <p>• Use Screen + Audio for best accuracy with voice commentary</p>
                   </CardContent>
                 </Card>
               </div>
@@ -1199,10 +1284,36 @@ export default function CapturePage({ params }: Props) {
           </TabsContent>
         </Tabs>
 
-        <div className="flex justify-end pt-4 border-t">
-          <Button onClick={advancePhase} disabled={advancing || eng?.currentPhase > 2}>
-            {eng?.currentPhase > 2 ? "Already Advanced" : advancing ? "Advancing..." : <>Complete Capture → Diagnose <ChevronRight className="h-4 w-4 ml-2" /></>}
-          </Button>
+        {/* ── Advance Phase Confirmation Dialog ──────────────────────────── */}
+        <Dialog open={confirmAdvance} onOpenChange={setConfirmAdvance}>
+          <DialogContent className="max-w-sm">
+            <DialogHeader>
+              <DialogTitle>Complete Capture Phase?</DialogTitle>
+              <DialogDescription>
+                This will advance the engagement to Diagnose. Make sure you've captured enough process steps and the AS-IS map is accurate before proceeding.
+                {totalSteps > 0 && <span className="block mt-1 text-foreground font-medium">{totalSteps} steps captured across {sessions.length} session{sessions.length !== 1 ? "s" : ""}.</span>}
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter className="gap-2">
+              <Button variant="ghost" onClick={() => setConfirmAdvance(false)}>Keep Capturing</Button>
+              <Button onClick={() => { setConfirmAdvance(false); advancePhase(); }} disabled={advancing}>
+                {advancing ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Advancing...</> : <>Advance to Diagnose <ChevronRight className="h-4 w-4 ml-1" /></>}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        <div className="flex items-center justify-between pt-4 border-t">
+          <p className="text-xs text-muted-foreground">
+            {totalSteps} steps · {sessions.length} session{sessions.length !== 1 ? "s" : ""}
+          </p>
+          {eng?.currentPhase > 2 ? (
+            <Badge variant="outline" className="text-xs">✓ Capture Complete</Badge>
+          ) : (
+            <Button type="button" onClick={() => setConfirmAdvance(true)} variant="outline" disabled={advancing}>
+              Complete Capture → Diagnose <ChevronRight className="h-4 w-4 ml-2" />
+            </Button>
+          )}
         </div>
       </div>
     </EngagementLayout>
