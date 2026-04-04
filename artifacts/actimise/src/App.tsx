@@ -14,6 +14,8 @@ import PortalLogin from "@/pages/portal/login";
 import ConsoleDashboard from "@/pages/console/dashboard";
 import EngagementsPage from "@/pages/console/engagements";
 import NewEngagementPage from "@/pages/console/new-engagement";
+import OrganisationsPage from "@/pages/console/organisations";
+import UsersPage from "@/pages/console/users";
 
 // Console phases
 import DiscoveryPage from "@/pages/console/phases/discovery";
@@ -54,6 +56,8 @@ function Router() {
       <ProtectedRoute path="/console" component={ConsoleDashboard} allowedRoles={CONSULTANT_ROLES} />
       <ProtectedRoute path="/console/engagements" component={EngagementsPage} allowedRoles={CONSULTANT_ROLES} />
       <ProtectedRoute path="/console/engagements/new" component={NewEngagementPage} allowedRoles={CONSULTANT_ROLES} />
+      <ProtectedRoute path="/console/organisations" component={OrganisationsPage} allowedRoles={CONSULTANT_ROLES} />
+      <ProtectedRoute path="/console/users" component={UsersPage} allowedRoles={CONSULTANT_ROLES} />
 
       {/* Phase routes */}
       <ProtectedRoute path="/console/engagement/:engId/discovery" component={DiscoveryPage} allowedRoles={CONSULTANT_ROLES} />

@@ -34,4 +34,10 @@ router.patch("/organisations/:id", requireConsultant, async (req, res): Promise<
   res.json(org);
 });
 
+router.delete("/organisations/:id", requireConsultant, async (req, res): Promise<void> => {
+  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  await db.delete(organisationsTable).where(eq(organisationsTable.id, id));
+  res.json({ success: true });
+});
+
 export default router;
