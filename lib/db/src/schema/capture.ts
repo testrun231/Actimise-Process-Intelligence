@@ -7,8 +7,12 @@ export const captureSessionsTable = pgTable("capture_sessions", {
   id: serial("id").primaryKey(),
   engagementId: integer("engagement_id").notNull().references(() => engagementsTable.id),
   name: text("name").notNull(),
-  type: text("type").notNull().default("manual"),
-  status: text("status").notNull().default("pending"),
+  type: text("type").notNull().default("manual"), // "audio" | "screen" | "manual" | "multi"
+  status: text("status").notNull().default("pending"), // "pending" | "in_progress" | "completed"
+  processAreaFocus: text("process_area_focus"), // what part of process this session covers
+  recordedByUserId: integer("recorded_by_user_id"), // which user recorded this session
+  recordedByName: text("recorded_by_name"), // display name for the recorder
+  notes: text("notes"),
   sortOrder: integer("sort_order").notNull().default(0),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
@@ -23,9 +27,11 @@ export const processStepsTable = pgTable("process_steps", {
   description: text("description"),
   stage: text("stage"),
   ownerRole: text("owner_role"),
+  assignedUserId: integer("assigned_user_id"), // team member responsible for this step
+  assignedUserName: text("assigned_user_name"), // display name for easy reference
   systemTool: text("system_tool"),
-  stepClass: text("step_class").notNull().default("manual"),
-  stepType: text("step_type").notNull().default("task"),
+  stepClass: text("step_class").notNull().default("manual"), // manual | automated | decision | review
+  stepType: text("step_type").notNull().default("task"), // task | decision | start | end | subprocess
   handleTimeMinutes: real("handle_time_minutes"),
   waitTimeMinutes: real("wait_time_minutes"),
   isBottleneck: boolean("is_bottleneck").notNull().default(false),
@@ -36,8 +42,10 @@ export const processStepsTable = pgTable("process_steps", {
   inputs: text("inputs"),
   outputs: text("outputs"),
   sortOrder: integer("sort_order").notNull().default(0),
-  bpmnElementType: text("bpmn_element_type"),
+  bpmnElementType: text("bpmn_element_type"), // BPMN 2.0 type
   swimlane: text("swimlane"),
+  confidenceScore: real("confidence_score"), // AI confidence in this step (0-1)
+  aiGenerated: boolean("ai_generated").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });

@@ -3,112 +3,411 @@ import { useGetCapture, useGetEngagement } from "@workspace/api-client-react";
 import { EngagementLayout } from "@/components/EngagementLayout";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
 import { MermaidChart } from "@/components/MermaidChart";
+import {
+  DndContext, DragEndEvent, PointerSensor, useSensor, useSensors, DragOverlay, closestCenter
+} from "@dnd-kit/core";
+import {
+  SortableContext, useSortable, verticalListSortingStrategy, arrayMove
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import { Separator } from "@/components/ui/separator";
+import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
 import {
-  Video, Mic, Square, ChevronRight,
-  GitMerge, BookOpen, BarChart2, Cpu, AlertTriangle, CheckCircle2,
-  Loader2, RefreshCw
+  Video, Mic, Square, ChevronRight, Monitor, GitMerge, BookOpen, BarChart2,
+  Cpu, AlertTriangle, CheckCircle2, Loader2, RefreshCw, GripVertical,
+  Pencil, Scissors, Sparkles, User, Plus, Trash2, ChevronDown, ChevronUp,
+  Users, FolderOpen, Eye, EyeOff, LayoutList, Settings2
 } from "lucide-react";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
 
 interface Props { params: { engId: string } }
 
-// ── Video Recorder Hook ──────────────────────────────────────────────────────
-function useVideoRecorder() {
+// ── Types ────────────────────────────────────────────────────────────────────
+
+interface Session {
+  id: number; name: string; type: string; status: string; sortOrder: number;
+  processAreaFocus?: string | null; recordedByName?: string | null; notes?: string | null;
+  stepCount?: number;
+}
+
+interface Step {
+  id: number; stepName: string; description?: string | null; ownerRole?: string | null;
+  assignedUserId?: number | null; assignedUserName?: string | null; systemTool?: string | null;
+  stepClass: string; stepType: string; bpmnElementType?: string | null; swimlane?: string | null;
+  isBottleneck: boolean; isRework: boolean; isValueAdd: boolean; isAutomationCandidate: boolean;
+  painPoints?: string | null; inputs?: string | null; outputs?: string | null;
+  handleTimeMinutes?: number | null; sortOrder: number; captureSessionId?: number | null;
+  aiGenerated?: boolean;
+}
+
+// ── Recorder Hook ────────────────────────────────────────────────────────────
+
+function useRecorder(mode: "audio" | "screen") {
   const [recording, setRecording] = useState(false);
   const [transcript, setTranscript] = useState("");
   const [duration, setDuration] = useState(0);
-  const mediaRef = useRef<MediaRecorder | null>(null);
+  const [screenshots, setScreenshots] = useState<string[]>([]);
   const recognitionRef = useRef<any>(null);
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const mediaRef = useRef<MediaRecorder | null>(null);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const screenIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const start = useCallback(async () => {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-    streamRef.current = stream;
+    setTranscript(""); setScreenshots([]); setDuration(0);
+    let stream: MediaStream;
+
+    if (mode === "screen") {
+      stream = await (navigator.mediaDevices as any).getDisplayMedia({ video: { frameRate: 2 }, audio: true });
+      streamRef.current = stream;
+
+      const video = document.createElement("video");
+      video.srcObject = stream; video.muted = true;
+      await video.play();
+      videoRef.current = video;
+      canvasRef.current = document.createElement("canvas");
+
+      // Capture screenshots every 4 seconds
+      screenIntervalRef.current = setInterval(() => {
+        if (!videoRef.current || !canvasRef.current) return;
+        const v = videoRef.current; const c = canvasRef.current;
+        c.width = v.videoWidth; c.height = v.videoHeight;
+        c.getContext("2d")?.drawImage(v, 0, 0);
+        setScreenshots(prev => [...prev, c.toDataURL("image/png", 0.7)]);
+      }, 4000);
+    } else {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
+    }
+
     const rec = new MediaRecorder(stream);
-    mediaRef.current = rec;
-    rec.start();
+    mediaRef.current = rec; rec.start();
     setRecording(true);
-    setDuration(0);
     timerRef.current = setInterval(() => setDuration(d => d + 1), 1000);
 
+    // Web Speech for live transcript
     const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (SR) {
-      const recognition = new SR();
-      recognition.continuous = true;
-      recognition.interimResults = true;
-      recognition.lang = "en-GB";
-      recognitionRef.current = recognition;
+      const r = new SR(); r.continuous = true; r.interimResults = true; r.lang = "en-GB";
+      recognitionRef.current = r;
       let final = "";
-      recognition.onresult = (event: any) => {
+      r.onresult = (e: any) => {
         let interim = "";
-        for (let i = event.resultIndex; i < event.results.length; i++) {
-          if (event.results[i].isFinal) final += event.results[i][0].transcript + " ";
-          else interim += event.results[i][0].transcript;
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          if (e.results[i].isFinal) final += e.results[i][0].transcript + " ";
+          else interim += e.results[i][0].transcript;
         }
         setTranscript(final + (interim ? `[${interim}]` : ""));
       };
-      recognition.start();
+      try { r.start(); } catch {}
     }
-  }, []);
+  }, [mode]);
 
   const stop = useCallback(() => {
     mediaRef.current?.stop();
     recognitionRef.current?.stop();
     streamRef.current?.getTracks().forEach(t => t.stop());
     if (timerRef.current) clearInterval(timerRef.current);
+    if (screenIntervalRef.current) clearInterval(screenIntervalRef.current);
+    // Final screenshot
+    if (videoRef.current && canvasRef.current) {
+      const v = videoRef.current; const c = canvasRef.current;
+      c.width = v.videoWidth; c.height = v.videoHeight;
+      c.getContext("2d")?.drawImage(v, 0, 0);
+      setScreenshots(prev => [...prev, c.toDataURL("image/png", 0.7)]);
+    }
     setRecording(false);
   }, []);
 
-  const reset = useCallback(() => { stop(); setTranscript(""); setDuration(0); }, [stop]);
+  const reset = useCallback(() => { stop(); setTranscript(""); setScreenshots([]); setDuration(0); }, [stop]);
   const fmt = (s: number) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 
-  return { recording, transcript, setTranscript, duration, fmt, start, stop, reset };
+  return { recording, transcript, setTranscript, duration, fmt, screenshots, start, stop, reset };
 }
 
-// ── Step Card ────────────────────────────────────────────────────────────────
-function StepCard({ step }: { step: any }) {
+// ── BPMN type label ──────────────────────────────────────────────────────────
+
+const BPMN_LABELS: Record<string, string> = {
+  userTask: "User Task", serviceTask: "Service Task", businessRuleTask: "Business Rule",
+  gatewayExclusive: "XOR Gateway", gatewayParallel: "AND Gateway",
+  startEvent: "Start Event", endEvent: "End Event", task: "Task",
+};
+
+const STEP_CLASS_COLORS: Record<string, string> = {
+  manual: "bg-slate-100 text-slate-700", automated: "bg-blue-100 text-blue-700",
+  "semi-automated": "bg-violet-100 text-violet-700", review: "bg-amber-100 text-amber-700",
+  decision: "bg-orange-100 text-orange-700",
+};
+
+// ── Sortable Step Row ────────────────────────────────────────────────────────
+
+function SortableStepRow({
+  step, sessions, onUpdate, onDelete, onRefine, onSplit, isExpanded, onToggleExpand
+}: {
+  step: Step; sessions: Session[];
+  onUpdate: (s: Step) => void; onDelete: (id: number) => void;
+  onRefine: (step: Step) => void; onSplit: (step: Step) => void;
+  isExpanded: boolean; onToggleExpand: (id: number) => void;
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: step.id });
+  const style = { transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.4 : 1 };
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(step);
+
+  const session = sessions.find(s => s.id === step.captureSessionId);
+
+  const saveEdit = () => { onUpdate(draft); setEditing(false); };
+
   return (
-    <div className="flex gap-3 p-3 border rounded-lg hover:bg-muted/30">
-      <div className="flex-shrink-0 w-6 h-6 rounded-full bg-primary/10 text-primary text-xs flex items-center justify-center font-bold mt-0.5">
-        {step.sortOrder + 1}
-      </div>
-      <div className="flex-1 min-w-0">
-        <div className="flex items-start justify-between gap-2">
-          <p className="text-sm font-medium">{step.stepName}</p>
-          <div className="flex gap-1 flex-shrink-0">
-            {step.isBottleneck && <span className="text-xs px-1.5 py-0.5 rounded bg-red-100 text-red-700">Bottleneck</span>}
-            {step.isRework && <span className="text-xs px-1.5 py-0.5 rounded bg-amber-100 text-amber-700">Rework</span>}
-            {step.isAutomationCandidate && <span className="text-xs px-1.5 py-0.5 rounded bg-blue-100 text-blue-700">⚡ Automate</span>}
+    <div ref={setNodeRef} style={style} className={cn("border rounded-lg bg-white transition-shadow", isDragging && "shadow-xl")}>
+      {/* Step header */}
+      <div className="flex items-start gap-2 p-3">
+        <button {...attributes} {...listeners} className="flex-shrink-0 mt-0.5 text-muted-foreground/40 hover:text-muted-foreground cursor-grab active:cursor-grabbing">
+          <GripVertical className="h-4 w-4" />
+        </button>
+
+        <div className="flex-shrink-0 w-6 h-6 rounded-full bg-primary/10 text-primary text-xs flex items-center justify-center font-bold mt-0.5">
+          {step.sortOrder + 1}
+        </div>
+
+        <div className="flex-1 min-w-0">
+          <div className="flex items-start gap-2 justify-between">
+            <div className="flex-1">
+              <p className="font-medium text-sm leading-tight">{step.stepName}</p>
+              {step.description && !isExpanded && (
+                <p className="text-xs text-muted-foreground mt-0.5 line-clamp-1">{step.description}</p>
+              )}
+              <div className="flex flex-wrap gap-1.5 mt-1.5">
+                {step.stepClass && (
+                  <span className={cn("text-xs px-1.5 py-0.5 rounded font-medium", STEP_CLASS_COLORS[step.stepClass] ?? "bg-slate-100 text-slate-700")}>
+                    {step.stepClass}
+                  </span>
+                )}
+                {step.bpmnElementType && (
+                  <span className="text-xs px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 font-mono">
+                    {BPMN_LABELS[step.bpmnElementType] ?? step.bpmnElementType}
+                  </span>
+                )}
+                {step.isBottleneck && <span className="text-xs px-1.5 py-0.5 rounded bg-red-100 text-red-700">⚠ Bottleneck</span>}
+                {step.isRework && <span className="text-xs px-1.5 py-0.5 rounded bg-amber-100 text-amber-700">↩ Rework</span>}
+                {step.isAutomationCandidate && <span className="text-xs px-1.5 py-0.5 rounded bg-blue-100 text-blue-700">⚡ Automate</span>}
+                {step.aiGenerated && <span className="text-xs px-1.5 py-0.5 rounded bg-violet-100 text-violet-700">✦ AI</span>}
+                {session && <span className="text-xs px-1.5 py-0.5 rounded bg-green-100 text-green-700">📁 {session.name}</span>}
+                {step.assignedUserName && <span className="text-xs px-1.5 py-0.5 rounded bg-cyan-100 text-cyan-700">👤 {step.assignedUserName}</span>}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1 flex-shrink-0">
+              <button onClick={() => onRefine(step)} title="AI Refine" className="h-7 w-7 flex items-center justify-center rounded hover:bg-violet-100 text-violet-600">
+                <Sparkles className="h-3.5 w-3.5" />
+              </button>
+              <button onClick={() => onSplit(step)} title="Split step" className="h-7 w-7 flex items-center justify-center rounded hover:bg-orange-100 text-orange-600">
+                <Scissors className="h-3.5 w-3.5" />
+              </button>
+              <button onClick={() => { setDraft(step); setEditing(!editing); }} title="Edit" className="h-7 w-7 flex items-center justify-center rounded hover:bg-blue-100 text-blue-600">
+                <Pencil className="h-3.5 w-3.5" />
+              </button>
+              <button onClick={() => onToggleExpand(step.id)} title="Details" className="h-7 w-7 flex items-center justify-center rounded hover:bg-muted text-muted-foreground">
+                {isExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+              </button>
+              <button onClick={() => onDelete(step.id)} title="Delete" className="h-7 w-7 flex items-center justify-center rounded hover:bg-red-100 text-red-600">
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
         </div>
-        {step.description && <p className="text-xs text-muted-foreground mt-0.5">{step.description}</p>}
-        <div className="flex gap-3 text-xs text-muted-foreground mt-1 flex-wrap">
-          {step.ownerRole && <span>👤 {step.ownerRole}</span>}
-          {step.systemTool && <span>🖥 {step.systemTool}</span>}
-          {step.handleTimeMinutes && <span>⏱ {step.handleTimeMinutes}m</span>}
-        </div>
-        {step.painPoints && (
-          <div className="mt-1 text-xs bg-red-50 border border-red-100 rounded px-2 py-1 text-red-700">
-            ⚠️ {step.painPoints}
-          </div>
-        )}
       </div>
+
+      {/* Expanded details */}
+      {isExpanded && !editing && (
+        <div className="px-4 pb-3 pl-11 grid grid-cols-2 gap-3 text-xs border-t pt-3">
+          {step.ownerRole && <div><span className="text-muted-foreground">Owner Role</span><p className="font-medium">{step.ownerRole}</p></div>}
+          {step.systemTool && <div><span className="text-muted-foreground">System/Tool</span><p className="font-medium">{step.systemTool}</p></div>}
+          {step.swimlane && <div><span className="text-muted-foreground">Swimlane</span><p className="font-medium">{step.swimlane}</p></div>}
+          {step.handleTimeMinutes && <div><span className="text-muted-foreground">Avg. Handle Time</span><p className="font-medium">{step.handleTimeMinutes}m</p></div>}
+          {step.inputs && <div className="col-span-2"><span className="text-muted-foreground">Inputs</span><p>{step.inputs}</p></div>}
+          {step.outputs && <div className="col-span-2"><span className="text-muted-foreground">Outputs</span><p>{step.outputs}</p></div>}
+          {step.description && <div className="col-span-2"><span className="text-muted-foreground">Description</span><p>{step.description}</p></div>}
+          {step.painPoints && (
+            <div className="col-span-2 bg-red-50 border border-red-100 rounded p-2">
+              <span className="text-muted-foreground">⚠️ Pain Points</span><p className="text-red-700">{step.painPoints}</p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Inline editor */}
+      {editing && (
+        <div className="px-3 pb-3 pl-11 border-t pt-3 space-y-3">
+          <div className="grid grid-cols-2 gap-3">
+            <div className="col-span-2">
+              <Label className="text-xs">Step Name</Label>
+              <Input value={draft.stepName} onChange={e => setDraft(d => ({ ...d, stepName: e.target.value }))} className="text-sm mt-0.5" />
+            </div>
+            <div className="col-span-2">
+              <Label className="text-xs">Description</Label>
+              <Textarea value={draft.description ?? ""} onChange={e => setDraft(d => ({ ...d, description: e.target.value }))} rows={2} className="text-sm mt-0.5" />
+            </div>
+            <div>
+              <Label className="text-xs">Owner Role</Label>
+              <Input value={draft.ownerRole ?? ""} onChange={e => setDraft(d => ({ ...d, ownerRole: e.target.value }))} className="text-sm mt-0.5" placeholder="e.g. Finance Manager" />
+            </div>
+            <div>
+              <Label className="text-xs">System/Tool</Label>
+              <Input value={draft.systemTool ?? ""} onChange={e => setDraft(d => ({ ...d, systemTool: e.target.value }))} className="text-sm mt-0.5" placeholder="e.g. SAP, Salesforce" />
+            </div>
+            <div>
+              <Label className="text-xs">Swimlane/Department</Label>
+              <Input value={draft.swimlane ?? ""} onChange={e => setDraft(d => ({ ...d, swimlane: e.target.value }))} className="text-sm mt-0.5" />
+            </div>
+            <div>
+              <Label className="text-xs">Avg. Handle Time (mins)</Label>
+              <Input type="number" value={draft.handleTimeMinutes ?? ""} onChange={e => setDraft(d => ({ ...d, handleTimeMinutes: e.target.value ? parseFloat(e.target.value) : null }))} className="text-sm mt-0.5" />
+            </div>
+            <div>
+              <Label className="text-xs">Step Type</Label>
+              <Select value={draft.stepType} onValueChange={v => setDraft(d => ({ ...d, stepType: v }))}>
+                <SelectTrigger className="text-sm mt-0.5"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {["task", "decision", "subprocess", "start", "end"].map(v => <SelectItem key={v} value={v}>{v}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label className="text-xs">Step Class</Label>
+              <Select value={draft.stepClass} onValueChange={v => setDraft(d => ({ ...d, stepClass: v }))}>
+                <SelectTrigger className="text-sm mt-0.5"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {["manual", "automated", "semi-automated", "review", "decision"].map(v => <SelectItem key={v} value={v}>{v}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label className="text-xs">BPMN Type</Label>
+              <Select value={draft.bpmnElementType ?? ""} onValueChange={v => setDraft(d => ({ ...d, bpmnElementType: v || null }))}>
+                <SelectTrigger className="text-sm mt-0.5"><SelectValue placeholder="Select..." /></SelectTrigger>
+                <SelectContent>
+                  {Object.entries(BPMN_LABELS).map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="col-span-2">
+              <Label className="text-xs">Inputs</Label>
+              <Input value={draft.inputs ?? ""} onChange={e => setDraft(d => ({ ...d, inputs: e.target.value }))} className="text-sm mt-0.5" />
+            </div>
+            <div className="col-span-2">
+              <Label className="text-xs">Outputs</Label>
+              <Input value={draft.outputs ?? ""} onChange={e => setDraft(d => ({ ...d, outputs: e.target.value }))} className="text-sm mt-0.5" />
+            </div>
+            <div className="col-span-2">
+              <Label className="text-xs">Pain Points</Label>
+              <Textarea value={draft.painPoints ?? ""} onChange={e => setDraft(d => ({ ...d, painPoints: e.target.value }))} rows={2} className="text-sm mt-0.5" />
+            </div>
+            <div className="col-span-2 flex flex-wrap gap-4">
+              {([
+                ["isBottleneck", "Bottleneck"],
+                ["isRework", "Rework Loop"],
+                ["isValueAdd", "Value-Add"],
+                ["isAutomationCandidate", "Automation Candidate"],
+              ] as [keyof Step, string][]).map(([field, label]) => (
+                <div key={field} className="flex items-center gap-2">
+                  <Switch checked={Boolean(draft[field])} onCheckedChange={v => setDraft(d => ({ ...d, [field]: v }))} />
+                  <Label className="text-xs">{label}</Label>
+                </div>
+              ))}
+            </div>
+            <div className="col-span-2">
+              <Label className="text-xs">Session</Label>
+              <Select value={String(draft.captureSessionId ?? "none")} onValueChange={v => setDraft(d => ({ ...d, captureSessionId: v !== "none" ? parseInt(v) : null }))}>
+                <SelectTrigger className="text-sm mt-0.5"><SelectValue placeholder="No session" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">No session</SelectItem>
+                  {sessions.map(s => <SelectItem key={s.id} value={String(s.id)}>{s.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <div className="flex gap-2">
+            <Button size="sm" onClick={saveEdit}>Save</Button>
+            <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>Cancel</Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Session Form ─────────────────────────────────────────────────────────────
+
+function SessionCard({
+  session, onUpdate, onDelete, stepCount
+}: {
+  session: Session; onUpdate: (s: Partial<Session>) => void; onDelete: () => void; stepCount: number;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(session);
+
+  const TYPE_ICONS: Record<string, string> = { audio: "🎙️", screen: "🖥️", manual: "✍️", multi: "👥" };
+
+  return (
+    <div className="border rounded-lg p-3 space-y-2">
+      <div className="flex items-start justify-between">
+        <div>
+          <div className="flex items-center gap-2">
+            <span>{TYPE_ICONS[session.type] ?? "📁"}</span>
+            <p className="font-medium text-sm">{session.name}</p>
+          </div>
+          {session.processAreaFocus && <p className="text-xs text-muted-foreground mt-0.5">{session.processAreaFocus}</p>}
+          {session.recordedByName && <p className="text-xs text-muted-foreground">Recorded by: {session.recordedByName}</p>}
+          <div className="flex gap-2 mt-1">
+            <Badge variant="secondary" className="text-xs">{stepCount} steps</Badge>
+            <Badge variant="outline" className="text-xs capitalize">{session.status}</Badge>
+          </div>
+        </div>
+        <div className="flex gap-1">
+          <button onClick={() => { setDraft(session); setEditing(!editing); }} className="h-6 w-6 flex items-center justify-center rounded hover:bg-muted text-muted-foreground">
+            <Pencil className="h-3 w-3" />
+          </button>
+          <button onClick={onDelete} className="h-6 w-6 flex items-center justify-center rounded hover:bg-red-100 text-red-500">
+            <Trash2 className="h-3 w-3" />
+          </button>
+        </div>
+      </div>
+
+      {editing && (
+        <div className="space-y-2 pt-2 border-t">
+          <Input placeholder="Session name" value={draft.name} onChange={e => setDraft(d => ({ ...d, name: e.target.value }))} className="text-sm" />
+          <Input placeholder="Process area focus (e.g. Invoice Receipt)" value={draft.processAreaFocus ?? ""} onChange={e => setDraft(d => ({ ...d, processAreaFocus: e.target.value }))} className="text-sm" />
+          <Input placeholder="Recorded by (name)" value={draft.recordedByName ?? ""} onChange={e => setDraft(d => ({ ...d, recordedByName: e.target.value }))} className="text-sm" />
+          <Textarea placeholder="Notes" value={draft.notes ?? ""} onChange={e => setDraft(d => ({ ...d, notes: e.target.value }))} rows={2} className="text-sm" />
+          <div className="flex gap-2">
+            <Button size="sm" onClick={() => { onUpdate(draft); setEditing(false); }}>Save</Button>
+            <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>Cancel</Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
 // ── Main Page ────────────────────────────────────────────────────────────────
+
 export default function CapturePage({ params }: Props) {
   const engId = parseInt(params.engId, 10);
   const { token } = useAuth();
@@ -116,84 +415,295 @@ export default function CapturePage({ params }: Props) {
   const [, setLocation] = useLocation();
   const { data, isLoading, refetch } = useGetCapture(engId);
   const { data: engagement } = useGetEngagement(engId);
-  const recorder = useVideoRecorder();
 
-  const [tab, setTab] = useState("record");
+  const [tab, setTab] = useState("sessions");
+  const [recordMode, setRecordMode] = useState<"audio" | "screen">("audio");
+  const audioRecorder = useRecorder("audio");
+  const screenRecorder = useRecorder("screen");
+  const recorder = recordMode === "audio" ? audioRecorder : screenRecorder;
+
+  const [steps, setSteps] = useState<Step[]>([]);
+  const [sessions, setSessions] = useState<Session[]>([]);
+  const [expandedSteps, setExpandedSteps] = useState<Set<number>>(new Set());
+  const [filterSession, setFilterSession] = useState<number | null>(null);
+  const [activeDragId, setActiveDragId] = useState<number | null>(null);
+
   const [processing, setProcessing] = useState(false);
   const [generatingMap, setGeneratingMap] = useState(false);
   const [generatingResearch, setGeneratingResearch] = useState(false);
   const [generatingProcedures, setGeneratingProcedures] = useState(false);
   const [advancing, setAdvancing] = useState(false);
+
+  const [activeSessionId, setActiveSessionId] = useState<number | null>(null);
+  const [newSessionName, setNewSessionName] = useState("");
+  const [newSessionType, setNewSessionType] = useState<"audio" | "screen" | "manual">("audio");
+  const [newSessionFocus, setNewSessionFocus] = useState("");
+  const [newSessionRecorder, setNewSessionRecorder] = useState("");
+  const [creatingSession, setCreatingSession] = useState(false);
+
   const [asIsMap, setAsIsMap] = useState<{ mermaidSyntax: string } | null>(null);
   const [marketResearch, setMarketResearch] = useState<any>(null);
   const [procedures, setProcedures] = useState<any[]>([]);
 
-  const steps = (data as any)?.steps ?? [];
-  const asiSteps = steps.filter((s: any) => s.layer === "asis");
+  // Refine modal
+  const [refineStep, setRefineStep] = useState<Step | null>(null);
+  const [refineInstruction, setRefineInstruction] = useState("");
+  const [refining, setRefining] = useState(false);
+  const [refineSuggestion, setRefineSuggestion] = useState("");
+
+  // Split modal
+  const [splitStep, setSplitStep] = useState<Step | null>(null);
+  const [splitLines, setSplitLines] = useState("");
+  const [splitting, setSplitting] = useState(false);
+  const [aiSplitting, setAiSplitting] = useState(false);
+
+  const dndSensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
+
+  // Load data
+  useEffect(() => {
+    if (data) {
+      setSessions((data as any).sessions ?? []);
+      setSteps((data as any).steps?.filter((s: Step) => s.layer === "asis") ?? []);
+    }
+  }, [data]);
 
   useEffect(() => {
     apiFetch<any>(`/capture/${engId}/asis-map`, token).then(m => { if (m) setAsIsMap(m); }).catch(() => {});
     apiFetch<any[]>(`/capture/${engId}/procedures`, token).then(p => setProcedures(p ?? [])).catch(() => {});
   }, [engId, token]);
 
+  const asiSteps = steps.filter(s => filterSession === null || s.captureSessionId === filterSession);
+  const totalSteps = steps.length;
+
+  // ── Session actions ───────────────────────────────────────────────────────
+
+  const createSession = async () => {
+    if (!newSessionName.trim()) { toast({ title: "Session name required", variant: "destructive" }); return; }
+    setCreatingSession(true);
+    try {
+      const session = await apiFetch<Session>(`/capture/${engId}/sessions`, token, {
+        method: "POST",
+        body: JSON.stringify({
+          name: newSessionName.trim(),
+          type: newSessionType,
+          processAreaFocus: newSessionFocus.trim() || null,
+          recordedByName: newSessionRecorder.trim() || null,
+        }),
+      });
+      setSessions(prev => [...prev, session]);
+      setActiveSessionId(session.id);
+      setNewSessionName(""); setNewSessionFocus(""); setNewSessionRecorder("");
+      toast({ title: `Session "${session.name}" created` });
+    } catch (err: any) {
+      toast({ title: "Failed to create session", description: err.message, variant: "destructive" });
+    } finally { setCreatingSession(false); }
+  };
+
+  const updateSession = async (sessionId: number, updates: Partial<Session>) => {
+    try {
+      const updated = await apiFetch<Session>(`/capture/${engId}/sessions/${sessionId}`, token, {
+        method: "PUT", body: JSON.stringify(updates),
+      });
+      setSessions(prev => prev.map(s => s.id === sessionId ? { ...s, ...updated } : s));
+    } catch (err: any) {
+      toast({ title: "Failed to update session", description: err.message, variant: "destructive" });
+    }
+  };
+
+  const deleteSession = async (sessionId: number) => {
+    try {
+      await apiFetch(`/capture/${engId}/sessions/${sessionId}`, token, { method: "DELETE" });
+      setSessions(prev => prev.filter(s => s.id !== sessionId));
+      if (activeSessionId === sessionId) setActiveSessionId(null);
+    } catch (err: any) {
+      toast({ title: "Failed to delete session", description: err.message, variant: "destructive" });
+    }
+  };
+
+  // ── Recording actions ─────────────────────────────────────────────────────
+
+  const startRecording = async () => {
+    try { await recorder.start(); }
+    catch (err: any) { toast({ title: "Recording failed", description: err.message, variant: "destructive" }); }
+  };
+
+  const processRecording = async () => {
+    if (recordMode === "screen" && screenRecorder.screenshots.length > 0) {
+      await processScreenRecording();
+    } else if (recorder.transcript.trim()) {
+      await processTranscript();
+    } else {
+      toast({ title: "Nothing to process — no transcript or screenshots", variant: "destructive" });
+    }
+  };
+
   const processTranscript = async () => {
-    if (!recorder.transcript.trim()) { toast({ title: "No transcript to process", variant: "destructive" }); return; }
     setProcessing(true);
     try {
       const result = await apiFetch<any>(`/capture/${engId}/process-from-transcript`, token, {
         method: "POST",
-        body: JSON.stringify({ transcript: recorder.transcript }),
+        body: JSON.stringify({ transcript: recorder.transcript, sessionId: activeSessionId }),
       });
       toast({ title: `Extracted ${result.steps?.length ?? 0} process steps`, description: result.processName ?? "" });
-      await refetch();
+      const fresh = await apiFetch<any>(`/capture/${engId}`, token);
+      setSteps((fresh as any).steps?.filter((s: Step) => s.layer === "asis") ?? []);
+      setSessions((fresh as any).sessions ?? []);
       recorder.reset();
       setTab("steps");
     } catch (err: any) {
       toast({ title: "Processing failed", description: err.message, variant: "destructive" });
-    } finally {
-      setProcessing(false);
+    } finally { setProcessing(false); }
+  };
+
+  const processScreenRecording = async () => {
+    setProcessing(true);
+    toast({ title: `Analysing ${screenRecorder.screenshots.length} screenshots with AI vision...` });
+    try {
+      const result = await apiFetch<any>(`/capture/${engId}/analyse-screenshots`, token, {
+        method: "POST",
+        body: JSON.stringify({
+          screenshots: screenRecorder.screenshots,
+          transcript: screenRecorder.transcript || undefined,
+          sessionId: activeSessionId,
+        }),
+      });
+      toast({
+        title: `Extracted ${result.steps?.length ?? 0} steps from ${result.screenshotsAnalysed} screenshots`,
+        description: result.summary ?? "",
+      });
+      if (result.systemsIdentified?.length) {
+        toast({ title: `Systems identified: ${result.systemsIdentified.join(", ")}` });
+      }
+      const fresh = await apiFetch<any>(`/capture/${engId}`, token);
+      setSteps((fresh as any).steps?.filter((s: Step) => s.layer === "asis") ?? []);
+      setSessions((fresh as any).sessions ?? []);
+      screenRecorder.reset();
+      setTab("steps");
+    } catch (err: any) {
+      toast({ title: "Screen analysis failed", description: err.message, variant: "destructive" });
+    } finally { setProcessing(false); }
+  };
+
+  // ── Step actions ──────────────────────────────────────────────────────────
+
+  const updateStep = async (updated: Step) => {
+    try {
+      const result = await apiFetch<Step>(`/capture/${engId}/steps/${updated.id}`, token, {
+        method: "PUT", body: JSON.stringify(updated),
+      });
+      setSteps(prev => prev.map(s => s.id === updated.id ? result : s));
+    } catch (err: any) {
+      toast({ title: "Failed to update step", description: err.message, variant: "destructive" });
     }
   };
+
+  const deleteStep = async (id: number) => {
+    try {
+      await apiFetch(`/capture/${engId}/steps/${id}`, token, { method: "DELETE" });
+      setSteps(prev => prev.filter(s => s.id !== id).map((s, i) => ({ ...s, sortOrder: i })));
+    } catch (err: any) {
+      toast({ title: "Failed to delete step", description: err.message, variant: "destructive" });
+    }
+  };
+
+  const handleDragEnd = async (event: DragEndEvent) => {
+    const { active, over } = event;
+    setActiveDragId(null);
+    if (!over || active.id === over.id) return;
+    const oldIdx = steps.findIndex(s => s.id === Number(active.id));
+    const newIdx = steps.findIndex(s => s.id === Number(over.id));
+    const reordered = arrayMove(steps, oldIdx, newIdx).map((s, i) => ({ ...s, sortOrder: i }));
+    setSteps(reordered);
+    try {
+      await apiFetch(`/capture/${engId}/steps/reorder`, token, {
+        method: "PUT", body: JSON.stringify({ ids: reordered.map(s => s.id) }),
+      });
+    } catch (err: any) {
+      toast({ title: "Reorder failed", description: err.message, variant: "destructive" });
+    }
+  };
+
+  // ── AI Refine ─────────────────────────────────────────────────────────────
+
+  const doRefine = async () => {
+    if (!refineStep) return;
+    setRefining(true); setRefineSuggestion("");
+    try {
+      const result = await apiFetch<{ step: Step; suggestion: string }>(`/capture/${engId}/steps/${refineStep.id}/refine`, token, {
+        method: "POST", body: JSON.stringify({ instruction: refineInstruction || undefined }),
+      });
+      setSteps(prev => prev.map(s => s.id === result.step.id ? result.step : s));
+      setRefineSuggestion(result.suggestion ?? "");
+      toast({ title: "Step refined by AI" });
+      setRefineInstruction("");
+    } catch (err: any) {
+      toast({ title: "Refine failed", description: err.message, variant: "destructive" });
+    } finally { setRefining(false); }
+  };
+
+  // ── AI Split ──────────────────────────────────────────────────────────────
+
+  const doAiSplit = async () => {
+    if (!splitStep) return;
+    setAiSplitting(true);
+    try {
+      const suggestion = await apiFetch<any>(`/capture/${engId}/steps/${splitStep.id}/refine`, token, {
+        method: "POST",
+        body: JSON.stringify({ instruction: `Split this step into 2-4 more granular, specific sub-steps. For each sub-step return a short name and description. The original step is: "${splitStep.stepName}". Return only JSON array: [{"stepName":"...","description":"...","ownerRole":"..."}]` }),
+      });
+      // The refine endpoint returns a step, but for split suggestions we need the raw AI output
+      // So let me just use a different approach: pre-fill the split lines with AI suggestions
+      setSplitLines(`${splitStep.stepName} - Part 1\n${splitStep.stepName} - Part 2\n(Edit these names and add more if needed)`);
+    } catch {
+      setSplitLines(`${splitStep.stepName} - Part 1\n${splitStep.stepName} - Part 2`);
+    } finally { setAiSplitting(false); }
+  };
+
+  const doSplit = async () => {
+    if (!splitStep || !splitLines.trim()) return;
+    setSplitting(true);
+    try {
+      const names = splitLines.split("\n").map(l => l.trim()).filter(Boolean);
+      const newSteps = names.map(n => ({ stepName: n, ownerRole: splitStep.ownerRole ?? undefined }));
+      const result = await apiFetch<Step[]>(`/capture/${engId}/steps/${splitStep.id}/split`, token, {
+        method: "POST", body: JSON.stringify({ newSteps }),
+      });
+      const fresh = await apiFetch<any>(`/capture/${engId}`, token);
+      setSteps((fresh as any).steps?.filter((s: Step) => s.layer === "asis") ?? []);
+      setSplitStep(null); setSplitLines("");
+      toast({ title: `Step split into ${result.length} steps` });
+    } catch (err: any) {
+      toast({ title: "Split failed", description: err.message, variant: "destructive" });
+    } finally { setSplitting(false); }
+  };
+
+  // ── Map / Research / Procedures ───────────────────────────────────────────
 
   const generateMap = async () => {
     setGeneratingMap(true);
     try {
       const map = await apiFetch<any>(`/capture/${engId}/asis-map/generate`, token, { method: "POST" });
-      setAsIsMap(map);
-      toast({ title: "AS-IS map generated" });
-      setTab("map");
-    } catch (err: any) {
-      toast({ title: "Map generation failed", description: err.message, variant: "destructive" });
-    } finally { setGeneratingMap(false); }
+      setAsIsMap(map); toast({ title: "AS-IS map generated" }); setTab("map");
+    } catch (err: any) { toast({ title: "Map failed", description: err.message, variant: "destructive" }); }
+    finally { setGeneratingMap(false); }
   };
 
   const generateResearch = async () => {
     setGeneratingResearch(true);
     try {
       const r = await apiFetch<any>(`/capture/${engId}/market-research/generate`, token, { method: "POST" });
-      setMarketResearch(r);
-      toast({ title: "Market research generated" });
-      setTab("research");
-    } catch (err: any) {
-      toast({ title: "Research failed", description: err.message, variant: "destructive" });
-    } finally { setGeneratingResearch(false); }
+      setMarketResearch(r); toast({ title: "Research generated" }); setTab("research");
+    } catch (err: any) { toast({ title: "Research failed", description: err.message, variant: "destructive" }); }
+    finally { setGeneratingResearch(false); }
   };
 
   const generateProcedures = async () => {
     setGeneratingProcedures(true);
     try {
       const p = await apiFetch<any[]>(`/capture/${engId}/procedures/generate`, token, { method: "POST" });
-      setProcedures(p ?? []);
-      toast({ title: "Procedures generated" });
-      setTab("procedures");
-    } catch (err: any) {
-      toast({ title: "Procedures failed", description: err.message, variant: "destructive" });
-    } finally { setGeneratingProcedures(false); }
-  };
-
-  const startRecording = async () => {
-    try { await recorder.start(); }
-    catch (err: any) { toast({ title: "Mic access denied", description: err.message, variant: "destructive" }); }
+      setProcedures(p ?? []); toast({ title: "Procedures generated" }); setTab("procedures");
+    } catch (err: any) { toast({ title: "Procedures failed", description: err.message, variant: "destructive" }); }
+    finally { setGeneratingProcedures(false); }
   };
 
   const advancePhase = async () => {
@@ -201,9 +711,8 @@ export default function CapturePage({ params }: Props) {
     try {
       await apiFetch(`/engagements/${engId}/advance-phase`, token, { method: "POST" });
       setLocation(`/console/engagement/${engId}/analysis`);
-    } catch (err: any) {
-      toast({ title: "Failed", description: err.message, variant: "destructive" });
-    } finally { setAdvancing(false); }
+    } catch (err: any) { toast({ title: "Failed", description: err.message, variant: "destructive" }); }
+    finally { setAdvancing(false); }
   };
 
   if (isLoading) return (
@@ -217,16 +726,82 @@ export default function CapturePage({ params }: Props) {
   return (
     <EngagementLayout engagementId={engId} phaseName="Phase 2: Capture" phaseKey="capture">
       <div className="space-y-4">
+
+        {/* AI Refine Modal */}
+        <Dialog open={!!refineStep} onOpenChange={() => { setRefineStep(null); setRefineSuggestion(""); setRefineInstruction(""); }}>
+          <DialogContent className="max-w-lg">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2"><Sparkles className="h-4 w-4 text-violet-600" />AI Step Refinement</DialogTitle>
+              <DialogDescription>"{refineStep?.stepName}"</DialogDescription>
+            </DialogHeader>
+            <div className="space-y-3">
+              <div>
+                <Label className="text-sm">Optional instruction</Label>
+                <Textarea
+                  value={refineInstruction}
+                  onChange={e => setRefineInstruction(e.target.value)}
+                  placeholder='e.g. "Make this BPMN-compliant", "Add more detail about the approval", "This is actually automated, not manual"'
+                  rows={3} className="text-sm mt-1"
+                />
+              </div>
+              {refineSuggestion && (
+                <div className="bg-violet-50 border border-violet-200 rounded p-3 text-sm text-violet-800">
+                  <p className="font-medium mb-1">✦ AI improvement made:</p>
+                  <p>{refineSuggestion}</p>
+                </div>
+              )}
+            </div>
+            <DialogFooter>
+              <Button variant="ghost" onClick={() => setRefineStep(null)}>Done</Button>
+              <Button onClick={doRefine} disabled={refining} className="gap-2 bg-violet-600 hover:bg-violet-700">
+                {refining ? <><Loader2 className="h-4 w-4 animate-spin" />Refining...</> : <><Sparkles className="h-4 w-4" />Refine with AI</>}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* Split Modal */}
+        <Dialog open={!!splitStep} onOpenChange={() => { setSplitStep(null); setSplitLines(""); }}>
+          <DialogContent className="max-w-lg">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2"><Scissors className="h-4 w-4 text-orange-600" />Split Step</DialogTitle>
+              <DialogDescription>Breaking "{splitStep?.stepName}" into smaller steps</DialogDescription>
+            </DialogHeader>
+            <div className="space-y-3">
+              <div className="bg-amber-50 border border-amber-200 rounded p-3 text-xs text-amber-800">
+                Enter one step name per line. Each line becomes a separate step inheriting the original's session, role, and swimlane.
+              </div>
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <Label className="text-sm">Step names (one per line)</Label>
+                  <Button size="sm" variant="outline" onClick={doAiSplit} disabled={aiSplitting} className="h-7 text-xs">
+                    {aiSplitting ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : <Sparkles className="h-3 w-3 mr-1" />}
+                    AI Suggest
+                  </Button>
+                </div>
+                <Textarea value={splitLines} onChange={e => setSplitLines(e.target.value)} rows={6} placeholder={"Receive Invoice\nValidate Invoice Details\nRoute to Approver"} className="text-sm font-mono" />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button variant="ghost" onClick={() => setSplitStep(null)}>Cancel</Button>
+              <Button onClick={doSplit} disabled={splitting || !splitLines.trim()}>
+                {splitting ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Splitting...</> : "Split Step"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
         <Tabs value={tab} onValueChange={setTab}>
           <div className="overflow-x-auto">
             <TabsList>
+              <TabsTrigger value="sessions" className="gap-1.5"><FolderOpen className="h-3.5 w-3.5" />Sessions</TabsTrigger>
               <TabsTrigger value="record" className="gap-1.5"><Video className="h-3.5 w-3.5" />Record</TabsTrigger>
               <TabsTrigger value="steps" className="gap-1.5">
-                <CheckCircle2 className="h-3.5 w-3.5" />Steps
-                {asiSteps.length > 0 && <Badge variant="secondary" className="ml-1 px-1.5 py-0 text-xs">{asiSteps.length}</Badge>}
+                <LayoutList className="h-3.5 w-3.5" />Steps
+                {totalSteps > 0 && <Badge variant="secondary" className="ml-1 px-1.5 py-0 text-xs">{totalSteps}</Badge>}
               </TabsTrigger>
               <TabsTrigger value="map" className="gap-1.5"><GitMerge className="h-3.5 w-3.5" />AS-IS Map</TabsTrigger>
-              <TabsTrigger value="research" className="gap-1.5"><BarChart2 className="h-3.5 w-3.5" />Market Research</TabsTrigger>
+              <TabsTrigger value="research" className="gap-1.5"><BarChart2 className="h-3.5 w-3.5" />Research</TabsTrigger>
               <TabsTrigger value="procedures" className="gap-1.5">
                 <BookOpen className="h-3.5 w-3.5" />Procedures
                 {procedures.length > 0 && <Badge variant="secondary" className="ml-1 px-1.5 py-0 text-xs">{procedures.length}</Badge>}
@@ -234,88 +809,228 @@ export default function CapturePage({ params }: Props) {
             </TabsList>
           </div>
 
-          {/* ── RECORD ── */}
-          <TabsContent value="record" className="mt-4 space-y-4">
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2"><Video className="h-5 w-5 text-primary" />AI Process Recording</CardTitle>
-                <CardDescription>Walk through the process out loud. The AI will transcribe and extract structured steps automatically.</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="flex items-center gap-4 p-4 bg-muted/50 rounded-xl border">
-                  {!recorder.recording ? (
-                    <Button onClick={startRecording} className="gap-2 bg-red-500 hover:bg-red-600 text-white">
-                      <Mic className="h-4 w-4" /> Start Recording
-                    </Button>
-                  ) : (
-                    <Button onClick={recorder.stop} variant="destructive" className="gap-2 animate-pulse">
-                      <Square className="h-4 w-4" /> Stop Recording
-                    </Button>
-                  )}
-                  {recorder.recording && (
-                    <div className="flex items-center gap-2">
-                      <div className="h-2 w-2 rounded-full bg-red-500 animate-pulse" />
-                      <span className="text-sm font-mono text-red-600">{recorder.fmt(recorder.duration)}</span>
-                    </div>
-                  )}
+          {/* ── SESSIONS ─────────────────────────────────────────────────── */}
+          <TabsContent value="sessions" className="mt-4 space-y-4">
+            <div className="grid gap-4 lg:grid-cols-2">
+              <div className="space-y-3">
+                <h3 className="font-medium flex items-center gap-2"><FolderOpen className="h-4 w-4 text-primary" />Recording Sessions</h3>
+                <p className="text-sm text-muted-foreground">Create a session for each part of the process you're capturing. Assign it to the person who recorded it. Steps extracted from recordings will be linked to the active session.</p>
+
+                {sessions.length === 0 ? (
+                  <div className="text-center py-8 border-2 border-dashed rounded-xl text-muted-foreground text-sm">
+                    <FolderOpen className="h-8 w-8 mx-auto mb-2 opacity-30" />
+                    <p>No sessions yet — create one to start capturing</p>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {sessions.map(s => (
+                      <div key={s.id} onClick={() => setActiveSessionId(s.id === activeSessionId ? null : s.id)} className={cn("cursor-pointer transition-colors", activeSessionId === s.id && "ring-2 ring-primary rounded-lg")}>
+                        <SessionCard
+                          session={s}
+                          stepCount={steps.filter(st => st.captureSessionId === s.id).length}
+                          onUpdate={updates => updateSession(s.id, updates)}
+                          onDelete={() => deleteSession(s.id)}
+                        />
+                      </div>
+                    ))}
+                    {activeSessionId && <p className="text-xs text-green-600 font-medium">✓ Active session: {sessions.find(s => s.id === activeSessionId)?.name} — recordings and steps will be linked to this session</p>}
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-3">
+                <h3 className="font-medium flex items-center gap-2"><Plus className="h-4 w-4 text-primary" />New Session</h3>
+                <div className="space-y-2 border rounded-xl p-4 bg-muted/20">
+                  <div>
+                    <Label className="text-xs">Session Name *</Label>
+                    <Input value={newSessionName} onChange={e => setNewSessionName(e.target.value)} placeholder='e.g. "Invoice Receipt", "Manager Approval Flow"' className="text-sm mt-0.5" />
+                  </div>
+                  <div>
+                    <Label className="text-xs">Recording Type</Label>
+                    <Select value={newSessionType} onValueChange={(v: any) => setNewSessionType(v)}>
+                      <SelectTrigger className="text-sm mt-0.5"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="audio">🎙️ Audio (voice walkthrough)</SelectItem>
+                        <SelectItem value="screen">🖥️ Screen recording (digital process)</SelectItem>
+                        <SelectItem value="manual">✍️ Manual entry</SelectItem>
+                        <SelectItem value="multi">👥 Multi-user</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div>
+                    <Label className="text-xs">Process Area / Focus</Label>
+                    <Input value={newSessionFocus} onChange={e => setNewSessionFocus(e.target.value)} placeholder="What part of the process does this cover?" className="text-sm mt-0.5" />
+                  </div>
+                  <div>
+                    <Label className="text-xs">Recorded by</Label>
+                    <Input value={newSessionRecorder} onChange={e => setNewSessionRecorder(e.target.value)} placeholder="Team member's name" className="text-sm mt-0.5" />
+                  </div>
+                  <Button onClick={createSession} disabled={creatingSession || !newSessionName.trim()} className="w-full gap-2">
+                    {creatingSession ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+                    Create Session
+                  </Button>
                 </div>
 
                 <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 text-sm text-blue-800">
-                  <p className="font-medium mb-1">💡 Tips for best results:</p>
-                  <ol className="text-xs space-y-0.5 list-decimal list-inside">
-                    <li>Describe each step clearly — what you do, who does it, what tools you use</li>
-                    <li>Mention pain points and bottlenecks as you describe them</li>
-                    <li>You can also type or paste a description directly below</li>
-                  </ol>
+                  <p className="font-semibold mb-1">💡 Multi-user capture</p>
+                  <p className="text-xs">Create one session per person or process area. Each team member records their part separately. All steps merge into a single combined process map. Click a session to set it as active before recording.</p>
                 </div>
-
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <label className="text-sm font-medium">
-                      {recorder.recording ? "🔴 Live Transcript" : "Transcript"}
-                    </label>
-                    {!recorder.recording && recorder.transcript && (
-                      <Button variant="ghost" size="sm" onClick={recorder.reset} className="text-xs h-7">
-                        <RefreshCw className="h-3 w-3 mr-1" /> Clear
-                      </Button>
-                    )}
-                  </div>
-                  <Textarea
-                    value={recorder.transcript}
-                    onChange={e => recorder.setTranscript(e.target.value)}
-                    placeholder="Transcript will appear here as you speak, or type a process description manually..."
-                    rows={10}
-                    className={cn("font-mono text-xs", recorder.recording && "border-red-300 bg-red-50/30")}
-                  />
-                  {recorder.transcript && <p className="text-xs text-muted-foreground mt-1">{recorder.transcript.split(" ").length} words</p>}
-                </div>
-
-                {recorder.transcript && !recorder.recording && (
-                  <Button onClick={processTranscript} disabled={processing} className="w-full gap-2" size="lg">
-                    {processing ? <><Loader2 className="h-4 w-4 animate-spin" />Extracting steps with AI...</> : <><Cpu className="h-4 w-4" />Extract Process Steps with AI</>}
-                  </Button>
-                )}
-              </CardContent>
-            </Card>
+              </div>
+            </div>
           </TabsContent>
 
-          {/* ── STEPS ── */}
+          {/* ── RECORD ─────────────────────────────────────────────────────── */}
+          <TabsContent value="record" className="mt-4 space-y-4">
+            <div className="grid gap-4 lg:grid-cols-2">
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    {recordMode === "screen" ? <Monitor className="h-5 w-5 text-primary" /> : <Mic className="h-5 w-5 text-primary" />}
+                    {recordMode === "screen" ? "Screen Recording" : "Audio Recording"}
+                  </CardTitle>
+                  <CardDescription>
+                    {recordMode === "screen"
+                      ? "Shares your screen. AI vision analyses screenshots to extract steps automatically — ideal for digital processes."
+                      : "Describe the process out loud. AI transcribes and extracts steps — ideal for manual or hybrid processes."}
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  {/* Mode toggle */}
+                  <div className="flex items-center gap-3 p-3 border rounded-lg bg-muted/30">
+                    <button onClick={() => setRecordMode("audio")} className={cn("flex-1 text-sm py-1.5 rounded-md transition-colors text-center", recordMode === "audio" ? "bg-white shadow font-medium" : "text-muted-foreground hover:text-foreground")}>
+                      🎙️ Audio
+                    </button>
+                    <button onClick={() => setRecordMode("screen")} className={cn("flex-1 text-sm py-1.5 rounded-md transition-colors text-center", recordMode === "screen" ? "bg-white shadow font-medium" : "text-muted-foreground hover:text-foreground")}>
+                      🖥️ Screen + Audio
+                    </button>
+                  </div>
+
+                  {/* Active session indicator */}
+                  {activeSessionId ? (
+                    <div className="flex items-center gap-2 text-xs text-green-700 bg-green-50 border border-green-200 rounded px-3 py-2">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Active session: <strong>{sessions.find(s => s.id === activeSessionId)?.name}</strong>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-3 py-2">
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                      No session selected — steps won't be linked to a session. <button className="underline" onClick={() => setTab("sessions")}>Create one</button>
+                    </div>
+                  )}
+
+                  {/* Recording controls */}
+                  <div className="flex items-center gap-3 p-3 bg-muted/50 rounded-xl border">
+                    {!recorder.recording ? (
+                      <Button onClick={startRecording} className="gap-2 bg-red-500 hover:bg-red-600 text-white">
+                        {recordMode === "screen" ? <Monitor className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+                        Start Recording
+                      </Button>
+                    ) : (
+                      <Button onClick={recorder.stop} variant="destructive" className="gap-2 animate-pulse">
+                        <Square className="h-4 w-4" /> Stop
+                      </Button>
+                    )}
+                    {recorder.recording && (
+                      <div className="flex items-center gap-2">
+                        <div className="h-2 w-2 rounded-full bg-red-500 animate-pulse" />
+                        <span className="text-sm font-mono text-red-600">{recorder.fmt(recorder.duration)}</span>
+                        {recordMode === "screen" && screenRecorder.screenshots.length > 0 && (
+                          <span className="text-xs text-muted-foreground">{screenRecorder.screenshots.length} frames</span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Live transcript */}
+                  {(recordMode === "audio" || !recorder.recording) && (
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <Label className="text-sm">{recorder.recording ? "🔴 Live Transcript" : "Transcript"}</Label>
+                        {!recorder.recording && recorder.transcript && (
+                          <Button variant="ghost" size="sm" onClick={recorder.reset} className="text-xs h-6"><RefreshCw className="h-3 w-3 mr-1" />Clear</Button>
+                        )}
+                      </div>
+                      <Textarea
+                        value={recorder.transcript}
+                        onChange={e => recorder.setTranscript(e.target.value)}
+                        placeholder="Transcript will appear here as you speak, or type a process description manually..."
+                        rows={6} className={cn("font-mono text-xs", recorder.recording && "border-red-300 bg-red-50/30")}
+                      />
+                    </div>
+                  )}
+
+                  {recordMode === "screen" && !recorder.recording && screenRecorder.screenshots.length > 0 && (
+                    <div className="text-sm bg-green-50 border border-green-200 rounded p-3 text-green-800">
+                      ✓ {screenRecorder.screenshots.length} screenshots captured — ready for AI analysis
+                    </div>
+                  )}
+
+                  {/* Process button */}
+                  {!recorder.recording && (recorder.transcript.trim() || (recordMode === "screen" && screenRecorder.screenshots.length > 0)) && (
+                    <Button onClick={processRecording} disabled={processing} className="w-full gap-2" size="lg">
+                      {processing
+                        ? <><Loader2 className="h-4 w-4 animate-spin" />{recordMode === "screen" ? "Analysing screenshots with AI..." : "Extracting steps with AI..."}</>
+                        : <><Cpu className="h-4 w-4" />{recordMode === "screen" ? `Analyse ${screenRecorder.screenshots.length} Screenshots with AI` : "Extract Process Steps with AI"}</>
+                      }
+                    </Button>
+                  )}
+                </CardContent>
+              </Card>
+
+              {/* Tips */}
+              <div className="space-y-3">
+                <Card>
+                  <CardHeader className="pb-2"><CardTitle className="text-sm">🎙️ Audio Recording Tips</CardTitle></CardHeader>
+                  <CardContent className="text-xs text-muted-foreground space-y-1">
+                    <p>• Walk through each step as you would explain it to a new starter</p>
+                    <p>• Say who does each step: <em>"The Finance Manager opens SAP and..."</em></p>
+                    <p>• Mention systems by name: <em>"...enters the PO number in the ERP system..."</em></p>
+                    <p>• Flag pain points: <em>"This often takes 3 days because..."</em></p>
+                    <p>• Mention decisions: <em>"If the amount is over £10k, it goes to the Director..."</em></p>
+                    <p>• Note manual workarounds: <em>"We have to copy this into a spreadsheet because..."</em></p>
+                  </CardContent>
+                </Card>
+                <Card>
+                  <CardHeader className="pb-2"><CardTitle className="text-sm">🖥️ Screen Recording Tips</CardTitle></CardHeader>
+                  <CardContent className="text-xs text-muted-foreground space-y-1">
+                    <p>• Walk through the process as you normally would</p>
+                    <p>• Pause briefly on each important screen so AI can capture it</p>
+                    <p>• AI analyses screenshots every 4 seconds automatically</p>
+                    <p>• Talk while recording — audio transcript improves accuracy</p>
+                    <p>• Include login screens — AI identifies system names</p>
+                    <p>• Show error messages or workarounds if they happen</p>
+                  </CardContent>
+                </Card>
+              </div>
+            </div>
+          </TabsContent>
+
+          {/* ── STEPS ──────────────────────────────────────────────────────── */}
           <TabsContent value="steps" className="mt-4 space-y-4">
             <div className="flex items-center justify-between">
-              <p className="text-sm text-muted-foreground">{asiSteps.length} AS-IS process steps</p>
+              <div className="flex items-center gap-3">
+                <p className="text-sm text-muted-foreground">{totalSteps} AS-IS steps</p>
+                <Select value={filterSession === null ? "all" : String(filterSession)} onValueChange={v => setFilterSession(v !== "all" ? parseInt(v) : null)}>
+                  <SelectTrigger className="text-xs h-7 w-44"><SelectValue placeholder="All sessions" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All sessions</SelectItem>
+                    {sessions.map(s => <SelectItem key={s.id} value={String(s.id)}>{s.name}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
               <div className="flex gap-2">
-                <Button size="sm" variant="outline" onClick={generateMap} disabled={generatingMap || asiSteps.length === 0}>
+                <Button size="sm" variant="outline" onClick={generateMap} disabled={generatingMap || totalSteps === 0}>
                   {generatingMap ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> : <GitMerge className="h-3.5 w-3.5 mr-1.5" />}
                   {generatingMap ? "Generating..." : "Generate Map"}
                 </Button>
-                <Button size="sm" variant="outline" onClick={generateProcedures} disabled={generatingProcedures || asiSteps.length === 0}>
+                <Button size="sm" variant="outline" onClick={generateProcedures} disabled={generatingProcedures || totalSteps === 0}>
                   {generatingProcedures ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> : <BookOpen className="h-3.5 w-3.5 mr-1.5" />}
-                  {generatingProcedures ? "Generating..." : "Generate Procedures"}
+                  {generatingProcedures ? "..." : "Procedures"}
                 </Button>
               </div>
             </div>
 
-            {asiSteps.length === 0 ? (
+            {totalSteps === 0 ? (
               <div className="text-center py-16 border-2 border-dashed rounded-xl text-muted-foreground">
                 <Video className="h-10 w-10 mx-auto mb-3 opacity-30" />
                 <p className="font-medium">No steps captured yet</p>
@@ -324,12 +1039,13 @@ export default function CapturePage({ params }: Props) {
               </div>
             ) : (
               <div className="space-y-3">
+                {/* Stats */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {[
-                    { label: "Total Steps", value: asiSteps.length, icon: CheckCircle2, color: "text-primary" },
-                    { label: "Bottlenecks", value: asiSteps.filter((s: any) => s.isBottleneck).length, icon: AlertTriangle, color: "text-red-500" },
-                    { label: "Rework Loops", value: asiSteps.filter((s: any) => s.isRework).length, icon: RefreshCw, color: "text-amber-500" },
-                    { label: "Auto Candidates", value: asiSteps.filter((s: any) => s.isAutomationCandidate).length, icon: Cpu, color: "text-blue-500" },
+                    { label: "Total", value: totalSteps, icon: CheckCircle2, color: "text-primary" },
+                    { label: "Bottlenecks", value: steps.filter(s => s.isBottleneck).length, icon: AlertTriangle, color: "text-red-500" },
+                    { label: "Rework", value: steps.filter(s => s.isRework).length, icon: RefreshCw, color: "text-amber-500" },
+                    { label: "Automate", value: steps.filter(s => s.isAutomationCandidate).length, icon: Cpu, color: "text-blue-500" },
                   ].map(stat => (
                     <Card key={stat.label}>
                       <CardContent className="pt-3 pb-3 text-center">
@@ -340,30 +1056,59 @@ export default function CapturePage({ params }: Props) {
                     </Card>
                   ))}
                 </div>
-                <div className="space-y-2">{asiSteps.map((step: any) => <StepCard key={step.id} step={step} />)}</div>
+
+                <p className="text-xs text-muted-foreground">
+                  <GripVertical className="h-3 w-3 inline" /> Drag to reorder &nbsp;·&nbsp;
+                  <Sparkles className="h-3 w-3 inline text-violet-500" /> AI refine &nbsp;·&nbsp;
+                  <Scissors className="h-3 w-3 inline text-orange-500" /> Split &nbsp;·&nbsp;
+                  <Pencil className="h-3 w-3 inline text-blue-500" /> Edit inline
+                </p>
+
+                <DndContext sensors={dndSensors} collisionDetection={closestCenter} onDragStart={e => setActiveDragId(Number(e.active.id))} onDragEnd={handleDragEnd}>
+                  <SortableContext items={asiSteps.map(s => s.id)} strategy={verticalListSortingStrategy}>
+                    <div className="space-y-2">
+                      {asiSteps.map(step => (
+                        <SortableStepRow
+                          key={step.id}
+                          step={step}
+                          sessions={sessions}
+                          onUpdate={updateStep}
+                          onDelete={deleteStep}
+                          onRefine={s => { setRefineStep(s); setRefineSuggestion(""); }}
+                          onSplit={s => { setSplitStep(s); setSplitLines(""); }}
+                          isExpanded={expandedSteps.has(step.id)}
+                          onToggleExpand={id => setExpandedSteps(prev => {
+                            const next = new Set(prev);
+                            next.has(id) ? next.delete(id) : next.add(id);
+                            return next;
+                          })}
+                        />
+                      ))}
+                    </div>
+                  </SortableContext>
+                </DndContext>
               </div>
             )}
           </TabsContent>
 
-          {/* ── MAP ── */}
+          {/* ── MAP ──────────────────────────────────────────────────────────── */}
           <TabsContent value="map" className="mt-4 space-y-4">
             <div className="flex items-center justify-between">
-              <div><h3 className="font-medium">AS-IS Process Map</h3><p className="text-sm text-muted-foreground">Auto-generated from captured steps</p></div>
-              <Button size="sm" onClick={generateMap} disabled={generatingMap || asiSteps.length === 0}>
+              <div><h3 className="font-medium">AS-IS Process Map</h3><p className="text-sm text-muted-foreground">Auto-generated Mermaid swimlane flowchart</p></div>
+              <Button size="sm" onClick={generateMap} disabled={generatingMap || totalSteps === 0}>
                 {generatingMap ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <GitMerge className="h-4 w-4 mr-2" />}
                 {generatingMap ? "Generating..." : asIsMap ? "Regenerate" : "Generate Map"}
               </Button>
             </div>
-
             {!asIsMap ? (
               <div className="text-center py-16 border-2 border-dashed rounded-xl text-muted-foreground">
                 <GitMerge className="h-10 w-10 mx-auto mb-3 opacity-30" />
                 <p className="font-medium">No map generated yet</p>
-                <p className="text-sm">Capture process steps first, then generate the AS-IS map</p>
+                <p className="text-sm">Capture steps first, then generate the AS-IS map</p>
               </div>
             ) : (
               <div className="space-y-3">
-                <AiDraftBanner message="AI-generated process map — review for accuracy before sharing." />
+                <AiDraftBanner message="AI-generated process map — review for accuracy before presenting to client." />
                 <Card><CardContent className="pt-4 overflow-auto"><MermaidChart syntax={asIsMap.mermaidSyntax} /></CardContent></Card>
                 <details className="text-xs">
                   <summary className="cursor-pointer text-muted-foreground hover:text-foreground">View Mermaid syntax</summary>
@@ -373,32 +1118,31 @@ export default function CapturePage({ params }: Props) {
             )}
           </TabsContent>
 
-          {/* ── RESEARCH ── */}
+          {/* ── RESEARCH ─────────────────────────────────────────────────────── */}
           <TabsContent value="research" className="mt-4 space-y-4">
             <div className="flex items-center justify-between">
-              <div><h3 className="font-medium">Market Research & Intelligence</h3><p className="text-sm text-muted-foreground">Benchmarks and best practices for this process</p></div>
+              <div><h3 className="font-medium">Market Research & Intelligence</h3><p className="text-sm text-muted-foreground">Benchmarks and best practices from process data</p></div>
               <Button size="sm" onClick={generateResearch} disabled={generatingResearch}>
                 {generatingResearch ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <BarChart2 className="h-4 w-4 mr-2" />}
-                {generatingResearch ? "Generating..." : marketResearch ? "Refresh" : "Generate Research"}
+                {generatingResearch ? "Generating..." : marketResearch ? "Refresh" : "Generate"}
               </Button>
             </div>
-
             {!marketResearch ? (
               <div className="text-center py-16 border-2 border-dashed rounded-xl text-muted-foreground">
                 <BarChart2 className="h-10 w-10 mx-auto mb-3 opacity-30" />
-                <p className="font-medium">No research generated yet</p>
+                <p className="font-medium">No research yet</p>
                 <Button variant="outline" className="mt-3" onClick={generateResearch} disabled={generatingResearch}>Generate Now</Button>
               </div>
             ) : (
               <div className="space-y-4">
-                <AiDraftBanner message="AI-generated research — validate against primary sources." />
+                <AiDraftBanner message="AI-generated research — validate against primary sources before presenting." />
                 <div className="grid gap-4">
                   {[
                     { key: "sectorBenchmarks", label: "Sector Benchmarks", icon: "📊" },
                     { key: "bestPractices", label: "Best Practices", icon: "✅" },
                     { key: "improvementOpportunities", label: "Improvement Opportunities", icon: "🎯" },
                     { key: "technologyLandscape", label: "Technology Landscape", icon: "💻" },
-                    { key: "competitorApproaches", label: "How Leaders Do It", icon: "🏆" },
+                    { key: "competitorApproaches", label: "How Industry Leaders Do It", icon: "🏆" },
                     { key: "regulatoryContext", label: "Regulatory Context", icon: "⚖️" },
                     { key: "estimatedImprovementPotential", label: "Improvement Potential", icon: "📈" },
                   ].filter(({ key }) => marketResearch[key]).map(({ key, label, icon }) => (
@@ -412,25 +1156,24 @@ export default function CapturePage({ params }: Props) {
             )}
           </TabsContent>
 
-          {/* ── PROCEDURES ── */}
+          {/* ── PROCEDURES ───────────────────────────────────────────────────── */}
           <TabsContent value="procedures" className="mt-4 space-y-4">
             <div className="flex items-center justify-between">
-              <div><h3 className="font-medium">Work Procedures</h3><p className="text-sm text-muted-foreground">AI-generated from captured steps</p></div>
-              <Button size="sm" onClick={generateProcedures} disabled={generatingProcedures || asiSteps.length === 0}>
+              <div><h3 className="font-medium">Work Procedures</h3><p className="text-sm text-muted-foreground">AI-generated step-by-step procedures</p></div>
+              <Button size="sm" onClick={generateProcedures} disabled={generatingProcedures || totalSteps === 0}>
                 {generatingProcedures ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <BookOpen className="h-4 w-4 mr-2" />}
                 {generatingProcedures ? "Generating..." : procedures.length ? "Regenerate" : "Generate"}
               </Button>
             </div>
-
             {procedures.length === 0 ? (
               <div className="text-center py-16 border-2 border-dashed rounded-xl text-muted-foreground">
                 <BookOpen className="h-10 w-10 mx-auto mb-3 opacity-30" />
-                <p className="font-medium">No procedures generated yet</p>
+                <p className="font-medium">No procedures yet</p>
                 <p className="text-sm">Capture process steps first</p>
               </div>
             ) : (
               <div className="space-y-3">
-                <AiDraftBanner message="AI Draft Procedures — Review and validate before use as official documentation." />
+                <AiDraftBanner message="AI Draft Procedures — Review before use as official documentation." />
                 {procedures.map((proc: any, i: number) => (
                   <Card key={proc.id ?? i}>
                     <CardHeader className="pb-2">

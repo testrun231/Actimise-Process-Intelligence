@@ -13,9 +13,19 @@ import {
 } from "@workspace/db";
 import { eq, and, asc } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
-import { CreateCaptureSessionBody, CreateProcessStepBody, UpdateProcessStepBody } from "@workspace/api-zod";
+import { CreateProcessStepBody, UpdateProcessStepBody } from "@workspace/api-zod";
 import { sql } from "drizzle-orm";
 import { generateText } from "../lib/ai";
+import { z } from "zod";
+
+const CreateSessionBody = z.object({
+  name: z.string().min(1),
+  type: z.enum(["audio", "screen", "manual", "multi", "screen_recording", "hybrid"]).default("manual"),
+  processAreaFocus: z.string().optional().nullable(),
+  recordedByUserId: z.number().optional().nullable(),
+  recordedByName: z.string().optional().nullable(),
+  notes: z.string().optional().nullable(),
+});
 
 const router = Router();
 
@@ -42,13 +52,13 @@ router.get("/capture/:engId", requireAuth, async (req, res): Promise<void> => {
 
 router.post("/capture/:engId/sessions", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
-  const parsed = CreateCaptureSessionBody.safeParse(req.body);
+  const parsed = CreateSessionBody.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
 
   const existing = await db.select().from(captureSessionsTable).where(eq(captureSessionsTable.engagementId, engId));
   const sortOrder = existing.length;
 
-  const [session] = await db.insert(captureSessionsTable).values({ engagementId: engId, ...parsed.data, status: "complete", sortOrder }).returning();
+  const [session] = await db.insert(captureSessionsTable).values({ engagementId: engId, name: parsed.data.name, type: parsed.data.type, processAreaFocus: parsed.data.processAreaFocus ?? null, recordedByUserId: parsed.data.recordedByUserId ?? null, recordedByName: parsed.data.recordedByName ?? null, notes: parsed.data.notes ?? null, status: "complete", sortOrder }).returning();
   res.status(201).json({ ...session, stepCount: 0 });
 });
 
@@ -115,6 +125,306 @@ router.put("/capture/:engId/steps/reorder", requireAuth, async (req, res): Promi
     await db.update(processStepsTable).set({ sortOrder: i }).where(eq(processStepsTable.id, ids[i]));
   }
   res.json({ ok: true });
+});
+
+// ── Session: update ──────────────────────────────────────────────────────────
+
+router.put("/capture/:engId/sessions/:sessionId", requireAuth, async (req, res): Promise<void> => {
+  const sessionId = parseInt(Array.isArray(req.params.sessionId) ? req.params.sessionId[0] : req.params.sessionId, 10);
+  const { name, type, status, processAreaFocus, recordedByUserId, recordedByName, notes } = req.body as Record<string, any>;
+  const [session] = await db.update(captureSessionsTable).set({ name, type, status, processAreaFocus, recordedByUserId: recordedByUserId ?? null, recordedByName: recordedByName ?? null, notes: notes ?? null }).where(eq(captureSessionsTable.id, sessionId)).returning();
+  if (!session) { res.status(404).json({ error: "Not found" }); return; }
+  res.json(session);
+});
+
+// ── Step: inline update (full body) ─────────────────────────────────────────
+
+router.put("/capture/:engId/steps/:stepId", requireAuth, async (req, res): Promise<void> => {
+  const stepId = parseInt(Array.isArray(req.params.stepId) ? req.params.stepId[0] : req.params.stepId, 10);
+  const { stepName, description, ownerRole, assignedUserId, assignedUserName, systemTool, stepClass, stepType, swimlane, bpmnElementType, handleTimeMinutes, waitTimeMinutes, isBottleneck, isRework, isValueAdd, isAutomationCandidate, painPoints, inputs, outputs, stage, captureSessionId } = req.body as Record<string, any>;
+  const [step] = await db.update(processStepsTable).set({ stepName, description, ownerRole, assignedUserId: assignedUserId ?? null, assignedUserName: assignedUserName ?? null, systemTool, stepClass, stepType, swimlane, bpmnElementType, handleTimeMinutes: handleTimeMinutes ?? null, waitTimeMinutes: waitTimeMinutes ?? null, isBottleneck: Boolean(isBottleneck), isRework: Boolean(isRework), isValueAdd: isValueAdd !== false, isAutomationCandidate: Boolean(isAutomationCandidate), painPoints, inputs, outputs, stage, captureSessionId: captureSessionId ?? null }).where(eq(processStepsTable.id, stepId)).returning();
+  if (!step) { res.status(404).json({ error: "Not found" }); return; }
+  res.json(step);
+});
+
+// ── Step: split into multiple ────────────────────────────────────────────────
+
+router.post("/capture/:engId/steps/:stepId/split", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const stepId = parseInt(Array.isArray(req.params.stepId) ? req.params.stepId[0] : req.params.stepId, 10);
+  const { newSteps } = req.body as { newSteps: { stepName: string; description?: string; ownerRole?: string }[] };
+
+  if (!newSteps?.length) { res.status(400).json({ error: "newSteps required" }); return; }
+
+  const [original] = await db.select().from(processStepsTable).where(eq(processStepsTable.id, stepId));
+  if (!original) { res.status(404).json({ error: "Step not found" }); return; }
+
+  // Get all steps after the original to shift their sortOrder
+  const afterSteps = await db.select().from(processStepsTable)
+    .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, original.layer)))
+    .orderBy(asc(processStepsTable.sortOrder));
+
+  // Insert new steps at original position
+  const originalIdx = original.sortOrder;
+  const inserted = [];
+  for (let i = 0; i < newSteps.length; i++) {
+    const [newStep] = await db.insert(processStepsTable).values({
+      engagementId: engId,
+      captureSessionId: original.captureSessionId,
+      layer: original.layer,
+      stepName: newSteps[i].stepName,
+      description: newSteps[i].description ?? null,
+      ownerRole: newSteps[i].ownerRole ?? original.ownerRole,
+      assignedUserId: original.assignedUserId,
+      assignedUserName: original.assignedUserName,
+      systemTool: original.systemTool,
+      stepClass: original.stepClass,
+      swimlane: original.swimlane,
+      sortOrder: originalIdx + i,
+      aiGenerated: true,
+    }).returning();
+    inserted.push(newStep);
+  }
+
+  // Delete original
+  await db.delete(processStepsTable).where(eq(processStepsTable.id, stepId));
+
+  // Renumber all steps
+  const allSteps = await db.select().from(processStepsTable)
+    .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, original.layer)))
+    .orderBy(asc(processStepsTable.sortOrder));
+  for (let i = 0; i < allSteps.length; i++) {
+    await db.update(processStepsTable).set({ sortOrder: i }).where(eq(processStepsTable.id, allSteps[i].id));
+  }
+
+  res.json(inserted);
+});
+
+// ── Step: AI refine ──────────────────────────────────────────────────────────
+
+router.post("/capture/:engId/steps/:stepId/refine", requireAuth, async (req, res): Promise<void> => {
+  const stepId = parseInt(Array.isArray(req.params.stepId) ? req.params.stepId[0] : req.params.stepId, 10);
+  const { instruction } = req.body as { instruction?: string };
+
+  const [step] = await db.select().from(processStepsTable).where(eq(processStepsTable.id, stepId));
+  if (!step) { res.status(404).json({ error: "Step not found" }); return; }
+
+  const prompt = `You are an expert BA/Management Consultant. Improve this process step definition.
+
+CURRENT STEP:
+Name: ${step.stepName}
+Description: ${step.description ?? "N/A"}
+Owner Role: ${step.ownerRole ?? "N/A"}
+Step Type: ${step.stepType}
+System/Tool: ${step.systemTool ?? "N/A"}
+Pain Points: ${step.painPoints ?? "N/A"}
+Inputs: ${step.inputs ?? "N/A"}
+Outputs: ${step.outputs ?? "N/A"}
+
+${instruction ? `CONSULTANT INSTRUCTION: ${instruction}` : "Improve this step to be clearer, more BPMN-aligned, and more professionally described."}
+
+Return valid JSON:
+{
+  "stepName": "Improved step name (verb-noun, action-oriented, BPMN naming convention)",
+  "description": "Clear, professional description of what happens, who does it, and what system is used",
+  "ownerRole": "Specific role title",
+  "systemTool": "Specific system or tool name",
+  "stepType": "task|decision|subprocess|event",
+  "stepClass": "manual|automated|semi-automated|review",
+  "bpmnElementType": "userTask|serviceTask|businessRuleTask|gatewayExclusive|gatewayParallel|startEvent|endEvent",
+  "inputs": "What is required before this step can begin",
+  "outputs": "What is produced when this step completes",
+  "painPoints": "Any pain points or issues with this step",
+  "isBottleneck": false,
+  "isRework": false,
+  "isValueAdd": true,
+  "isAutomationCandidate": false,
+  "suggestion": "One sentence explaining the key improvement made"
+}`;
+
+  const raw = await generateText(
+    "You are a senior BA and management consultant. Improve process steps to be BPMN-compliant and professionally written. Return only valid JSON.",
+    prompt,
+    4096
+  );
+
+  let refined: Record<string, unknown> = {};
+  try {
+    const jsonMatch = raw.match(/\{[\s\S]*\}/);
+    if (jsonMatch) refined = JSON.parse(jsonMatch[0]);
+  } catch {
+    req.log.warn("Failed to parse refined step JSON");
+  }
+
+  const suggestion = refined.suggestion as string | undefined;
+  delete refined.suggestion;
+
+  // Apply improvements to DB
+  const [updated] = await db.update(processStepsTable).set({
+    stepName: refined.stepName ? String(refined.stepName) : step.stepName,
+    description: refined.description ? String(refined.description) : step.description,
+    ownerRole: refined.ownerRole ? String(refined.ownerRole) : step.ownerRole,
+    systemTool: refined.systemTool ? String(refined.systemTool) : step.systemTool,
+    stepType: refined.stepType ? String(refined.stepType) : step.stepType,
+    stepClass: refined.stepClass ? String(refined.stepClass) : step.stepClass,
+    bpmnElementType: refined.bpmnElementType ? String(refined.bpmnElementType) : step.bpmnElementType,
+    inputs: refined.inputs ? String(refined.inputs) : step.inputs,
+    outputs: refined.outputs ? String(refined.outputs) : step.outputs,
+    painPoints: refined.painPoints ? String(refined.painPoints) : step.painPoints,
+    isBottleneck: Boolean(refined.isBottleneck),
+    isRework: Boolean(refined.isRework),
+    isValueAdd: refined.isValueAdd !== false,
+    isAutomationCandidate: Boolean(refined.isAutomationCandidate),
+    aiGenerated: true,
+  }).where(eq(processStepsTable.id, stepId)).returning();
+
+  res.json({ step: updated, suggestion });
+});
+
+// ── AI: Screen capture analysis ──────────────────────────────────────────────
+
+router.post("/capture/:engId/analyse-screenshots", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const { screenshots, transcript, sessionId } = req.body as {
+    screenshots: string[]; // base64 data URLs
+    transcript?: string;
+    sessionId?: number;
+  };
+
+  if (!screenshots?.length && !transcript) {
+    res.status(400).json({ error: "Screenshots or transcript required" });
+    return;
+  }
+
+  const [context] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+
+  // Build vision message content
+  const content: any[] = [
+    {
+      type: "text",
+      text: `You are analysing screenshots from a screen recording of a ${context?.targetProcess ?? "business"} process walkthrough.
+
+${context ? `CONTEXT: Sector: ${context.sector ?? "N/A"}, Process: ${context.targetProcess ?? "N/A"}` : ""}
+${transcript ? `\nAUDIO TRANSCRIPT:\n${transcript}` : ""}
+
+Carefully analyse EVERY screenshot and extract ALL process steps shown. Look for:
+- Forms being filled in
+- System screens and navigation
+- Data being entered or retrieved
+- Approvals, signatures, or confirmations
+- System/tool names visible on screen
+- User roles visible (username, department)
+- Error messages or workarounds
+- Manual steps or paper documents
+
+Return valid JSON:
+{
+  "steps": [
+    {
+      "stepName": "Verb-noun step name (BPMN convention)",
+      "description": "What is happening on screen",
+      "ownerRole": "Who is performing this",
+      "systemTool": "System visible on screen",
+      "stepClass": "manual|automated|decision|review",
+      "stepType": "task|decision|start|end|subprocess",
+      "bpmnElementType": "userTask|serviceTask|businessRuleTask|gatewayExclusive|startEvent|endEvent",
+      "isBottleneck": false,
+      "isRework": false,
+      "isValueAdd": true,
+      "isAutomationCandidate": false,
+      "painPoints": "Any visible issues (error messages, workarounds, manual copying)",
+      "inputs": "What screen/data is needed",
+      "outputs": "What is produced",
+      "swimlane": "department or role"
+    }
+  ],
+  "processName": "Overall process name",
+  "systemsIdentified": ["List of systems/tools seen on screen"],
+  "summary": "Brief summary of what was observed",
+  "observedPainPoints": "Overall pain points visible in the recording"
+}`
+    }
+  ];
+
+  // Add screenshot images (limit to 10 most evenly spaced to avoid token limits)
+  const screenshotSample = screenshots.length <= 10
+    ? screenshots
+    : screenshots.filter((_, i) => i % Math.floor(screenshots.length / 10) === 0).slice(0, 10);
+
+  for (const screenshot of screenshotSample) {
+    const base64 = screenshot.replace(/^data:image\/[^;]+;base64,/, "");
+    content.push({
+      type: "image_url",
+      image_url: { url: `data:image/png;base64,${base64}`, detail: "low" }
+    });
+  }
+
+  const { openai } = await import("@workspace/integrations-openai-ai-server");
+  const response = await openai.chat.completions.create({
+    model: "gpt-4o",
+    max_completion_tokens: 8192,
+    messages: [{ role: "user", content }],
+  });
+
+  const raw = response.choices[0]?.message?.content ?? "";
+  let extracted: { steps: Record<string, unknown>[]; processName: string; summary: string; systemsIdentified?: string[]; observedPainPoints?: string } = { steps: [], processName: "", summary: "" };
+  try {
+    const jsonMatch = raw.match(/\{[\s\S]*\}/);
+    if (jsonMatch) extracted = JSON.parse(jsonMatch[0]);
+  } catch {
+    req.log.warn("Failed to parse screen analysis JSON");
+  }
+
+  // Insert steps
+  const existingSteps = await db.select().from(processStepsTable).where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis")));
+  let sortOrder = existingSteps.length;
+  const inserted = [];
+
+  for (const step of extracted.steps ?? []) {
+    const [s] = await db.insert(processStepsTable).values({
+      engagementId: engId,
+      captureSessionId: sessionId ?? null,
+      layer: "asis",
+      stepName: String(step.stepName ?? "Unnamed step"),
+      description: step.description ? String(step.description) : null,
+      ownerRole: step.ownerRole ? String(step.ownerRole) : null,
+      systemTool: step.systemTool ? String(step.systemTool) : null,
+      stepClass: String(step.stepClass ?? "manual"),
+      stepType: String(step.stepType ?? "task"),
+      bpmnElementType: step.bpmnElementType ? String(step.bpmnElementType) : null,
+      swimlane: step.swimlane ? String(step.swimlane) : null,
+      isBottleneck: Boolean(step.isBottleneck),
+      isRework: Boolean(step.isRework),
+      isValueAdd: step.isValueAdd !== false,
+      isAutomationCandidate: Boolean(step.isAutomationCandidate),
+      painPoints: step.painPoints ? String(step.painPoints) : null,
+      inputs: step.inputs ? String(step.inputs) : null,
+      outputs: step.outputs ? String(step.outputs) : null,
+      sortOrder: sortOrder++,
+      aiGenerated: true,
+      confidenceScore: 0.85,
+    }).returning();
+    inserted.push(s);
+  }
+
+  // Store transcript if provided
+  if (transcript) {
+    await db.insert(captureTranscriptsTable).values({
+      engagementId: engId,
+      captureSessionId: sessionId ?? null,
+      rawTranscript: transcript,
+      processedStepsJson: JSON.stringify(extracted),
+    });
+  }
+
+  res.json({
+    steps: inserted,
+    summary: extracted.summary,
+    processName: extracted.processName,
+    systemsIdentified: extracted.systemsIdentified ?? [],
+    observedPainPoints: extracted.observedPainPoints ?? "",
+    screenshotsAnalysed: screenshotSample.length,
+  });
 });
 
 // ── AI: Process transcript from video recording ──────────────────────────────

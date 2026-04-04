@@ -51,7 +51,10 @@ export default defineConfig({
       "@": path.resolve(import.meta.dirname, "src"),
       "@assets": path.resolve(import.meta.dirname, "..", "..", "attached_assets"),
     },
-    dedupe: ["react", "react-dom"],
+    dedupe: ["react", "react-dom", "@dnd-kit/core", "@dnd-kit/sortable", "@dnd-kit/utilities"],
+  },
+  optimizeDeps: {
+    include: ["@dnd-kit/core", "@dnd-kit/sortable", "@dnd-kit/utilities"],
   },
   root: path.resolve(import.meta.dirname),
   build: {
