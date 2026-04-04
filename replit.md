@@ -17,7 +17,7 @@ Full-stack SaaS consulting platform. pnpm monorepo with TypeScript. Two React UI
 - **Build**: esbuild (CJS bundle)
 - **Frontend**: React + Vite (port 25213, path `/`)
 - **Auth**: JWT (`jsonwebtoken` + `bcryptjs`). Token in localStorage (`actimise_token`, `actimise_user`)
-- **AI**: Replit AI Integrations for OpenAI (model: `gpt-4o`, imported from `@workspace/integrations-openai-ai-server`)
+- **AI**: Replit AI Integrations for OpenAI (model: `gpt-5.2`, imported from `@workspace/integrations-openai-ai-server`)
 
 ## Key Packages
 
@@ -62,10 +62,28 @@ All engagement phase routes follow: `/console/engagement/:engId/<phase>`
 ## AI Features (Phase-specific)
 
 - Discovery: SSE streaming interview chat (uses raw fetch, NOT generated hook)
+- Capture: AI video/audio transcription (Web Speech API) → AI process step extraction, AS-IS Mermaid map generation, market research, work procedures
 - Analysis: AI-generated root causes and diagnosis
-- Design: AI recommendations, tech recommendations, RACI, change impact
+- Design: AI recommendations, tech recommendations, RACI, change impact, TO-BE Mermaid map generation
 - Plan: AI roadmap generation  
 - Enable: AI SOPs, governance model, training materials
 - Measure: ROI calculator, executive report generation
+
+## New Features (added)
+
+- **AI Process Recording**: Web Speech API live transcription, AI extracts structured process steps from transcript (`POST /api/capture/:engId/process-from-transcript`)
+- **AS-IS Mermaid Maps**: Auto-generated Mermaid flowcharts from captured steps (`POST /api/capture/:engId/asis-map/generate`)
+- **TO-BE Mermaid Maps**: AI-optimised future-state process maps in Design phase (`POST /api/design/:engId/tobe-map/generate`)
+- **Market Research**: AI sector benchmarks/best practices from process data (`POST /api/capture/:engId/market-research/generate`)
+- **Work Procedures**: AI-generated step-by-step procedures (`POST /api/capture/:engId/procedures/generate`)
+- **Global Chat Widget**: Floating AI chatbot on all engagement pages (`POST /api/chat/:engId/message`), uses full engagement context (SSE streaming)
+- **MermaidChart component**: `artifacts/actimise/src/components/MermaidChart.tsx`
+- **GlobalChat component**: `artifacts/actimise/src/components/GlobalChat.tsx`
+
+## DB Tables (added)
+
+- `process_maps` — stores AS-IS and TO-BE Mermaid diagrams per engagement
+- `capture_transcripts` — raw + processed video transcripts
+- `capture_procedures` — AI-generated work procedures per step
 
 See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and package details.

@@ -1,6 +1,7 @@
 import { useGetEngagement } from "@workspace/api-client-react";
 import { ConsoleLayout } from "@/components/ConsoleLayout";
 import { PhaseNav } from "@/components/PhaseNav";
+import { GlobalChat } from "@/components/GlobalChat";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
@@ -49,6 +50,8 @@ export function EngagementLayout({ engagementId, phaseName, phaseKey, children }
           {children}
         </div>
       </div>
+
+      <GlobalChat engagementId={engagementId} />
     </ConsoleLayout>
   );
 }

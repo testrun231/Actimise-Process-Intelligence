@@ -14,6 +14,7 @@ import implementRouter from "./implement";
 import measureRouter from "./measure";
 import invitationsRouter from "./invitations";
 import settingsRouter from "./settings";
+import chatRouter from "./chat";
 
 const router: IRouter = Router();
 
@@ -32,5 +33,6 @@ router.use(implementRouter);
 router.use(measureRouter);
 router.use(invitationsRouter);
 router.use(settingsRouter);
+router.use(chatRouter);
 
 export default router;

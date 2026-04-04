@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useGetDesign, useGetEngagement } from "@workspace/api-client-react";
 import { EngagementLayout } from "@/components/EngagementLayout";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
+import { MermaidChart } from "@/components/MermaidChart";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -10,7 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
-import { Play, ChevronRight, Lightbulb, Monitor, Users, AlertTriangle } from "lucide-react";
+import { Play, ChevronRight, Lightbulb, Monitor, Users, AlertTriangle, GitMerge, Loader2 } from "lucide-react";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
 
@@ -31,11 +32,16 @@ export default function DesignPage({ params }: Props) {
   const { data: engagement } = useGetEngagement(engId);
   const [generating, setGenerating] = useState<string | null>(null);
   const [advancing, setAdvancing] = useState(false);
+  const [tobeMap, setTobeMap] = useState<{ mermaidSyntax: string } | null>(null);
 
   const recommendations = (data as any)?.recommendations ?? [];
   const techRecs = (data as any)?.techRecommendations ?? [];
   const raciMatrix = (data as any)?.raciMatrix ?? [];
   const changeImpacts = (data as any)?.changeImpacts ?? [];
+
+  useEffect(() => {
+    apiFetch<any>(`/design/${engId}/tobe-map`, token).then(m => { if (m) setTobeMap(m); }).catch(() => {});
+  }, [engId, token]);
 
   const generate = async (type: string) => {
     setGenerating(type);
@@ -51,6 +57,19 @@ export default function DesignPage({ params }: Props) {
       await refetch();
     } catch (err: any) {
       toast({ title: "Generation failed", description: err.message, variant: "destructive" });
+    } finally {
+      setGenerating(null);
+    }
+  };
+
+  const generateTobeMap = async () => {
+    setGenerating("tobeMap");
+    try {
+      const map = await apiFetch<any>(`/design/${engId}/tobe-map/generate`, token, { method: "POST" });
+      setTobeMap(map);
+      toast({ title: "TO-BE map generated" });
+    } catch (err: any) {
+      toast({ title: "TO-BE map failed", description: err.message, variant: "destructive" });
     } finally {
       setGenerating(null);
     }
@@ -83,6 +102,7 @@ export default function DesignPage({ params }: Props) {
             <TabsTrigger value="tech">Technology</TabsTrigger>
             <TabsTrigger value="raci">RACI Matrix</TabsTrigger>
             <TabsTrigger value="change">Change Impact</TabsTrigger>
+            <TabsTrigger value="tobe" className="gap-1.5"><GitMerge className="h-3.5 w-3.5" />TO-BE Map</TabsTrigger>
           </TabsList>
 
           {/* RECOMMENDATIONS */}
@@ -253,6 +273,41 @@ export default function DesignPage({ params }: Props) {
                     </CardContent>
                   </Card>
                 ))}
+              </div>
+            )}
+          </TabsContent>
+          {/* TO-BE MAP */}
+          <TabsContent value="tobe" className="mt-4 space-y-4">
+            <div className="flex justify-between items-center">
+              <div>
+                <p className="font-medium">TO-BE Process Map</p>
+                <p className="text-sm text-muted-foreground">Optimised future-state process, incorporating recommendations and best practices</p>
+              </div>
+              <Button size="sm" onClick={generateTobeMap} disabled={!!generating}>
+                {generating === "tobeMap" ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <GitMerge className="h-4 w-4 mr-2" />}
+                {generating === "tobeMap" ? "Generating..." : tobeMap ? "Regenerate" : "Generate TO-BE Map"}
+              </Button>
+            </div>
+
+            {!tobeMap ? (
+              <div className="text-center py-12 border-2 border-dashed rounded-lg text-muted-foreground">
+                <GitMerge className="h-10 w-10 mx-auto mb-3 opacity-40" />
+                <p className="font-medium">No TO-BE map generated yet</p>
+                <p className="text-sm">Complete the Capture phase with AS-IS steps, then generate the optimised TO-BE map here</p>
+                <Button variant="outline" className="mt-3" onClick={generateTobeMap} disabled={!!generating}>Generate Now</Button>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <AiDraftBanner message="AI-generated TO-BE process map — validate with client before finalising." />
+                <Card>
+                  <CardContent className="pt-4 overflow-auto">
+                    <MermaidChart syntax={tobeMap.mermaidSyntax} />
+                  </CardContent>
+                </Card>
+                <details className="text-xs">
+                  <summary className="cursor-pointer text-muted-foreground hover:text-foreground">View Mermaid syntax</summary>
+                  <pre className="mt-2 p-3 bg-muted rounded text-xs overflow-auto whitespace-pre-wrap">{tobeMap.mermaidSyntax}</pre>
+                </details>
               </div>
             )}
           </TabsContent>
