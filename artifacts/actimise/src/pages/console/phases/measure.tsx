@@ -1,0 +1,285 @@
+import { useState } from "react";
+import { useGetMeasure, useGetEngagement } from "@workspace/api-client-react";
+import { EngagementLayout } from "@/components/EngagementLayout";
+import { AiDraftBanner } from "@/components/AiDraftBanner";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/hooks/use-auth";
+import { apiFetch } from "@/lib/api";
+import { Play, TrendingUp, FileBarChart, Plus } from "lucide-react";
+import { cn } from "@/lib/utils";
+
+interface Props { params: { engId: string } }
+
+export default function MeasurePage({ params }: Props) {
+  const engId = parseInt(params.engId, 10);
+  const { token } = useAuth();
+  const { toast } = useToast();
+  const { data, isLoading, refetch } = useGetMeasure(engId);
+  const [generating, setGenerating] = useState<string | null>(null);
+  const [addingReview, setAddingReview] = useState(false);
+
+  const reviews = (data as any)?.reviews ?? [];
+  const roiSummary = (data as any)?.roiSummary;
+  const reports = (data as any)?.reports ?? [];
+
+  const [reviewForm, setReviewForm] = useState({
+    reviewPeriod: "", reviewDate: "", actualMetrics: "", whatIsWorking: "", whatIsNotWorking: "", adjustmentsRequired: "", implementationFeedback: "",
+  });
+
+  const [roiForm, setRoiForm] = useState({ implementationCost: "", engagementCost: "" });
+
+  const addReview = async () => {
+    if (!reviewForm.reviewPeriod || !reviewForm.reviewDate) {
+      toast({ title: "Review period and date required", variant: "destructive" });
+      return;
+    }
+    try {
+      await apiFetch(`/measure/${engId}/reviews`, token, { method: "POST", body: JSON.stringify(reviewForm) });
+      setAddingReview(false);
+      setReviewForm({ reviewPeriod: "", reviewDate: "", actualMetrics: "", whatIsWorking: "", whatIsNotWorking: "", adjustmentsRequired: "", implementationFeedback: "" });
+      toast({ title: "Review added" });
+      await refetch();
+    } catch (err: any) {
+      toast({ title: "Failed", description: err.message, variant: "destructive" });
+    }
+  };
+
+  const calculateRoi = async () => {
+    setGenerating("roi");
+    try {
+      await apiFetch(`/measure/${engId}/roi/calculate`, token, {
+        method: "POST",
+        body: JSON.stringify({
+          implementationCost: roiForm.implementationCost ? parseFloat(roiForm.implementationCost) : null,
+          engagementCost: roiForm.engagementCost ? parseFloat(roiForm.engagementCost) : null,
+        }),
+      });
+      toast({ title: "ROI calculated" });
+      await refetch();
+    } catch (err: any) {
+      toast({ title: "Failed", description: err.message, variant: "destructive" });
+    } finally {
+      setGenerating(null);
+    }
+  };
+
+  const generateReport = async () => {
+    setGenerating("report");
+    try {
+      await apiFetch(`/measure/${engId}/report/generate`, token, { method: "POST" });
+      toast({ title: "Report generated" });
+      await refetch();
+    } catch (err: any) {
+      toast({ title: "Failed", description: err.message, variant: "destructive" });
+    } finally {
+      setGenerating(null);
+    }
+  };
+
+  if (isLoading) return (
+    <EngagementLayout engagementId={engId} phaseName="Phase 8: Measure" phaseKey="measure">
+      <div className="space-y-4">{[1, 2].map(i => <Skeleton key={i} className="h-32 w-full" />)}</div>
+    </EngagementLayout>
+  );
+
+  return (
+    <EngagementLayout engagementId={engId} phaseName="Phase 8: Measure" phaseKey="measure">
+      <div className="space-y-4">
+        <Tabs defaultValue="reviews">
+          <TabsList>
+            <TabsTrigger value="reviews">Reviews</TabsTrigger>
+            <TabsTrigger value="roi">ROI</TabsTrigger>
+            <TabsTrigger value="report">Report</TabsTrigger>
+          </TabsList>
+
+          {/* REVIEWS */}
+          <TabsContent value="reviews" className="mt-4 space-y-4">
+            <div className="flex justify-between items-center">
+              <p className="text-sm text-muted-foreground">30/60/90 day post-implementation reviews</p>
+              <Button size="sm" onClick={() => setAddingReview(!addingReview)}>
+                <Plus className="h-4 w-4 mr-2" /> Add Review
+              </Button>
+            </div>
+
+            {addingReview && (
+              <Card>
+                <CardHeader><CardTitle className="text-base">New Post-Implementation Review</CardTitle></CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <Label>Review Period</Label>
+                      <Input value={reviewForm.reviewPeriod} onChange={e => setReviewForm(f => ({ ...f, reviewPeriod: e.target.value }))} className="mt-1" placeholder="e.g. 30 days" />
+                    </div>
+                    <div>
+                      <Label>Review Date</Label>
+                      <Input type="date" value={reviewForm.reviewDate} onChange={e => setReviewForm(f => ({ ...f, reviewDate: e.target.value }))} className="mt-1" />
+                    </div>
+                  </div>
+                  <div>
+                    <Label>Actual Metrics Measured</Label>
+                    <Textarea value={reviewForm.actualMetrics} onChange={e => setReviewForm(f => ({ ...f, actualMetrics: e.target.value }))} className="mt-1" rows={2} placeholder="What were the actual measured improvements?" />
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div>
+                      <Label>What's Working</Label>
+                      <Textarea value={reviewForm.whatIsWorking} onChange={e => setReviewForm(f => ({ ...f, whatIsWorking: e.target.value }))} className="mt-1" rows={3} />
+                    </div>
+                    <div>
+                      <Label>What's Not Working</Label>
+                      <Textarea value={reviewForm.whatIsNotWorking} onChange={e => setReviewForm(f => ({ ...f, whatIsNotWorking: e.target.value }))} className="mt-1" rows={3} />
+                    </div>
+                    <div>
+                      <Label>Adjustments Required</Label>
+                      <Textarea value={reviewForm.adjustmentsRequired} onChange={e => setReviewForm(f => ({ ...f, adjustmentsRequired: e.target.value }))} className="mt-1" rows={3} />
+                    </div>
+                  </div>
+                  <div className="flex gap-2">
+                    <Button onClick={addReview}>Save Review</Button>
+                    <Button variant="outline" onClick={() => setAddingReview(false)}>Cancel</Button>
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+
+            {reviews.length === 0 && !addingReview ? (
+              <div className="text-center py-12 border-2 border-dashed rounded-lg text-muted-foreground">
+                <TrendingUp className="h-10 w-10 mx-auto mb-3 opacity-40" />
+                <p>No reviews added yet</p>
+                <p className="text-sm">Add post-implementation reviews at 30, 60, and 90 days</p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {reviews.map((review: any) => (
+                  <Card key={review.id}>
+                    <CardHeader className="pb-2">
+                      <CardTitle className="text-base">{review.reviewPeriod} Review — {review.reviewDate}</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      {review.actualMetrics && (
+                        <div>
+                          <p className="text-xs font-medium text-muted-foreground mb-1">ACTUAL METRICS</p>
+                          <p className="text-sm">{review.actualMetrics}</p>
+                        </div>
+                      )}
+                      <div className="grid grid-cols-3 gap-3">
+                        {review.whatIsWorking && (
+                          <div className="p-2 bg-green-50 rounded">
+                            <p className="text-xs font-medium text-green-800 mb-1">Working</p>
+                            <p className="text-xs text-green-700">{review.whatIsWorking}</p>
+                          </div>
+                        )}
+                        {review.whatIsNotWorking && (
+                          <div className="p-2 bg-red-50 rounded">
+                            <p className="text-xs font-medium text-red-800 mb-1">Not Working</p>
+                            <p className="text-xs text-red-700">{review.whatIsNotWorking}</p>
+                          </div>
+                        )}
+                        {review.adjustmentsRequired && (
+                          <div className="p-2 bg-amber-50 rounded">
+                            <p className="text-xs font-medium text-amber-800 mb-1">Adjustments</p>
+                            <p className="text-xs text-amber-700">{review.adjustmentsRequired}</p>
+                          </div>
+                        )}
+                      </div>
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+            )}
+          </TabsContent>
+
+          {/* ROI */}
+          <TabsContent value="roi" className="mt-4 space-y-4">
+            <Card>
+              <CardHeader><CardTitle>ROI Calculator</CardTitle><CardDescription>Calculate return on investment</CardDescription></CardHeader>
+              <CardContent className="space-y-4">
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <Label>Implementation Cost (£)</Label>
+                    <Input type="number" value={roiForm.implementationCost} onChange={e => setRoiForm(f => ({ ...f, implementationCost: e.target.value }))} className="mt-1" placeholder="Optional" />
+                  </div>
+                  <div>
+                    <Label>Engagement Cost (£)</Label>
+                    <Input type="number" value={roiForm.engagementCost} onChange={e => setRoiForm(f => ({ ...f, engagementCost: e.target.value }))} className="mt-1" placeholder="Optional" />
+                  </div>
+                </div>
+                <Button onClick={calculateRoi} disabled={!!generating}>
+                  <Play className={cn("h-4 w-4 mr-2", generating === "roi" && "animate-pulse")} />
+                  {generating === "roi" ? "Calculating..." : roiSummary ? "Recalculate ROI" : "Calculate ROI"}
+                </Button>
+              </CardContent>
+            </Card>
+
+            {roiSummary && (
+              <div className="space-y-4">
+                <AiDraftBanner />
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                  {[
+                    { label: "ROI", value: roiSummary.roiPercentage !== null ? `${roiSummary.roiPercentage?.toFixed(0)}%` : null },
+                    { label: "Cost Avoided", value: roiSummary.costAvoided !== null ? `£${roiSummary.costAvoided?.toLocaleString()}` : null },
+                    { label: "Time Saved (hrs/yr)", value: roiSummary.timeSaved?.toFixed(0) },
+                    { label: "Impl. Cost", value: roiSummary.implementationCost !== null ? `£${roiSummary.implementationCost?.toLocaleString()}` : null },
+                  ].filter(m => m.value).map(m => (
+                    <Card key={m.label}>
+                      <CardContent className="pt-3 pb-3 text-center">
+                        <p className="text-2xl font-bold text-primary">{m.value}</p>
+                        <p className="text-xs text-muted-foreground">{m.label}</p>
+                      </CardContent>
+                    </Card>
+                  ))}
+                </div>
+                {roiSummary.roiNarrative && (
+                  <Card>
+                    <CardHeader><CardTitle className="text-base">ROI Narrative</CardTitle></CardHeader>
+                    <CardContent><p className="text-sm whitespace-pre-line">{roiSummary.roiNarrative}</p></CardContent>
+                  </Card>
+                )}
+                {roiSummary.actualImprovementAchieved && (
+                  <Card>
+                    <CardHeader><CardTitle className="text-base">Improvements Achieved</CardTitle></CardHeader>
+                    <CardContent><p className="text-sm whitespace-pre-line">{roiSummary.actualImprovementAchieved}</p></CardContent>
+                  </Card>
+                )}
+              </div>
+            )}
+          </TabsContent>
+
+          {/* REPORT */}
+          <TabsContent value="report" className="mt-4 space-y-4">
+            <div className="flex justify-between items-center">
+              <p className="text-sm text-muted-foreground">Generate executive outcomes report</p>
+              <Button onClick={generateReport} disabled={!!generating}>
+                <FileBarChart className={cn("h-4 w-4 mr-2", generating === "report" && "animate-pulse")} />
+                {generating === "report" ? "Generating..." : reports.length ? "Regenerate Report" : "Generate Report"}
+              </Button>
+            </div>
+            {reports.length === 0 ? (
+              <div className="text-center py-12 border-2 border-dashed rounded-lg text-muted-foreground">
+                <FileBarChart className="h-10 w-10 mx-auto mb-3 opacity-40" />
+                <p>No report generated yet</p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <AiDraftBanner message="AI Draft Report — For Consultant Review before client delivery." />
+                <Card>
+                  <CardContent className="pt-4">
+                    <div className="prose prose-sm max-w-none">
+                      <pre className="whitespace-pre-wrap font-sans text-sm leading-relaxed">{reports[0].content}</pre>
+                    </div>
+                  </CardContent>
+                </Card>
+              </div>
+            )}
+          </TabsContent>
+        </Tabs>
+      </div>
+    </EngagementLayout>
+  );
+}

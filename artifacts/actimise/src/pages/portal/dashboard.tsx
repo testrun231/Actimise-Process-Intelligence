@@ -1,0 +1,132 @@
+import { useLocation } from "wouter";
+import { useGetEngagements } from "@workspace/api-client-react";
+import { useAuth } from "@/hooks/use-auth";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import { LogOut, Briefcase, TrendingUp } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Progress } from "@/components/ui/progress";
+
+const PHASE_NAMES = ["", "Discovery", "Capture", "Diagnose", "Design", "Plan", "Enable", "Implement", "Measure"];
+
+const STATUS_COLORS: Record<string, string> = {
+  active: "bg-green-100 text-green-800",
+  complete: "bg-blue-100 text-blue-800",
+  paused: "bg-amber-100 text-amber-800",
+};
+
+export default function PortalDashboard() {
+  const [, setLocation] = useLocation();
+  const { user, logout } = useAuth();
+  const { data: engagements, isLoading } = useGetEngagements();
+
+  const handleLogout = () => {
+    logout();
+    setLocation("/portal/login");
+  };
+
+  return (
+    <div className="min-h-screen bg-background">
+      {/* Header */}
+      <header className="border-b bg-card sticky top-0 z-40">
+        <div className="flex items-center h-14 px-4 gap-4 max-w-5xl mx-auto">
+          <div className="flex items-center gap-2">
+            <div className="h-7 w-7 rounded bg-primary flex items-center justify-center">
+              <span className="text-primary-foreground font-bold text-sm">A</span>
+            </div>
+            <span className="font-semibold tracking-tight">Actimise</span>
+            <span className="text-muted-foreground text-sm hidden sm:block">Client Portal</span>
+          </div>
+          <div className="ml-auto flex items-center gap-3">
+            <div className="text-right hidden sm:block">
+              <p className="text-sm font-medium">{user?.name}</p>
+              <p className="text-xs text-muted-foreground">{user?.email}</p>
+            </div>
+            <Button variant="ghost" size="sm" onClick={handleLogout}>
+              <LogOut className="h-4 w-4" />
+            </Button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main */}
+      <main className="max-w-5xl mx-auto p-4 md:p-6">
+        <div className="mb-6">
+          <h1 className="text-2xl font-bold">Your Engagements</h1>
+          <p className="text-muted-foreground">Track the progress of your process improvement programme</p>
+        </div>
+
+        {isLoading ? (
+          <div className="space-y-4">{[1, 2].map(i => <Skeleton key={i} className="h-40 w-full" />)}</div>
+        ) : !(engagements as any[])?.length ? (
+          <div className="text-center py-16 text-muted-foreground">
+            <Briefcase className="h-10 w-10 mx-auto mb-3 opacity-40" />
+            <p className="font-medium">No engagements yet</p>
+            <p className="text-sm">Your Actimise consultant will add you to an engagement</p>
+          </div>
+        ) : (
+          <div className="grid gap-4">
+            {(engagements as any[]).map((eng) => {
+              const progressPct = Math.round(((eng.currentPhase - 1) / 7) * 100);
+              return (
+                <Card key={eng.id} className="hover:shadow-md transition-shadow">
+                  <CardContent className="pt-4">
+                    <div className="flex items-start justify-between mb-3">
+                      <div>
+                        <div className="flex items-center gap-2 mb-1">
+                          <h3 className="font-semibold">{eng.title}</h3>
+                          <span className={cn("text-xs px-2 py-0.5 rounded-full font-medium", STATUS_COLORS[eng.status] ?? "bg-gray-100 text-gray-800")}>
+                            {eng.status}
+                          </span>
+                        </div>
+                        {eng.description && <p className="text-sm text-muted-foreground">{eng.description}</p>}
+                      </div>
+                      <div className="text-right ml-4">
+                        <p className="text-xs text-muted-foreground">Current Phase</p>
+                        <p className="font-semibold text-primary">{PHASE_NAMES[eng.currentPhase]}</p>
+                      </div>
+                    </div>
+
+                    {/* Phase progress bar */}
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-xs text-muted-foreground">
+                        <span>Phase {eng.currentPhase} of 8</span>
+                        <span>{progressPct}% complete</span>
+                      </div>
+                      <Progress value={progressPct} className="h-2" />
+                    </div>
+
+                    {/* Phase labels */}
+                    <div className="flex gap-1 mt-3 overflow-x-auto pb-1">
+                      {PHASE_NAMES.slice(1).map((phase, idx) => (
+                        <div
+                          key={phase}
+                          className={cn(
+                            "text-xs px-2 py-1 rounded-full whitespace-nowrap flex-shrink-0",
+                            idx + 1 < eng.currentPhase
+                              ? "bg-primary/10 text-primary"
+                              : idx + 1 === eng.currentPhase
+                              ? "bg-primary text-primary-foreground"
+                              : "bg-muted text-muted-foreground"
+                          )}
+                        >
+                          {phase}
+                        </div>
+                      ))}
+                    </div>
+
+                    {eng.leadConsultantName && (
+                      <p className="text-xs text-muted-foreground mt-3">Lead consultant: {eng.leadConsultantName}</p>
+                    )}
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}

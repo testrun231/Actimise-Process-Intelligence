@@ -3,20 +3,49 @@ info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: Actimise Process Intelligence Platform API
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: auth
+    description: Authentication
+  - name: users
+    description: User management
+  - name: organisations
+    description: Organisation management
+  - name: engagements
+    description: Engagement management
+  - name: discovery
+    description: Phase 1 - Discovery
+  - name: capture
+    description: Phase 2 - Capture
+  - name: analysis
+    description: Phase 3 - Diagnose
+  - name: design
+    description: Phase 4 - Design
+  - name: plan
+    description: Phase 5 - Plan
+  - name: enable
+    description: Phase 6 - Enable
+  - name: implement
+    description: Phase 7 - Implement
+  - name: measure
+    description: Phase 8 - Measure
+  - name: deliverables
+    description: Deliverables and exports
+  - name: invitations
+    description: Invitation management
+  - name: settings
+    description: Platform settings
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -24,6 +53,2191 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  # Auth
+  /auth/login:
+    post:
+      operationId: login
+      tags: [auth]
+      summary: Login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginBody"
+      responses:
+        "200":
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "401":
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /auth/me:
+    get:
+      operationId: getMe
+      tags: [auth]
+      summary: Get current user
+      responses:
+        "200":
+          description: Current user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "401":
+          description: Unauthorized
+
+  /auth/logout:
+    post:
+      operationId: logout
+      tags: [auth]
+      summary: Logout
+      responses:
+        "200":
+          description: Logged out
+
+  # Users
+  /users:
+    get:
+      operationId: getUsers
+      tags: [users]
+      summary: List all users
+      responses:
+        "200":
+          description: Users list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/User"
+
+  /users/{id}:
+    get:
+      operationId: getUser
+      tags: [users]
+      summary: Get user by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: User
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "404":
+          description: Not found
+
+    patch:
+      operationId: updateUser
+      tags: [users]
+      summary: Update user
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateUserBody"
+      responses:
+        "200":
+          description: Updated user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+
+  # Organisations
+  /organisations:
+    get:
+      operationId: getOrganisations
+      tags: [organisations]
+      summary: List organisations
+      responses:
+        "200":
+          description: Organisations
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Organisation"
+    post:
+      operationId: createOrganisation
+      tags: [organisations]
+      summary: Create organisation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateOrganisationBody"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Organisation"
+
+  /organisations/{id}:
+    get:
+      operationId: getOrganisation
+      tags: [organisations]
+      summary: Get organisation
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Organisation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Organisation"
+    patch:
+      operationId: updateOrganisation
+      tags: [organisations]
+      summary: Update organisation
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateOrganisationBody"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Organisation"
+
+  # Engagements
+  /engagements:
+    get:
+      operationId: getEngagements
+      tags: [engagements]
+      summary: List engagements
+      responses:
+        "200":
+          description: Engagements
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Engagement"
+    post:
+      operationId: createEngagement
+      tags: [engagements]
+      summary: Create engagement
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateEngagementBody"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Engagement"
+
+  /engagements/dashboard:
+    get:
+      operationId: getEngagementsDashboard
+      tags: [engagements]
+      summary: Dashboard summary stats
+      responses:
+        "200":
+          description: Dashboard stats
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardStats"
+
+  /engagements/{id}:
+    get:
+      operationId: getEngagement
+      tags: [engagements]
+      summary: Get engagement
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Engagement
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Engagement"
+    patch:
+      operationId: updateEngagement
+      tags: [engagements]
+      summary: Update engagement
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateEngagementBody"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Engagement"
+
+  /engagements/{id}/advance-phase:
+    post:
+      operationId: advanceEngagementPhase
+      tags: [engagements]
+      summary: Advance engagement to next phase
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Phase advanced
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Engagement"
+
+  /engagements/{id}/set-phase:
+    post:
+      operationId: setEngagementPhase
+      tags: [engagements]
+      summary: Set engagement phase
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetPhaseBody"
+      responses:
+        "200":
+          description: Phase set
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Engagement"
+
+  /engagements/{id}/access:
+    post:
+      operationId: addEngagementAccess
+      tags: [engagements]
+      summary: Add user access to engagement
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddAccessBody"
+      responses:
+        "200":
+          description: Access added
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EngagementAccess"
+
+  /engagements/{id}/access/{userId}:
+    delete:
+      operationId: removeEngagementAccess
+      tags: [engagements]
+      summary: Remove user access
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Access removed
+
+  # Discovery
+  /discovery/{engId}:
+    get:
+      operationId: getDiscovery
+      tags: [discovery]
+      summary: Get discovery data for engagement
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Discovery data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DiscoveryData"
+
+  /discovery/{engId}/session/start:
+    post:
+      operationId: startDiscoverySession
+      tags: [discovery]
+      summary: Start discovery interview session
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "201":
+          description: Session started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DiscoverySession"
+
+  /discovery/{engId}/session/{sessionId}/message:
+    post:
+      operationId: sendDiscoveryMessage
+      tags: [discovery]
+      summary: Send message in discovery interview
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SendMessageBody"
+      responses:
+        "200":
+          description: Message sent, AI response streamed via SSE
+
+  /discovery/{engId}/extract-context:
+    post:
+      operationId: extractDiscoveryContext
+      tags: [discovery]
+      summary: Extract structured context from discovery transcript
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Context extracted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClientContext"
+
+  /discovery/{engId}/research:
+    post:
+      operationId: runMarketResearch
+      tags: [discovery]
+      summary: Generate market research for the engagement
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Research generated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MarketResearch"
+
+  /discovery/{engId}/stakeholders:
+    get:
+      operationId: getStakeholders
+      tags: [discovery]
+      summary: Get stakeholders
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Stakeholders
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Stakeholder"
+    post:
+      operationId: createStakeholder
+      tags: [discovery]
+      summary: Create stakeholder
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateStakeholderBody"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Stakeholder"
+
+  /discovery/{engId}/stakeholders/{id}:
+    patch:
+      operationId: updateStakeholder
+      tags: [discovery]
+      summary: Update stakeholder
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateStakeholderBody"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Stakeholder"
+    delete:
+      operationId: deleteStakeholder
+      tags: [discovery]
+      summary: Delete stakeholder
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+
+  /discovery/{engId}/baseline-metrics:
+    get:
+      operationId: getBaselineMetrics
+      tags: [discovery]
+      summary: Get baseline metrics
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Metrics
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/BaselineMetric"
+    post:
+      operationId: createBaselineMetric
+      tags: [discovery]
+      summary: Create baseline metric
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateBaselineMetricBody"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BaselineMetric"
+
+  /discovery/{engId}/baseline-metrics/{id}:
+    patch:
+      operationId: updateBaselineMetric
+      tags: [discovery]
+      summary: Update baseline metric
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateBaselineMetricBody"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BaselineMetric"
+    delete:
+      operationId: deleteBaselineMetric
+      tags: [discovery]
+      summary: Delete baseline metric
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+
+  # Capture
+  /capture/{engId}:
+    get:
+      operationId: getCapture
+      tags: [capture]
+      summary: Get capture data for engagement
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Capture data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CaptureData"
+
+  /capture/{engId}/sessions:
+    post:
+      operationId: createCaptureSession
+      tags: [capture]
+      summary: Create capture session
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCaptureSessionBody"
+      responses:
+        "201":
+          description: Session created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CaptureSession"
+
+  /capture/{engId}/sessions/reorder:
+    put:
+      operationId: reorderCaptureSessions
+      tags: [capture]
+      summary: Reorder capture sessions
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReorderBody"
+      responses:
+        "200":
+          description: Reordered
+
+  /capture/{engId}/sessions/{sessionId}:
+    delete:
+      operationId: deleteCaptureSession
+      tags: [capture]
+      summary: Delete capture session
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+
+  /capture/{engId}/steps:
+    get:
+      operationId: getProcessSteps
+      tags: [capture]
+      summary: Get process steps
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: layer
+          in: query
+          schema:
+            type: string
+            enum: [asis, tobe_quick, tobe_optimal]
+      responses:
+        "200":
+          description: Process steps
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ProcessStep"
+    post:
+      operationId: createProcessStep
+      tags: [capture]
+      summary: Create process step
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateProcessStepBody"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProcessStep"
+
+  /capture/{engId}/steps/{id}:
+    patch:
+      operationId: updateProcessStep
+      tags: [capture]
+      summary: Update process step
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateProcessStepBody"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProcessStep"
+    delete:
+      operationId: deleteProcessStep
+      tags: [capture]
+      summary: Delete process step
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+
+  /capture/{engId}/steps/reorder:
+    put:
+      operationId: reorderProcessSteps
+      tags: [capture]
+      summary: Reorder process steps
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReorderBody"
+      responses:
+        "200":
+          description: Reordered
+
+  # Analysis (Diagnose)
+  /analysis/{engId}:
+    get:
+      operationId: getAnalysis
+      tags: [analysis]
+      summary: Get analysis for engagement
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Analysis data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnalysisData"
+
+  /analysis/{engId}/run:
+    post:
+      operationId: runAnalysis
+      tags: [analysis]
+      summary: Run AI diagnosis
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Analysis complete
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnalysisResult"
+
+  /analysis/{engId}/root-causes:
+    get:
+      operationId: getRootCauses
+      tags: [analysis]
+      summary: Get root causes
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Root causes
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RootCause"
+    post:
+      operationId: createRootCause
+      tags: [analysis]
+      summary: Create root cause
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRootCauseBody"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RootCause"
+
+  /analysis/{engId}/root-causes/{id}:
+    patch:
+      operationId: updateRootCause
+      tags: [analysis]
+      summary: Update root cause
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRootCauseBody"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RootCause"
+    delete:
+      operationId: deleteRootCause
+      tags: [analysis]
+      summary: Delete root cause
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+
+  # Design (To-Be)
+  /design/{engId}:
+    get:
+      operationId: getDesign
+      tags: [design]
+      summary: Get design data for engagement
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Design data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DesignData"
+
+  /design/{engId}/generate-tobe:
+    post:
+      operationId: generateToBeDesign
+      tags: [design]
+      summary: Generate To-Be process designs (Quick Win and Optimal)
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Designs generated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DesignData"
+
+  /design/{engId}/recommendations:
+    get:
+      operationId: getRecommendations
+      tags: [design]
+      summary: Get recommendations
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Recommendations
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Recommendation"
+    post:
+      operationId: createRecommendation
+      tags: [design]
+      summary: Create recommendation
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRecommendationBody"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Recommendation"
+
+  /design/{engId}/recommendations/{id}:
+    patch:
+      operationId: updateRecommendation
+      tags: [design]
+      summary: Update recommendation
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRecommendationBody"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Recommendation"
+    delete:
+      operationId: deleteRecommendation
+      tags: [design]
+      summary: Delete recommendation
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+
+  /design/{engId}/tech:
+    get:
+      operationId: getTechRecommendations
+      tags: [design]
+      summary: Get technology recommendations
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Tech recommendations
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TechRecommendation"
+    post:
+      operationId: createTechRecommendation
+      tags: [design]
+      summary: Create tech recommendation
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTechRecommendationBody"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TechRecommendation"
+
+  /design/{engId}/tech/{id}/select:
+    patch:
+      operationId: selectTechRecommendation
+      tags: [design]
+      summary: Client selects/deselects tech recommendation
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SelectTechBody"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TechRecommendation"
+
+  /design/{engId}/tech/{id}:
+    delete:
+      operationId: deleteTechRecommendation
+      tags: [design]
+      summary: Delete tech recommendation
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+
+  /design/{engId}/raci:
+    get:
+      operationId: getRaci
+      tags: [design]
+      summary: Get RACI matrix
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: RACI matrix
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RaciEntry"
+    post:
+      operationId: createRaciEntry
+      tags: [design]
+      summary: Create RACI entry
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRaciEntryBody"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RaciEntry"
+
+  /design/{engId}/change-impacts:
+    get:
+      operationId: getChangeImpacts
+      tags: [design]
+      summary: Get change impacts
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Change impacts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ChangeImpact"
+    post:
+      operationId: createChangeImpact
+      tags: [design]
+      summary: Create change impact
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateChangeImpactBody"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChangeImpact"
+
+  # Plan
+  /plan/{engId}:
+    get:
+      operationId: getPlan
+      tags: [plan]
+      summary: Get plan data
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Plan data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanData"
+
+  /plan/{engId}/roadmap:
+    get:
+      operationId: getRoadmapItems
+      tags: [plan]
+      summary: Get roadmap items
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Roadmap items
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RoadmapItem"
+    post:
+      operationId: createRoadmapItem
+      tags: [plan]
+      summary: Create roadmap item
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRoadmapItemBody"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoadmapItem"
+
+  /plan/{engId}/roadmap/{id}:
+    patch:
+      operationId: updateRoadmapItem
+      tags: [plan]
+      summary: Update roadmap item
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRoadmapItemBody"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoadmapItem"
+    delete:
+      operationId: deleteRoadmapItem
+      tags: [plan]
+      summary: Delete roadmap item
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+
+  /plan/{engId}/risks:
+    get:
+      operationId: getRisks
+      tags: [plan]
+      summary: Get risks
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Risks
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Risk"
+    post:
+      operationId: createRisk
+      tags: [plan]
+      summary: Create risk
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRiskBody"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Risk"
+
+  /plan/{engId}/risks/{id}:
+    patch:
+      operationId: updateRisk
+      tags: [plan]
+      summary: Update risk
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRiskBody"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Risk"
+    delete:
+      operationId: deleteRisk
+      tags: [plan]
+      summary: Delete risk
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+
+  /plan/{engId}/decisions:
+    get:
+      operationId: getDecisions
+      tags: [plan]
+      summary: Get decisions
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Decisions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Decision"
+    post:
+      operationId: createDecision
+      tags: [plan]
+      summary: Create decision
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateDecisionBody"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Decision"
+
+  /plan/{engId}/success-metrics:
+    get:
+      operationId: getSuccessMetrics
+      tags: [plan]
+      summary: Get success metrics
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Success metrics
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SuccessMetric"
+    post:
+      operationId: createSuccessMetric
+      tags: [plan]
+      summary: Create success metric
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSuccessMetricBody"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessMetric"
+
+  # Enable
+  /enable/{engId}:
+    get:
+      operationId: getEnable
+      tags: [enable]
+      summary: Get enable data
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Enable data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EnableData"
+
+  /enable/{engId}/sops:
+    get:
+      operationId: getSops
+      tags: [enable]
+      summary: Get SOPs
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: SOPs
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SopEntry"
+
+  /enable/{engId}/sops/generate-all:
+    post:
+      operationId: generateAllSops
+      tags: [enable]
+      summary: Generate all SOPs
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: SOPs generated
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SopEntry"
+
+  /enable/{engId}/sops/{id}:
+    patch:
+      operationId: updateSop
+      tags: [enable]
+      summary: Update SOP content
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateSopBody"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SopEntry"
+
+  /enable/{engId}/governance:
+    get:
+      operationId: getGovernance
+      tags: [enable]
+      summary: Get governance model
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Governance model
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GovernanceModel"
+
+  /enable/{engId}/governance/generate:
+    post:
+      operationId: generateGovernance
+      tags: [enable]
+      summary: Generate governance model
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Generated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GovernanceModel"
+
+  /enable/{engId}/training:
+    get:
+      operationId: getTrainingMaterials
+      tags: [enable]
+      summary: Get training materials
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Training materials
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TrainingMaterial"
+
+  /enable/{engId}/training/generate:
+    post:
+      operationId: generateTrainingMaterials
+      tags: [enable]
+      summary: Generate training materials
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Generated
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TrainingMaterial"
+
+  # Implement
+  /implement/{engId}:
+    get:
+      operationId: getImplement
+      tags: [implement]
+      summary: Get implementation tracker data
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Implementation data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImplementData"
+
+  /implement/{engId}/issues:
+    get:
+      operationId: getIssues
+      tags: [implement]
+      summary: Get issues/blockers
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Issues
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Issue"
+    post:
+      operationId: createIssue
+      tags: [implement]
+      summary: Create issue/blocker
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateIssueBody"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Issue"
+
+  /implement/{engId}/issues/{id}:
+    patch:
+      operationId: updateIssue
+      tags: [implement]
+      summary: Update issue
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateIssueBody"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Issue"
+
+  /implement/{engId}/status-update:
+    post:
+      operationId: generateStatusUpdate
+      tags: [implement]
+      summary: Generate AI status update
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Status update generated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatusUpdate"
+
+  # Measure
+  /measure/{engId}:
+    get:
+      operationId: getMeasure
+      tags: [measure]
+      summary: Get measure data
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Measure data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeasureData"
+
+  /measure/{engId}/reviews:
+    get:
+      operationId: getPostImplReviews
+      tags: [measure]
+      summary: Get post-implementation reviews
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Reviews
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PostImplReview"
+    post:
+      operationId: createPostImplReview
+      tags: [measure]
+      summary: Create post-implementation review
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePostImplReviewBody"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostImplReview"
+
+  /measure/{engId}/reviews/{id}:
+    patch:
+      operationId: updatePostImplReview
+      tags: [measure]
+      summary: Update review
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePostImplReviewBody"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostImplReview"
+
+  /measure/{engId}/roi:
+    get:
+      operationId: getRoiSummary
+      tags: [measure]
+      summary: Get ROI summary
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: ROI summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoiSummary"
+
+  /measure/{engId}/report/generate:
+    post:
+      operationId: generateMeasureReport
+      tags: [measure]
+      summary: Generate outcome report
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Report generated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeasureReport"
+
+  # Deliverables
+  /deliverables/{engId}:
+    get:
+      operationId: getDeliverables
+      tags: [deliverables]
+      summary: Get deliverables
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Deliverables
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Deliverable"
+
+  /deliverables/{engId}/generate:
+    post:
+      operationId: generateDeliverable
+      tags: [deliverables]
+      summary: Generate deliverable
+      parameters:
+        - name: engId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenerateDeliverableBody"
+      responses:
+        "201":
+          description: Generated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Deliverable"
+
+  # Invitations
+  /invitations:
+    get:
+      operationId: getInvitations
+      tags: [invitations]
+      summary: List invitations
+      responses:
+        "200":
+          description: Invitations
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Invitation"
+    post:
+      operationId: createInvitation
+      tags: [invitations]
+      summary: Create invitation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateInvitationBody"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Invitation"
+
+  /invitations/{id}:
+    delete:
+      operationId: deleteInvitation
+      tags: [invitations]
+      summary: Delete invitation
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+
+  /invitations/validate/{token}:
+    get:
+      operationId: validateInvitation
+      tags: [invitations]
+      summary: Validate invitation token
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Valid invitation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Invitation"
+
+  /invitations/accept:
+    post:
+      operationId: acceptInvitation
+      tags: [invitations]
+      summary: Accept invitation and create account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AcceptInvitationBody"
+      responses:
+        "200":
+          description: Account created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+
+  # Settings
+  /settings:
+    get:
+      operationId: getSettings
+      tags: [settings]
+      summary: Get platform settings
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settings"
+    post:
+      operationId: updateSettings
+      tags: [settings]
+      summary: Update settings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateSettingsBody"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settings"
+
+  /settings/test-ai:
+    post:
+      operationId: testAi
+      tags: [settings]
+      summary: Test AI connection
+      responses:
+        "200":
+          description: AI test result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiTestResult"
+
 components:
   schemas:
     HealthStatus:
@@ -31,6 +2245,1474 @@ components:
       properties:
         status:
           type: string
-      required:
-        - status
+      required: [status]
 
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+      required: [error]
+
+    LoginBody:
+      type: object
+      properties:
+        email:
+          type: string
+        password:
+          type: string
+      required: [email, password]
+
+    AuthResponse:
+      type: object
+      properties:
+        token:
+          type: string
+        user:
+          $ref: "#/components/schemas/User"
+      required: [token, user]
+
+    User:
+      type: object
+      properties:
+        id:
+          type: integer
+        email:
+          type: string
+        name:
+          type: string
+        role:
+          type: string
+          enum: [actimise_admin, actimise_consultant, client_owner, client_viewer]
+        organisationId:
+          type: ["integer", "null"]
+        createdAt:
+          type: string
+      required: [id, email, name, role, createdAt]
+
+    UpdateUserBody:
+      type: object
+      properties:
+        name:
+          type: string
+        email:
+          type: string
+        role:
+          type: string
+
+    Organisation:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        sector:
+          type: ["string", "null"]
+        country:
+          type: ["string", "null"]
+        size:
+          type: ["string", "null"]
+        createdAt:
+          type: string
+      required: [id, name, createdAt]
+
+    CreateOrganisationBody:
+      type: object
+      properties:
+        name:
+          type: string
+        sector:
+          type: string
+        country:
+          type: string
+        size:
+          type: string
+      required: [name]
+
+    Engagement:
+      type: object
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        description:
+          type: ["string", "null"]
+        status:
+          type: string
+          enum: [active, paused, complete, archived]
+        currentPhase:
+          type: integer
+        organisationId:
+          type: integer
+        organisationName:
+          type: ["string", "null"]
+        leadConsultantId:
+          type: ["integer", "null"]
+        leadConsultantName:
+          type: ["string", "null"]
+        createdAt:
+          type: string
+        updatedAt:
+          type: string
+      required: [id, title, status, currentPhase, organisationId, createdAt, updatedAt]
+
+    CreateEngagementBody:
+      type: object
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        organisationId:
+          type: integer
+        leadConsultantId:
+          type: integer
+      required: [title, organisationId]
+
+    UpdateEngagementBody:
+      type: object
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        status:
+          type: string
+        organisationId:
+          type: integer
+        leadConsultantId:
+          type: integer
+
+    SetPhaseBody:
+      type: object
+      properties:
+        phase:
+          type: integer
+      required: [phase]
+
+    AddAccessBody:
+      type: object
+      properties:
+        userId:
+          type: integer
+        role:
+          type: string
+      required: [userId, role]
+
+    EngagementAccess:
+      type: object
+      properties:
+        id:
+          type: integer
+        engagementId:
+          type: integer
+        userId:
+          type: integer
+        role:
+          type: string
+        createdAt:
+          type: string
+      required: [id, engagementId, userId, role, createdAt]
+
+    DashboardStats:
+      type: object
+      properties:
+        totalEngagements:
+          type: integer
+        activeEngagements:
+          type: integer
+        completedEngagements:
+          type: integer
+        totalOrganisations:
+          type: integer
+        recentEngagements:
+          type: array
+          items:
+            $ref: "#/components/schemas/Engagement"
+        phaseBreakdown:
+          type: array
+          items:
+            type: object
+            properties:
+              phase:
+                type: integer
+              count:
+                type: integer
+            required: [phase, count]
+      required: [totalEngagements, activeEngagements, completedEngagements, totalOrganisations, recentEngagements, phaseBreakdown]
+
+    DiscoverySession:
+      type: object
+      properties:
+        id:
+          type: integer
+        engagementId:
+          type: integer
+        status:
+          type: string
+          enum: [active, complete]
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/DiscoveryMessage"
+        createdAt:
+          type: string
+      required: [id, engagementId, status, createdAt]
+
+    DiscoveryMessage:
+      type: object
+      properties:
+        id:
+          type: integer
+        sessionId:
+          type: integer
+        role:
+          type: string
+          enum: [user, assistant]
+        content:
+          type: string
+        createdAt:
+          type: string
+      required: [id, sessionId, role, content, createdAt]
+
+    SendMessageBody:
+      type: object
+      properties:
+        content:
+          type: string
+      required: [content]
+
+    ClientContext:
+      type: object
+      properties:
+        id:
+          type: integer
+        engagementId:
+          type: integer
+        businessDescription:
+          type: ["string", "null"]
+        sector:
+          type: ["string", "null"]
+        companySize:
+          type: ["string", "null"]
+        geography:
+          type: ["string", "null"]
+        targetProcess:
+          type: ["string", "null"]
+        problemStatement:
+          type: ["string", "null"]
+        systemsInUse:
+          type: ["string", "null"]
+        previousAttempts:
+          type: ["string", "null"]
+        constraints:
+          type: ["string", "null"]
+        successCriteria:
+          type: ["string", "null"]
+        painPoints:
+          type: ["string", "null"]
+        updatedAt:
+          type: string
+      required: [id, engagementId, updatedAt]
+
+    MarketResearch:
+      type: object
+      properties:
+        id:
+          type: integer
+        engagementId:
+          type: integer
+        sectorBenchmarks:
+          type: ["string", "null"]
+        bestPractices:
+          type: ["string", "null"]
+        regulatoryContext:
+          type: ["string", "null"]
+        technologyLandscape:
+          type: ["string", "null"]
+        updatedAt:
+          type: string
+      required: [id, engagementId, updatedAt]
+
+    DiscoveryData:
+      type: object
+      properties:
+        session:
+          $ref: "#/components/schemas/DiscoverySession"
+        clientContext:
+          $ref: "#/components/schemas/ClientContext"
+        stakeholders:
+          type: array
+          items:
+            $ref: "#/components/schemas/Stakeholder"
+        baselineMetrics:
+          type: array
+          items:
+            $ref: "#/components/schemas/BaselineMetric"
+        marketResearch:
+          $ref: "#/components/schemas/MarketResearch"
+      required: [stakeholders, baselineMetrics]
+
+    Stakeholder:
+      type: object
+      properties:
+        id:
+          type: integer
+        engagementId:
+          type: integer
+        name:
+          type: string
+        role:
+          type: string
+        influenceLevel:
+          type: string
+          enum: [low, medium, high]
+        interestLevel:
+          type: string
+          enum: [low, medium, high]
+        stance:
+          type: string
+          enum: [champion, supporter, neutral, resistor, blocker]
+        engagementApproach:
+          type: ["string", "null"]
+        createdAt:
+          type: string
+      required: [id, engagementId, name, role, influenceLevel, interestLevel, stance, createdAt]
+
+    CreateStakeholderBody:
+      type: object
+      properties:
+        name:
+          type: string
+        role:
+          type: string
+        influenceLevel:
+          type: string
+          enum: [low, medium, high]
+        interestLevel:
+          type: string
+          enum: [low, medium, high]
+        stance:
+          type: string
+          enum: [champion, supporter, neutral, resistor, blocker]
+        engagementApproach:
+          type: string
+      required: [name, role, influenceLevel, interestLevel, stance]
+
+    BaselineMetric:
+      type: object
+      properties:
+        id:
+          type: integer
+        engagementId:
+          type: integer
+        metricName:
+          type: string
+        currentValue:
+          type: ["string", "null"]
+        unit:
+          type: ["string", "null"]
+        notes:
+          type: ["string", "null"]
+        createdAt:
+          type: string
+      required: [id, engagementId, metricName, createdAt]
+
+    CreateBaselineMetricBody:
+      type: object
+      properties:
+        metricName:
+          type: string
+        currentValue:
+          type: string
+        unit:
+          type: string
+        notes:
+          type: string
+      required: [metricName]
+
+    CaptureSession:
+      type: object
+      properties:
+        id:
+          type: integer
+        engagementId:
+          type: integer
+        name:
+          type: string
+        type:
+          type: string
+          enum: [screen_recording, manual, hybrid]
+        status:
+          type: string
+          enum: [pending, processing, complete, failed]
+        sortOrder:
+          type: integer
+        stepCount:
+          type: integer
+        createdAt:
+          type: string
+      required: [id, engagementId, name, type, status, sortOrder, createdAt]
+
+    CreateCaptureSessionBody:
+      type: object
+      properties:
+        name:
+          type: string
+        type:
+          type: string
+          enum: [screen_recording, manual, hybrid]
+      required: [name, type]
+
+    ProcessStep:
+      type: object
+      properties:
+        id:
+          type: integer
+        engagementId:
+          type: integer
+        captureSessionId:
+          type: ["integer", "null"]
+        layer:
+          type: string
+          enum: [asis, tobe_quick, tobe_optimal]
+        stepName:
+          type: string
+        description:
+          type: ["string", "null"]
+        stage:
+          type: ["string", "null"]
+        ownerRole:
+          type: ["string", "null"]
+        systemTool:
+          type: ["string", "null"]
+        stepClass:
+          type: string
+          enum: [manual, semi_manual, automated]
+        stepType:
+          type: string
+          enum: [task, decision, approval, handoff, delay, start, end]
+        handleTimeMinutes:
+          type: ["number", "null"]
+        waitTimeMinutes:
+          type: ["number", "null"]
+        isBottleneck:
+          type: boolean
+        isRework:
+          type: boolean
+        isValueAdd:
+          type: boolean
+        isAutomationCandidate:
+          type: boolean
+        painPoints:
+          type: ["string", "null"]
+        inputs:
+          type: ["string", "null"]
+        outputs:
+          type: ["string", "null"]
+        sortOrder:
+          type: integer
+        bpmnElementType:
+          type: ["string", "null"]
+        swimlane:
+          type: ["string", "null"]
+        createdAt:
+          type: string
+      required: [id, engagementId, layer, stepName, stepClass, stepType, isBottleneck, isRework, isValueAdd, isAutomationCandidate, sortOrder, createdAt]
+
+    CreateProcessStepBody:
+      type: object
+      properties:
+        captureSessionId:
+          type: integer
+        layer:
+          type: string
+          enum: [asis, tobe_quick, tobe_optimal]
+        stepName:
+          type: string
+        description:
+          type: string
+        stage:
+          type: string
+        ownerRole:
+          type: string
+        systemTool:
+          type: string
+        stepClass:
+          type: string
+          enum: [manual, semi_manual, automated]
+        stepType:
+          type: string
+          enum: [task, decision, approval, handoff, delay, start, end]
+        handleTimeMinutes:
+          type: number
+        waitTimeMinutes:
+          type: number
+        isBottleneck:
+          type: boolean
+        isRework:
+          type: boolean
+        isValueAdd:
+          type: boolean
+        isAutomationCandidate:
+          type: boolean
+        painPoints:
+          type: string
+        inputs:
+          type: string
+        outputs:
+          type: string
+        sortOrder:
+          type: integer
+        bpmnElementType:
+          type: string
+        swimlane:
+          type: string
+      required: [layer, stepName, stepClass, stepType]
+
+    ReorderBody:
+      type: object
+      properties:
+        ids:
+          type: array
+          items:
+            type: integer
+      required: [ids]
+
+    CaptureData:
+      type: object
+      properties:
+        sessions:
+          type: array
+          items:
+            $ref: "#/components/schemas/CaptureSession"
+        steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProcessStep"
+      required: [sessions, steps]
+
+    AnalysisResult:
+      type: object
+      properties:
+        id:
+          type: integer
+        engagementId:
+          type: integer
+        inefficiencyScore:
+          type: ["number", "null"]
+        inefficiencyExplanation:
+          type: ["string", "null"]
+        keyObservations:
+          type: ["string", "null"]
+        automationOpportunities:
+          type: ["string", "null"]
+        businessCaseEstimate:
+          type: ["string", "null"]
+        benchmarkComparison:
+          type: ["string", "null"]
+        totalCycleTimeMinutes:
+          type: ["number", "null"]
+        totalHandleTimeMinutes:
+          type: ["number", "null"]
+        totalWaitTimeMinutes:
+          type: ["number", "null"]
+        valueAddRatio:
+          type: ["number", "null"]
+        manualStepRatio:
+          type: ["number", "null"]
+        bottleneckCount:
+          type: ["integer", "null"]
+        reworkCount:
+          type: ["integer", "null"]
+        dataQualityWarning:
+          type: ["string", "null"]
+        isDraft:
+          type: boolean
+        updatedAt:
+          type: string
+      required: [id, engagementId, isDraft, updatedAt]
+
+    RootCause:
+      type: object
+      properties:
+        id:
+          type: integer
+        engagementId:
+          type: integer
+        title:
+          type: string
+        description:
+          type: string
+        whyChain:
+          type: ["string", "null"]
+        linkedSteps:
+          type: ["string", "null"]
+        category:
+          type: ["string", "null"]
+        createdAt:
+          type: string
+      required: [id, engagementId, title, description, createdAt]
+
+    CreateRootCauseBody:
+      type: object
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        whyChain:
+          type: string
+        linkedSteps:
+          type: string
+        category:
+          type: string
+      required: [title, description]
+
+    AnalysisData:
+      type: object
+      properties:
+        result:
+          $ref: "#/components/schemas/AnalysisResult"
+        rootCauses:
+          type: array
+          items:
+            $ref: "#/components/schemas/RootCause"
+      required: [rootCauses]
+
+    Recommendation:
+      type: object
+      properties:
+        id:
+          type: integer
+        engagementId:
+          type: integer
+        title:
+          type: string
+        description:
+          type: string
+        linkedRootCauseId:
+          type: ["integer", "null"]
+        priority:
+          type: string
+          enum: [high, medium, low]
+        effort:
+          type: string
+          enum: [high, medium, low]
+        isDraft:
+          type: boolean
+        createdAt:
+          type: string
+      required: [id, engagementId, title, description, priority, effort, isDraft, createdAt]
+
+    CreateRecommendationBody:
+      type: object
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        linkedRootCauseId:
+          type: integer
+        priority:
+          type: string
+          enum: [high, medium, low]
+        effort:
+          type: string
+          enum: [high, medium, low]
+      required: [title, description, priority, effort]
+
+    TechRecommendation:
+      type: object
+      properties:
+        id:
+          type: integer
+        engagementId:
+          type: integer
+        productName:
+          type: string
+        problemSolved:
+          type: string
+        linkedRootCauseId:
+          type: ["integer", "null"]
+        implementationComplexity:
+          type: string
+          enum: [low, medium, high]
+        priceTier:
+          type: ["string", "null"]
+        integrationConsiderations:
+          type: ["string", "null"]
+        alternatives:
+          type: ["string", "null"]
+        isClientSelected:
+          type: boolean
+        isDraft:
+          type: boolean
+        createdAt:
+          type: string
+      required: [id, engagementId, productName, problemSolved, implementationComplexity, isClientSelected, isDraft, createdAt]
+
+    CreateTechRecommendationBody:
+      type: object
+      properties:
+        productName:
+          type: string
+        problemSolved:
+          type: string
+        linkedRootCauseId:
+          type: integer
+        implementationComplexity:
+          type: string
+          enum: [low, medium, high]
+        priceTier:
+          type: string
+        integrationConsiderations:
+          type: string
+          alternatives:
+            type: string
+      required: [productName, problemSolved, implementationComplexity]
+
+    SelectTechBody:
+      type: object
+      properties:
+        isClientSelected:
+          type: boolean
+      required: [isClientSelected]
+
+    RaciEntry:
+      type: object
+      properties:
+        id:
+          type: integer
+        engagementId:
+          type: integer
+        processStep:
+          type: string
+        responsible:
+          type: ["string", "null"]
+        accountable:
+          type: ["string", "null"]
+        consulted:
+          type: ["string", "null"]
+        informed:
+          type: ["string", "null"]
+        createdAt:
+          type: string
+      required: [id, engagementId, processStep, createdAt]
+
+    CreateRaciEntryBody:
+      type: object
+      properties:
+        processStep:
+          type: string
+        responsible:
+          type: string
+        accountable:
+          type: string
+        consulted:
+          type: string
+        informed:
+          type: string
+      required: [processStep]
+
+    ChangeImpact:
+      type: object
+      properties:
+        id:
+          type: integer
+        engagementId:
+          type: integer
+        area:
+          type: string
+        description:
+          type: string
+        impactLevel:
+          type: string
+          enum: [low, medium, high]
+        affectedRoles:
+          type: ["string", "null"]
+        mitigationActions:
+          type: ["string", "null"]
+        createdAt:
+          type: string
+      required: [id, engagementId, area, description, impactLevel, createdAt]
+
+    CreateChangeImpactBody:
+      type: object
+      properties:
+        area:
+          type: string
+        description:
+          type: string
+        impactLevel:
+          type: string
+          enum: [low, medium, high]
+        affectedRoles:
+          type: string
+        mitigationActions:
+          type: string
+      required: [area, description, impactLevel]
+
+    DesignData:
+      type: object
+      properties:
+        quickWinSteps:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProcessStep"
+        optimalSteps:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProcessStep"
+        recommendations:
+          type: array
+          items:
+            $ref: "#/components/schemas/Recommendation"
+        techRecommendations:
+          type: array
+          items:
+            $ref: "#/components/schemas/TechRecommendation"
+        raciMatrix:
+          type: array
+          items:
+            $ref: "#/components/schemas/RaciEntry"
+        changeImpacts:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChangeImpact"
+        comparison:
+          $ref: "#/components/schemas/DesignComparison"
+      required: [quickWinSteps, optimalSteps, recommendations, techRecommendations, raciMatrix, changeImpacts]
+
+    DesignComparison:
+      type: object
+      properties:
+        asisCycleTime:
+          type: ["number", "null"]
+        quickWinCycleTime:
+          type: ["number", "null"]
+        optimalCycleTime:
+          type: ["number", "null"]
+        asisStepCount:
+          type: ["integer", "null"]
+        quickWinStepCount:
+          type: ["integer", "null"]
+        optimalStepCount:
+          type: ["integer", "null"]
+        stepsEliminated:
+          type: ["integer", "null"]
+        stepsAutomated:
+          type: ["integer", "null"]
+        implementationTimeline:
+          type: ["string", "null"]
+
+    RoadmapItem:
+      type: object
+      properties:
+        id:
+          type: integer
+        engagementId:
+          type: integer
+        description:
+          type: string
+        phase:
+          type: string
+          enum: [quick_wins, stabilisation, process_redesign, technology_enablement, governance]
+        owner:
+          type: ["string", "null"]
+        timeline:
+          type: ["string", "null"]
+        impactLevel:
+          type: string
+          enum: [low, medium, high]
+        effortLevel:
+          type: string
+          enum: [low, medium, high]
+        dependencies:
+          type: ["string", "null"]
+        status:
+          type: string
+          enum: [planned, in_progress, complete, blocked, deferred]
+        sortOrder:
+          type: integer
+        createdAt:
+          type: string
+      required: [id, engagementId, description, phase, impactLevel, effortLevel, status, sortOrder, createdAt]
+
+    CreateRoadmapItemBody:
+      type: object
+      properties:
+        description:
+          type: string
+        phase:
+          type: string
+          enum: [quick_wins, stabilisation, process_redesign, technology_enablement, governance]
+        owner:
+          type: string
+        timeline:
+          type: string
+        impactLevel:
+          type: string
+          enum: [low, medium, high]
+        effortLevel:
+          type: string
+          enum: [low, medium, high]
+        dependencies:
+          type: string
+        status:
+          type: string
+          enum: [planned, in_progress, complete, blocked, deferred]
+        sortOrder:
+          type: integer
+      required: [description, phase, impactLevel, effortLevel]
+
+    Risk:
+      type: object
+      properties:
+        id:
+          type: integer
+        engagementId:
+          type: integer
+        title:
+          type: string
+        description:
+          type: string
+        category:
+          type: ["string", "null"]
+        likelihood:
+          type: integer
+        impact:
+          type: integer
+        riskScore:
+          type: integer
+        mitigationAction:
+          type: ["string", "null"]
+        owner:
+          type: ["string", "null"]
+        status:
+          type: string
+          enum: [open, mitigated, closed]
+        createdAt:
+          type: string
+      required: [id, engagementId, title, description, likelihood, impact, riskScore, status, createdAt]
+
+    CreateRiskBody:
+      type: object
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        category:
+          type: string
+        likelihood:
+          type: integer
+        impact:
+          type: integer
+        mitigationAction:
+          type: string
+        owner:
+          type: string
+        status:
+          type: string
+          enum: [open, mitigated, closed]
+      required: [title, description, likelihood, impact]
+
+    Decision:
+      type: object
+      properties:
+        id:
+          type: integer
+        engagementId:
+          type: integer
+        decision:
+          type: string
+        rationale:
+          type: ["string", "null"]
+        alternativesConsidered:
+          type: ["string", "null"]
+        decisionMaker:
+          type: ["string", "null"]
+        relatedPhase:
+          type: ["integer", "null"]
+        createdAt:
+          type: string
+      required: [id, engagementId, decision, createdAt]
+
+    CreateDecisionBody:
+      type: object
+      properties:
+        decision:
+          type: string
+        rationale:
+          type: string
+        alternativesConsidered:
+          type: string
+        decisionMaker:
+          type: string
+        relatedPhase:
+          type: integer
+      required: [decision]
+
+    SuccessMetric:
+      type: object
+      properties:
+        id:
+          type: integer
+        engagementId:
+          type: integer
+        metricName:
+          type: string
+        currentValue:
+          type: ["string", "null"]
+        targetValue:
+          type: string
+        unit:
+          type: ["string", "null"]
+        deadline:
+          type: ["string", "null"]
+        createdAt:
+          type: string
+      required: [id, engagementId, metricName, targetValue, createdAt]
+
+    CreateSuccessMetricBody:
+      type: object
+      properties:
+        metricName:
+          type: string
+        currentValue:
+          type: string
+        targetValue:
+          type: string
+        unit:
+          type: string
+        deadline:
+          type: string
+      required: [metricName, targetValue]
+
+    PlanData:
+      type: object
+      properties:
+        roadmapItems:
+          type: array
+          items:
+            $ref: "#/components/schemas/RoadmapItem"
+        risks:
+          type: array
+          items:
+            $ref: "#/components/schemas/Risk"
+        decisions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Decision"
+        successMetrics:
+          type: array
+          items:
+            $ref: "#/components/schemas/SuccessMetric"
+      required: [roadmapItems, risks, decisions, successMetrics]
+
+    SopEntry:
+      type: object
+      properties:
+        id:
+          type: integer
+        engagementId:
+          type: integer
+        processStepId:
+          type: ["integer", "null"]
+        stepName:
+          type: string
+        purpose:
+          type: ["string", "null"]
+        scope:
+          type: ["string", "null"]
+        rolesAndResponsibilities:
+          type: ["string", "null"]
+        trigger:
+          type: ["string", "null"]
+        requiredInputs:
+          type: ["string", "null"]
+        procedure:
+          type: ["string", "null"]
+        decisionRules:
+          type: ["string", "null"]
+        qualityChecks:
+          type: ["string", "null"]
+        approvalRules:
+          type: ["string", "null"]
+        exceptionHandling:
+          type: ["string", "null"]
+        escalationPath:
+          type: ["string", "null"]
+        isDraft:
+          type: boolean
+        updatedAt:
+          type: string
+      required: [id, engagementId, stepName, isDraft, updatedAt]
+
+    UpdateSopBody:
+      type: object
+      properties:
+        purpose:
+          type: string
+        scope:
+          type: string
+        rolesAndResponsibilities:
+          type: string
+        trigger:
+          type: string
+        requiredInputs:
+          type: string
+        procedure:
+          type: string
+        decisionRules:
+          type: string
+        qualityChecks:
+          type: string
+        approvalRules:
+          type: string
+        exceptionHandling:
+          type: string
+        escalationPath:
+          type: string
+
+    GovernanceModel:
+      type: object
+      properties:
+        id:
+          type: integer
+        engagementId:
+          type: integer
+        processOwner:
+          type: ["string", "null"]
+        reviewCadence:
+          type: ["string", "null"]
+        kpis:
+          type: ["string", "null"]
+        governanceStructure:
+          type: ["string", "null"]
+        escalationRoutes:
+          type: ["string", "null"]
+        day30Checkpoints:
+          type: ["string", "null"]
+        day60Checkpoints:
+          type: ["string", "null"]
+        day90Checkpoints:
+          type: ["string", "null"]
+        isDraft:
+          type: boolean
+        updatedAt:
+          type: string
+      required: [id, engagementId, isDraft, updatedAt]
+
+    TrainingMaterial:
+      type: object
+      properties:
+        id:
+          type: integer
+        engagementId:
+          type: integer
+        role:
+          type: string
+        type:
+          type: string
+          enum: [quick_reference, full_guide, faq]
+        title:
+          type: string
+        content:
+          type: ["string", "null"]
+        isDraft:
+          type: boolean
+        updatedAt:
+          type: string
+      required: [id, engagementId, role, type, title, isDraft, updatedAt]
+
+    EnableData:
+      type: object
+      properties:
+        sops:
+          type: array
+          items:
+            $ref: "#/components/schemas/SopEntry"
+        governance:
+          $ref: "#/components/schemas/GovernanceModel"
+        trainingMaterials:
+          type: array
+          items:
+            $ref: "#/components/schemas/TrainingMaterial"
+      required: [sops, trainingMaterials]
+
+    Issue:
+      type: object
+      properties:
+        id:
+          type: integer
+        engagementId:
+          type: integer
+        title:
+          type: string
+        description:
+          type: string
+        linkedRoadmapItemId:
+          type: ["integer", "null"]
+        status:
+          type: string
+          enum: [open, resolved, escalated]
+        owner:
+          type: ["string", "null"]
+        createdAt:
+          type: string
+      required: [id, engagementId, title, description, status, createdAt]
+
+    CreateIssueBody:
+      type: object
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        linkedRoadmapItemId:
+          type: integer
+        status:
+          type: string
+          enum: [open, resolved, escalated]
+        owner:
+          type: string
+      required: [title, description]
+
+    StatusUpdate:
+      type: object
+      properties:
+        content:
+          type: string
+        generatedAt:
+          type: string
+      required: [content, generatedAt]
+
+    ImplementData:
+      type: object
+      properties:
+        roadmapItems:
+          type: array
+          items:
+            $ref: "#/components/schemas/RoadmapItem"
+        issues:
+          type: array
+          items:
+            $ref: "#/components/schemas/Issue"
+        latestStatusUpdate:
+          $ref: "#/components/schemas/StatusUpdate"
+      required: [roadmapItems, issues]
+
+    PostImplReview:
+      type: object
+      properties:
+        id:
+          type: integer
+        engagementId:
+          type: integer
+        reviewPeriod:
+          type: string
+          enum: [day30, day60, day90]
+        reviewDate:
+          type: string
+        actualMetrics:
+          type: ["string", "null"]
+        whatIsWorking:
+          type: ["string", "null"]
+        whatIsNotWorking:
+          type: ["string", "null"]
+        adjustmentsRequired:
+          type: ["string", "null"]
+        implementationFeedback:
+          type: ["string", "null"]
+        createdAt:
+          type: string
+      required: [id, engagementId, reviewPeriod, reviewDate, createdAt]
+
+    CreatePostImplReviewBody:
+      type: object
+      properties:
+        reviewPeriod:
+          type: string
+          enum: [day30, day60, day90]
+        reviewDate:
+          type: string
+        actualMetrics:
+          type: string
+        whatIsWorking:
+          type: string
+        whatIsNotWorking:
+          type: string
+        adjustmentsRequired:
+          type: string
+        implementationFeedback:
+          type: string
+      required: [reviewPeriod, reviewDate]
+
+    RoiSummary:
+      type: object
+      properties:
+        engagementId:
+          type: integer
+        actualImprovementAchieved:
+          type: ["string", "null"]
+        costAvoided:
+          type: ["number", "null"]
+        timeSaved:
+          type: ["number", "null"]
+        implementationCost:
+          type: ["number", "null"]
+        engagementCost:
+          type: ["number", "null"]
+        roiPercentage:
+          type: ["number", "null"]
+        roiNarrative:
+          type: ["string", "null"]
+        baselineComparison:
+          type: array
+          items:
+            type: object
+            properties:
+              metricName:
+                type: string
+              baselineValue:
+                type: string
+              actualValue:
+                type: ["string", "null"]
+              improvement:
+                type: ["string", "null"]
+            required: [metricName, baselineValue]
+      required: [engagementId, baselineComparison]
+
+    MeasureReport:
+      type: object
+      properties:
+        id:
+          type: integer
+        engagementId:
+          type: integer
+        content:
+          type: string
+        isDraft:
+          type: boolean
+        generatedAt:
+          type: string
+      required: [id, engagementId, content, isDraft, generatedAt]
+
+    MeasureData:
+      type: object
+      properties:
+        reviews:
+          type: array
+          items:
+            $ref: "#/components/schemas/PostImplReview"
+        roiSummary:
+          $ref: "#/components/schemas/RoiSummary"
+        latestReport:
+          $ref: "#/components/schemas/MeasureReport"
+      required: [reviews]
+
+    Deliverable:
+      type: object
+      properties:
+        id:
+          type: integer
+        engagementId:
+          type: integer
+        type:
+          type: string
+        title:
+          type: string
+        content:
+          type: ["string", "null"]
+        createdAt:
+          type: string
+      required: [id, engagementId, type, title, createdAt]
+
+    GenerateDeliverableBody:
+      type: object
+      properties:
+        type:
+          type: string
+      required: [type]
+
+    Invitation:
+      type: object
+      properties:
+        id:
+          type: integer
+        email:
+          type: string
+        role:
+          type: string
+        engagementId:
+          type: ["integer", "null"]
+        token:
+          type: string
+        status:
+          type: string
+          enum: [pending, accepted, expired]
+        expiresAt:
+          type: string
+        createdAt:
+          type: string
+      required: [id, email, role, token, status, expiresAt, createdAt]
+
+    CreateInvitationBody:
+      type: object
+      properties:
+        email:
+          type: string
+        role:
+          type: string
+        engagementId:
+          type: integer
+      required: [email, role]
+
+    AcceptInvitationBody:
+      type: object
+      properties:
+        token:
+          type: string
+        name:
+          type: string
+        password:
+          type: string
+      required: [token, name, password]
+
+    Settings:
+      type: object
+      properties:
+        id:
+          type: integer
+        platformName:
+          type: string
+        aiModelText:
+          type: string
+        aiModelVision:
+          type: string
+        updatedAt:
+          type: string
+      required: [id, platformName, aiModelText, aiModelVision, updatedAt]
+
+    UpdateSettingsBody:
+      type: object
+      properties:
+        platformName:
+          type: string
+        aiModelText:
+          type: string
+        aiModelVision:
+          type: string
+
+    AiTestResult:
+      type: object
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+      required: [success, message]

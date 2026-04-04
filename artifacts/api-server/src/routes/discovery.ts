@@ -1,0 +1,245 @@
+import { Router } from "express";
+import { db } from "@workspace/db";
+import {
+  discoverySessionsTable,
+  discoveryMessagesTable,
+  clientContextTable,
+  stakeholdersTable,
+  baselineMetricsTable,
+  marketResearchTable,
+} from "@workspace/db";
+import { eq, asc } from "drizzle-orm";
+import { requireAuth } from "../lib/auth";
+import { generateText, streamText } from "../lib/ai";
+import {
+  CreateStakeholderBody,
+  CreateBaselineMetricBody,
+  UpdateStakeholderBody,
+  UpdateBaselineMetricBody,
+  SendDiscoveryMessageBody,
+} from "@workspace/api-zod";
+
+const router = Router();
+
+const DISCOVERY_SYSTEM_PROMPT = `You are an experienced management consultant running a structured discovery interview. Your goal is to understand the client's business, process, and improvement needs.
+
+Rules:
+- Ask one or two focused questions at a time
+- Go deeper on vague or incomplete answers
+- Work through: business overview, sector, geography, company size, target process, problem statement, systems in use, previous improvement attempts, stakeholders, constraints, success criteria, baseline metrics
+- Be professional, curious, and empathetic
+- When you have covered all areas, summarise what you've learned and indicate the interview is complete`;
+
+router.get("/discovery/:engId", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+
+  const [session] = await db.select().from(discoverySessionsTable).where(eq(discoverySessionsTable.engagementId, engId));
+  let sessionWithMessages = null;
+  if (session) {
+    const messages = await db.select().from(discoveryMessagesTable).where(eq(discoveryMessagesTable.sessionId, session.id)).orderBy(asc(discoveryMessagesTable.createdAt));
+    sessionWithMessages = { ...session, messages };
+  }
+
+  const [clientContext] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const stakeholders = await db.select().from(stakeholdersTable).where(eq(stakeholdersTable.engagementId, engId));
+  const baselineMetrics = await db.select().from(baselineMetricsTable).where(eq(baselineMetricsTable.engagementId, engId));
+  const [marketResearch] = await db.select().from(marketResearchTable).where(eq(marketResearchTable.engagementId, engId));
+
+  res.json({ session: sessionWithMessages, clientContext: clientContext ?? null, stakeholders, baselineMetrics, marketResearch: marketResearch ?? null });
+});
+
+router.post("/discovery/:engId/session/start", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+
+  const existing = await db.select().from(discoverySessionsTable).where(eq(discoverySessionsTable.engagementId, engId));
+  if (existing[0]) {
+    const messages = await db.select().from(discoveryMessagesTable).where(eq(discoveryMessagesTable.sessionId, existing[0].id)).orderBy(asc(discoveryMessagesTable.createdAt));
+    res.status(201).json({ ...existing[0], messages });
+    return;
+  }
+
+  const [session] = await db.insert(discoverySessionsTable).values({ engagementId: engId, status: "active" }).returning();
+
+  const openingMessage = "Welcome. I'm here to help document and understand your current business process as part of this engagement. To get started, could you give me a brief overview of your organisation — what you do, the sector you operate in, and roughly how large the team is?";
+  await db.insert(discoveryMessagesTable).values({ sessionId: session.id, role: "assistant", content: openingMessage });
+
+  const messages = await db.select().from(discoveryMessagesTable).where(eq(discoveryMessagesTable.sessionId, session.id));
+  res.status(201).json({ ...session, messages });
+});
+
+router.post("/discovery/:engId/session/:sessionId/message", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const sessionId = parseInt(Array.isArray(req.params.sessionId) ? req.params.sessionId[0] : req.params.sessionId, 10);
+
+  const parsed = SendDiscoveryMessageBody.safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
+
+  await db.insert(discoveryMessagesTable).values({ sessionId, role: "user", content: parsed.data.content });
+
+  const allMessages = await db.select().from(discoveryMessagesTable).where(eq(discoveryMessagesTable.sessionId, sessionId)).orderBy(asc(discoveryMessagesTable.createdAt));
+  const chatMessages = allMessages.map(m => ({ role: m.role as "user" | "assistant", content: m.content }));
+
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("Connection", "keep-alive");
+
+  const fullResponse = await streamText(DISCOVERY_SYSTEM_PROMPT, chatMessages, (chunk) => {
+    res.write(`data: ${JSON.stringify({ content: chunk })}\n\n`);
+  });
+
+  await db.insert(discoveryMessagesTable).values({ sessionId, role: "assistant", content: fullResponse });
+  res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
+  res.end();
+});
+
+router.post("/discovery/:engId/extract-context", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+
+  const [session] = await db.select().from(discoverySessionsTable).where(eq(discoverySessionsTable.engagementId, engId));
+  if (!session) { res.status(400).json({ error: "No discovery session found" }); return; }
+
+  const messages = await db.select().from(discoveryMessagesTable).where(eq(discoveryMessagesTable.sessionId, session.id)).orderBy(asc(discoveryMessagesTable.createdAt));
+  const transcript = messages.map(m => `${m.role.toUpperCase()}: ${m.content}`).join("\n\n");
+
+  const prompt = `Extract structured information from this discovery interview transcript. Return valid JSON only with these fields:
+{
+  "businessDescription": "...",
+  "sector": "...",
+  "companySize": "...",
+  "geography": "...",
+  "targetProcess": "...",
+  "problemStatement": "...",
+  "systemsInUse": "...",
+  "previousAttempts": "...",
+  "constraints": "...",
+  "successCriteria": "...",
+  "painPoints": "..."
+}
+
+If a field cannot be determined from the transcript, use null. Do not invent information.
+
+TRANSCRIPT:
+${transcript}`;
+
+  const raw = await generateText("You are a data extraction assistant. Extract structured data from transcripts accurately. Return only valid JSON.", prompt);
+
+  let extracted: Record<string, string | null> = {};
+  try {
+    const jsonMatch = raw.match(/\{[\s\S]*\}/);
+    if (jsonMatch) extracted = JSON.parse(jsonMatch[0]);
+  } catch {
+    req.log.warn("Failed to parse extracted context JSON");
+  }
+
+  const existing = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  let context;
+  if (existing[0]) {
+    [context] = await db.update(clientContextTable).set(extracted).where(eq(clientContextTable.engagementId, engId)).returning();
+  } else {
+    [context] = await db.insert(clientContextTable).values({ engagementId: engId, ...extracted }).returning();
+  }
+  res.json(context);
+});
+
+router.post("/discovery/:engId/research", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+
+  const [context] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const contextStr = context ? JSON.stringify(context) : "No client context available";
+
+  const prompt = `Based on the following client context, generate market research for their sector and target process.
+
+CLIENT CONTEXT:
+${contextStr}
+
+Return valid JSON:
+{
+  "sectorBenchmarks": "Key benchmarks and performance data for this sector and process type",
+  "bestPractices": "Established best practices for this process type",
+  "regulatoryContext": "Relevant regulatory requirements or compliance considerations",
+  "technologyLandscape": "Available technologies and tools for this process type and sector"
+}
+
+Be specific and grounded. State clearly where data is estimated or unavailable.`;
+
+  const raw = await generateText("You are a market research expert with deep knowledge of business processes across industries. Provide evidence-based research.", prompt);
+
+  let research: Record<string, string | null> = {};
+  try {
+    const jsonMatch = raw.match(/\{[\s\S]*\}/);
+    if (jsonMatch) research = JSON.parse(jsonMatch[0]);
+  } catch {
+    research = { sectorBenchmarks: raw, bestPractices: null, regulatoryContext: null, technologyLandscape: null };
+  }
+
+  const existing = await db.select().from(marketResearchTable).where(eq(marketResearchTable.engagementId, engId));
+  let result;
+  if (existing[0]) {
+    [result] = await db.update(marketResearchTable).set(research).where(eq(marketResearchTable.engagementId, engId)).returning();
+  } else {
+    [result] = await db.insert(marketResearchTable).values({ engagementId: engId, ...research }).returning();
+  }
+  res.json(result);
+});
+
+// Stakeholders
+router.get("/discovery/:engId/stakeholders", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const stakeholders = await db.select().from(stakeholdersTable).where(eq(stakeholdersTable.engagementId, engId));
+  res.json(stakeholders);
+});
+
+router.post("/discovery/:engId/stakeholders", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const parsed = CreateStakeholderBody.safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
+  const [s] = await db.insert(stakeholdersTable).values({ engagementId: engId, ...parsed.data }).returning();
+  res.status(201).json(s);
+});
+
+router.patch("/discovery/:engId/stakeholders/:id", requireAuth, async (req, res): Promise<void> => {
+  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  const parsed = UpdateStakeholderBody.safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
+  const [s] = await db.update(stakeholdersTable).set(parsed.data).where(eq(stakeholdersTable.id, id)).returning();
+  if (!s) { res.status(404).json({ error: "Not found" }); return; }
+  res.json(s);
+});
+
+router.delete("/discovery/:engId/stakeholders/:id", requireAuth, async (req, res): Promise<void> => {
+  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  await db.delete(stakeholdersTable).where(eq(stakeholdersTable.id, id));
+  res.sendStatus(204);
+});
+
+// Baseline metrics
+router.get("/discovery/:engId/baseline-metrics", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const metrics = await db.select().from(baselineMetricsTable).where(eq(baselineMetricsTable.engagementId, engId));
+  res.json(metrics);
+});
+
+router.post("/discovery/:engId/baseline-metrics", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const parsed = CreateBaselineMetricBody.safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
+  const [m] = await db.insert(baselineMetricsTable).values({ engagementId: engId, ...parsed.data }).returning();
+  res.status(201).json(m);
+});
+
+router.patch("/discovery/:engId/baseline-metrics/:id", requireAuth, async (req, res): Promise<void> => {
+  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  const parsed = UpdateBaselineMetricBody.safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
+  const [m] = await db.update(baselineMetricsTable).set(parsed.data).where(eq(baselineMetricsTable.id, id)).returning();
+  if (!m) { res.status(404).json({ error: "Not found" }); return; }
+  res.json(m);
+});
+
+router.delete("/discovery/:engId/baseline-metrics/:id", requireAuth, async (req, res): Promise<void> => {
+  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  await db.delete(baselineMetricsTable).where(eq(baselineMetricsTable.id, id));
+  res.sendStatus(204);
+});
+
+export default router;

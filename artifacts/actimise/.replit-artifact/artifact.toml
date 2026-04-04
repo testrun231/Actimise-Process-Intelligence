@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "Actimise Process Intelligence"
+version = "1.0.0"
+id = "artifacts/actimise"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 25213
+
+[services.development]
+run = "pnpm --filter @workspace/actimise run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/actimise", "run", "build" ]
+publicDir = "artifacts/actimise/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "25213"
+BASE_PATH = "/"

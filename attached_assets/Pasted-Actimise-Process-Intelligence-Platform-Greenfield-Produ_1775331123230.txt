@@ -1,0 +1,901 @@
+Actimise Process Intelligence Platform — Greenfield Product Specification
+Executive Summary
+
+Actimise Process Intelligence is a SaaS platform used by Actimise Consulting to deliver structured business process improvement engagements to clients.
+
+It replaces scattered spreadsheets, documents, diagrams, and email threads with a single integrated workspace covering the full lifecycle of a consulting engagement — from initial discovery and process capture through to diagnosis, redesign, implementation planning, enablement, and post-implementation measurement.
+
+The platform has two interfaces connected to one backend:
+
+Actimise Console — internal consultant workspace
+Client Portal — client-facing participation and review interface
+
+The system is designed so that every downstream output is grounded in upstream evidence. Discovery informs capture. Capture informs diagnosis. Diagnosis informs redesign. Redesign informs planning, enablement, implementation, and measurement.
+
+Problem It Solves
+
+Management consultants running process improvement projects typically face these problems:
+
+Discovery interviews produce unstructured notes scattered across documents
+Process mapping is done manually in Visio or Lucidchart with no connection to the analysis
+Diagnoses are opinion-based rather than data-driven
+Recommendations lack traceability back to evidence
+Clients have little visibility into what is happening between meetings
+Deliverables such as SOPs, governance documents, and training materials are recreated from scratch each time
+Post-implementation measurement is rarely done rigorously
+Engagement knowledge lives in individual consultants’ files instead of a reusable system
+
+Actimise solves this by creating a structured, evidence-based workflow where every recommendation traces back to captured evidence, every phase builds on the previous one, and all engagement outputs live in one system.
+
+User Roles
+Actimise Admin
+
+Full access to the platform. Manages team members, organisations, users, engagements, settings, and platform configuration.
+
+Actimise Consultant
+
+Runs engagements through all eight programme phases, generates outputs, edits deliverables, and controls what is shared with the client.
+
+Client Owner
+
+Primary client-side participant. Can complete discovery, capture processes, review outputs, select technologies, invite team members, and provide post-implementation metrics.
+
+Client Viewer
+
+Read-only client role. Can view progress, outputs, and shared documents but cannot edit.
+
+Product Structure
+
+The platform is built around engagements.
+Each engagement progresses through eight structured programme phases.
+
+The consultant controls phase progression.
+The client participates in the phases relevant to them.
+
+The Eight Programme Phases
+Phase 1 — Discovery
+Purpose
+
+Understand the business, the target process, the people involved, the current pain points, and the desired outcomes before any analysis begins.
+
+What happens
+
+The consultant invites the client into a structured AI-facilitated discovery interview.
+
+The AI should behave like an experienced management consultant:
+
+ask one or two questions at a time
+go deeper on vague or incomplete responses
+work through a structured checklist rather than a casual chat
+
+The interview should cover:
+
+business overview
+sector
+geography
+company size
+target process
+the problem in the client’s own words
+systems currently in use
+previous improvement attempts
+stakeholders
+constraints and non-negotiables
+success criteria
+existing baseline metrics
+
+The session is stored as a transcript.
+
+After the interview, a structured extraction job reads the transcript and populates fields such as:
+
+business description
+sector
+company size
+geography
+systems in use
+pain points
+previous attempts
+constraints
+success criteria
+target metrics
+
+These structured fields become foundational context for all downstream phases.
+
+The platform should also support microphone input, with audio transcribed using Whisper before entering the same structured workflow.
+
+Separately, the consultant can map stakeholders with:
+
+name
+role
+influence level
+interest level
+stance (champion / supporter / neutral / resistor / blocker)
+engagement approach
+
+Baseline metrics are recorded here, for example:
+
+cycle time today
+error rate today
+cost today
+FTE effort today
+SLA adherence today
+
+These become the comparison point for Phase 8.
+
+A market research function can also be triggered to generate:
+
+sector benchmarks
+process best practices
+regulatory context
+technology landscape for that process type and industry
+Outputs
+client_context
+stakeholders
+baseline_metrics
+market_research
+Client involvement
+
+High
+
+Phase 2 — Capture
+Purpose
+
+Document the current process in enough detail to analyse it rigorously.
+
+What happens
+
+The platform supports three capture methods:
+
+1. Screen Recording
+
+The client or consultant shares their screen through the browser using getDisplayMedia.
+
+The system records the workflow as the user performs the process naturally.
+
+After upload:
+
+the video is stored
+ffmpeg extracts frames at a defined interval
+batches of frames are sent to GPT-4o Vision
+the AI extracts process evidence from the frames
+
+The extraction should attempt to identify:
+
+application name
+window title
+URL, where relevant
+visible form fields and values
+buttons or actions likely clicked
+text likely typed
+visible errors or validation states
+a plain-English explanation of what is happening
+
+Consecutive frames showing the same state should be grouped into one logical step.
+
+Each grouped step becomes a structured process step containing:
+
+step name
+description
+system or application
+role performing the step
+estimated handle time
+screenshot reference
+2. Manual Step Entry with Image
+
+The user can manually enter a process step in a form.
+
+They may also upload a screenshot or photo.
+
+The image is analysed by GPT-4o Vision to suggest:
+
+step name
+step description
+likely system/tool
+estimated time
+visible pain points
+
+The user reviews and edits before saving.
+
+3. Hybrid Capture
+
+A process can combine recorded digital steps and manually entered non-digital steps, such as:
+
+phone calls
+approvals over chat
+physical handoffs
+paper-based tasks
+offline reviews
+
+Each recording or manual collection is stored as a separate capture session.
+
+Sessions appear on a timeline.
+Users can reorder sessions and reorder steps within sessions to match the true process flow.
+
+When finalised, the platform locks a master sequence order for the As-Is process.
+
+Each process step should support:
+
+name
+description
+stage/group
+owner role
+system/tool
+step class (manual, semi-manual, automated)
+step type (task, decision, approval, handoff, delay, start, end)
+handle time in minutes
+wait time in minutes
+bottleneck flag
+rework flag
+value-add flag
+automation candidate flag
+pain points
+inputs
+outputs
+layer (asis, tobe_quick, tobe_optimal)
+Outputs
+capture_sessions
+process_steps for layer='asis'
+Client involvement
+
+High
+
+Phase 3 — Diagnose
+Purpose
+
+Produce a rigorous, evidence-based diagnosis of what is wrong and why.
+
+What happens
+
+When the consultant runs the analysis, the platform should pull together all upstream inputs:
+
+discovery transcript
+structured client context
+baseline metrics
+stakeholder data
+all As-Is process steps
+actual timings from capture
+
+Before calling the AI, the system should compute hard metrics directly from the structured data, such as:
+
+total cycle time
+total handle time
+total wait time
+value-add ratio
+non-value-add ratio
+manual step ratio
+bottleneck count
+rework count
+approval count
+
+The AI must be instructed to:
+
+base findings only on supplied data
+cite specific step names
+quote discovery transcript evidence where relevant
+show calculations
+state what data is missing instead of inventing it
+
+The output should include:
+
+inefficiency score (0–100) with explanation
+key observations grounded in specific steps and timings
+root cause hypotheses using 5 Whys logic
+automation opportunities tied to named steps
+business case estimate with explicit assumptions
+industry benchmark comparison when sector research exists
+
+Root causes are saved as individual records and should be editable.
+
+The system should also display a data quality warning when analysis is based on incomplete inputs.
+
+Outputs
+analysis_results
+root_causes
+Client involvement
+
+Low / none
+
+Phase 4 — Design
+Purpose
+
+Design what the future process should look like, with changes that are specific, practical, and traceable to evidence.
+
+What happens
+
+The design phase should use:
+
+As-Is process steps
+diagnostic findings
+root causes
+client context
+discovery transcript
+baseline metrics
+sector research
+technology preferences already selected by the client
+
+The platform should generate two future-state designs:
+
+Quick Win Design
+
+A version achievable in under three months without major platform replacement.
+
+It should focus on:
+
+removing bottlenecks
+reducing rework
+simplifying approvals
+reducing handoffs
+improving throughput using minimal disruption
+Optimal Design
+
+A fuller redesign targeting best-in-class performance.
+
+It may include:
+
+new systems
+process restructuring
+automation
+redesigned ownership
+stronger governance
+
+Both designs must still respect the client’s stated constraints and non-negotiables.
+
+BPMN
+
+Each future-state process should be represented using BPMN 2.0.
+
+Each step should have:
+
+BPMN element type
+swimlane assignment
+process order
+connections to previous and next steps
+
+The system should generate valid BPMN 2.0 XML exportable as .bpmn.
+
+Side-by-side comparison
+
+The interface should compare:
+
+As-Is cycle time
+Quick Win target time
+Optimal target time
+steps eliminated
+steps automated
+implementation timeline estimate
+Technology recommendations
+
+The platform should generate named technology recommendations with:
+
+product name
+specific problem solved
+linked root cause or process step
+implementation complexity
+price tier
+integration considerations
+realistic alternatives
+Additional outputs
+
+The phase should also generate:
+
+recommendations linked to root causes
+RACI matrix
+change impact assessment
+
+Clients can review the future-state designs and select technology preferences in the client portal.
+
+Outputs
+process_steps for tobe_quick
+process_steps for tobe_optimal
+diagram_state
+tech_recommendations
+recommendations
+raci_matrix
+change_impacts
+Client involvement
+
+Medium
+
+Phase 5 — Plan
+Purpose
+
+Create a realistic implementation roadmap with accountability, sequencing, risks, and decision tracking.
+
+What happens
+
+The implementation roadmap is structured into five broad phases:
+
+Quick Wins
+Stabilisation
+Process Redesign
+Technology Enablement
+Governance
+
+Each roadmap item should include:
+
+description
+phase
+owner
+timeline
+impact level
+effort level
+dependencies
+status (planned, in_progress, complete, blocked, deferred)
+
+A risk register should capture:
+
+risk title
+description
+category
+likelihood
+impact
+risk score
+mitigation action
+owner
+status
+
+A decision log should capture:
+
+decision
+rationale
+alternatives considered
+decision maker
+related phase
+
+Success metrics should define what “done” looks like with measurable targets.
+
+Outputs
+roadmap_items
+risks
+decisions
+success_metrics
+Client involvement
+
+Low to medium
+
+Phase 6 — Enable
+Purpose
+
+Create the operational materials needed for the client to run the new process without relying on the consultant.
+
+What happens
+
+The platform should generate SOPs for critical future-state steps.
+
+Each SOP should follow a professional structure:
+
+purpose
+scope
+roles and responsibilities
+trigger
+required inputs
+step-by-step procedure
+decision rules
+quality checks
+approval rules
+exception handling
+escalation path
+document control
+
+All generated content must be clearly marked:
+
+AI Draft — For Consultant Review
+
+A governance model should define:
+
+process owner
+review cadence
+KPIs
+steering or governance structure
+escalation routes
+30/60/90-day action checkpoints
+
+Training materials should be generated by role, including:
+
+quick reference cards
+full procedure guides
+FAQs
+Outputs
+sop_entries
+governance_model
+training_materials
+Client involvement
+
+Low
+
+Phase 7 — Implement
+Purpose
+
+Track the execution of the agreed changes.
+
+What happens
+
+The roadmap becomes a live implementation tracker.
+
+Users can update the status of initiatives, while the platform records blockers in an issue log.
+
+The consultant can draft status updates based on the current implementation state.
+
+Outputs
+updated roadmap_items
+issue / blocker tracking
+client status updates
+Client involvement
+
+Medium
+
+Phase 8 — Measure
+Purpose
+
+Prove the engagement delivered value by comparing outcomes against the original baselines.
+
+What happens
+
+The platform should support formal 30, 60, and 90-day reviews.
+
+Each review captures:
+
+actual current metrics
+what is working
+what is not working
+adjustments required
+implementation feedback
+
+The platform then compares actuals against the Phase 1 baseline.
+
+It should support ROI calculation using:
+
+actual improvement achieved
+cost avoided or time saved
+implementation cost
+engagement cost
+
+A formal written outcome report should be generated.
+
+Outputs
+post_impl_reviews
+ROI summary
+measurement report
+Client involvement
+
+High
+
+Technical Architecture
+Backend
+Runtime: Node.js
+Framework: Express.js
+Database: SQLite
+Authentication: JWT + bcryptjs
+AI: OpenAI GPT-4o for text and vision tasks
+Audio transcription: Whisper
+Video processing: ffmpeg via server-side process execution
+File uploads: multer
+API style: REST + SSE for streaming AI responses
+Frontend
+Framework: React with Vite
+Two interfaces:
+/console
+/portal
+Plain JSX
+No external component library required unless intentionally chosen
+Shared design language across both apps
+Core Database Entities
+organisations
+users
+engagements
+engagement_access
+invitations
+discovery_sessions
+discovery_messages
+stakeholders
+baseline_metrics
+market_research
+client_context
+capture_sessions
+process_steps
+analysis_results
+root_causes
+recommendations
+tech_recommendations
+raci_matrix
+change_impacts
+diagram_state
+roadmap_items
+risks
+decisions
+sop_entries
+governance_model
+training_materials
+post_impl_reviews
+client_feedback
+Core API Surface
+Authentication
+POST /api/auth/login
+GET /api/auth/me
+Engagements
+GET /api/engagements
+POST /api/engagements
+POST /api/engagements/client-create
+GET /api/engagements/:id
+PATCH /api/engagements/:id
+POST /api/engagements/:id/advance-phase
+POST /api/engagements/:id/set-phase
+POST /api/engagements/:id/access
+DELETE /api/engagements/:id/access/:userId
+POST /api/engagements/:id/escalate
+Discovery
+POST /api/discovery/:engId/session/start
+POST /api/discovery/:engId/session/:id/message
+POST /api/discovery/:engId/session/:id/voice
+POST /api/discovery/:engId/extract-context
+POST /api/discovery/:engId/research
+GET /api/discovery/:engId
+Capture
+GET /api/capture/:engId
+POST /api/capture/:engId/session
+POST /api/capture/:engId/session/:id/upload
+PUT /api/capture/:engId/sessions/reorder
+DELETE /api/capture/:engId/session/:id
+POST /api/capture/:engId/analyse-image
+POST /api/capture/:engId/steps
+PATCH /api/capture/:engId/steps/:id
+DELETE /api/capture/:engId/steps/:id
+Analysis
+POST /api/analysis/:engId/run
+GET /api/analysis/:engId
+POST /api/analysis/:engId/root-causes
+PATCH /api/analysis/:engId/root-causes/:id
+DELETE /api/analysis/:engId/root-causes/:id
+Design
+POST /api/design/:engId/generate-tobe
+GET /api/design/:engId
+GET /api/design/:engId/diagram/:layer
+POST /api/design/:engId/recommendations
+DELETE /api/design/:engId/recommendations/:id
+POST /api/design/:engId/tech
+PATCH /api/design/:engId/tech/:id/select
+DELETE /api/design/:engId/tech/:id
+Plan
+GET /api/plan/:engId
+POST /api/plan/:engId/roadmap
+PATCH /api/plan/:engId/roadmap/:id
+DELETE /api/plan/:engId/roadmap/:id
+POST /api/plan/:engId/risks
+POST /api/plan/:engId/decisions
+Enable
+GET /api/enable/:engId
+POST /api/enable/:engId/sops/generate-all
+POST /api/enable/:engId/governance/generate
+Measure
+GET /api/measure/:engId
+POST /api/measure/:engId/reviews
+Deliverables
+GET /api/deliverables/:engId
+POST /api/deliverables/:engId/generate
+AI Copilot
+POST /api/ai/stream
+Users / Invites / Settings
+GET /api/users
+GET /api/invitations
+POST /api/invitations
+DELETE /api/invitations/:id
+GET /api/invitations/validate/:token
+POST /api/invitations/accept
+GET /api/settings
+POST /api/settings
+POST /api/settings/test-ai
+Data Dependency Chain
+
+This is the most important product rule.
+
+Every phase depends on the quality of the phases before it.
+
+Dependency flow
+
+Discovery interview messages
+↓
+Context extraction
+↓
+client_context + baseline_metrics + stakeholders
+↓
+Capture sessions + process steps
+↓
+As-Is process model with timings, systems, and evidence
+↓
+Diagnosis using discovery + context + baselines + process steps
+↓
+analysis_results + root_causes
+↓
+Sector research + design logic
+↓
+Quick Win and Optimal To-Be designs
+↓
+Recommendations + technology options + BPMN + RACI + change impacts
+↓
+Plan
+↓
+Enable
+↓
+Implement
+↓
+Measure
+
+Product rule
+
+If upstream data is thin, the system must reflect that honestly.
+It must not fabricate precision.
+
+Core Implementation Rules
+1. Build all phases as net-new
+
+This is a fresh application.
+Assume no existing database, no legacy files, no prior migrations, and no prebuilt UI.
+
+Everything should be built as a clean initial implementation.
+
+2. AI outputs must be grounded
+
+All AI prompts must enforce these rules:
+
+do not invent numbers
+do not infer facts not present in the supplied context
+show calculations where relevant
+cite named steps, transcript excerpts, metrics, or records
+explicitly state missing data
+3. The system of record is structured data
+
+Transcripts, video, screenshots, and free text are inputs.
+Structured records are the operating layer for downstream phases.
+
+That means the build must reliably convert:
+
+interview transcript → structured context
+capture evidence → structured process steps
+diagnosis → structured root causes
+design → structured To-Be steps and recommendations
+4. Long-running jobs must be asynchronous and fault-tolerant
+
+Video processing, image analysis, AI generation, and document generation should run as background jobs.
+
+The UI should:
+
+receive an immediate acknowledgment
+show status
+poll or subscribe for progress
+never freeze waiting for large processing tasks
+
+Failures should be logged and surfaced gracefully without crashing the server.
+
+5. Access control must be explicit
+
+The consultant interface and client portal share one backend, but users must only see what their role allows.
+
+Client users should only see client-visible records.
+Internal notes, internal scoring, and consultant-only assessments must remain hidden unless explicitly marked for client sharing.
+
+6. AI-generated content is draft content
+
+Anything produced by AI should be marked clearly:
+
+AI Draft — For Consultant Review
+
+The platform supports consulting delivery; it does not replace consultant judgment.
+
+7. BPMN exports must be valid
+
+Generated BPMN should be structurally valid and downloadable in a format that can open in BPMN-compatible tools.
+
+8. The platform is evidence-first, not chat-first
+
+The UI can feel modern and AI-assisted, but the product’s value comes from:
+
+evidence capture
+structured analysis
+traceable recommendations
+measurable outcomes
+Recommended Build Order for a Fresh Replit Instance
+
+This is the sequence a new AI builder should follow.
+
+1. Foundation
+
+Build the project scaffolding first:
+
+Express backend
+React frontend
+authentication
+user roles
+organisations
+engagements
+engagement access
+settings
+invitation flow
+2. Database schema
+
+Create the full schema for all core entities from day one, even if some tables are populated later.
+
+Do not frame this as a migration repair task.
+This is the initial schema design for a fresh system.
+
+3. Discovery phase
+
+Build Discovery first because everything downstream depends on it.
+
+Priority inside Discovery:
+
+create session
+AI interview flow
+transcript storage
+voice input
+context extraction
+stakeholder mapping
+baseline metric capture
+market research generation
+
+This is the first major value layer.
+
+4. Capture phase
+
+Build Capture second.
+
+Priority inside Capture:
+
+create capture session
+upload video
+process video with ffmpeg
+extract frames
+analyse frames with GPT-4o Vision
+group frames into structured steps
+manual step entry
+image-assisted step analysis
+reorder sessions and steps
+finalise As-Is flow
+
+This is the second major value layer.
+
+5. Diagnose phase
+
+Once Discovery and Capture are feeding real structured data, build Diagnose.
+
+Priority:
+
+compute hard metrics
+run grounded AI analysis
+store analysis output
+manage root causes
+show data quality warnings
+6. Design phase
+
+After diagnosis is working, build future-state design.
+
+Priority:
+
+generate Quick Win and Optimal designs
+create structured To-Be steps
+generate BPMN
+generate recommendations
+generate tech recommendations
+generate RACI and change impacts
+allow client review and technology selection
+7. Plan phase
+
+Build roadmap, risks, decisions, and success metrics.
+
+8. Enable phase
+
+Build SOP generation, governance model, and training materials.
+
+9. Implement phase
+
+Build live roadmap tracking, blocker logging, and status update drafting.
+
+10. Measure phase
+
+Build 30/60/90-day reviews, metric comparison, ROI calculation, and outcome reports.
+
+11. Deliverables and exports
+
+Build HTML/PDF-style deliverables and BPMN exports after the core workflow is functional.
+
+12. AI copilot
+
+Add the streaming AI copilot after the core structured workflow exists, so it can operate against real engagement data rather than empty placeholders.

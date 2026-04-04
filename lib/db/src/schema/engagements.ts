@@ -1,0 +1,30 @@
+import { pgTable, text, serial, timestamp, integer } from "drizzle-orm/pg-core";
+import { createInsertSchema } from "drizzle-zod";
+import { z } from "zod/v4";
+import { organisationsTable } from "./organisations";
+import { usersTable } from "./users";
+
+export const engagementsTable = pgTable("engagements", {
+  id: serial("id").primaryKey(),
+  title: text("title").notNull(),
+  description: text("description"),
+  status: text("status").notNull().default("active"),
+  currentPhase: integer("current_phase").notNull().default(1),
+  organisationId: integer("organisation_id").notNull().references(() => organisationsTable.id),
+  leadConsultantId: integer("lead_consultant_id").references(() => usersTable.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
+});
+
+export const engagementAccessTable = pgTable("engagement_access", {
+  id: serial("id").primaryKey(),
+  engagementId: integer("engagement_id").notNull().references(() => engagementsTable.id),
+  userId: integer("user_id").notNull().references(() => usersTable.id),
+  role: text("role").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const insertEngagementSchema = createInsertSchema(engagementsTable).omit({ id: true, createdAt: true, updatedAt: true });
+export type InsertEngagement = z.infer<typeof insertEngagementSchema>;
+export type Engagement = typeof engagementsTable.$inferSelect;
+export type EngagementAccess = typeof engagementAccessTable.$inferSelect;

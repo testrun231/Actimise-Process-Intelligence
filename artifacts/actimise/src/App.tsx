@@ -1,0 +1,91 @@
+import { Switch, Route, Router as WouterRouter, Redirect } from "wouter";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { Toaster } from "@/components/ui/toaster";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import NotFound from "@/pages/not-found";
+import { AuthProvider } from "@/hooks/use-auth";
+import { ProtectedRoute } from "@/components/ProtectedRoute";
+
+// Auth
+import ConsoleLogin from "@/pages/console/login";
+import PortalLogin from "@/pages/portal/login";
+
+// Console
+import ConsoleDashboard from "@/pages/console/dashboard";
+import EngagementsPage from "@/pages/console/engagements";
+import NewEngagementPage from "@/pages/console/new-engagement";
+
+// Console phases
+import DiscoveryPage from "@/pages/console/phases/discovery";
+import CapturePage from "@/pages/console/phases/capture";
+import AnalysisPage from "@/pages/console/phases/analysis";
+import DesignPage from "@/pages/console/phases/design";
+import PlanPage from "@/pages/console/phases/plan";
+import EnablePage from "@/pages/console/phases/enable";
+import ImplementPage from "@/pages/console/phases/implement";
+import MeasurePage from "@/pages/console/phases/measure";
+
+// Portal
+import PortalDashboard from "@/pages/portal/dashboard";
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: { retry: 1, staleTime: 30000 },
+  },
+});
+
+function Home() {
+  return <Redirect to="/console/login" />;
+}
+
+const CONSULTANT_ROLES = ["actimise_admin", "actimise_consultant"];
+const CLIENT_ROLES = ["client_owner", "client_viewer"];
+
+function Router() {
+  return (
+    <Switch>
+      <Route path="/" component={Home} />
+
+      {/* Auth */}
+      <Route path="/console/login" component={ConsoleLogin} />
+      <Route path="/portal/login" component={PortalLogin} />
+
+      {/* Console */}
+      <ProtectedRoute path="/console" component={ConsoleDashboard} allowedRoles={CONSULTANT_ROLES} />
+      <ProtectedRoute path="/console/engagements" component={EngagementsPage} allowedRoles={CONSULTANT_ROLES} />
+      <ProtectedRoute path="/console/engagements/new" component={NewEngagementPage} allowedRoles={CONSULTANT_ROLES} />
+
+      {/* Phase routes */}
+      <ProtectedRoute path="/console/engagement/:engId/discovery" component={DiscoveryPage} allowedRoles={CONSULTANT_ROLES} />
+      <ProtectedRoute path="/console/engagement/:engId/capture" component={CapturePage} allowedRoles={CONSULTANT_ROLES} />
+      <ProtectedRoute path="/console/engagement/:engId/analysis" component={AnalysisPage} allowedRoles={CONSULTANT_ROLES} />
+      <ProtectedRoute path="/console/engagement/:engId/design" component={DesignPage} allowedRoles={CONSULTANT_ROLES} />
+      <ProtectedRoute path="/console/engagement/:engId/plan" component={PlanPage} allowedRoles={CONSULTANT_ROLES} />
+      <ProtectedRoute path="/console/engagement/:engId/enable" component={EnablePage} allowedRoles={CONSULTANT_ROLES} />
+      <ProtectedRoute path="/console/engagement/:engId/implement" component={ImplementPage} allowedRoles={CONSULTANT_ROLES} />
+      <ProtectedRoute path="/console/engagement/:engId/measure" component={MeasurePage} allowedRoles={CONSULTANT_ROLES} />
+
+      {/* Portal */}
+      <ProtectedRoute path="/portal" component={PortalDashboard} allowedRoles={CLIENT_ROLES} />
+
+      <Route component={NotFound} />
+    </Switch>
+  );
+}
+
+function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider>
+        <TooltipProvider>
+          <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
+            <Router />
+          </WouterRouter>
+          <Toaster />
+        </TooltipProvider>
+      </AuthProvider>
+    </QueryClientProvider>
+  );
+}
+
+export default App;
