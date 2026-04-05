@@ -12,7 +12,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
 import {
   Users, Plus, Pencil, Trash2, Loader2, Search, Shield, UserCheck, Eye,
-  Building2, AlertTriangle, Lock, Mail
+  Building2, AlertTriangle, Lock, Mail, Copy, Check, KeyRound, RefreshCw
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -56,8 +56,13 @@ export default function UsersPage() {
   const [newName, setNewName] = useState("");
   const [newEmail, setNewEmail] = useState("");
   const [newPassword, setNewPassword] = useState("");
+  const [autoGenPassword, setAutoGenPassword] = useState(true);
   const [newRole, setNewRole] = useState("actimise_consultant");
   const [newOrgId, setNewOrgId] = useState("none");
+
+  // Invite credentials dialog
+  const [inviteCredentials, setInviteCredentials] = useState<{ name: string; email: string; password: string; role: string } | null>(null);
+  const [copied, setCopied] = useState<"email" | "password" | "all" | null>(null);
 
   // Edit
   const [editUser, setEditUser] = useState<User | null>(null);
@@ -98,24 +103,33 @@ export default function UsersPage() {
 
   const roleCounts = ROLES.map(r => ({ ...r, count: users.filter(u => u.role === r.value).length }));
 
+  const copyToClipboard = (text: string, field: "email" | "password" | "all") => {
+    navigator.clipboard.writeText(text);
+    setCopied(field);
+    setTimeout(() => setCopied(null), 2000);
+  };
+
   const handleCreate = async () => {
-    if (!newName.trim() || !newEmail.trim() || !newPassword) return;
+    if (!newName.trim() || !newEmail.trim()) return;
+    if (!autoGenPassword && !newPassword) return;
     setCreating(true);
     try {
-      const user = await apiFetch<User>("/users", token, {
+      const result = await apiFetch<User & { tempPassword?: string }>("/users", token, {
         method: "POST",
         body: JSON.stringify({
           name: newName.trim(),
           email: newEmail.trim(),
-          password: newPassword,
+          ...(autoGenPassword ? {} : { password: newPassword }),
           role: newRole,
-          organisationId: newOrgId === "none" ? null : newOrgId,
+          organisationId: newOrgId === "none" ? null : parseInt(newOrgId, 10),
         }),
       });
-      setUsers(prev => [...prev, user].sort((a, b) => a.name.localeCompare(b.name)));
-      toast({ title: `User "${user.name}" created`, description: `${user.email} — ${getRoleInfo(user.role).label}` });
-      setNewName(""); setNewEmail(""); setNewPassword(""); setNewRole("actimise_consultant"); setNewOrgId("none");
+      setUsers(prev => [...prev, result].sort((a, b) => a.name.localeCompare(b.name)));
+      setNewName(""); setNewEmail(""); setNewPassword(""); setAutoGenPassword(true); setNewRole("actimise_consultant"); setNewOrgId("none");
       setShowCreate(false);
+      // Show the credentials — either the admin-set password or the auto-generated one
+      const passwordToShow = result.tempPassword ?? (autoGenPassword ? "(set by admin)" : newPassword);
+      setInviteCredentials({ name: result.name, email: result.email, password: passwordToShow, role: result.role });
     } catch (err: any) {
       toast({ title: "Failed to create user", description: err.message, variant: "destructive" });
     } finally {
@@ -335,20 +349,36 @@ export default function UsersPage() {
                 </div>
               </div>
               <div className="col-span-2">
-                <Label className="text-xs">Password *</Label>
-                <div className="relative mt-0.5">
-                  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                  <Input
-                    value={newPassword}
-                    onChange={e => setNewPassword(e.target.value)}
-                    placeholder="Set initial password"
-                    type={showPassword ? "text" : "password"}
-                    className="pl-9 pr-10"
-                  />
-                  <button type="button" onClick={() => setShowPassword(p => !p)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
-                    <Eye className="h-4 w-4" />
+                <div className="flex items-center justify-between mb-1">
+                  <Label className="text-xs">Password</Label>
+                  <button
+                    type="button"
+                    onClick={() => { setAutoGenPassword(p => !p); setNewPassword(""); }}
+                    className={cn("text-xs flex items-center gap-1 px-2 py-0.5 rounded-full border transition-colors", autoGenPassword ? "bg-green-50 border-green-300 text-green-700" : "border-muted text-muted-foreground")}
+                  >
+                    <RefreshCw className="h-3 w-3" />{autoGenPassword ? "Auto-generate (recommended)" : "Set manually"}
                   </button>
                 </div>
+                {autoGenPassword ? (
+                  <div className="flex items-center gap-2 border rounded-md px-3 py-2 bg-green-50 text-sm text-green-800">
+                    <KeyRound className="h-4 w-4 shrink-0" />
+                    <span>A secure random password will be generated and shown to you after creation.</span>
+                  </div>
+                ) : (
+                  <div className="relative">
+                    <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                    <Input
+                      value={newPassword}
+                      onChange={e => setNewPassword(e.target.value)}
+                      placeholder="Minimum 8 characters"
+                      type={showPassword ? "text" : "password"}
+                      className="pl-9 pr-10"
+                    />
+                    <button type="button" onClick={() => setShowPassword(p => !p)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
+                      <Eye className="h-4 w-4" />
+                    </button>
+                  </div>
+                )}
               </div>
               <div>
                 <Label className="text-xs">Role *</Label>
@@ -380,9 +410,67 @@ export default function UsersPage() {
           </div>
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={() => setShowCreate(false)}>Cancel</Button>
-            <Button type="button" onClick={handleCreate} disabled={creating || !newName.trim() || !newEmail.trim() || !newPassword}>
+            <Button type="button" onClick={handleCreate} disabled={creating || !newName.trim() || !newEmail.trim() || (!autoGenPassword && !newPassword)}>
               {creating ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Creating...</> : "Create User"}
             </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Invite Credentials Dialog ─────────────────────────────────────── */}
+      <Dialog open={!!inviteCredentials} onOpenChange={open => { if (!open) { setInviteCredentials(null); setCopied(null); } }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <KeyRound className="h-5 w-5 text-green-600" />User Created — Share Credentials
+            </DialogTitle>
+            <DialogDescription>
+              <strong>{inviteCredentials?.name}</strong> has been added. Share these login credentials with them directly — this is the only time the password is shown.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-xs text-amber-800">
+              ⚠️ <strong>Copy and share these credentials now.</strong> The password cannot be retrieved again — you can reset it later from the Users page if needed.
+            </div>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2 p-3 border rounded-lg bg-muted/30">
+                <div className="min-w-0">
+                  <p className="text-xs text-muted-foreground mb-0.5">Email</p>
+                  <p className="font-mono text-sm font-medium truncate">{inviteCredentials?.email}</p>
+                </div>
+                <button type="button" onClick={() => copyToClipboard(inviteCredentials?.email ?? "", "email")} className="shrink-0 p-1.5 rounded hover:bg-muted">
+                  {copied === "email" ? <Check className="h-4 w-4 text-green-600" /> : <Copy className="h-4 w-4 text-muted-foreground" />}
+                </button>
+              </div>
+              <div className="flex items-center justify-between gap-2 p-3 border rounded-lg bg-muted/30">
+                <div className="min-w-0">
+                  <p className="text-xs text-muted-foreground mb-0.5">Password</p>
+                  <p className="font-mono text-sm font-bold tracking-wide">{inviteCredentials?.password}</p>
+                </div>
+                <button type="button" onClick={() => copyToClipboard(inviteCredentials?.password ?? "", "password")} className="shrink-0 p-1.5 rounded hover:bg-muted">
+                  {copied === "password" ? <Check className="h-4 w-4 text-green-600" /> : <Copy className="h-4 w-4 text-muted-foreground" />}
+                </button>
+              </div>
+              <div className="flex items-center justify-between gap-2 p-3 border rounded-lg bg-muted/30">
+                <div className="min-w-0">
+                  <p className="text-xs text-muted-foreground mb-0.5">Role</p>
+                  <p className="text-sm">{getRoleInfo(inviteCredentials?.role ?? "").label}</p>
+                </div>
+              </div>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full gap-2"
+              onClick={() => {
+                copyToClipboard(`Login to Actimise\nEmail: ${inviteCredentials?.email}\nPassword: ${inviteCredentials?.password}`, "all");
+              }}
+            >
+              {copied === "all" ? <><Check className="h-4 w-4 text-green-600" />Copied!</> : <><Copy className="h-4 w-4" />Copy All Credentials</>}
+            </Button>
+          </div>
+          <DialogFooter>
+            <Button type="button" onClick={() => { setInviteCredentials(null); setCopied(null); }}>Done</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
