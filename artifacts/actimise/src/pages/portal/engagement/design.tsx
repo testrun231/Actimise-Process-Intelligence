@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { PortalEngagementLayout } from "@/components/PortalEngagementLayout";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
-import { MermaidChart } from "@/components/MermaidChart";
+import { ProcessMapDiagram } from "@/components/ProcessMapDiagram";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -33,19 +33,19 @@ export default function PortalDesignPage({ params }: Props) {
   const { toast } = useToast();
 
   const [data, setData] = useState<any>(null);
-  const [tobeMap, setTobeMap] = useState<{ mermaidSyntax: string } | null>(null);
+  const [tobeSteps, setTobeSteps] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [generatingMap, setGeneratingMap] = useState(false);
 
   const load = async () => {
     try {
-      const [d, map] = await Promise.all([
+      const [d, mapData] = await Promise.all([
         apiFetch<any>(`/design/${engId}`, token),
-        apiFetch<any>(`/design/${engId}/tobe-map`, token).catch(() => null),
+        apiFetch<any>(`/design/${engId}/tobe-map`, token).catch(() => ({ steps: [] })),
       ]);
       setData(d);
-      setTobeMap(map);
+      setTobeSteps(mapData?.steps ?? []);
     } catch { } finally { setLoading(false); }
   };
 
@@ -65,9 +65,9 @@ export default function PortalDesignPage({ params }: Props) {
   const generateTobeMap = async () => {
     setGeneratingMap(true);
     try {
-      const m = await apiFetch<any>(`/design/${engId}/tobe-map/generate`, token, { method: "POST" });
-      setTobeMap(m);
-      toast({ title: "TO-BE map generated", description: "Your future state process map is ready." });
+      const result = await apiFetch<any>(`/design/${engId}/tobe-map/generate`, token, { method: "POST" });
+      setTobeSteps(result?.steps ?? []);
+      toast({ title: "TO-BE map generated", description: "Your optimised future state process map is ready." });
     } catch (err: any) {
       toast({ title: "Map generation failed", description: err.message, variant: "destructive" });
     } finally { setGeneratingMap(false); }
@@ -185,43 +185,41 @@ export default function PortalDesignPage({ params }: Props) {
           {/* TO-BE MAP */}
           <TabsContent value="tobe-map" className="mt-4">
             <Card>
-              <CardHeader className="flex flex-row items-center justify-between space-y-0">
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 gap-4">
                 <div>
                   <CardTitle className="flex items-center gap-2"><GitMerge className="h-5 w-5 text-primary" /> TO-BE Process Map</CardTitle>
                   <CardDescription>
-                    Future state swimlane flowchart — your optimised process after improvements. Generated from your specific diagnosis and best practices.
+                    AI-generated future state — optimised steps, automation highlighted, bottlenecks removed. Compare with your AS-IS in Phase 2.
                   </CardDescription>
                 </div>
-                <Button onClick={generateTobeMap} disabled={generatingMap} variant={tobeMap ? "outline" : "default"}>
+                <Button onClick={generateTobeMap} disabled={generatingMap} variant={tobeSteps.length > 0 ? "outline" : "default"} className="shrink-0">
                   <RefreshCw className={cn("h-4 w-4 mr-2", generatingMap && "animate-spin")} />
-                  {generatingMap ? "Mapping..." : tobeMap ? "Regenerate" : "Generate TO-BE Map"}
+                  {generatingMap ? "Generating…" : tobeSteps.length > 0 ? "Regenerate" : "Generate TO-BE Map"}
                 </Button>
               </CardHeader>
               <CardContent>
-                {!tobeMap ? (
-                  <div className="text-center py-12 text-muted-foreground">
-                    <GitMerge className="h-12 w-12 mx-auto mb-4 opacity-30" />
+                {tobeSteps.length === 0 ? (
+                  <div className="text-center py-14 text-muted-foreground">
+                    <GitMerge className="h-12 w-12 mx-auto mb-4 opacity-20" />
                     <p className="font-semibold text-lg mb-2">TO-BE map not yet generated</p>
-                    <p className="text-sm mb-4 max-w-md mx-auto">
-                      The AI will generate an optimised future state process map based on your captured steps, diagnosis, and best practices for your sector.
+                    <p className="text-sm mb-6 max-w-md mx-auto">
+                      AI will design an optimised future state from your AS-IS steps, diagnosis, and sector best practices — removing waste and surfacing automation opportunities.
                     </p>
                     <Button size="lg" onClick={generateTobeMap} disabled={generatingMap}>
-                      {generatingMap ? "Generating TO-BE map..." : "Generate Future State Map"}
+                      <GitMerge className="h-4 w-4 mr-2" />
+                      {generatingMap ? "Generating TO-BE map…" : "Generate Future State Map"}
                     </Button>
                   </div>
                 ) : (
                   <div className="space-y-3">
                     <AiDraftBanner clientFacing />
-                    <p className="text-xs text-muted-foreground">
-                      Optimised future state — removes bottlenecks, introduces automation (⚡), streamlines flow. Compare with your AS-IS map in Phase 2.
-                    </p>
-                    <div className="border rounded-lg p-4 overflow-auto bg-white min-h-64">
-                      <MermaidChart syntax={tobeMap.mermaidSyntax} />
+                    <div className="flex items-center gap-4 text-xs text-muted-foreground">
+                      <span>{tobeSteps.length} optimised steps across {[...new Set(tobeSteps.map((s: any) => s.swimlane || s.ownerRole || "General"))].length} swim lane(s)</span>
+                      {tobeSteps.filter((s: any) => s.isAutomationCandidate).length > 0 && (
+                        <span className="text-purple-600 font-medium">⚡ {tobeSteps.filter((s: any) => s.isAutomationCandidate).length} automated</span>
+                      )}
                     </div>
-                    <details className="text-xs">
-                      <summary className="cursor-pointer text-muted-foreground hover:text-foreground">View diagram source</summary>
-                      <pre className="mt-2 p-3 bg-muted rounded text-xs overflow-auto whitespace-pre-wrap">{tobeMap.mermaidSyntax}</pre>
-                    </details>
+                    <ProcessMapDiagram steps={tobeSteps} title="TO-BE Process Map" layer="tobe" />
                   </div>
                 )}
               </CardContent>

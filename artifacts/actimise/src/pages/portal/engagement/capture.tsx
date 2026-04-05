@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { PortalEngagementLayout } from "@/components/PortalEngagementLayout";
-import { MermaidChart } from "@/components/MermaidChart";
+import { ProcessMapDiagram } from "@/components/ProcessMapDiagram";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -191,10 +191,8 @@ export default function PortalCapturePage({ params }: Props) {
   const [sessions, setSessions] = useState<any[]>([]);
   const [allSteps, setAllSteps] = useState<any[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<number | null>(null);
-  const [asIsMap, setAsIsMap] = useState<{ mermaidSyntax: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [analysing, setAnalysing] = useState(false);
-  const [generatingMap, setGeneratingMap] = useState(false);
   const [analysisSummary, setAnalysisSummary] = useState<any>(null);
 
   // Dialogs
@@ -228,14 +226,7 @@ export default function PortalCapturePage({ params }: Props) {
     } catch { } finally { setLoading(false); }
   };
 
-  const loadMap = async () => {
-    try {
-      const m = await apiFetch<any>(`/capture/${engId}/asis-map`, token);
-      setAsIsMap(m ?? null);
-    } catch { }
-  };
-
-  useEffect(() => { load(); loadMap(); }, [engId, token]);
+  useEffect(() => { load(); }, [engId, token]);
 
   // ── Derived: steps to show ─────────────────────────────────────────────────
 
@@ -365,22 +356,7 @@ export default function PortalCapturePage({ params }: Props) {
     } finally { setCsvImporting(false); }
   };
 
-  // ── AS-IS map ──────────────────────────────────────────────────────────────
-
-  const generateAsIsMap = async () => {
-    if (allSteps.length === 0) {
-      toast({ title: "No steps yet", description: "Add process steps first, then generate the map.", variant: "destructive" });
-      return;
-    }
-    setGeneratingMap(true);
-    try {
-      const m = await apiFetch<any>(`/capture/${engId}/asis-map/generate`, token, { method: "POST" });
-      setAsIsMap(m);
-      toast({ title: "AS-IS map generated" });
-    } catch (err: any) {
-      toast({ title: "Map generation failed", description: err.message, variant: "destructive" });
-    } finally { setGeneratingMap(false); }
-  };
+  // AS-IS map renders directly from allSteps — no AI generation needed
 
   if (loading) return (
     <PortalEngagementLayout engagementId={engId} phaseKey="capture">
@@ -730,49 +706,33 @@ export default function PortalCapturePage({ params }: Props) {
           {/* ── MAP TAB ───────────────────────────────────────────────────── */}
           <TabsContent value="map" className="mt-4 space-y-4">
             <Card>
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 gap-4">
-                <div>
-                  <CardTitle className="flex items-center gap-2"><GitMerge className="h-5 w-5" /> AS-IS Process Map</CardTitle>
-                  <CardDescription>
-                    Swimlane flowchart of your current process in standard BPMN notation — generated from your captured steps
-                  </CardDescription>
-                </div>
-                <Button onClick={generateAsIsMap} disabled={generatingMap || allSteps.length === 0} variant={asIsMap ? "outline" : "default"} className="shrink-0">
-                  <RefreshCw className={cn("h-4 w-4 mr-2", generatingMap && "animate-spin")} />
-                  {generatingMap ? "Generating..." : asIsMap ? "Regenerate" : "Generate Map"}
-                </Button>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <GitMerge className="h-5 w-5" /> AS-IS Process Map
+                </CardTitle>
+                <CardDescription>
+                  Professional swimlane diagram — auto-rendered from your captured steps. Roles appear as swim lanes; tasks, decisions and events use BPMN notation.
+                </CardDescription>
               </CardHeader>
               <CardContent>
                 {allSteps.length === 0 ? (
-                  <div className="text-center py-12 text-muted-foreground">
-                    <GitMerge className="h-10 w-10 mx-auto mb-3 opacity-30" />
+                  <div className="text-center py-14 text-muted-foreground">
+                    <GitMerge className="h-12 w-12 mx-auto mb-3 opacity-20" />
                     <p className="font-medium">No steps captured yet</p>
-                    <p className="text-sm mt-1">Add steps via the Steps, Record, or Import tab first</p>
-                  </div>
-                ) : !asIsMap ? (
-                  <div className="text-center py-12">
-                    <GitMerge className="h-10 w-10 mx-auto mb-3 opacity-30 text-muted-foreground" />
-                    <p className="font-medium">{allSteps.length} steps ready to map</p>
-                    <p className="text-sm text-muted-foreground mt-1 mb-4">
-                      Generate your AS-IS map to see the full process as a professional swimlane diagram
-                    </p>
-                    <Button onClick={generateAsIsMap} disabled={generatingMap} size="lg">
-                      <GitMerge className="h-4 w-4 mr-2" />
-                      Generate AS-IS Map
-                    </Button>
+                    <p className="text-sm mt-1">Add steps via the Steps, Record, or Import tab and your map will appear here automatically.</p>
                   </div>
                 ) : (
                   <div className="space-y-3">
-                    <p className="text-xs text-muted-foreground">
-                      BPMN swimlane diagram — roles in lanes, rectangles = tasks, diamonds = decisions. Regenerate anytime after adding more steps.
-                    </p>
-                    <div className="border rounded-lg p-4 overflow-auto bg-white min-h-64">
-                      <MermaidChart syntax={asIsMap.mermaidSyntax} />
+                    <div className="flex items-center gap-4 text-xs text-muted-foreground">
+                      <span>{allSteps.length} steps across {[...new Set(allSteps.map(s => s.swimlane || s.ownerRole || "General"))].length} swim lane(s)</span>
+                      {allSteps.filter(s => s.isBottleneck).length > 0 && (
+                        <span className="text-red-500 font-medium">⚠ {allSteps.filter(s => s.isBottleneck).length} bottleneck(s)</span>
+                      )}
+                      {allSteps.filter(s => s.isAutomationCandidate).length > 0 && (
+                        <span className="text-purple-600 font-medium">⚡ {allSteps.filter(s => s.isAutomationCandidate).length} automation candidate(s)</span>
+                      )}
                     </div>
-                    <details className="text-xs">
-                      <summary className="cursor-pointer text-muted-foreground hover:text-foreground">View diagram source</summary>
-                      <pre className="mt-2 p-3 bg-muted rounded text-xs overflow-auto whitespace-pre-wrap">{asIsMap.mermaidSyntax}</pre>
-                    </details>
+                    <ProcessMapDiagram steps={allSteps} title="AS-IS Process Map" layer="asis" />
                   </div>
                 )}
               </CardContent>

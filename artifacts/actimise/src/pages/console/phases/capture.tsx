@@ -2,7 +2,7 @@ import { useState, useRef, useCallback, useEffect } from "react";
 import { useGetCapture, useGetEngagement } from "@workspace/api-client-react";
 import { EngagementLayout } from "@/components/EngagementLayout";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
-import { MermaidChart } from "@/components/MermaidChart";
+import { ProcessMapDiagram } from "@/components/ProcessMapDiagram";
 import {
   DndContext, DragEndEvent, PointerSensor, useSensor, useSensors, DragOverlay, closestCenter
 } from "@dnd-kit/core";
@@ -1330,26 +1330,26 @@ export default function CapturePage({ params }: Props) {
           {/* ── MAP ──────────────────────────────────────────────────────────── */}
           <TabsContent value="map" className="mt-4 space-y-4">
             <div className="flex items-center justify-between">
-              <div><h3 className="font-medium">AS-IS Process Map</h3><p className="text-sm text-muted-foreground">Auto-generated Mermaid swimlane flowchart</p></div>
-              <Button size="sm" onClick={generateMap} disabled={generatingMap || totalSteps === 0}>
-                {generatingMap ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <GitMerge className="h-4 w-4 mr-2" />}
-                {generatingMap ? "Generating..." : asIsMap ? "Regenerate" : "Generate Map"}
-              </Button>
+              <div>
+                <h3 className="font-medium">AS-IS Process Map</h3>
+                <p className="text-sm text-muted-foreground">Professional swimlane diagram — auto-rendered from captured steps</p>
+              </div>
             </div>
-            {!asIsMap ? (
+            {steps.filter((s: any) => s.layer === "asis").length === 0 ? (
               <div className="text-center py-16 border-2 border-dashed rounded-xl text-muted-foreground">
                 <GitMerge className="h-10 w-10 mx-auto mb-3 opacity-30" />
-                <p className="font-medium">No map generated yet</p>
-                <p className="text-sm">Capture steps first, then generate the AS-IS map</p>
+                <p className="font-medium">No steps captured yet</p>
+                <p className="text-sm">Add AS-IS process steps and the map will appear here automatically</p>
               </div>
             ) : (
               <div className="space-y-3">
-                <AiDraftBanner message="AI-generated process map — review for accuracy before presenting to client." />
-                <Card><CardContent className="pt-4 overflow-auto"><MermaidChart syntax={asIsMap.mermaidSyntax} /></CardContent></Card>
-                <details className="text-xs">
-                  <summary className="cursor-pointer text-muted-foreground hover:text-foreground">View Mermaid syntax</summary>
-                  <pre className="mt-2 p-3 bg-muted rounded text-xs overflow-auto whitespace-pre-wrap">{asIsMap.mermaidSyntax}</pre>
-                </details>
+                <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                  <span>{steps.filter((s: any) => s.layer === "asis").length} steps — map updates as you add more</span>
+                  {steps.filter((s: any) => s.layer === "asis" && s.isBottleneck).length > 0 && (
+                    <span className="text-red-500 font-medium">⚠ {steps.filter((s: any) => s.layer === "asis" && s.isBottleneck).length} bottleneck(s)</span>
+                  )}
+                </div>
+                <ProcessMapDiagram steps={steps.filter((s: any) => s.layer === "asis")} title="AS-IS Process Map" layer="asis" />
               </div>
             )}
           </TabsContent>

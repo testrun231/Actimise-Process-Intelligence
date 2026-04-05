@@ -1133,12 +1133,14 @@ Order steps by typical process sequence (not frequency). Mark steps as isRework=
   });
 });
 
-// ── AI: Generate TO-BE map ───────────────────────────────────────────────────
+// ── AI: Generate TO-BE map (structured steps, not Mermaid) ──────────────────
 
 router.get("/design/:engId/tobe-map", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
-  const [map] = await db.select().from(processMapsTable).where(and(eq(processMapsTable.engagementId, engId), eq(processMapsTable.layer, "tobe")));
-  res.json(map ?? null);
+  const steps = await db.select().from(processStepsTable)
+    .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "tobe")))
+    .orderBy(asc(processStepsTable.sortOrder));
+  res.json({ steps });
 });
 
 router.post("/design/:engId/tobe-map/generate", requireAuth, async (req, res): Promise<void> => {
@@ -1148,56 +1150,93 @@ router.post("/design/:engId/tobe-map/generate", requireAuth, async (req, res): P
     .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis")))
     .orderBy(asc(processStepsTable.sortOrder));
 
-  const tobeSteps = await db.select().from(processStepsTable)
-    .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "tobe")))
-    .orderBy(asc(processStepsTable.sortOrder));
+  if (asiSteps.length === 0) { res.status(400).json({ error: "No AS-IS steps captured yet" }); return; }
 
   const [context] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
   const [marketResearch] = await db.select().from(marketResearchTable).where(eq(marketResearchTable.engagementId, engId));
 
-  const stepsToMap = tobeSteps.length > 0 ? tobeSteps : asiSteps;
-  const stepsText = stepsToMap.map((s, i) => `${i + 1}. [${s.swimlane ?? s.ownerRole ?? "Process"}] ${s.stepName}${s.isAutomationCandidate ? " ⚡AUTOMATED" : ""}${s.stepType === "decision" ? " (DECISION)" : ""}: ${s.description ?? ""}`).join("\n");
+  const stepsText = asiSteps.map((s, i) =>
+    `${i + 1}. role="${s.swimlane ?? s.ownerRole ?? "Process"}" name="${s.stepName}" type="${s.stepType}" bottleneck=${s.isBottleneck} rework=${s.isRework} autoCandidate=${s.isAutomationCandidate}`
+  ).join("\n");
 
-  const prompt = `Generate a valid Mermaid flowchart for the TO-BE (future state) business process.
+  const prompt = `You are a senior process improvement consultant with 30 years of experience. 
+Analyse the AS-IS process below and produce an optimised TO-BE process as a JSON array of steps.
 
 ${context ? `TARGET PROCESS: ${context.targetProcess ?? "N/A"}\nSUCCESS CRITERIA: ${context.successCriteria ?? "N/A"}` : ""}
-${marketResearch?.bestPractices ? `BEST PRACTICES TO INCORPORATE:\n${marketResearch.bestPractices}` : ""}
+${marketResearch?.bestPractices ? `BEST PRACTICES:\n${marketResearch.bestPractices}` : ""}
 
-${tobeSteps.length > 0 ? "TO-BE STEPS:" : "AS-IS STEPS (optimise these for the future state):"}
+AS-IS STEPS:
 ${stepsText}
 
-Generate an IMPROVED future-state process map that eliminates bottlenecks, shows automation, and incorporates best practices.
+Generate an improved TO-BE process that:
+- Eliminates bottlenecks and rework loops
+- Consolidates or removes redundant steps
+- Automates manual tasks where appropriate
+- Resequences steps for efficiency
+- Introduces parallel tracks where sensible
 
-CRITICAL MERMAID SYNTAX RULES — follow exactly:
-- flowchart TD at the top
-- subgraph blocks for swimlanes (one per role/department)
-- Node IDs: short alphanumeric only (s1, s2, decA, etc.)
-- NEVER use parentheses () inside node labels — this breaks the diagram
-  WRONG: s2{Approval Decision (Manager)}   RIGHT: s2{Approval Decision}
-  WRONG: s3[Review Contract (Auto)]        RIGHT: s3[Review Contract]
-- Decisions use {label} — NO parens inside
-- Tasks use [label] — NO parens inside
-- Arrows: s1 --> s2  or  s1 -->|Yes| s2
-- Maximum 40 nodes
-- Return ONLY the Mermaid syntax — no markdown fences, no prose`;
+Return ONLY a valid JSON array of step objects. Each object must have these exact keys:
+[
+  {
+    "stepName": "Concise name (max 5 words)",
+    "stepType": "task|decision|start|end",
+    "ownerRole": "Role name",
+    "swimlane": "Department/Role for swimlane",
+    "description": "What happens in this step",
+    "systemTool": "Tool/system name or null",
+    "isBottleneck": false,
+    "isRework": false,
+    "isAutomationCandidate": true,
+    "isValueAdd": true
+  }
+]
+
+Rules:
+- Include a "start" step first and an "end" step last
+- 6 to 20 steps total
+- stepType must be exactly: task, decision, start, or end
+- isAutomationCandidate: true if the step is automated or could be automated
+- Return ONLY the JSON array, no markdown, no prose`;
 
   const raw = await generateText(
-    "You are a process improvement expert. Generate valid optimised Mermaid flowcharts. Never use parentheses inside node labels. Return only Mermaid syntax.",
+    "You are a process improvement expert. Return only valid JSON arrays of step objects.",
     prompt,
     4096
   );
 
-  const mermaidSyntax = sanitizeMermaid(raw);
+  // Extract JSON array from response
+  const jsonMatch = raw.match(/\[[\s\S]*\]/);
+  if (!jsonMatch) { res.status(500).json({ error: "AI did not return a valid step list" }); return; }
 
-  const existing = await db.select().from(processMapsTable).where(and(eq(processMapsTable.engagementId, engId), eq(processMapsTable.layer, "tobe")));
-  let map;
-  if (existing[0]) {
-    [map] = await db.update(processMapsTable).set({ mermaidSyntax, updatedAt: new Date() }).where(and(eq(processMapsTable.engagementId, engId), eq(processMapsTable.layer, "tobe"))).returning();
-  } else {
-    [map] = await db.insert(processMapsTable).values({ engagementId: engId, layer: "tobe", mermaidSyntax, description: `TO-BE Process Map for engagement ${engId}` }).returning();
-  }
+  let tobeStepDefs: any[];
+  try { tobeStepDefs = JSON.parse(jsonMatch[0]); }
+  catch { res.status(500).json({ error: "Failed to parse AI response as JSON" }); return; }
 
-  res.json(map);
+  // Delete existing tobe steps for this engagement
+  await db.delete(processStepsTable)
+    .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "tobe")));
+
+  // Insert new tobe steps
+  const newSteps = await db.insert(processStepsTable).values(
+    tobeStepDefs.map((s: any, i: number) => ({
+      engagementId: engId,
+      layer: "tobe" as const,
+      stepName: String(s.stepName ?? "Step").slice(0, 120),
+      stepType: ["task", "decision", "start", "end", "subprocess"].includes(s.stepType) ? s.stepType : "task",
+      stepClass: s.isAutomationCandidate ? "automated" : "manual",
+      ownerRole: s.ownerRole ?? null,
+      swimlane: s.swimlane ?? s.ownerRole ?? null,
+      description: s.description ?? null,
+      systemTool: s.systemTool ?? null,
+      isBottleneck: Boolean(s.isBottleneck),
+      isRework: Boolean(s.isRework),
+      isAutomationCandidate: Boolean(s.isAutomationCandidate),
+      isValueAdd: s.isValueAdd !== false,
+      sortOrder: i,
+    }))
+  ).returning();
+
+  res.json({ steps: newSteps });
 });
 
 export default router;
