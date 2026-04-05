@@ -85,7 +85,7 @@ export default function PortalEnablePage({ params }: Props) {
           </Card>
         ) : (
           <div className="space-y-4">
-            <AiDraftBanner />
+            <AiDraftBanner clientFacing />
 
             {/* SOPs */}
             {sops.length > 0 && (

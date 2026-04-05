@@ -126,7 +126,7 @@ export default function PortalDesignPage({ params }: Props) {
               </Card>
             ) : (
               <div className="space-y-4">
-                <AiDraftBanner />
+                <AiDraftBanner clientFacing />
                 <Card>
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2"><CheckCircle2 className="h-5 w-5 text-green-500" /> Process Improvements</CardTitle>
@@ -211,7 +211,7 @@ export default function PortalDesignPage({ params }: Props) {
                   </div>
                 ) : (
                   <div className="space-y-3">
-                    <AiDraftBanner />
+                    <AiDraftBanner clientFacing />
                     <p className="text-xs text-muted-foreground">
                       Optimised future state — removes bottlenecks, introduces automation (⚡), streamlines flow. Compare with your AS-IS map in Phase 2.
                     </p>

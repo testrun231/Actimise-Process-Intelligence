@@ -104,7 +104,7 @@ export default function PortalPlanPage({ params }: Props) {
           </Card>
         ) : (
           <div className="space-y-4">
-            <AiDraftBanner />
+            <AiDraftBanner clientFacing />
 
             {/* Progress */}
             <Card>

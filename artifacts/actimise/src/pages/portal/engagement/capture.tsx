@@ -1,6 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { PortalEngagementLayout } from "@/components/PortalEngagementLayout";
-import { AiDraftBanner } from "@/components/AiDraftBanner";
 import { MermaidChart } from "@/components/MermaidChart";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -19,7 +18,7 @@ import { apiFetch } from "@/lib/api";
 import {
   Plus, Trash2, Pencil, AlertTriangle, Cpu, LayoutList,
   Monitor, Mic, Square, RefreshCw, Upload, GitMerge,
-  ArrowRight, FileSpreadsheet, Info, CheckCircle2
+  ArrowRight, FileSpreadsheet, Info, CheckCircle2, Sparkles
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -131,7 +130,7 @@ function useRecorder() {
   return { mode, setMode, recording, transcript, duration, fmt, screenshots, start, stop, reset };
 }
 
-// ── Step class colours ────────────────────────────────────────────────────────
+// ── Helpers ───────────────────────────────────────────────────────────────────
 
 const STEP_CLASS_COLORS: Record<string, string> = {
   value_add: "bg-green-100 text-green-800 border-green-200",
@@ -149,6 +148,37 @@ const STEP_CLASS_LABELS: Record<string, string> = {
   manual: "Manual", automated: "Automated", decision: "Decision", review: "Review",
 };
 
+function StepCard({ step, idx, onEdit, onDelete }: { step: any; idx: number; onEdit: () => void; onDelete: () => void }) {
+  return (
+    <div className="flex gap-3 items-start p-3 border rounded-lg bg-card hover:shadow-sm transition-shadow">
+      <div className="shrink-0 w-6 h-6 rounded-full bg-muted flex items-center justify-center text-xs font-bold text-muted-foreground mt-0.5">{idx + 1}</div>
+      <div className="flex-1 min-w-0">
+        <div className="flex items-start gap-2 flex-wrap">
+          <p className="font-medium">{step.stepName}</p>
+          <span className={cn("text-xs px-2 py-0.5 rounded-full border shrink-0", STEP_CLASS_COLORS[step.stepClass] ?? "bg-gray-100 text-gray-700 border-gray-200")}>
+            {STEP_CLASS_LABELS[step.stepClass] ?? step.stepClass}
+          </span>
+          {step.isBottleneck && <Badge variant="outline" className="text-amber-700 border-amber-200 text-xs shrink-0"><AlertTriangle className="h-2.5 w-2.5 mr-1" />Bottleneck</Badge>}
+          {step.isAutomationCandidate && <Badge variant="outline" className="text-blue-700 border-blue-200 text-xs shrink-0"><Cpu className="h-2.5 w-2.5 mr-1" />Can Automate</Badge>}
+          {step.aiGenerated && <Badge variant="secondary" className="text-xs shrink-0">AI</Badge>}
+        </div>
+        {step.description && <p className="text-sm text-muted-foreground mt-1 line-clamp-2">{step.description}</p>}
+        <div className="flex gap-3 mt-1 text-xs text-muted-foreground flex-wrap">
+          {step.ownerRole && <span>👤 {step.ownerRole}</span>}
+          {step.systemTool && <span>🖥 {step.systemTool}</span>}
+          {step.swimlane && step.swimlane !== step.ownerRole && <span>🏊 {step.swimlane}</span>}
+          {step.handleTimeMinutes && <span>⏱ {step.handleTimeMinutes} min</span>}
+        </div>
+        {step.painPoints && <p className="text-xs text-amber-600 mt-1">⚠ {step.painPoints}</p>}
+      </div>
+      <div className="flex gap-1 shrink-0">
+        <Button variant="ghost" size="sm" onClick={onEdit}><Pencil className="h-3.5 w-3.5" /></Button>
+        <Button variant="ghost" size="sm" onClick={onDelete}><Trash2 className="h-3.5 w-3.5 text-muted-foreground" /></Button>
+      </div>
+    </div>
+  );
+}
+
 // ── Main component ────────────────────────────────────────────────────────────
 
 export default function PortalCapturePage({ params }: Props) {
@@ -157,9 +187,10 @@ export default function PortalCapturePage({ params }: Props) {
   const { toast } = useToast();
   const recorder = useRecorder();
 
+  // Core data — sessions are just labels; steps is the authoritative flat list
   const [sessions, setSessions] = useState<any[]>([]);
-  const [activeSession, setActiveSession] = useState<any>(null);
-  const [steps, setSteps] = useState<any[]>([]);
+  const [allSteps, setAllSteps] = useState<any[]>([]);
+  const [activeSessionId, setActiveSessionId] = useState<number | null>(null);
   const [asIsMap, setAsIsMap] = useState<{ mermaidSyntax: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [analysing, setAnalysing] = useState(false);
@@ -172,44 +203,45 @@ export default function PortalCapturePage({ params }: Props) {
   const [editingStep, setEditingStep] = useState<any>(null);
   const [newSessionName, setNewSessionName] = useState("");
 
-  // CSV import state
+  // CSV import
   const [csvText, setCsvText] = useState("");
   const [csvImporting, setCsvImporting] = useState(false);
   const [csvResult, setCsvResult] = useState<any>(null);
+  const [csvRowCount, setCsvRowCount] = useState(0);
   const csvInputRef = useRef<HTMLInputElement>(null);
 
   const [stepForm, setStepForm] = useState({
-    stepName: "", description: "", ownerRole: "", systemTool: "",
-    stepClass: "value_add", stepType: "task",
+    stepName: "", description: "", ownerRole: "", systemTool: "", swimlane: "",
+    stepClass: "manual", stepType: "task",
     isBottleneck: false, isRework: false, isAutomationCandidate: false, isValueAdd: true,
     painPoints: "", inputs: "", outputs: "", handleTimeMinutes: "",
   });
 
-  // ── Load data ──────────────────────────────────────────────────────────────
+  // ── Load ───────────────────────────────────────────────────────────────────
 
   const load = async () => {
     try {
-      const d = await apiFetch<any>(`/capture/${engId}`, token);
+      const d = await apiFetch<{ sessions: any[]; steps: any[] }>(`/capture/${engId}`, token);
       setSessions(d.sessions ?? []);
-      if (d.sessions?.length > 0 && !activeSession) {
-        const first = d.sessions[0];
-        setActiveSession(first);
-        setSteps(first.steps ?? []);
-      } else if (activeSession) {
-        const refreshed = d.sessions?.find((s: any) => s.id === activeSession.id);
-        if (refreshed) { setActiveSession(refreshed); setSteps(refreshed.steps ?? []); }
-      }
+      // Use the authoritative flat steps list from the API
+      setAllSteps((d.steps ?? []).filter((s: any) => s.layer === "asis"));
     } catch { } finally { setLoading(false); }
   };
 
   const loadMap = async () => {
     try {
       const m = await apiFetch<any>(`/capture/${engId}/asis-map`, token);
-      setAsIsMap(m);
+      setAsIsMap(m ?? null);
     } catch { }
   };
 
   useEffect(() => { load(); loadMap(); }, [engId, token]);
+
+  // ── Derived: steps to show ─────────────────────────────────────────────────
+
+  const displayedSteps = activeSessionId === null
+    ? allSteps  // "All Steps" view
+    : allSteps.filter(s => s.captureSessionId === activeSessionId);
 
   // ── Sessions ───────────────────────────────────────────────────────────────
 
@@ -223,8 +255,7 @@ export default function PortalCapturePage({ params }: Props) {
       setShowNewSession(false);
       setNewSessionName("");
       await load();
-      setActiveSession(s);
-      setSteps([]);
+      setActiveSessionId(s.id);
     } catch (err: any) {
       toast({ title: "Failed", description: err.message, variant: "destructive" });
     }
@@ -237,9 +268,9 @@ export default function PortalCapturePage({ params }: Props) {
     const body = {
       ...stepForm,
       handleTimeMinutes: stepForm.handleTimeMinutes ? parseInt(stepForm.handleTimeMinutes) : null,
-      captureSessionId: activeSession?.id ?? null,
+      captureSessionId: activeSessionId ?? null,
       layer: "asis",
-      sortOrder: editingStep ? editingStep.sortOrder : steps.length,
+      sortOrder: editingStep ? editingStep.sortOrder : allSteps.length,
     };
     try {
       if (editingStep) {
@@ -264,7 +295,8 @@ export default function PortalCapturePage({ params }: Props) {
   const openEditStep = (step: any) => {
     setStepForm({
       stepName: step.stepName, description: step.description ?? "", ownerRole: step.ownerRole ?? "",
-      systemTool: step.systemTool ?? "", stepClass: step.stepClass ?? "value_add", stepType: step.stepType ?? "task",
+      systemTool: step.systemTool ?? "", swimlane: step.swimlane ?? "",
+      stepClass: step.stepClass ?? "manual", stepType: step.stepType ?? "task",
       isBottleneck: step.isBottleneck, isRework: step.isRework, isAutomationCandidate: step.isAutomationCandidate,
       isValueAdd: step.isValueAdd, painPoints: step.painPoints ?? "", inputs: step.inputs ?? "",
       outputs: step.outputs ?? "", handleTimeMinutes: step.handleTimeMinutes?.toString() ?? "",
@@ -273,8 +305,8 @@ export default function PortalCapturePage({ params }: Props) {
   };
 
   const resetStepForm = () => setStepForm({
-    stepName: "", description: "", ownerRole: "", systemTool: "",
-    stepClass: "value_add", stepType: "task",
+    stepName: "", description: "", ownerRole: "", systemTool: "", swimlane: "",
+    stepClass: "manual", stepType: "task",
     isBottleneck: false, isRework: false, isAutomationCandidate: false, isValueAdd: true,
     painPoints: "", inputs: "", outputs: "", handleTimeMinutes: "",
   });
@@ -288,19 +320,14 @@ export default function PortalCapturePage({ params }: Props) {
     }
     setAnalysing(true);
     try {
-      const body: any = { sessionId: activeSession?.id };
+      const body: any = { sessionId: activeSessionId };
       if (recorder.screenshots.length > 0) body.screenshots = recorder.screenshots;
       if (recorder.transcript.trim()) body.transcript = recorder.transcript;
-
       const result = await apiFetch<any>(`/capture/${engId}/analyse-screenshots`, token, {
-        method: "POST",
-        body: JSON.stringify(body),
+        method: "POST", body: JSON.stringify(body),
       });
       setAnalysisSummary(result);
-      toast({
-        title: `${result.steps?.length ?? 0} steps extracted`,
-        description: result.summary ? result.summary.slice(0, 100) : "Process steps captured from recording.",
-      });
+      toast({ title: `${result.steps?.length ?? 0} steps extracted from recording` });
       recorder.reset();
       await load();
     } catch (err: any) {
@@ -312,7 +339,12 @@ export default function PortalCapturePage({ params }: Props) {
 
   const handleCsvFile = (file: File) => {
     const reader = new FileReader();
-    reader.onload = e => setCsvText(String(e.target?.result ?? ""));
+    reader.onload = e => {
+      const text = String(e.target?.result ?? "");
+      setCsvText(text);
+      const rows = text.split("\n").filter(l => l.trim()).length - 1;
+      setCsvRowCount(Math.max(0, rows));
+    };
     reader.readAsText(file);
   };
 
@@ -322,11 +354,11 @@ export default function PortalCapturePage({ params }: Props) {
     try {
       const result = await apiFetch<any>(`/capture/${engId}/import-event-log`, token, {
         method: "POST",
-        body: JSON.stringify({ csvText, sessionId: activeSession?.id }),
+        body: JSON.stringify({ csvText, sessionId: activeSessionId }),
       });
       setCsvResult(result);
-      toast({ title: `${result.steps?.length ?? 0} process steps imported`, description: result.summary });
-      setCsvText("");
+      toast({ title: `${result.steps?.length ?? 0} process steps imported successfully` });
+      setCsvText(""); setCsvRowCount(0);
       await load();
     } catch (err: any) {
       toast({ title: "Import failed", description: err.message, variant: "destructive" });
@@ -336,6 +368,10 @@ export default function PortalCapturePage({ params }: Props) {
   // ── AS-IS map ──────────────────────────────────────────────────────────────
 
   const generateAsIsMap = async () => {
+    if (allSteps.length === 0) {
+      toast({ title: "No steps yet", description: "Add process steps first, then generate the map.", variant: "destructive" });
+      return;
+    }
     setGeneratingMap(true);
     try {
       const m = await apiFetch<any>(`/capture/${engId}/asis-map/generate`, token, { method: "POST" });
@@ -346,17 +382,14 @@ export default function PortalCapturePage({ params }: Props) {
     } finally { setGeneratingMap(false); }
   };
 
-  // ── Computed ───────────────────────────────────────────────────────────────
-
-  const allSteps = sessions.flatMap((s: any) => s.steps ?? []);
-  const bottlenecks = allSteps.filter(s => s.isBottleneck).length;
-  const automationCandidates = allSteps.filter(s => s.isAutomationCandidate).length;
-
   if (loading) return (
     <PortalEngagementLayout engagementId={engId} phaseKey="capture">
       <div className="space-y-4">{[1, 2].map(i => <Skeleton key={i} className="h-32 w-full" />)}</div>
     </PortalEngagementLayout>
   );
+
+  const bottlenecks = allSteps.filter(s => s.isBottleneck).length;
+  const automationCandidates = allSteps.filter(s => s.isAutomationCandidate).length;
 
   return (
     <PortalEngagementLayout engagementId={engId} phaseKey="capture">
@@ -364,113 +397,122 @@ export default function PortalCapturePage({ params }: Props) {
         <div>
           <h1 className="text-2xl font-bold">Phase 2: Process Capture</h1>
           <p className="text-muted-foreground mt-1">
-            Document your current process — record your screen, import system data, or add steps manually. The AI extracts and organises everything for you.
+            Document your current process — record your screen, import system data, or add steps manually.
           </p>
         </div>
 
         <Tabs defaultValue="steps">
           <TabsList className="grid w-full grid-cols-4">
-            <TabsTrigger value="steps" className="gap-1.5 text-xs sm:text-sm">
-              <LayoutList className="h-3.5 w-3.5" /><span className="hidden sm:inline">Steps</span><span className="sm:hidden">Steps</span>
+            <TabsTrigger value="steps" className="gap-1 text-xs sm:text-sm">
+              <LayoutList className="h-3.5 w-3.5" /> Steps
+              {allSteps.length > 0 && <Badge variant="secondary" className="ml-1 h-4 px-1 text-[10px]">{allSteps.length}</Badge>}
             </TabsTrigger>
-            <TabsTrigger value="record" className="gap-1.5 text-xs sm:text-sm">
-              <Monitor className="h-3.5 w-3.5" /><span className="hidden sm:inline">Record</span><span className="sm:hidden">Record</span>
+            <TabsTrigger value="record" className="gap-1 text-xs sm:text-sm">
+              <Monitor className="h-3.5 w-3.5" /> Record
             </TabsTrigger>
-            <TabsTrigger value="import" className="gap-1.5 text-xs sm:text-sm">
-              <FileSpreadsheet className="h-3.5 w-3.5" /><span className="hidden sm:inline">Import Data</span><span className="sm:hidden">Import</span>
+            <TabsTrigger value="import" className="gap-1 text-xs sm:text-sm">
+              <FileSpreadsheet className="h-3.5 w-3.5" /> Import
             </TabsTrigger>
-            <TabsTrigger value="map" className="gap-1.5 text-xs sm:text-sm">
-              <GitMerge className="h-3.5 w-3.5" /><span className="hidden sm:inline">AS-IS Map</span><span className="sm:hidden">Map</span>
+            <TabsTrigger value="map" className="gap-1 text-xs sm:text-sm">
+              <GitMerge className="h-3.5 w-3.5" /> AS-IS Map
             </TabsTrigger>
           </TabsList>
 
           {/* ── STEPS TAB ─────────────────────────────────────────────────── */}
           <TabsContent value="steps" className="mt-4 space-y-4">
-            {/* Summary */}
             {allSteps.length > 0 && (
               <div className="flex gap-2 flex-wrap">
                 <Badge variant="outline">{allSteps.length} steps total</Badge>
                 {bottlenecks > 0 && <Badge variant="outline" className="text-amber-700 border-amber-200"><AlertTriangle className="h-3 w-3 mr-1" />{bottlenecks} bottlenecks</Badge>}
-                {automationCandidates > 0 && <Badge variant="outline" className="text-blue-700 border-blue-200"><Cpu className="h-3 w-3 mr-1" />{automationCandidates} automation candidates</Badge>}
+                {automationCandidates > 0 && <Badge variant="outline" className="text-blue-700 border-blue-200"><Cpu className="h-3 w-3 mr-1" />{automationCandidates} to automate</Badge>}
               </div>
             )}
 
-            {/* Sessions + steps grid */}
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-              {/* Session list */}
+              {/* Session sidebar */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <p className="text-sm font-semibold">Process Areas</p>
                   <Button size="sm" variant="outline" onClick={() => setShowNewSession(true)}><Plus className="h-3.5 w-3.5" /></Button>
                 </div>
-                {sessions.length === 0 ? (
-                  <Button className="w-full" size="sm" onClick={() => setShowNewSession(true)}>
-                    <Plus className="h-4 w-4 mr-2" /> New Area
-                  </Button>
-                ) : (
-                  sessions.map((s: any) => (
-                    <button key={s.id} onClick={() => { setActiveSession(s); setSteps(s.steps ?? []); }}
-                      className={cn("w-full text-left p-3 rounded-lg border text-sm transition-colors",
-                        activeSession?.id === s.id ? "bg-primary text-primary-foreground border-primary" : "hover:bg-muted"
-                      )}>
-                      <p className="font-medium truncate">{s.name}</p>
-                      <p className={cn("text-xs mt-0.5", activeSession?.id === s.id ? "text-primary-foreground/70" : "text-muted-foreground")}>
-                        {s.stepCount ?? 0} steps
-                      </p>
-                    </button>
-                  ))
+
+                {/* "All Steps" view */}
+                <button onClick={() => setActiveSessionId(null)}
+                  className={cn("w-full text-left p-3 rounded-lg border text-sm transition-colors",
+                    activeSessionId === null ? "bg-primary text-primary-foreground border-primary" : "hover:bg-muted"
+                  )}>
+                  <p className="font-medium">All Steps</p>
+                  <p className={cn("text-xs mt-0.5", activeSessionId === null ? "text-primary-foreground/70" : "text-muted-foreground")}>
+                    {allSteps.length} steps
+                  </p>
+                </button>
+
+                {sessions.map((s: any) => (
+                  <button key={s.id} onClick={() => setActiveSessionId(s.id)}
+                    className={cn("w-full text-left p-3 rounded-lg border text-sm transition-colors",
+                      activeSessionId === s.id ? "bg-primary text-primary-foreground border-primary" : "hover:bg-muted"
+                    )}>
+                    <p className="font-medium truncate">{s.name}</p>
+                    <p className={cn("text-xs mt-0.5", activeSessionId === s.id ? "text-primary-foreground/70" : "text-muted-foreground")}>
+                      {allSteps.filter(st => st.captureSessionId === s.id).length} steps
+                    </p>
+                  </button>
+                ))}
+
+                {allSteps.filter(s => !s.captureSessionId).length > 0 && (
+                  <button onClick={() => setActiveSessionId(-1)}
+                    className={cn("w-full text-left p-3 rounded-lg border text-sm transition-colors",
+                      activeSessionId === -1 ? "bg-primary text-primary-foreground border-primary" : "hover:bg-muted border-dashed"
+                    )}>
+                    <p className="font-medium">Imported / Unassigned</p>
+                    <p className={cn("text-xs mt-0.5", activeSessionId === -1 ? "text-primary-foreground/70" : "text-muted-foreground")}>
+                      {allSteps.filter(s => !s.captureSessionId).length} steps
+                    </p>
+                  </button>
                 )}
               </div>
 
-              {/* Steps */}
+              {/* Steps list */}
               <div className="md:col-span-3 space-y-2">
-                {!activeSession ? (
-                  <Card><CardContent className="py-10 text-center text-muted-foreground">
-                    <LayoutList className="h-8 w-8 mx-auto mb-2 opacity-40" />
-                    <p>Select or create a process area</p>
-                    <Button className="mt-3" onClick={() => setShowNewSession(true)}><Plus className="h-4 w-4 mr-2" />Create Area</Button>
-                  </CardContent></Card>
-                ) : steps.length === 0 ? (
-                  <Card><CardContent className="py-10 text-center">
-                    <p className="font-medium mb-1">No steps yet in "{activeSession.name}"</p>
-                    <p className="text-sm text-muted-foreground mb-4">Add each step — or use Record/Import to capture automatically</p>
-                    <Button onClick={() => { resetStepForm(); setShowAddStep(true); }}><Plus className="h-4 w-4 mr-2" />Add First Step</Button>
-                  </CardContent></Card>
-                ) : (
-                  steps.map((step: any, idx: number) => (
-                    <div key={step.id} className="flex gap-3 items-start p-3 border rounded-lg bg-card hover:shadow-sm">
-                      <div className="shrink-0 w-6 h-6 rounded-full bg-muted flex items-center justify-center text-xs font-bold text-muted-foreground mt-0.5">{idx + 1}</div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-start gap-2 flex-wrap">
-                          <p className="font-medium">{step.stepName}</p>
-                          <span className={cn("text-xs px-2 py-0.5 rounded-full border", STEP_CLASS_COLORS[step.stepClass] ?? "bg-gray-100 text-gray-700")}>
-                            {STEP_CLASS_LABELS[step.stepClass] ?? step.stepClass}
-                          </span>
-                          {step.isBottleneck && <Badge variant="outline" className="text-amber-700 border-amber-200 text-xs"><AlertTriangle className="h-2.5 w-2.5 mr-1" />Bottleneck</Badge>}
-                          {step.isAutomationCandidate && <Badge variant="outline" className="text-blue-700 border-blue-200 text-xs"><Cpu className="h-2.5 w-2.5 mr-1" />Automate</Badge>}
-                          {step.aiGenerated && <Badge variant="secondary" className="text-xs">AI</Badge>}
-                        </div>
-                        {step.description && <p className="text-sm text-muted-foreground mt-1">{step.description}</p>}
-                        <div className="flex gap-3 mt-1 text-xs text-muted-foreground flex-wrap">
-                          {step.ownerRole && <span>Owner: {step.ownerRole}</span>}
-                          {step.systemTool && <span>System: {step.systemTool}</span>}
-                          {step.swimlane && step.swimlane !== step.ownerRole && <span>Lane: {step.swimlane}</span>}
-                          {step.handleTimeMinutes && <span>Time: {step.handleTimeMinutes} min</span>}
-                        </div>
-                        {step.painPoints && <p className="text-xs text-amber-600 mt-1">⚠ {step.painPoints}</p>}
-                      </div>
-                      <div className="flex gap-1 shrink-0">
-                        <Button variant="ghost" size="sm" onClick={() => openEditStep(step)}><Pencil className="h-3.5 w-3.5" /></Button>
-                        <Button variant="ghost" size="sm" onClick={() => deleteStep(step.id)}><Trash2 className="h-3.5 w-3.5 text-muted-foreground" /></Button>
-                      </div>
-                    </div>
-                  ))
-                )}
-                {activeSession && (
-                  <Button variant="outline" size="sm" onClick={() => { resetStepForm(); setShowAddStep(true); }}>
-                    <Plus className="h-4 w-4 mr-2" />Add Step
-                  </Button>
-                )}
+                {(() => {
+                  const showing = activeSessionId === -1
+                    ? allSteps.filter(s => !s.captureSessionId)
+                    : activeSessionId === null
+                      ? allSteps
+                      : allSteps.filter(s => s.captureSessionId === activeSessionId);
+
+                  if (showing.length === 0) return (
+                    <Card>
+                      <CardContent className="py-10 text-center">
+                        <LayoutList className="h-8 w-8 mx-auto mb-2 opacity-40" />
+                        <p className="font-medium mb-1">No steps here yet</p>
+                        <p className="text-sm text-muted-foreground mb-4">
+                          Add steps manually, or use Record / Import to capture automatically
+                        </p>
+                        <Button onClick={() => { resetStepForm(); setShowAddStep(true); }}>
+                          <Plus className="h-4 w-4 mr-2" />Add First Step
+                        </Button>
+                      </CardContent>
+                    </Card>
+                  );
+
+                  return (
+                    <>
+                      {showing.map((step: any, idx: number) => (
+                        <StepCard
+                          key={step.id}
+                          step={step}
+                          idx={idx}
+                          onEdit={() => openEditStep(step)}
+                          onDelete={() => deleteStep(step.id)}
+                        />
+                      ))}
+                      <Button variant="outline" size="sm" onClick={() => { resetStepForm(); setShowAddStep(true); }}>
+                        <Plus className="h-4 w-4 mr-2" />Add Step
+                      </Button>
+                    </>
+                  );
+                })()}
               </div>
             </div>
           </TabsContent>
@@ -481,17 +523,16 @@ export default function PortalCapturePage({ params }: Props) {
               <CardHeader>
                 <CardTitle className="flex items-center gap-2"><Monitor className="h-5 w-5" /> Screen & Audio Recording</CardTitle>
                 <CardDescription>
-                  Walk through your process on screen. The AI watches what you do, which systems you use, and listens to your commentary — then automatically extracts every step.
+                  Walk through your process on screen. The AI watches what you do and which systems you use, then automatically extracts every step.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
-                {/* Mode selection */}
                 <div className="grid grid-cols-3 gap-2">
-                  {[
+                  {([
                     { value: "screen+audio" as RecordMode, label: "Screen + Voice", icon: "🖥️🎙️", desc: "Best — AI sees and hears everything" },
                     { value: "screen" as RecordMode, label: "Screen Only", icon: "🖥️", desc: "AI analyses screen visuals only" },
                     { value: "audio" as RecordMode, label: "Voice Only", icon: "🎙️", desc: "Describe your process out loud" },
-                  ].map(opt => (
+                  ] as const).map(opt => (
                     <button key={opt.value} onClick={() => recorder.setMode(opt.value)} disabled={recorder.recording}
                       className={cn("p-3 rounded-lg border-2 text-left transition-all", recorder.mode === opt.value ? "border-primary bg-primary/5" : "border-muted hover:border-primary/30")}>
                       <p className="text-lg mb-1">{opt.icon}</p>
@@ -501,31 +542,23 @@ export default function PortalCapturePage({ params }: Props) {
                   ))}
                 </div>
 
-                {/* Process area selection */}
                 {sessions.length > 0 && (
                   <div>
                     <Label className="text-sm">Assign to process area (optional)</Label>
-                    <Select value={activeSession?.id?.toString() ?? "none"} onValueChange={v => {
-                      if (v === "none") { setActiveSession(null); setSteps([]); }
-                      else {
-                        const s = sessions.find((s: any) => s.id === parseInt(v));
-                        if (s) { setActiveSession(s); setSteps(s.steps ?? []); }
-                      }
-                    }}>
-                      <SelectTrigger className="mt-1"><SelectValue placeholder="Select process area" /></SelectTrigger>
+                    <Select value={activeSessionId?.toString() ?? "none"} onValueChange={v => setActiveSessionId(v === "none" ? null : parseInt(v))}>
+                      <SelectTrigger className="mt-1"><SelectValue placeholder="Select area" /></SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="none">No area (create steps globally)</SelectItem>
+                        <SelectItem value="none">No specific area</SelectItem>
                         {sessions.map((s: any) => <SelectItem key={s.id} value={s.id.toString()}>{s.name}</SelectItem>)}
                       </SelectContent>
                     </Select>
                   </div>
                 )}
 
-                {/* Recording controls */}
                 <div className="flex items-center gap-3">
                   {!recorder.recording ? (
                     <Button onClick={recorder.start} size="lg" className="gap-2">
-                      {recorder.mode === "screen+audio" || recorder.mode === "screen" ? <Monitor className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+                      {recorder.mode !== "audio" ? <Monitor className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
                       Start Recording
                     </Button>
                   ) : (
@@ -538,13 +571,12 @@ export default function PortalCapturePage({ params }: Props) {
                   )}
                 </div>
 
-                {/* Live feedback */}
                 {recorder.recording && (
                   <div className="space-y-2">
-                    {(recorder.mode === "screen" || recorder.mode === "screen+audio") && (
-                      <div className="flex items-center gap-2 text-sm text-green-600">
+                    {recorder.mode !== "audio" && (
+                      <div className="flex items-center gap-2 text-sm text-green-600 font-medium">
                         <div className="h-2 w-2 rounded-full bg-green-500 animate-pulse" />
-                        {recorder.screenshots.length} screenshots captured
+                        {recorder.screenshots.length} screenshots captured — AI will analyse all of them
                       </div>
                     )}
                     {recorder.transcript && (
@@ -556,61 +588,46 @@ export default function PortalCapturePage({ params }: Props) {
                   </div>
                 )}
 
-                {/* Post-recording summary */}
                 {!recorder.recording && (recorder.screenshots.length > 0 || recorder.transcript) && (
                   <div className="space-y-3 p-4 bg-muted/20 rounded-lg border">
-                    <div className="flex items-center gap-4 text-sm">
-                      {recorder.screenshots.length > 0 && (
-                        <span className="flex items-center gap-1.5"><Monitor className="h-4 w-4 text-primary" />{recorder.screenshots.length} screenshots</span>
-                      )}
-                      {recorder.transcript && (
-                        <span className="flex items-center gap-1.5"><Mic className="h-4 w-4 text-primary" />{recorder.transcript.split(" ").length} words</span>
-                      )}
+                    <div className="flex items-center gap-4 text-sm flex-wrap">
+                      {recorder.screenshots.length > 0 && <span className="flex items-center gap-1.5"><Monitor className="h-4 w-4 text-primary" />{recorder.screenshots.length} screenshots</span>}
+                      {recorder.transcript && <span className="flex items-center gap-1.5"><Mic className="h-4 w-4 text-primary" />{recorder.transcript.split(" ").length} words transcribed</span>}
                       <span className="text-muted-foreground">Duration: {recorder.fmt(recorder.duration)}</span>
                     </div>
-                    {recorder.transcript && (
-                      <div className="text-xs text-muted-foreground bg-background p-2 rounded border max-h-24 overflow-y-auto">
-                        {recorder.transcript}
-                      </div>
-                    )}
                     <Button onClick={analyseRecording} disabled={analysing} className="w-full">
                       <RefreshCw className={cn("h-4 w-4 mr-2", analysing && "animate-spin")} />
-                      {analysing ? "AI is extracting process steps..." : "Analyse with AI — Extract Steps"}
+                      {analysing ? "AI is extracting process steps from your recording..." : "Analyse with AI — Extract Steps"}
                     </Button>
                   </div>
                 )}
 
-                {/* Analysis result */}
                 {analysisSummary && (
                   <div className="space-y-2 p-3 bg-green-50 border border-green-200 rounded-lg">
-                    <AiDraftBanner />
-                    <p className="text-sm font-semibold text-green-800">{analysisSummary.steps?.length ?? 0} steps extracted</p>
+                    <div className="flex items-center gap-2">
+                      <Sparkles className="h-4 w-4 text-green-600" />
+                      <p className="text-sm font-semibold text-green-800">{analysisSummary.steps?.length ?? 0} steps extracted</p>
+                    </div>
                     {analysisSummary.processName && <p className="text-sm font-medium">Process: {analysisSummary.processName}</p>}
                     {analysisSummary.summary && <p className="text-sm text-muted-foreground">{analysisSummary.summary}</p>}
                     {analysisSummary.systemsIdentified?.length > 0 && (
-                      <div className="flex gap-1 flex-wrap">
+                      <div className="flex gap-1 flex-wrap items-center">
                         <span className="text-xs text-muted-foreground">Systems detected:</span>
-                        {analysisSummary.systemsIdentified.map((s: string) => (
-                          <Badge key={s} variant="outline" className="text-xs">{s}</Badge>
-                        ))}
+                        {analysisSummary.systemsIdentified.map((s: string) => <Badge key={s} variant="outline" className="text-xs">{s}</Badge>)}
                       </div>
                     )}
-                    {analysisSummary.observedPainPoints && (
-                      <p className="text-xs text-amber-700">⚠ Pain points: {analysisSummary.observedPainPoints}</p>
-                    )}
-                    <p className="text-xs text-muted-foreground">Steps have been added to the Steps tab. Review and edit them there.</p>
+                    {analysisSummary.observedPainPoints && <p className="text-xs text-amber-700">Pain points: {analysisSummary.observedPainPoints}</p>}
+                    <p className="text-xs text-muted-foreground">Steps are now visible in the Steps tab. Review and edit them there.</p>
                   </div>
                 )}
 
-                {/* Tips */}
                 <div className="p-3 bg-blue-50 border border-blue-100 rounded-lg">
                   <p className="text-xs font-semibold text-blue-800 mb-1.5">Tips for best results</p>
                   <ul className="text-xs text-blue-700 space-y-1">
-                    <li>• Narrate what you're doing as you go: "Now I open SAP and search for the invoice..."</li>
-                    <li>• Click slowly and deliberately on each screen — the AI captures a screenshot every 5 seconds</li>
-                    <li>• Mention who normally does each step if it's not you</li>
-                    <li>• Point out pain points: "This step takes ages because..."</li>
-                    <li>• The AI detects the system name, platform, and URL from the screen</li>
+                    <li>• Narrate what you're doing: "Now I open the finance system and search for the invoice..."</li>
+                    <li>• Click deliberately — the AI captures a screenshot every 5 seconds</li>
+                    <li>• Mention who normally performs each step if it's not you</li>
+                    <li>• Describe pain points: "This step usually takes two days because approvals go via email..."</li>
                   </ul>
                 </div>
               </CardContent>
@@ -621,28 +638,27 @@ export default function PortalCapturePage({ params }: Props) {
           <TabsContent value="import" className="mt-4 space-y-4">
             <Card>
               <CardHeader>
-                <CardTitle className="flex items-center gap-2"><FileSpreadsheet className="h-5 w-5" /> Event Log / System Data Import</CardTitle>
+                <CardTitle className="flex items-center gap-2"><FileSpreadsheet className="h-5 w-5" /> Event Log Import</CardTitle>
                 <CardDescription>
-                  Import a CSV event log from your business systems. This creates highly accurate process maps from real transaction data.
+                  Import a CSV export from your business system. This produces the most accurate process maps — based on real transaction data, not memory.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="p-3 bg-muted/30 rounded-lg border space-y-2">
-                  <p className="text-sm font-semibold flex items-center gap-2"><Info className="h-4 w-4" /> What is an event log?</p>
+                  <p className="text-sm font-semibold flex items-center gap-2"><Info className="h-4 w-4" /> What to export</p>
                   <p className="text-sm text-muted-foreground">
-                    An event log records every transaction in your system — each row is an event with a case ID (e.g. invoice number), activity name, timestamp, and optionally the person who did it.
+                    Export any activity or transaction log from your system — each row is one event (e.g. one invoice touched by one person at one time).
                   </p>
-                  <p className="text-xs text-muted-foreground font-mono bg-background px-2 py-1 rounded border">
+                  <p className="text-xs font-mono bg-background px-2 py-1.5 rounded border text-muted-foreground">
                     CaseID, Activity, Timestamp, Resource<br />
                     INV-001, Submit Invoice, 2024-01-15 09:12, Alice<br />
-                    INV-001, Approve Invoice, 2024-01-15 14:30, Bob Manager
+                    INV-001, Manager Approval, 2024-01-15 14:30, Bob
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    Compatible with exports from: SAP, Salesforce, ServiceNow, Celonis, Microsoft Dynamics, Excel, and any system that logs activities.
+                    Works with exports from SAP, Salesforce, ServiceNow, Microsoft Dynamics, Excel, and any system that logs activity history. Handles messy, inconsistent data automatically.
                   </p>
                 </div>
 
-                {/* File upload */}
                 <div
                   className="border-2 border-dashed rounded-lg p-8 text-center cursor-pointer hover:border-primary/50 transition-colors"
                   onClick={() => csvInputRef.current?.click()}
@@ -651,61 +667,59 @@ export default function PortalCapturePage({ params }: Props) {
                 >
                   <Upload className="h-8 w-8 mx-auto mb-2 text-muted-foreground opacity-50" />
                   <p className="text-sm font-medium">Drop CSV file here or click to browse</p>
-                  <p className="text-xs text-muted-foreground mt-1">Supports .csv files up to ~50,000 rows</p>
+                  <p className="text-xs text-muted-foreground mt-1">No row limit — large files are automatically sampled</p>
                   <input ref={csvInputRef} type="file" accept=".csv,.txt" className="hidden"
                     onChange={e => { const f = e.target.files?.[0]; if (f) handleCsvFile(f); }} />
                 </div>
 
-                {/* Or paste */}
                 <div>
                   <Label className="text-sm">Or paste CSV data directly</Label>
                   <Textarea
-                    placeholder="Paste your CSV data here..."
+                    placeholder="Paste your CSV here..."
                     value={csvText}
-                    onChange={e => setCsvText(e.target.value)}
+                    onChange={e => { setCsvText(e.target.value); setCsvRowCount(e.target.value.split("\n").filter(l => l.trim()).length - 1); }}
                     rows={6}
                     className="mt-1 font-mono text-xs resize-y"
                   />
                 </div>
 
-                {csvText && (
-                  <div className="space-y-2">
-                    <p className="text-sm text-muted-foreground">
-                      {csvText.split("\n").length} rows detected · {csvText.length.toLocaleString()} characters
-                      {csvText.length > 15000 && " (will be sampled — first 15,000 characters used for analysis)"}
-                    </p>
+                {csvText.trim() && (
+                  <div className="space-y-3">
+                    <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                      <FileSpreadsheet className="h-4 w-4" />
+                      <span>{csvRowCount.toLocaleString()} data rows detected</span>
+                      {csvRowCount > 2000 && <span className="text-blue-600 font-medium">(will be intelligently sampled to 2,000 representative rows)</span>}
+                    </div>
                     <Button onClick={importCsv} disabled={csvImporting} className="w-full">
                       <RefreshCw className={cn("h-4 w-4 mr-2", csvImporting && "animate-spin")} />
-                      {csvImporting ? "AI is analysing your event log..." : "Import & Analyse with AI"}
+                      {csvImporting ? "AI is analysing your data..." : "Import & Analyse with AI"}
                     </Button>
                   </div>
                 )}
 
-                {/* Import result */}
                 {csvResult && (
                   <div className="space-y-3 p-4 bg-green-50 border border-green-200 rounded-lg">
-                    <AiDraftBanner />
                     <div className="flex items-center gap-2">
                       <CheckCircle2 className="h-5 w-5 text-green-600" />
-                      <p className="font-semibold text-green-800">{csvResult.steps?.length ?? 0} process steps extracted</p>
+                      <p className="font-semibold text-green-800">{csvResult.steps?.length ?? 0} process steps imported</p>
                     </div>
-                    {csvResult.processName && <p className="text-sm font-medium">Process: {csvResult.processName}</p>}
-                    {csvResult.stats && (
+                    {csvResult.processName && <p className="text-sm font-medium">Process identified: {csvResult.processName}</p>}
+                    {csvResult.stats && Object.values(csvResult.stats).some(Boolean) && (
                       <div className="grid grid-cols-3 gap-2 text-center">
-                        {csvResult.stats.totalCases && <div className="p-2 bg-white rounded border"><p className="text-lg font-bold">{csvResult.stats.totalCases.toLocaleString()}</p><p className="text-xs text-muted-foreground">Cases</p></div>}
-                        {csvResult.stats.totalEvents && <div className="p-2 bg-white rounded border"><p className="text-lg font-bold">{csvResult.stats.totalEvents.toLocaleString()}</p><p className="text-xs text-muted-foreground">Events</p></div>}
-                        {csvResult.stats.uniqueActivities && <div className="p-2 bg-white rounded border"><p className="text-lg font-bold">{csvResult.stats.uniqueActivities}</p><p className="text-xs text-muted-foreground">Activities</p></div>}
+                        {csvResult.stats.totalCases > 0 && <div className="p-2 bg-white rounded border"><p className="text-lg font-bold">{Number(csvResult.stats.totalCases).toLocaleString()}</p><p className="text-xs text-muted-foreground">Cases</p></div>}
+                        {csvResult.stats.totalEvents > 0 && <div className="p-2 bg-white rounded border"><p className="text-lg font-bold">{Number(csvResult.stats.totalEvents).toLocaleString()}</p><p className="text-xs text-muted-foreground">Events</p></div>}
+                        {csvResult.stats.uniqueActivities > 0 && <div className="p-2 bg-white rounded border"><p className="text-lg font-bold">{csvResult.stats.uniqueActivities}</p><p className="text-xs text-muted-foreground">Activities</p></div>}
                       </div>
                     )}
                     {csvResult.columnsDetected && (
-                      <div className="text-xs text-muted-foreground">
-                        Columns mapped: {Object.entries(csvResult.columnsDetected).filter(([, v]) => v).map(([k, v]) => `${k}="${v}"`).join(" · ")}
-                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        Columns: {Object.entries(csvResult.columnsDetected).filter(([, v]) => v).map(([k, v]) => `${k} = "${v}"`).join(" · ")}
+                      </p>
                     )}
                     {csvResult.summary && <p className="text-sm text-muted-foreground">{csvResult.summary}</p>}
                     {csvResult.keyInsights && <p className="text-sm">{csvResult.keyInsights}</p>}
-                    {csvResult.warnings && <p className="text-xs text-amber-600">⚠ {csvResult.warnings}</p>}
-                    <p className="text-xs text-muted-foreground">Steps are now in the Steps tab. Edit or refine them as needed.</p>
+                    {csvResult.warnings && <p className="text-xs text-amber-600">⚠ Note: {csvResult.warnings}</p>}
+                    <p className="text-sm font-medium text-green-700">Steps are now visible in the Steps tab — review and edit them there, then generate your AS-IS map.</p>
                     <Button variant="outline" size="sm" onClick={() => setCsvResult(null)}>Import Another File</Button>
                   </div>
                 )}
@@ -716,14 +730,14 @@ export default function PortalCapturePage({ params }: Props) {
           {/* ── MAP TAB ───────────────────────────────────────────────────── */}
           <TabsContent value="map" className="mt-4 space-y-4">
             <Card>
-              <CardHeader className="flex flex-row items-center justify-between space-y-0">
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 gap-4">
                 <div>
                   <CardTitle className="flex items-center gap-2"><GitMerge className="h-5 w-5" /> AS-IS Process Map</CardTitle>
                   <CardDescription>
-                    AI-generated swimlane flowchart of your current process — standard BPMN notation with roles, decisions, and flow
+                    Swimlane flowchart of your current process in standard BPMN notation — generated from your captured steps
                   </CardDescription>
                 </div>
-                <Button onClick={generateAsIsMap} disabled={generatingMap || allSteps.length === 0} variant={asIsMap ? "outline" : "default"}>
+                <Button onClick={generateAsIsMap} disabled={generatingMap || allSteps.length === 0} variant={asIsMap ? "outline" : "default"} className="shrink-0">
                   <RefreshCw className={cn("h-4 w-4 mr-2", generatingMap && "animate-spin")} />
                   {generatingMap ? "Generating..." : asIsMap ? "Regenerate" : "Generate Map"}
                 </Button>
@@ -733,23 +747,24 @@ export default function PortalCapturePage({ params }: Props) {
                   <div className="text-center py-12 text-muted-foreground">
                     <GitMerge className="h-10 w-10 mx-auto mb-3 opacity-30" />
                     <p className="font-medium">No steps captured yet</p>
-                    <p className="text-sm">Add process steps first (via Steps, Record, or Import), then generate your map</p>
+                    <p className="text-sm mt-1">Add steps via the Steps, Record, or Import tab first</p>
                   </div>
                 ) : !asIsMap ? (
-                  <div className="text-center py-12 text-muted-foreground">
-                    <GitMerge className="h-10 w-10 mx-auto mb-3 opacity-30" />
-                    <p className="font-medium">{allSteps.length} steps captured — ready to map</p>
-                    <p className="text-sm mb-4">Generate your AS-IS process map to see the full picture</p>
-                    <Button onClick={generateAsIsMap} disabled={generatingMap}>
-                      {generatingMap ? "Generating..." : "Generate AS-IS Map"}
+                  <div className="text-center py-12">
+                    <GitMerge className="h-10 w-10 mx-auto mb-3 opacity-30 text-muted-foreground" />
+                    <p className="font-medium">{allSteps.length} steps ready to map</p>
+                    <p className="text-sm text-muted-foreground mt-1 mb-4">
+                      Generate your AS-IS map to see the full process as a professional swimlane diagram
+                    </p>
+                    <Button onClick={generateAsIsMap} disabled={generatingMap} size="lg">
+                      <GitMerge className="h-4 w-4 mr-2" />
+                      Generate AS-IS Map
                     </Button>
                   </div>
                 ) : (
                   <div className="space-y-3">
-                    <AiDraftBanner />
                     <p className="text-xs text-muted-foreground">
-                      BPMN swimlane flowchart — shapes: rectangles = tasks, diamonds = decisions, rounded = start/end.
-                      Regenerate after adding more steps.
+                      BPMN swimlane diagram — roles in lanes, rectangles = tasks, diamonds = decisions. Regenerate anytime after adding more steps.
                     </p>
                     <div className="border rounded-lg p-4 overflow-auto bg-white min-h-64">
                       <MermaidChart syntax={asIsMap.mermaidSyntax} />
@@ -789,25 +804,29 @@ export default function PortalCapturePage({ params }: Props) {
             <div className="space-y-4">
               <div>
                 <Label>Step Name *</Label>
-                <Input placeholder="e.g. Manager approves invoice" value={stepForm.stepName} onChange={e => setStepForm(f => ({ ...f, stepName: e.target.value }))} className="mt-1" />
+                <Input placeholder="e.g. Finance manager approves invoice" value={stepForm.stepName}
+                  onChange={e => setStepForm(f => ({ ...f, stepName: e.target.value }))} className="mt-1" autoFocus />
               </div>
               <div>
                 <Label>Description</Label>
-                <Textarea placeholder="What happens? Who does it? What triggers it?" value={stepForm.description} onChange={e => setStepForm(f => ({ ...f, description: e.target.value }))} rows={3} className="mt-1 resize-none" />
+                <Textarea placeholder="What happens? What triggers it? What does it produce?" value={stepForm.description}
+                  onChange={e => setStepForm(f => ({ ...f, description: e.target.value }))} rows={3} className="mt-1 resize-none" />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <Label>Who performs this?</Label>
-                  <Input placeholder="e.g. Finance Manager" value={stepForm.ownerRole} onChange={e => setStepForm(f => ({ ...f, ownerRole: e.target.value }))} className="mt-1" />
+                  <Input placeholder="e.g. Finance Manager" value={stepForm.ownerRole}
+                    onChange={e => setStepForm(f => ({ ...f, ownerRole: e.target.value }))} className="mt-1" />
                 </div>
                 <div>
                   <Label>System / Tool used</Label>
-                  <Input placeholder="e.g. SAP, Email, Excel" value={stepForm.systemTool} onChange={e => setStepForm(f => ({ ...f, systemTool: e.target.value }))} className="mt-1" />
+                  <Input placeholder="e.g. SAP, Outlook, Excel" value={stepForm.systemTool}
+                    onChange={e => setStepForm(f => ({ ...f, systemTool: e.target.value }))} className="mt-1" />
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <Label>Step Classification</Label>
+                  <Label>Classification</Label>
                   <Select value={stepForm.stepClass} onValueChange={v => setStepForm(f => ({ ...f, stepClass: v }))}>
                     <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
                     <SelectContent>
@@ -815,6 +834,9 @@ export default function PortalCapturePage({ params }: Props) {
                       <SelectItem value="non_value_add">Non-Value Add</SelectItem>
                       <SelectItem value="necessary_waste">Necessary Waste</SelectItem>
                       <SelectItem value="waste">Waste</SelectItem>
+                      <SelectItem value="manual">Manual</SelectItem>
+                      <SelectItem value="automated">Automated</SelectItem>
+                      <SelectItem value="decision">Decision</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -824,7 +846,7 @@ export default function PortalCapturePage({ params }: Props) {
                     <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="task">Task</SelectItem>
-                      <SelectItem value="decision">Decision</SelectItem>
+                      <SelectItem value="decision">Decision / Gateway</SelectItem>
                       <SelectItem value="subprocess">Sub-process</SelectItem>
                       <SelectItem value="start">Start Event</SelectItem>
                       <SelectItem value="end">End Event</SelectItem>
@@ -835,26 +857,32 @@ export default function PortalCapturePage({ params }: Props) {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <Label>Time to complete (minutes)</Label>
-                  <Input type="number" placeholder="e.g. 15" value={stepForm.handleTimeMinutes} onChange={e => setStepForm(f => ({ ...f, handleTimeMinutes: e.target.value }))} className="mt-1" />
+                  <Input type="number" placeholder="e.g. 15" value={stepForm.handleTimeMinutes}
+                    onChange={e => setStepForm(f => ({ ...f, handleTimeMinutes: e.target.value }))} className="mt-1" />
                 </div>
                 <div>
-                  <Label>Department / Lane</Label>
-                  <Input placeholder="e.g. Finance, Operations" value={(stepForm as any).swimlane ?? ""} onChange={e => setStepForm(f => ({ ...f, swimlane: e.target.value } as any))} className="mt-1" />
+                  <Label>Department / Swimlane</Label>
+                  <Input placeholder="e.g. Finance, Operations" value={stepForm.swimlane}
+                    onChange={e => setStepForm(f => ({ ...f, swimlane: e.target.value }))} className="mt-1" />
                 </div>
               </div>
               <div>
-                <Label>Pain Points / Issues</Label>
-                <Textarea placeholder="What goes wrong here? What causes delays or errors?" value={stepForm.painPoints} onChange={e => setStepForm(f => ({ ...f, painPoints: e.target.value }))} rows={2} className="mt-1 resize-none" />
+                <Label>Pain Points / Issues with this step</Label>
+                <Textarea placeholder="What goes wrong? What causes delays or errors?" value={stepForm.painPoints}
+                  onChange={e => setStepForm(f => ({ ...f, painPoints: e.target.value }))} rows={2} className="mt-1 resize-none" />
               </div>
               <div className="space-y-3 pt-2 border-t">
-                <p className="text-sm font-medium">Flags</p>
+                <p className="text-sm font-medium text-muted-foreground">Flags</p>
                 {[
-                  { key: "isBottleneck", label: "This step is a bottleneck", icon: AlertTriangle },
-                  { key: "isRework", label: "This step involves rework or corrections", icon: ArrowRight },
-                  { key: "isAutomationCandidate", label: "This step could be automated", icon: Cpu },
-                ].map(({ key, label, icon: Icon }) => (
-                  <div key={key} className="flex items-center justify-between">
-                    <div className="flex items-center gap-2 text-sm"><Icon className="h-4 w-4 text-muted-foreground" />{label}</div>
+                  { key: "isBottleneck", label: "This step is a bottleneck", desc: "It causes delays or queues" },
+                  { key: "isRework", label: "Involves rework or corrections", desc: "Things often need to be redone" },
+                  { key: "isAutomationCandidate", label: "Could be automated", desc: "Repetitive, rule-based, high volume" },
+                ].map(({ key, label, desc }) => (
+                  <div key={key} className="flex items-center justify-between gap-4">
+                    <div>
+                      <p className="text-sm">{label}</p>
+                      <p className="text-xs text-muted-foreground">{desc}</p>
+                    </div>
                     <Switch checked={(stepForm as any)[key]} onCheckedChange={v => setStepForm(f => ({ ...f, [key]: v }))} />
                   </div>
                 ))}

@@ -133,7 +133,7 @@ export default function PortalMeasurePage({ params }: Props) {
               <CardTitle className="flex items-center gap-2"><TrendingUp className="h-5 w-5 text-green-500" /> Return on Investment</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <AiDraftBanner />
+              <AiDraftBanner clientFacing />
               <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
                 {roi.totalBenefitValue && (
                   <div className="p-3 bg-green-50 rounded-lg text-center">

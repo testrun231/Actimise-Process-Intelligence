@@ -90,7 +90,7 @@ export default function PortalAnalysisPage({ params }: Props) {
           </Card>
         ) : (
           <div className="space-y-4">
-            <AiDraftBanner />
+            <AiDraftBanner clientFacing />
 
             {/* Key findings */}
             <Card>

@@ -918,10 +918,23 @@ router.post("/capture/:engId/import-event-log", requireAuth, async (req, res): P
     ? `Target process: ${context.targetProcess ?? "N/A"}\nSector: ${context.sector ?? "N/A"}\nProblem: ${context.problemStatement ?? "N/A"}\nSystems in use: ${context.systemsInUse ?? "N/A"}`
     : "";
 
-  // Truncate very large CSVs to avoid token limits
-  const maxChars = 15000;
-  const truncated = csvText.length > maxChars;
-  const csvSample = truncated ? csvText.slice(0, maxChars) + "\n... [truncated]" : csvText;
+  // Smart sampling for large CSVs — preserve header + evenly-spaced rows
+  const lines = csvText.split("\n").filter(l => l.trim());
+  const header = lines[0] ?? "";
+  const dataLines = lines.slice(1);
+  const MAX_ROWS = 2000;
+  const truncated = dataLines.length > MAX_ROWS;
+  let sampledLines: string[];
+  if (truncated) {
+    const step = Math.floor(dataLines.length / MAX_ROWS);
+    sampledLines = dataLines.filter((_, i) => i % step === 0).slice(0, MAX_ROWS);
+  } else {
+    sampledLines = dataLines;
+  }
+  const csvSample = [header, ...sampledLines].join("\n");
+  const rowStats = `Total rows in file: ${dataLines.length.toLocaleString()} | Rows sent for analysis: ${sampledLines.length}${truncated ? " (evenly sampled)" : ""}`;
+
+  req.log.info({ totalRows: dataLines.length, sampledRows: sampledLines.length }, "CSV import");
 
   const hintText = columnHints
     ? `Column mapping provided by user: CaseID="${columnHints.caseId ?? "auto-detect"}", Activity="${columnHints.activity ?? "auto-detect"}", Timestamp="${columnHints.timestamp ?? "auto-detect"}", Resource="${columnHints.resource ?? "auto-detect"}"`
@@ -930,8 +943,17 @@ router.post("/capture/:engId/import-event-log", requireAuth, async (req, res): P
   const prompt = `You are a Process Mining expert analysing a business process event log in CSV format.
 
 ${contextStr ? `CLIENT CONTEXT:\n${contextStr}\n\n` : ""}${hintText}
+${rowStats}
 
-EVENT LOG CSV (may be truncated if very large):
+DATA QUALITY NOTE: Real-world event logs are often messy. Handle these issues gracefully:
+- Missing or null values in any column — skip or infer
+- Inconsistent date formats (DD/MM/YYYY, ISO, Unix timestamps, etc.) — parse best-effort
+- Extra columns not related to the process — ignore them
+- Free-text activity names (e.g. "Sent email to supplier re: invoice") — normalise to a clean step name
+- Duplicate column names or encoding issues — work around them
+- Mixed case, extra spaces, special characters in activity names — clean and normalise
+
+EVENT LOG CSV:
 ${csvSample}
 
 Instructions:
@@ -1050,6 +1072,9 @@ Order steps by typical process sequence (not frequency). Mark steps as isRework=
     warnings: extracted.warnings ?? "",
     processName: extracted.processName,
     truncated,
+    rowStats,
+    totalRowsInFile: dataLines.length,
+    rowsAnalysed: sampledLines.length,
   });
 });
 

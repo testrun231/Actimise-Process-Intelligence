@@ -255,7 +255,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
                   </div>
                 ) : (
                   <div className="space-y-1">
-                    <AiDraftBanner />
+                    <AiDraftBanner clientFacing />
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-3">
                       {[
                         ["Business Overview", context.businessDescription],
