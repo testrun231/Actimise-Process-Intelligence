@@ -30,6 +30,16 @@ import MeasurePage from "@/pages/console/phases/measure";
 // Portal
 import PortalDashboard from "@/pages/portal/dashboard";
 
+// Portal phases
+import PortalDiscoveryPage from "@/pages/portal/engagement/discovery";
+import PortalCapturePage from "@/pages/portal/engagement/capture";
+import PortalAnalysisPage from "@/pages/portal/engagement/analysis";
+import PortalDesignPage from "@/pages/portal/engagement/design";
+import PortalPlanPage from "@/pages/portal/engagement/plan";
+import PortalEnablePage from "@/pages/portal/engagement/enable";
+import PortalImplementPage from "@/pages/portal/engagement/implement";
+import PortalMeasurePage from "@/pages/portal/engagement/measure";
+
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: { retry: 1, staleTime: 30000 },
@@ -42,6 +52,7 @@ function Home() {
 
 const CONSULTANT_ROLES = ["actimise_admin", "actimise_consultant"];
 const CLIENT_ROLES = ["client_owner", "client_viewer"];
+const ALL_AUTHENTICATED = [...CONSULTANT_ROLES, ...CLIENT_ROLES];
 
 function Router() {
   return (
@@ -59,7 +70,7 @@ function Router() {
       <ProtectedRoute path="/console/organisations" component={OrganisationsPage} allowedRoles={CONSULTANT_ROLES} />
       <ProtectedRoute path="/console/users" component={UsersPage} allowedRoles={CONSULTANT_ROLES} />
 
-      {/* Phase routes */}
+      {/* Console phase routes */}
       <ProtectedRoute path="/console/engagement/:engId/discovery" component={DiscoveryPage} allowedRoles={CONSULTANT_ROLES} />
       <ProtectedRoute path="/console/engagement/:engId/capture" component={CapturePage} allowedRoles={CONSULTANT_ROLES} />
       <ProtectedRoute path="/console/engagement/:engId/analysis" component={AnalysisPage} allowedRoles={CONSULTANT_ROLES} />
@@ -69,8 +80,18 @@ function Router() {
       <ProtectedRoute path="/console/engagement/:engId/implement" component={ImplementPage} allowedRoles={CONSULTANT_ROLES} />
       <ProtectedRoute path="/console/engagement/:engId/measure" component={MeasurePage} allowedRoles={CONSULTANT_ROLES} />
 
-      {/* Portal */}
+      {/* Portal dashboard */}
       <ProtectedRoute path="/portal" component={PortalDashboard} allowedRoles={CLIENT_ROLES} />
+
+      {/* Portal phase routes */}
+      <ProtectedRoute path="/portal/engagement/:engId/discovery" component={PortalDiscoveryPage} allowedRoles={CLIENT_ROLES} />
+      <ProtectedRoute path="/portal/engagement/:engId/capture" component={PortalCapturePage} allowedRoles={CLIENT_ROLES} />
+      <ProtectedRoute path="/portal/engagement/:engId/analysis" component={PortalAnalysisPage} allowedRoles={CLIENT_ROLES} />
+      <ProtectedRoute path="/portal/engagement/:engId/design" component={PortalDesignPage} allowedRoles={CLIENT_ROLES} />
+      <ProtectedRoute path="/portal/engagement/:engId/plan" component={PortalPlanPage} allowedRoles={CLIENT_ROLES} />
+      <ProtectedRoute path="/portal/engagement/:engId/enable" component={PortalEnablePage} allowedRoles={CLIENT_ROLES} />
+      <ProtectedRoute path="/portal/engagement/:engId/implement" component={PortalImplementPage} allowedRoles={CLIENT_ROLES} />
+      <ProtectedRoute path="/portal/engagement/:engId/measure" component={PortalMeasurePage} allowedRoles={CLIENT_ROLES} />
 
       <Route component={NotFound} />
     </Switch>
