@@ -375,6 +375,152 @@ export default function EngagementReportPage({ params }: Props) {
           </Section>
         )}
 
+        {/* ── BEFORE vs AFTER COMPARISON ──────────────────────────────────── */}
+        {recommendations.length > 0 && (
+          <Section id="comparison" title="Before & After — Improvement by Improvement">
+            <p className="text-slate-500 text-sm mb-6 leading-relaxed">
+              Each improvement is shown side-by-side: the current problem on the left, and what changes — and the
+              specific benefit gained — on the right.
+            </p>
+            <div className="space-y-5">
+              {recommendations.map((rec: any, i: number) => {
+                const priorityColor =
+                  rec.priority === "high" ? { bar: "#dc2626", bg: "bg-red-50", border: "border-red-200", text: "text-red-700", badge: "bg-red-100 text-red-800" } :
+                  rec.priority === "medium" ? { bar: "#d97706", bg: "bg-amber-50", border: "border-amber-200", text: "text-amber-700", badge: "bg-amber-100 text-amber-800" } :
+                  { bar: "#16a34a", bg: "bg-green-50", border: "border-green-200", text: "text-green-700", badge: "bg-green-100 text-green-800" };
+
+                // Match affected steps from both AS-IS and TO-BE lists
+                const affectedNames = rec.affectedSteps
+                  ? rec.affectedSteps.split(/[,;]+/).map((s: string) => s.trim().toLowerCase()).filter(Boolean)
+                  : [];
+                const matchedAsis = affectedNames.length > 0
+                  ? asiSteps.filter((s: any) => affectedNames.some((n: string) => s.stepName.toLowerCase().includes(n) || n.includes(s.stepName.toLowerCase())))
+                  : [];
+                const matchedTobe = affectedNames.length > 0
+                  ? tobeSteps.filter((s: any) => affectedNames.some((n: string) => s.stepName.toLowerCase().includes(n) || n.includes(s.stepName.toLowerCase())))
+                  : [];
+
+                return (
+                  <div key={rec.id} className="rounded-xl border overflow-hidden shadow-sm">
+                    {/* Header bar */}
+                    <div className="h-1.5" style={{ background: priorityColor.bar }} />
+                    <div className="px-4 pt-3 pb-2 bg-slate-50 border-b flex items-center gap-3 flex-wrap">
+                      <span className="text-xs px-2 py-0.5 rounded-full font-bold capitalize" style={{ background: priorityColor.bar + "22", color: priorityColor.bar }}>
+                        {rec.priority} priority
+                      </span>
+                      {rec.category && (
+                        <span className="text-xs px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 font-medium">
+                          {CATEGORY_LABELS[rec.category] ?? rec.category}
+                        </span>
+                      )}
+                      <span className="text-sm font-bold text-slate-800">#{i + 1} {rec.title}</span>
+                    </div>
+
+                    {/* Before / After columns */}
+                    <div className="grid grid-cols-2 divide-x">
+                      {/* BEFORE */}
+                      <div className="p-4 bg-red-50/40">
+                        <div className="flex items-center gap-1.5 mb-3">
+                          <span className="w-5 h-5 rounded-full bg-red-500 text-white flex items-center justify-center text-xs font-bold shrink-0">✕</span>
+                          <span className="text-xs font-bold text-red-700 uppercase tracking-wide">Before (Current State)</span>
+                        </div>
+                        <p className="text-sm text-slate-600 leading-relaxed">{rec.description}</p>
+                        {(matchedAsis.length > 0 || rec.affectedSteps) && (
+                          <div className="mt-3">
+                            <p className="text-xs font-semibold text-slate-400 uppercase tracking-wide mb-1.5">Affected steps today</p>
+                            {matchedAsis.length > 0 ? (
+                              <div className="space-y-1">
+                                {matchedAsis.map((s: any) => (
+                                  <div key={s.id} className="text-xs flex items-start gap-1.5 text-slate-600">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-red-400 mt-1.5 shrink-0" />
+                                    <span>
+                                      <span className="font-medium">{s.stepName}</span>
+                                      {(s.isBottleneck || s.isRework) && (
+                                        <span className="ml-1 text-red-500">{s.isBottleneck ? "⚡ bottleneck" : ""}{s.isRework ? " ↺ rework" : ""}</span>
+                                      )}
+                                      {s.painPoints && <span className="text-slate-400 ml-1">— {s.painPoints}</span>}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            ) : rec.affectedSteps ? (
+                              <p className="text-xs text-slate-500 italic">{rec.affectedSteps}</p>
+                            ) : null}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* AFTER */}
+                      <div className="p-4 bg-green-50/40">
+                        <div className="flex items-center gap-1.5 mb-3">
+                          <span className="w-5 h-5 rounded-full bg-green-500 text-white flex items-center justify-center text-xs font-bold shrink-0">✓</span>
+                          <span className="text-xs font-bold text-green-700 uppercase tracking-wide">After (Future State)</span>
+                        </div>
+
+                        {/* What changes */}
+                        <p className="text-sm text-slate-600 leading-relaxed">
+                          {CATEGORY_LABELS[rec.category] === "Automation"
+                            ? `This step will be automated — removing manual effort and eliminating the potential for human error.`
+                            : CATEGORY_LABELS[rec.category] === "Elimination"
+                            ? `This step will be removed from the process entirely — reducing cycle time and complexity.`
+                            : CATEGORY_LABELS[rec.category] === "Consolidation"
+                            ? `Multiple steps are merged into a single streamlined step — reducing handoffs and wait time.`
+                            : CATEGORY_LABELS[rec.category] === "Resequence"
+                            ? `Steps are reordered to remove blocking dependencies and improve flow.`
+                            : CATEGORY_LABELS[rec.category] === "Digitise"
+                            ? `Manual paper or email-based work is replaced with a digital system — creating an audit trail and faster processing.`
+                            : CATEGORY_LABELS[rec.category] === "Standardise"
+                            ? `A consistent, repeatable way of working is established — reducing variation and errors.`
+                            : `This change is applied to the process, eliminating the identified problem.`
+                          }
+                        </p>
+
+                        {matchedTobe.length > 0 && (
+                          <div className="mt-3">
+                            <p className="text-xs font-semibold text-slate-400 uppercase tracking-wide mb-1.5">In the new process</p>
+                            <div className="space-y-1">
+                              {matchedTobe.map((s: any) => (
+                                <div key={s.id} className="text-xs flex items-start gap-1.5 text-slate-600">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-green-400 mt-1.5 shrink-0" />
+                                  <span>
+                                    <span className="font-medium">{s.stepName}</span>
+                                    {s.isAutomationCandidate && <span className="ml-1 text-purple-600">⚡ automated</span>}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Expected benefit */}
+                        {rec.expectedBenefit && (
+                          <div className="mt-3 flex items-start gap-2 bg-green-100 border border-green-300 rounded-lg px-3 py-2.5">
+                            <CheckCircle2 className="h-4 w-4 text-green-600 shrink-0 mt-0.5" />
+                            <div>
+                              <p className="text-xs font-bold text-green-800 mb-0.5">Expected Benefit</p>
+                              <p className="text-xs text-green-700 leading-relaxed">{rec.expectedBenefit}</p>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Effort / Impact chips */}
+                        <div className="flex gap-2 mt-3">
+                          <span className="text-xs px-2 py-1 rounded-md bg-white border text-slate-600">
+                            <Clock className="h-3 w-3 inline mr-1" />{rec.effort} effort
+                          </span>
+                          <span className="text-xs px-2 py-1 rounded-md bg-white border text-slate-600">
+                            <TrendingUp className="h-3 w-3 inline mr-1" />{rec.impact} impact
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </Section>
+        )}
+
         {/* ── TO-BE PROCESS ────────────────────────────────────────────────── */}
         {tobeSteps.length > 0 && (
           <Section id="tobe-process" title="Future State Process (TO-BE)" className="page-break">
