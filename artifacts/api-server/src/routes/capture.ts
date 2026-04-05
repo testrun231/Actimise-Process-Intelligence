@@ -29,6 +29,48 @@ const CreateSessionBody = z.object({
 
 const router = Router();
 
+// ── Mermaid sanitizer — fixes common AI-generated syntax errors ───────────────
+function sanitizeMermaid(raw: string): string {
+  // Remove markdown fences first
+  let syntax = raw.replace(/^```(?:mermaid)?\n?/gm, "").replace(/```$/gm, "").trim();
+
+  const lines = syntax.split("\n");
+  const fixed = lines.map(line => {
+    const trimmed = line.trim();
+    // Skip non-node lines
+    if (!trimmed || trimmed.startsWith("%%") || /^(flowchart|graph|subgraph|end|style|classDef|class|linkStyle|direction)\b/.test(trimmed)) {
+      return line;
+    }
+    let out = line;
+    // Fix unquoted [] labels with parens: id[Label (thing)] → id["Label thing"]
+    out = out.replace(/(\w[\w]*)\[([^"\[\]\n]+)\]/g, (_m, id, label) => {
+      if (/[(){}%#<>]/.test(label)) {
+        const clean = label.replace(/[(){}%#<>]/g, " ").replace(/\s+/g, " ").trim();
+        return `${id}["${clean}"]`;
+      }
+      return _m;
+    });
+    // Fix unquoted {} labels with parens: id{Label (thing)} → id{"Label thing"}
+    out = out.replace(/(\w[\w]*)\{([^"{\}\n]+)\}/g, (_m, id, label) => {
+      if (/[()%#<>]/.test(label)) {
+        const clean = label.replace(/[()%#<>]/g, " ").replace(/\s+/g, " ").trim();
+        return `${id}{"${clean}"}`;
+      }
+      return _m;
+    });
+    // Fix arrow labels: -->|Label (thing)| → -->|Label thing|
+    out = out.replace(/\|([^|\n]+)\|/g, (_m, label) => {
+      if (/[(){}%#<>]/.test(label)) {
+        const clean = label.replace(/[(){}%#<>]/g, " ").replace(/\s+/g, " ").trim();
+        return `|${clean}|`;
+      }
+      return _m;
+    });
+    return out;
+  });
+  return fixed.join("\n");
+}
+
 router.get("/capture/:engId", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
@@ -681,37 +723,50 @@ router.post("/capture/:engId/asis-map/generate", requireAuth, async (req, res): 
 
   const stepsText = steps.map((s, i) => `${i + 1}. [${s.swimlane ?? s.ownerRole ?? "Process"}] ${s.stepName}${s.stepType === "decision" ? " (DECISION)" : ""}${s.isBottleneck ? " ⚠️BOTTLENECK" : ""}${s.isRework ? " 🔄REWORK" : ""}: ${s.description ?? ""}`).join("\n");
 
-  const prompt = `Generate a Mermaid flowchart diagram for this AS-IS business process.
+  const prompt = `Generate a valid Mermaid flowchart diagram for this AS-IS business process.
 
 PROCESS STEPS:
 ${stepsText}
 
-Requirements:
-- Use Mermaid flowchart TD syntax
-- Use swimlane subgraphs (one per role/department)
-- Use correct shapes: rectangles for tasks, diamonds for decisions, rounded for start/end
-- Show the flow with arrows
-- Mark bottlenecks with a red stroke or comment
-- Keep node IDs short (step1, step2, etc.)
-- Maximum 50 nodes
-- Return ONLY the Mermaid syntax, no markdown fences, no explanation
+CRITICAL MERMAID SYNTAX RULES — follow exactly or the diagram will fail:
+- Use flowchart TD at the top
+- Use subgraph blocks for each role/department (swimlane)
+- Node IDs: short alphanumeric only, no spaces (step1, step2, decA, etc.)
+- Node labels: NEVER use parentheses () inside labels — they cause parse errors
+  WRONG: step2{Compliance Approval (Decision)}
+  RIGHT:  step2{Compliance Approval}
+  WRONG: step3[Check Invoice (Manual)]
+  RIGHT:  step3[Check Invoice]
+- Decision diamonds use {label} syntax — NO parentheses inside
+- Tasks use [label] syntax — NO parentheses inside
+- Start/end use ([label]) or [[label]] syntax
+- Arrow syntax: stepA --> stepB  or  stepA -->|Yes| stepB
+- Keep node IDs unique and short
+- Maximum 40 nodes total
+- Return ONLY the Mermaid syntax — no markdown fences, no explanation
 
-Example format:
+Example of correct syntax:
 flowchart TD
     subgraph Finance
-        step1[Invoice Received]
-        step2{Approve?}
+        s1[Receive Invoice]
+        s2{Valid?}
+        s3[Post to Ledger]
     end
-    step1 --> step2`;
+    subgraph Manager
+        s4[Approve Payment]
+    end
+    s1 --> s2
+    s2 -->|Yes| s3
+    s2 -->|No| s1
+    s3 --> s4`;
 
   const raw = await generateText(
-    "You are a process mapping expert. Generate valid Mermaid flowchart diagrams. Return only the Mermaid syntax.",
+    "You are a process mapping expert. Generate valid Mermaid flowchart diagrams. Never use parentheses inside node labels. Return only Mermaid syntax.",
     prompt,
     4096
   );
 
-  // Clean the response — remove markdown fences if present
-  const mermaidSyntax = raw.replace(/^```(?:mermaid)?\n?/gm, "").replace(/```$/gm, "").trim();
+  const mermaidSyntax = sanitizeMermaid(raw);
 
   // Store the map
   const existing = await db.select().from(processMapsTable).where(and(eq(processMapsTable.engagementId, engId), eq(processMapsTable.layer, "asis")));
@@ -1103,31 +1158,36 @@ router.post("/design/:engId/tobe-map/generate", requireAuth, async (req, res): P
   const stepsToMap = tobeSteps.length > 0 ? tobeSteps : asiSteps;
   const stepsText = stepsToMap.map((s, i) => `${i + 1}. [${s.swimlane ?? s.ownerRole ?? "Process"}] ${s.stepName}${s.isAutomationCandidate ? " ⚡AUTOMATED" : ""}${s.stepType === "decision" ? " (DECISION)" : ""}: ${s.description ?? ""}`).join("\n");
 
-  const prompt = `Generate a Mermaid flowchart for the TO-BE (future state) business process.
+  const prompt = `Generate a valid Mermaid flowchart for the TO-BE (future state) business process.
 
 ${context ? `TARGET PROCESS: ${context.targetProcess ?? "N/A"}\nSUCCESS CRITERIA: ${context.successCriteria ?? "N/A"}` : ""}
 ${marketResearch?.bestPractices ? `BEST PRACTICES TO INCORPORATE:\n${marketResearch.bestPractices}` : ""}
 
-${tobeSteps.length > 0 ? "TO-BE STEPS:" : "AS-IS STEPS (improve these for the TO-BE state):"}
+${tobeSteps.length > 0 ? "TO-BE STEPS:" : "AS-IS STEPS (optimise these for the future state):"}
 ${stepsText}
 
-Generate an IMPROVED future-state process map that:
-- Eliminates bottlenecks and rework loops
-- Shows automation where marked
-- Reduces steps where possible
-- Incorporates best practices
-- Uses Mermaid flowchart TD syntax with swimlane subgraphs
-- Shows BEFORE/AFTER improvements in comments if significant changes
+Generate an IMPROVED future-state process map that eliminates bottlenecks, shows automation, and incorporates best practices.
 
-Return ONLY the Mermaid syntax, no markdown fences, no explanation.`;
+CRITICAL MERMAID SYNTAX RULES — follow exactly:
+- flowchart TD at the top
+- subgraph blocks for swimlanes (one per role/department)
+- Node IDs: short alphanumeric only (s1, s2, decA, etc.)
+- NEVER use parentheses () inside node labels — this breaks the diagram
+  WRONG: s2{Approval Decision (Manager)}   RIGHT: s2{Approval Decision}
+  WRONG: s3[Review Contract (Auto)]        RIGHT: s3[Review Contract]
+- Decisions use {label} — NO parens inside
+- Tasks use [label] — NO parens inside
+- Arrows: s1 --> s2  or  s1 -->|Yes| s2
+- Maximum 40 nodes
+- Return ONLY the Mermaid syntax — no markdown fences, no prose`;
 
   const raw = await generateText(
-    "You are a process improvement expert. Generate optimised future-state Mermaid flowcharts. Return only Mermaid syntax.",
+    "You are a process improvement expert. Generate valid optimised Mermaid flowcharts. Never use parentheses inside node labels. Return only Mermaid syntax.",
     prompt,
     4096
   );
 
-  const mermaidSyntax = raw.replace(/^```(?:mermaid)?\n?/gm, "").replace(/```$/gm, "").trim();
+  const mermaidSyntax = sanitizeMermaid(raw);
 
   const existing = await db.select().from(processMapsTable).where(and(eq(processMapsTable.engagementId, engId), eq(processMapsTable.layer, "tobe")));
   let map;
