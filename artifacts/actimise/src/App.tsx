@@ -39,6 +39,7 @@ import PortalPlanPage from "@/pages/portal/engagement/plan";
 import PortalEnablePage from "@/pages/portal/engagement/enable";
 import PortalImplementPage from "@/pages/portal/engagement/implement";
 import PortalMeasurePage from "@/pages/portal/engagement/measure";
+import PortalReportPage from "@/pages/portal/engagement/report";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -88,6 +89,7 @@ function Router() {
       <ProtectedRoute path="/portal/engagement/:engId/capture" component={PortalCapturePage} allowedRoles={CLIENT_ROLES} />
       <ProtectedRoute path="/portal/engagement/:engId/analysis" component={PortalAnalysisPage} allowedRoles={CLIENT_ROLES} />
       <ProtectedRoute path="/portal/engagement/:engId/design" component={PortalDesignPage} allowedRoles={CLIENT_ROLES} />
+      <ProtectedRoute path="/portal/engagement/:engId/report" component={PortalReportPage} allowedRoles={CLIENT_ROLES} />
       <ProtectedRoute path="/portal/engagement/:engId/plan" component={PortalPlanPage} allowedRoles={CLIENT_ROLES} />
       <ProtectedRoute path="/portal/engagement/:engId/enable" component={PortalEnablePage} allowedRoles={CLIENT_ROLES} />
       <ProtectedRoute path="/portal/engagement/:engId/implement" component={PortalImplementPage} allowedRoles={CLIENT_ROLES} />

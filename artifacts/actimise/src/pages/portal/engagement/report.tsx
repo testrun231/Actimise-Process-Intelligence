@@ -1,0 +1,505 @@
+import { useState, useEffect } from "react";
+import { ProcessMapDiagram } from "@/components/ProcessMapDiagram";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useAuth } from "@/hooks/use-auth";
+import { apiFetch } from "@/lib/api";
+import { Printer, ArrowLeft, TrendingUp, Clock, AlertTriangle, Zap, CheckCircle2, Target } from "lucide-react";
+import { useLocation } from "wouter";
+import { cn } from "@/lib/utils";
+
+interface Props { params: { engId: string } }
+
+const PRIORITY_BAR: Record<string, string> = {
+  high: "bg-red-500",
+  medium: "bg-amber-500",
+  low: "bg-green-500",
+};
+
+const CATEGORY_LABELS: Record<string, string> = {
+  automation: "Automation",
+  elimination: "Elimination",
+  consolidation: "Consolidation",
+  resequence: "Resequence",
+  digitise: "Digitise",
+  governance: "Governance",
+  standardise: "Standardise",
+};
+
+function Section({ id, title, children, className }: { id?: string; title: string; children: React.ReactNode; className?: string }) {
+  return (
+    <section id={id} className={cn("print-section mb-10", className)}>
+      <h2 className="text-xl font-bold text-slate-800 border-b-2 border-primary pb-2 mb-5">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+function StatBox({ label, value, sub, color }: { label: string; value: string | number; sub?: string; color?: string }) {
+  return (
+    <div className="bg-white rounded-lg border p-4 text-center shadow-sm">
+      <p className={cn("text-3xl font-bold", color ?? "text-primary")}>{value}</p>
+      <p className="text-sm font-medium text-slate-700 mt-1">{label}</p>
+      {sub && <p className="text-xs text-slate-400 mt-0.5">{sub}</p>}
+    </div>
+  );
+}
+
+export default function EngagementReportPage({ params }: Props) {
+  const engId = parseInt(params.engId, 10);
+  const { token } = useAuth();
+  const [, setLocation] = useLocation();
+  const [data, setData] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    apiFetch<any>(`/report/${engId}`, token)
+      .then(setData)
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, [engId, token]);
+
+  if (loading) return (
+    <div className="max-w-4xl mx-auto p-8 space-y-6">
+      {[1, 2, 3, 4].map(i => <Skeleton key={i} className="h-40 w-full" />)}
+    </div>
+  );
+
+  if (!data) return (
+    <div className="flex items-center justify-center min-h-screen text-muted-foreground">
+      Report data not available
+    </div>
+  );
+
+  const { engagement, context, marketResearch, analysis, asiSteps, tobeSteps, recommendations, techRecommendations, rootCauses, changeImpacts, stats } = data;
+
+  const highRecs = recommendations.filter((r: any) => r.priority === "high");
+  const medRecs = recommendations.filter((r: any) => r.priority === "medium");
+  const lowRecs = recommendations.filter((r: any) => r.priority === "low");
+
+  const engagementName = engagement?.name ?? "Process Improvement Engagement";
+  const reportDate = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+
+  return (
+    <>
+      {/* Print CSS */}
+      <style>{`
+        @media print {
+          .no-print { display: none !important; }
+          .print-section { break-inside: avoid; page-break-inside: avoid; }
+          body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+          .page-break { page-break-before: always; }
+        }
+      `}</style>
+
+      {/* Toolbar */}
+      <div className="no-print sticky top-0 z-10 bg-white border-b px-6 py-3 flex items-center justify-between shadow-sm">
+        <Button variant="ghost" size="sm" onClick={() => setLocation(`/portal/engagement/${engId}/design`)}>
+          <ArrowLeft className="h-4 w-4 mr-2" /> Back to Design
+        </Button>
+        <div className="flex items-center gap-3">
+          <p className="text-sm text-muted-foreground font-medium">{engagementName} — Process Improvement Report</p>
+          <Button onClick={() => window.print()} size="sm">
+            <Printer className="h-4 w-4 mr-2" /> Print / Save PDF
+          </Button>
+        </div>
+      </div>
+
+      <div className="max-w-4xl mx-auto px-8 py-10 space-y-2" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
+
+        {/* ── COVER PAGE ───────────────────────────────────────────────────── */}
+        <div className="min-h-[60vh] flex flex-col justify-between pb-12 border-b-4 border-primary mb-12">
+          <div>
+            <div className="inline-block bg-primary text-white text-xs font-bold px-3 py-1 rounded-full mb-6">CONFIDENTIAL</div>
+            <h1 className="text-4xl font-bold text-slate-900 leading-tight mb-3">
+              Process Improvement Report
+            </h1>
+            <p className="text-2xl text-slate-500 font-light">{engagementName}</p>
+          </div>
+          <div className="space-y-2 text-sm text-slate-500">
+            {context?.targetProcess && <p><span className="font-semibold text-slate-700">Process:</span> {context.targetProcess}</p>}
+            {context?.sector && <p><span className="font-semibold text-slate-700">Sector:</span> {context.sector}</p>}
+            <p><span className="font-semibold text-slate-700">Report Date:</span> {reportDate}</p>
+            <p><span className="font-semibold text-slate-700">Prepared by:</span> Actimise Process Intelligence</p>
+          </div>
+        </div>
+
+        {/* ── EXECUTIVE SUMMARY ────────────────────────────────────────────── */}
+        <Section id="executive-summary" title="Executive Summary">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
+            <StatBox label="Steps in Current Process" value={stats.asiStepCount} />
+            <StatBox label="Bottlenecks Identified" value={stats.bottleneckCount} color="text-red-600" />
+            <StatBox label="Automation Opportunities" value={stats.automationCandidateCount} color="text-purple-600" />
+            <StatBox label="Recommendations" value={stats.recommendationCount} color="text-primary" />
+          </div>
+
+          {stats.hasTobeMap && (
+            <div className="grid grid-cols-3 gap-4 mb-6">
+              <StatBox label="Optimised Steps" value={stats.tobeStepCount} sub="TO-BE process" color="text-green-600" />
+              <StatBox label="Steps Simplified" value={Math.max(0, stats.stepsEliminated)} sub={stats.stepsEliminated > 0 ? "eliminated or merged" : "steps retained"} color="text-green-600" />
+              <StatBox label="Automated in TO-BE" value={stats.tobeAutoCount} sub="steps automated" color="text-purple-600" />
+            </div>
+          )}
+
+          {context?.problemStatement && (
+            <div className="bg-slate-50 border rounded-lg p-4">
+              <p className="text-sm font-semibold text-slate-700 mb-1">Problem Statement</p>
+              <p className="text-slate-600 leading-relaxed">{context.problemStatement}</p>
+            </div>
+          )}
+
+          {context?.successCriteria && (
+            <div className="bg-green-50 border border-green-200 rounded-lg p-4 mt-3">
+              <p className="text-sm font-semibold text-green-800 mb-1">Success Criteria</p>
+              <p className="text-green-700 leading-relaxed">{context.successCriteria}</p>
+            </div>
+          )}
+        </Section>
+
+        {/* ── BUSINESS CONTEXT ─────────────────────────────────────────────── */}
+        {context && (
+          <Section id="business-context" title="Business Context">
+            <div className="grid grid-cols-2 gap-4">
+              {[
+                { label: "Business Description", value: context.businessDescription },
+                { label: "Sector", value: context.sector },
+                { label: "Company Size", value: context.companySize },
+                { label: "Geography", value: context.geography },
+                { label: "Systems in Use", value: context.systemsInUse },
+                { label: "Constraints", value: context.constraints },
+              ].filter(x => x.value).map(({ label, value }) => (
+                <div key={label} className="bg-white border rounded-lg p-4">
+                  <p className="text-xs font-semibold text-slate-400 uppercase tracking-wide mb-1">{label}</p>
+                  <p className="text-slate-700 text-sm leading-relaxed">{value}</p>
+                </div>
+              ))}
+            </div>
+            {context.painPoints && (
+              <div className="mt-4 bg-amber-50 border border-amber-200 rounded-lg p-4">
+                <p className="text-sm font-semibold text-amber-800 mb-1 flex items-center gap-1.5">
+                  <AlertTriangle className="h-4 w-4" /> Reported Pain Points
+                </p>
+                <p className="text-amber-700 text-sm leading-relaxed">{context.painPoints}</p>
+              </div>
+            )}
+          </Section>
+        )}
+
+        {/* ── AS-IS PROCESS ────────────────────────────────────────────────── */}
+        {asiSteps.length > 0 && (
+          <Section id="asis-process" title="Current Process (AS-IS)">
+            <p className="text-slate-500 text-sm mb-4 leading-relaxed">
+              The following process map shows the current state of the process as documented during the capture phase.
+              Each step has been categorised and reviewed for bottlenecks, rework loops, and automation potential.
+            </p>
+            <ProcessMapDiagram steps={asiSteps} title="AS-IS Process Map" layer="asis" />
+
+            {/* Key issues table */}
+            <div className="mt-6 space-y-4">
+              {asiSteps.filter((s: any) => s.isBottleneck).length > 0 && (
+                <div>
+                  <h3 className="text-sm font-bold text-red-700 mb-2 flex items-center gap-1.5">
+                    <AlertTriangle className="h-4 w-4" /> Bottlenecks ({asiSteps.filter((s: any) => s.isBottleneck).length})
+                  </h3>
+                  <div className="space-y-1.5">
+                    {asiSteps.filter((s: any) => s.isBottleneck).map((s: any) => (
+                      <div key={s.id} className="flex items-start gap-3 text-sm border rounded-lg p-3 bg-red-50">
+                        <span className="font-semibold text-red-700 shrink-0">{s.stepName}</span>
+                        <span className="text-red-600">{s.painPoints || s.description || "Causes delays or queues in the process"}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {asiSteps.filter((s: any) => s.isRework).length > 0 && (
+                <div>
+                  <h3 className="text-sm font-bold text-orange-700 mb-2 flex items-center gap-1.5">
+                    ↺ Rework Loops ({asiSteps.filter((s: any) => s.isRework).length})
+                  </h3>
+                  <div className="space-y-1.5">
+                    {asiSteps.filter((s: any) => s.isRework).map((s: any) => (
+                      <div key={s.id} className="flex items-start gap-3 text-sm border rounded-lg p-3 bg-orange-50">
+                        <span className="font-semibold text-orange-700 shrink-0">{s.stepName}</span>
+                        <span className="text-orange-600">{s.painPoints || s.description || "Work is frequently corrected or repeated"}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {asiSteps.filter((s: any) => s.isAutomationCandidate).length > 0 && (
+                <div>
+                  <h3 className="text-sm font-bold text-purple-700 mb-2 flex items-center gap-1.5">
+                    <Zap className="h-4 w-4" /> Automation Opportunities ({asiSteps.filter((s: any) => s.isAutomationCandidate).length})
+                  </h3>
+                  <div className="flex flex-wrap gap-2">
+                    {asiSteps.filter((s: any) => s.isAutomationCandidate).map((s: any) => (
+                      <span key={s.id} className="text-xs px-2.5 py-1 rounded-full bg-purple-100 text-purple-800 border border-purple-200 font-medium">
+                        {s.stepName}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </Section>
+        )}
+
+        {/* ── MARKET RESEARCH ──────────────────────────────────────────────── */}
+        {marketResearch && (
+          <Section id="market-research" title="Market Research & Benchmarks" className="page-break">
+            <p className="text-slate-500 text-sm mb-5 leading-relaxed">
+              The following market intelligence has been gathered to contextualise this engagement — providing sector benchmarks,
+              regulatory context, and technology landscape to inform our recommendations.
+            </p>
+            <div className="space-y-4">
+              {marketResearch.sectorBenchmarks && (
+                <div className="bg-blue-50 border border-blue-200 rounded-lg p-5">
+                  <h3 className="font-bold text-blue-900 mb-2 flex items-center gap-2">
+                    <TrendingUp className="h-4 w-4" /> Sector Benchmarks
+                  </h3>
+                  <p className="text-blue-800 text-sm leading-relaxed whitespace-pre-wrap">{marketResearch.sectorBenchmarks}</p>
+                </div>
+              )}
+              {marketResearch.bestPractices && (
+                <div className="bg-green-50 border border-green-200 rounded-lg p-5">
+                  <h3 className="font-bold text-green-900 mb-2 flex items-center gap-2">
+                    <CheckCircle2 className="h-4 w-4" /> Industry Best Practices
+                  </h3>
+                  <p className="text-green-800 text-sm leading-relaxed whitespace-pre-wrap">{marketResearch.bestPractices}</p>
+                </div>
+              )}
+              {marketResearch.regulatoryContext && (
+                <div className="bg-amber-50 border border-amber-200 rounded-lg p-5">
+                  <h3 className="font-bold text-amber-900 mb-2 flex items-center gap-2">
+                    <Target className="h-4 w-4" /> Regulatory Context
+                  </h3>
+                  <p className="text-amber-800 text-sm leading-relaxed whitespace-pre-wrap">{marketResearch.regulatoryContext}</p>
+                </div>
+              )}
+              {marketResearch.technologyLandscape && (
+                <div className="bg-slate-50 border rounded-lg p-5">
+                  <h3 className="font-bold text-slate-800 mb-2">Technology Landscape</h3>
+                  <p className="text-slate-700 text-sm leading-relaxed whitespace-pre-wrap">{marketResearch.technologyLandscape}</p>
+                </div>
+              )}
+            </div>
+          </Section>
+        )}
+
+        {/* ── ROOT CAUSES ──────────────────────────────────────────────────── */}
+        {rootCauses.length > 0 && (
+          <Section id="root-causes" title="Root Cause Analysis">
+            <p className="text-slate-500 text-sm mb-4 leading-relaxed">
+              The following root causes have been identified through structured analysis of the process data and stakeholder input.
+            </p>
+            <div className="space-y-3">
+              {rootCauses.map((rc: any, i: number) => (
+                <div key={rc.id} className="flex gap-4 border rounded-lg p-4">
+                  <div className="w-8 h-8 rounded-full bg-primary/10 text-primary flex items-center justify-center font-bold shrink-0 text-sm">{i + 1}</div>
+                  <div>
+                    <p className="font-semibold text-slate-800">{rc.title ?? rc.description}</p>
+                    {rc.description && rc.title && <p className="text-sm text-slate-500 mt-1">{rc.description}</p>}
+                    {rc.category && <span className="inline-block mt-1.5 text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 capitalize">{rc.category}</span>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </Section>
+        )}
+
+        {/* ── RECOMMENDATIONS ──────────────────────────────────────────────── */}
+        {recommendations.length > 0 && (
+          <Section id="recommendations" title="Recommended Improvements" className="page-break">
+            <p className="text-slate-500 text-sm mb-5 leading-relaxed">
+              These recommendations are ranked by priority and impact. Each is directly linked to an identified issue
+              and includes the expected benefit and the steps it addresses.
+            </p>
+
+            {[{ label: "High Priority", recs: highRecs, color: "#dc2626" },
+              { label: "Medium Priority", recs: medRecs, color: "#d97706" },
+              { label: "Lower Priority", recs: lowRecs, color: "#16a34a" }]
+              .filter(g => g.recs.length > 0)
+              .map(({ label, recs, color }) => (
+                <div key={label} className="mb-6">
+                  <h3 className="text-sm font-bold mb-3 flex items-center gap-2" style={{ color }}>
+                    <span className="w-2 h-2 rounded-full inline-block" style={{ background: color }} />
+                    {label} ({recs.length})
+                  </h3>
+                  <div className="space-y-3">
+                    {recs.map((rec: any, i: number) => (
+                      <div key={rec.id} className="border rounded-lg overflow-hidden">
+                        <div className="h-1" style={{ background: color }} />
+                        <div className="p-4">
+                          <div className="flex items-start gap-3">
+                            <span className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 text-white mt-0.5"
+                              style={{ background: color }}>
+                              {i + 1}
+                            </span>
+                            <div className="flex-1">
+                              <p className="font-semibold text-slate-800">{rec.title}</p>
+                              <p className="text-sm text-slate-500 mt-1 leading-relaxed">{rec.description}</p>
+                              <div className="flex gap-2 flex-wrap mt-2">
+                                {rec.category && (
+                                  <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-medium">
+                                    {CATEGORY_LABELS[rec.category] ?? rec.category}
+                                  </span>
+                                )}
+                                <span className="text-xs px-2 py-0.5 rounded-full bg-orange-50 text-orange-700">
+                                  <Clock className="h-3 w-3 inline mr-1" />{rec.effort} effort
+                                </span>
+                                <span className="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700">
+                                  <TrendingUp className="h-3 w-3 inline mr-1" />{rec.impact} impact
+                                </span>
+                              </div>
+                              {rec.expectedBenefit && (
+                                <div className="mt-2.5 flex items-start gap-1.5 bg-green-50 rounded-md px-3 py-2 text-sm text-green-700 font-medium">
+                                  <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
+                                  <span>{rec.expectedBenefit}</span>
+                                </div>
+                              )}
+                              {rec.affectedSteps && (
+                                <p className="text-xs text-slate-400 mt-2">
+                                  <span className="font-medium text-slate-500">Affects:</span> {rec.affectedSteps}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+          </Section>
+        )}
+
+        {/* ── TO-BE PROCESS ────────────────────────────────────────────────── */}
+        {tobeSteps.length > 0 && (
+          <Section id="tobe-process" title="Future State Process (TO-BE)" className="page-break">
+            <p className="text-slate-500 text-sm mb-4 leading-relaxed">
+              The optimised future-state process incorporates all recommended improvements — removing waste, automating
+              repetitive steps, and resequencing for efficiency. This is the target state to implement.
+            </p>
+
+            <div className="grid grid-cols-3 gap-3 mb-5">
+              <div className="text-center bg-green-50 rounded-lg p-3 border border-green-200">
+                <p className="text-2xl font-bold text-green-700">{tobeSteps.length}</p>
+                <p className="text-xs text-green-600 mt-0.5">Optimised steps</p>
+              </div>
+              <div className="text-center bg-purple-50 rounded-lg p-3 border border-purple-200">
+                <p className="text-2xl font-bold text-purple-700">{stats.tobeAutoCount}</p>
+                <p className="text-xs text-purple-600 mt-0.5">Automated steps</p>
+              </div>
+              <div className="text-center bg-blue-50 rounded-lg p-3 border border-blue-200">
+                <p className="text-2xl font-bold text-blue-700">{Math.max(0, stats.asiStepCount - stats.tobeStepCount)}</p>
+                <p className="text-xs text-blue-600 mt-0.5">Steps simplified</p>
+              </div>
+            </div>
+
+            <ProcessMapDiagram steps={tobeSteps} title="TO-BE Process Map" layer="tobe" />
+
+            {/* Step-by-step comparison table */}
+            {tobeSteps.length > 0 && (
+              <div className="mt-6">
+                <h3 className="text-sm font-bold text-slate-700 mb-3">TO-BE Step Summary</h3>
+                <div className="overflow-x-auto rounded-lg border">
+                  <table className="w-full text-sm">
+                    <thead className="bg-slate-50">
+                      <tr>
+                        <th className="text-left p-3 font-semibold text-slate-600">#</th>
+                        <th className="text-left p-3 font-semibold text-slate-600">Step</th>
+                        <th className="text-left p-3 font-semibold text-slate-600">Who</th>
+                        <th className="text-left p-3 font-semibold text-slate-600">System</th>
+                        <th className="text-left p-3 font-semibold text-slate-600">Type</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {tobeSteps.map((s: any, i: number) => (
+                        <tr key={s.id} className="border-t">
+                          <td className="p-3 text-slate-400">{i + 1}</td>
+                          <td className="p-3 font-medium text-slate-800">{s.stepName}</td>
+                          <td className="p-3 text-slate-500">{s.ownerRole ?? s.swimlane ?? "—"}</td>
+                          <td className="p-3 text-slate-500">{s.systemTool ?? "—"}</td>
+                          <td className="p-3">
+                            {s.isAutomationCandidate
+                              ? <span className="text-xs px-2 py-0.5 rounded-full bg-purple-100 text-purple-700">⚡ Automated</span>
+                              : <span className="text-xs text-slate-400 capitalize">{s.stepClass ?? s.stepType}</span>
+                            }
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </Section>
+        )}
+
+        {/* ── TECHNOLOGY RECOMMENDATIONS ───────────────────────────────────── */}
+        {techRecommendations.length > 0 && (
+          <Section id="tech-tools" title="Technology Recommendations">
+            <p className="text-slate-500 text-sm mb-4 leading-relaxed">
+              These tools and platforms have been selected specifically for this organisation's sector, size, and existing systems.
+            </p>
+            <div className="space-y-3">
+              {techRecommendations.map((t: any, i: number) => (
+                <div key={t.id} className="flex gap-4 border rounded-lg p-4">
+                  <div className="w-8 h-8 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-bold shrink-0 text-sm">{i + 1}</div>
+                  <div className="flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <p className="font-semibold text-slate-800">{t.toolName ?? t.productName}</p>
+                      {t.category && <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 capitalize">{t.category}</span>}
+                    </div>
+                    {t.purpose && <p className="text-sm text-slate-500 mt-1">{t.purpose}</p>}
+                    {t.rationale && <p className="text-sm mt-1 text-slate-600">{t.rationale}</p>}
+                    {t.estimatedCost && <p className="text-xs text-slate-400 mt-2">Estimated cost: {t.estimatedCost}</p>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </Section>
+        )}
+
+        {/* ── CHANGE IMPACT ────────────────────────────────────────────────── */}
+        {changeImpacts.length > 0 && (
+          <Section id="change-impact" title="Change Impact Assessment">
+            <p className="text-slate-500 text-sm mb-4 leading-relaxed">
+              Implementing these changes will have the following impacts across the organisation. Mitigation actions are provided for each.
+            </p>
+            <div className="space-y-3">
+              {changeImpacts.map((ci: any) => (
+                <div key={ci.id} className="border rounded-lg p-4">
+                  <div className="flex items-start gap-3">
+                    <span className={cn("text-xs px-2 py-1 rounded-full font-semibold shrink-0 capitalize",
+                      ci.impactLevel === "high" ? "bg-red-100 text-red-700" :
+                      ci.impactLevel === "medium" ? "bg-amber-100 text-amber-700" : "bg-green-100 text-green-700"
+                    )}>{ci.impactLevel}</span>
+                    <div>
+                      <p className="font-medium text-slate-800">{ci.area}</p>
+                      <p className="text-sm text-slate-500 mt-1">{ci.description}</p>
+                      {ci.affectedRoles && <p className="text-xs text-slate-400 mt-1">Affected: {ci.affectedRoles}</p>}
+                      {ci.mitigationActions && (
+                        <div className="mt-2 px-3 py-2 bg-green-50 rounded text-xs text-green-800">
+                          <span className="font-semibold">Mitigation: </span>{ci.mitigationActions}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </Section>
+        )}
+
+        {/* ── FOOTER ───────────────────────────────────────────────────────── */}
+        <div className="pt-8 border-t mt-12 text-xs text-slate-400 flex items-center justify-between">
+          <p>Generated by Actimise Process Intelligence · {reportDate}</p>
+          <p>CONFIDENTIAL — Not for redistribution</p>
+        </div>
+      </div>
+    </>
+  );
+}

@@ -147,6 +147,25 @@ router.post("/capture/:engId/steps", requireAuth, async (req, res): Promise<void
   res.status(201).json(step);
 });
 
+// ── Step: Reorder (swap sortOrder between two steps) ─────────────────────────
+
+router.patch("/capture/:engId/steps/reorder", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const { orderedIds } = req.body as { orderedIds: number[] };
+  if (!Array.isArray(orderedIds) || orderedIds.length === 0) {
+    res.status(400).json({ error: "orderedIds array required" }); return;
+  }
+  for (let i = 0; i < orderedIds.length; i++) {
+    await db.update(processStepsTable)
+      .set({ sortOrder: i })
+      .where(and(eq(processStepsTable.id, orderedIds[i]), eq(processStepsTable.engagementId, engId)));
+  }
+  const steps = await db.select().from(processStepsTable)
+    .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis")))
+    .orderBy(asc(processStepsTable.sortOrder));
+  res.json({ steps });
+});
+
 router.patch("/capture/:engId/steps/:id", requireAuth, async (req, res): Promise<void> => {
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
   const parsed = UpdateProcessStepBody.safeParse(req.body);

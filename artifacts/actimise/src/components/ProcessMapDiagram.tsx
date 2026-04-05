@@ -17,6 +17,7 @@ export interface ProcessStep {
   isValueAdd: boolean;
   painPoints?: string | null;
   sortOrder: number;
+  linkedStepId?: number | null;  // cross-area connection
 }
 
 interface ProcessMapDiagramProps {
@@ -245,6 +246,7 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
         <defs>
           <ArrowMarker id="arrow-default" color={C.arrowDefault} />
           <ArrowMarker id="arrow-bottleneck" color={C.bottleneck} />
+          <ArrowMarker id="arrow-crosslink" color="#3B82F6" />
           <filter id="dropshadow" x="-10%" y="-10%" width="120%" height="130%">
             <feDropShadow dx="0" dy="1" stdDeviation="2" floodColor="rgba(0,0,0,0.12)" />
           </filter>
@@ -329,6 +331,31 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
               strokeWidth={step.isBottleneck ? 2 : 1.5}
               strokeDasharray={step.isBottleneck ? "5 3" : undefined}
               markerEnd={markerId} />
+          );
+        })}
+
+        {/* Cross-area link arrows (dashed blue) */}
+        {sorted.map((step) => {
+          if (!step.linkedStepId) return null;
+          const target = sorted.find(s => s.id === step.linkedStepId);
+          if (!target) return null;
+          const si = sorted.indexOf(step);
+          const ti = sorted.indexOf(target);
+          const srcLi = lanes.indexOf(laneOf(step));
+          const tgtLi = lanes.indexOf(laneOf(target));
+          const sx = xOf(si);
+          const sy = yOf(srcLi);
+          const tx = xOf(ti);
+          const ty = yOf(tgtLi);
+          // Draw from bottom of source to top of target
+          const srcExit = sy + STEP_H / 2 + 4;
+          const tgtEntry = ty - STEP_H / 2 - 4;
+          const midY = (srcExit + tgtEntry) / 2;
+          const d = `M ${sx} ${srcExit} C ${sx} ${midY} ${tx} ${midY} ${tx} ${tgtEntry}`;
+          return (
+            <path key={`cross-${step.id}-${target.id}`}
+              d={d} fill="none" stroke="#3B82F6" strokeWidth="1.5"
+              strokeDasharray="6 4" markerEnd="url(#arrow-crosslink)" opacity="0.8" />
           );
         })}
 

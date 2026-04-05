@@ -18,7 +18,8 @@ import { apiFetch } from "@/lib/api";
 import {
   Plus, Trash2, Pencil, AlertTriangle, Cpu, LayoutList,
   Monitor, Mic, Square, RefreshCw, Upload, GitMerge,
-  ArrowRight, FileSpreadsheet, Info, CheckCircle2, Sparkles
+  ArrowRight, FileSpreadsheet, Info, CheckCircle2, Sparkles,
+  ChevronUp, ChevronDown, Link2
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -148,9 +149,25 @@ const STEP_CLASS_LABELS: Record<string, string> = {
   manual: "Manual", automated: "Automated", decision: "Decision", review: "Review",
 };
 
-function StepCard({ step, idx, onEdit, onDelete }: { step: any; idx: number; onEdit: () => void; onDelete: () => void }) {
+function StepCard({
+  step, idx, total, onEdit, onDelete, onMoveUp, onMoveDown, linkedStepName
+}: {
+  step: any; idx: number; total: number;
+  onEdit: () => void; onDelete: () => void;
+  onMoveUp: () => void; onMoveDown: () => void;
+  linkedStepName?: string;
+}) {
   return (
-    <div className="flex gap-3 items-start p-3 border rounded-lg bg-card hover:shadow-sm transition-shadow">
+    <div className="flex gap-2 items-start p-3 border rounded-lg bg-card hover:shadow-sm transition-shadow group">
+      {/* Reorder controls */}
+      <div className="flex flex-col gap-0.5 shrink-0 mt-0.5 opacity-40 group-hover:opacity-100 transition-opacity">
+        <Button variant="ghost" size="icon" className="h-5 w-5" disabled={idx === 0} onClick={onMoveUp}>
+          <ChevronUp className="h-3 w-3" />
+        </Button>
+        <Button variant="ghost" size="icon" className="h-5 w-5" disabled={idx === total - 1} onClick={onMoveDown}>
+          <ChevronDown className="h-3 w-3" />
+        </Button>
+      </div>
       <div className="shrink-0 w-6 h-6 rounded-full bg-muted flex items-center justify-center text-xs font-bold text-muted-foreground mt-0.5">{idx + 1}</div>
       <div className="flex-1 min-w-0">
         <div className="flex items-start gap-2 flex-wrap">
@@ -168,6 +185,11 @@ function StepCard({ step, idx, onEdit, onDelete }: { step: any; idx: number; onE
           {step.systemTool && <span>🖥 {step.systemTool}</span>}
           {step.swimlane && step.swimlane !== step.ownerRole && <span>🏊 {step.swimlane}</span>}
           {step.handleTimeMinutes && <span>⏱ {step.handleTimeMinutes} min</span>}
+          {linkedStepName && (
+            <span className="text-blue-600 font-medium flex items-center gap-1">
+              <Link2 className="h-3 w-3" /> Links to: {linkedStepName}
+            </span>
+          )}
         </div>
         {step.painPoints && <p className="text-xs text-amber-600 mt-1">⚠ {step.painPoints}</p>}
       </div>
@@ -213,6 +235,7 @@ export default function PortalCapturePage({ params }: Props) {
     stepClass: "manual", stepType: "task",
     isBottleneck: false, isRework: false, isAutomationCandidate: false, isValueAdd: true,
     painPoints: "", inputs: "", outputs: "", handleTimeMinutes: "",
+    linkedStepId: "" as string, // cross-area link
   });
 
   // ── Load ───────────────────────────────────────────────────────────────────
@@ -259,6 +282,7 @@ export default function PortalCapturePage({ params }: Props) {
     const body = {
       ...stepForm,
       handleTimeMinutes: stepForm.handleTimeMinutes ? parseInt(stepForm.handleTimeMinutes) : null,
+      linkedStepId: stepForm.linkedStepId ? parseInt(stepForm.linkedStepId) : null,
       captureSessionId: activeSessionId ?? null,
       layer: "asis",
       sortOrder: editingStep ? editingStep.sortOrder : allSteps.length,
@@ -283,6 +307,34 @@ export default function PortalCapturePage({ params }: Props) {
     } catch { }
   };
 
+  const moveStep = async (stepId: number, direction: "up" | "down") => {
+    const showing = activeSessionId === null ? allSteps
+      : activeSessionId === -1 ? allSteps.filter(s => !s.captureSessionId)
+      : allSteps.filter(s => s.captureSessionId === activeSessionId);
+
+    const idx = showing.findIndex(s => s.id === stepId);
+    if (idx === -1) return;
+    const newIdx = direction === "up" ? idx - 1 : idx + 1;
+    if (newIdx < 0 || newIdx >= showing.length) return;
+
+    const reordered = [...showing];
+    [reordered[idx], reordered[newIdx]] = [reordered[newIdx], reordered[idx]];
+
+    // Optimistic update
+    const newAll = allSteps.map(s => {
+      const pos = reordered.findIndex(r => r.id === s.id);
+      return pos !== -1 ? { ...s, sortOrder: pos } : s;
+    }).sort((a, b) => a.sortOrder - b.sortOrder);
+    setAllSteps(newAll);
+
+    try {
+      await apiFetch(`/capture/${engId}/steps/reorder`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ orderedIds: reordered.map(s => s.id) }),
+      });
+    } catch { await load(); }
+  };
+
   const openEditStep = (step: any) => {
     setStepForm({
       stepName: step.stepName, description: step.description ?? "", ownerRole: step.ownerRole ?? "",
@@ -291,6 +343,7 @@ export default function PortalCapturePage({ params }: Props) {
       isBottleneck: step.isBottleneck, isRework: step.isRework, isAutomationCandidate: step.isAutomationCandidate,
       isValueAdd: step.isValueAdd, painPoints: step.painPoints ?? "", inputs: step.inputs ?? "",
       outputs: step.outputs ?? "", handleTimeMinutes: step.handleTimeMinutes?.toString() ?? "",
+      linkedStepId: step.linkedStepId?.toString() ?? "",
     });
     setEditingStep(step); setShowAddStep(true);
   };
@@ -299,7 +352,7 @@ export default function PortalCapturePage({ params }: Props) {
     stepName: "", description: "", ownerRole: "", systemTool: "", swimlane: "",
     stepClass: "manual", stepType: "task",
     isBottleneck: false, isRework: false, isAutomationCandidate: false, isValueAdd: true,
-    painPoints: "", inputs: "", outputs: "", handleTimeMinutes: "",
+    painPoints: "", inputs: "", outputs: "", handleTimeMinutes: "", linkedStepId: "",
   });
 
   // ── Screen recording analysis ──────────────────────────────────────────────
@@ -479,8 +532,12 @@ export default function PortalCapturePage({ params }: Props) {
                           key={step.id}
                           step={step}
                           idx={idx}
+                          total={showing.length}
                           onEdit={() => openEditStep(step)}
                           onDelete={() => deleteStep(step.id)}
+                          onMoveUp={() => moveStep(step.id, "up")}
+                          onMoveDown={() => moveStep(step.id, "down")}
+                          linkedStepName={step.linkedStepId ? allSteps.find(s => s.id === step.linkedStepId)?.stepName : undefined}
                         />
                       ))}
                       <Button variant="outline" size="sm" onClick={() => { resetStepForm(); setShowAddStep(true); }}>
@@ -831,6 +888,29 @@ export default function PortalCapturePage({ params }: Props) {
                 <Textarea placeholder="What goes wrong? What causes delays or errors?" value={stepForm.painPoints}
                   onChange={e => setStepForm(f => ({ ...f, painPoints: e.target.value }))} rows={2} className="mt-1 resize-none" />
               </div>
+              {/* Cross-area link */}
+              <div className="pt-2 border-t">
+                <Label className="flex items-center gap-1.5"><Link2 className="h-3.5 w-3.5" /> Links to another step (cross-area connection)</Label>
+                <p className="text-xs text-muted-foreground mt-0.5 mb-1.5">Optional — shows a connection arrow in the process map to a step in a different area.</p>
+                <Select
+                  value={stepForm.linkedStepId || "none"}
+                  onValueChange={v => setStepForm(f => ({ ...f, linkedStepId: v === "none" ? "" : v }))}
+                >
+                  <SelectTrigger><SelectValue placeholder="No cross-area link" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">No cross-area link</SelectItem>
+                    {allSteps
+                      .filter(s => !editingStep || s.id !== editingStep.id)
+                      .map(s => (
+                        <SelectItem key={s.id} value={s.id.toString()}>
+                          {s.stepName}{s.swimlane ? ` (${s.swimlane})` : s.ownerRole ? ` (${s.ownerRole})` : ""}
+                        </SelectItem>
+                      ))
+                    }
+                  </SelectContent>
+                </Select>
+              </div>
+
               <div className="space-y-3 pt-2 border-t">
                 <p className="text-sm font-medium text-muted-foreground">Flags</p>
                 {[

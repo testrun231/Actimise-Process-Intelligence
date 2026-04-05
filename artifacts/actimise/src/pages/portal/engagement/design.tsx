@@ -14,8 +14,9 @@ import { apiFetch } from "@/lib/api";
 import {
   RefreshCw, Lightbulb, Cpu, CheckCircle2, GitMerge, History,
   Wand2, ChevronRight, RotateCcw, ArrowRight, Zap, TrendingUp,
-  Clock, AlertCircle, Target
+  Clock, AlertCircle, Target, FileText
 } from "lucide-react";
+import { Link } from "wouter";
 import { cn } from "@/lib/utils";
 
 interface Props { params: { engId: string } }
@@ -152,10 +153,19 @@ export default function PortalDesignPage({ params }: Props) {
     <PortalEngagementLayout engagementId={engId} phaseKey="design">
       <div className="space-y-5">
         <div>
-          <h1 className="text-2xl font-bold">Phase 4: Design</h1>
-          <p className="text-muted-foreground mt-1">
-            AI designs your optimised future state — specific process improvements, automation opportunities, and a visual TO-BE map you can iterate with AI.
-          </p>
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <h1 className="text-2xl font-bold">Phase 4: Design</h1>
+              <p className="text-muted-foreground mt-1">
+                AI designs your optimised future state — specific process improvements, automation opportunities, and a visual TO-BE map you can iterate with AI.
+              </p>
+            </div>
+            <Link href={`/portal/engagement/${engId}/report`}>
+              <Button variant="outline" size="sm" className="shrink-0 gap-1.5 mt-1">
+                <FileText className="h-4 w-4" /> View Full Report
+              </Button>
+            </Link>
+          </div>
         </div>
 
         <Tabs defaultValue="recommendations">

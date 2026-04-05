@@ -44,6 +44,7 @@ export const processStepsTable = pgTable("process_steps", {
   sortOrder: integer("sort_order").notNull().default(0),
   bpmnElementType: text("bpmn_element_type"), // BPMN 2.0 type
   swimlane: text("swimlane"),
+  linkedStepId: integer("linked_step_id"), // cross-area link: this step triggers/connects to another step
   confidenceScore: real("confidence_score"), // AI confidence in this step (0-1)
   aiGenerated: boolean("ai_generated").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
