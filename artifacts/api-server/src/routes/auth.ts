@@ -13,7 +13,8 @@ router.post("/auth/login", async (req, res): Promise<void> => {
     res.status(400).json({ error: parsed.error.message });
     return;
   }
-  const { email, password } = parsed.data;
+  const { email: rawEmail, password } = parsed.data;
+  const email = rawEmail.trim().toLowerCase();
   const [user] = await db.select().from(usersTable).where(eq(usersTable.email, email));
   if (!user) {
     res.status(401).json({ error: "Invalid credentials" });
