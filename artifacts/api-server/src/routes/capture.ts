@@ -10,6 +10,7 @@ import {
   marketResearchTable,
   discoveryMessagesTable,
   discoverySessionsTable,
+  tobeIterationsTable,
 } from "@workspace/db";
 import { eq, and, asc } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
@@ -1133,91 +1134,14 @@ Order steps by typical process sequence (not frequency). Mark steps as isRework=
   });
 });
 
-// ── AI: Generate TO-BE map (structured steps, not Mermaid) ──────────────────
+// ── TO-BE map: generate, iterate, version history ────────────────────────────
 
-router.get("/design/:engId/tobe-map", requireAuth, async (req, res): Promise<void> => {
-  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
-  const steps = await db.select().from(processStepsTable)
-    .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "tobe")))
-    .orderBy(asc(processStepsTable.sortOrder));
-  res.json({ steps });
-});
+// ── Shared helpers ─────────────────────────────────────────────────────────────
 
-router.post("/design/:engId/tobe-map/generate", requireAuth, async (req, res): Promise<void> => {
-  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
-
-  const asiSteps = await db.select().from(processStepsTable)
-    .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis")))
-    .orderBy(asc(processStepsTable.sortOrder));
-
-  if (asiSteps.length === 0) { res.status(400).json({ error: "No AS-IS steps captured yet" }); return; }
-
-  const [context] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
-  const [marketResearch] = await db.select().from(marketResearchTable).where(eq(marketResearchTable.engagementId, engId));
-
-  const stepsText = asiSteps.map((s, i) =>
-    `${i + 1}. role="${s.swimlane ?? s.ownerRole ?? "Process"}" name="${s.stepName}" type="${s.stepType}" bottleneck=${s.isBottleneck} rework=${s.isRework} autoCandidate=${s.isAutomationCandidate}`
-  ).join("\n");
-
-  const prompt = `You are a senior process improvement consultant with 30 years of experience. 
-Analyse the AS-IS process below and produce an optimised TO-BE process as a JSON array of steps.
-
-${context ? `TARGET PROCESS: ${context.targetProcess ?? "N/A"}\nSUCCESS CRITERIA: ${context.successCriteria ?? "N/A"}` : ""}
-${marketResearch?.bestPractices ? `BEST PRACTICES:\n${marketResearch.bestPractices}` : ""}
-
-AS-IS STEPS:
-${stepsText}
-
-Generate an improved TO-BE process that:
-- Eliminates bottlenecks and rework loops
-- Consolidates or removes redundant steps
-- Automates manual tasks where appropriate
-- Resequences steps for efficiency
-- Introduces parallel tracks where sensible
-
-Return ONLY a valid JSON array of step objects. Each object must have these exact keys:
-[
-  {
-    "stepName": "Concise name (max 5 words)",
-    "stepType": "task|decision|start|end",
-    "ownerRole": "Role name",
-    "swimlane": "Department/Role for swimlane",
-    "description": "What happens in this step",
-    "systemTool": "Tool/system name or null",
-    "isBottleneck": false,
-    "isRework": false,
-    "isAutomationCandidate": true,
-    "isValueAdd": true
-  }
-]
-
-Rules:
-- Include a "start" step first and an "end" step last
-- 6 to 20 steps total
-- stepType must be exactly: task, decision, start, or end
-- isAutomationCandidate: true if the step is automated or could be automated
-- Return ONLY the JSON array, no markdown, no prose`;
-
-  const raw = await generateText(
-    "You are a process improvement expert. Return only valid JSON arrays of step objects.",
-    prompt,
-    4096
-  );
-
-  // Extract JSON array from response
-  const jsonMatch = raw.match(/\[[\s\S]*\]/);
-  if (!jsonMatch) { res.status(500).json({ error: "AI did not return a valid step list" }); return; }
-
-  let tobeStepDefs: any[];
-  try { tobeStepDefs = JSON.parse(jsonMatch[0]); }
-  catch { res.status(500).json({ error: "Failed to parse AI response as JSON" }); return; }
-
-  // Delete existing tobe steps for this engagement
+async function upsertTobeSteps(engId: number, tobeStepDefs: any[]) {
   await db.delete(processStepsTable)
     .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "tobe")));
-
-  // Insert new tobe steps
-  const newSteps = await db.insert(processStepsTable).values(
+  return db.insert(processStepsTable).values(
     tobeStepDefs.map((s: any, i: number) => ({
       engagementId: engId,
       layer: "tobe" as const,
@@ -1235,8 +1159,216 @@ Rules:
       sortOrder: i,
     }))
   ).returning();
+}
 
-  res.json({ steps: newSteps });
+async function saveIteration(engId: number, steps: any[], label: string, notes: string, prompt?: string) {
+  const existing = await db.select().from(tobeIterationsTable)
+    .where(eq(tobeIterationsTable.engagementId, engId));
+  const versionNumber = existing.length + 1;
+  const autoCount = steps.filter((s: any) => s.isAutomationCandidate).length;
+  const [iter] = await db.insert(tobeIterationsTable).values({
+    engagementId: engId,
+    versionNumber,
+    label,
+    notes,
+    prompt: prompt ?? null,
+    steps: steps as any,
+    statsSummary: { stepsTotal: steps.length, autoCount, bottlenecks: steps.filter((s: any) => s.isBottleneck).length } as any,
+  }).returning();
+  return iter;
+}
+
+const TOBE_STEP_SCHEMA = `[
+  {
+    "stepName": "Concise name (max 5 words, no parentheses)",
+    "stepType": "task|decision|start|end",
+    "ownerRole": "Role name",
+    "swimlane": "Department or Role",
+    "description": "What happens in this step",
+    "systemTool": "Tool name or null",
+    "isBottleneck": false,
+    "isRework": false,
+    "isAutomationCandidate": true,
+    "isValueAdd": true
+  }
+]`;
+
+// ── GET tobe map (current steps + iterations list) ────────────────────────────
+
+router.get("/design/:engId/tobe-map", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const [steps, iterations] = await Promise.all([
+    db.select().from(processStepsTable)
+      .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "tobe")))
+      .orderBy(asc(processStepsTable.sortOrder)),
+    db.select().from(tobeIterationsTable)
+      .where(eq(tobeIterationsTable.engagementId, engId))
+      .orderBy(asc(tobeIterationsTable.versionNumber)),
+  ]);
+  res.json({ steps, iterations });
+});
+
+// ── POST generate initial TO-BE from AS-IS ─────────────────────────────────────
+
+router.post("/design/:engId/tobe-map/generate", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+
+  const asiSteps = await db.select().from(processStepsTable)
+    .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis")))
+    .orderBy(asc(processStepsTable.sortOrder));
+
+  if (asiSteps.length === 0) { res.status(400).json({ error: "No AS-IS steps captured yet" }); return; }
+
+  // Save current tobe as iteration before overwriting (if exists)
+  const currentTobe = await db.select().from(processStepsTable)
+    .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "tobe")));
+  if (currentTobe.length > 0) {
+    await saveIteration(engId, currentTobe, "Auto-saved before regeneration", "Previous TO-BE saved automatically");
+  }
+
+  const [context] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const [marketResearch] = await db.select().from(marketResearchTable).where(eq(marketResearchTable.engagementId, engId));
+
+  const stepsText = asiSteps.map((s, i) =>
+    `${i + 1}. role="${s.swimlane ?? s.ownerRole ?? "Process"}" name="${s.stepName}" type="${s.stepType}" bottleneck=${s.isBottleneck} rework=${s.isRework} autoCandidate=${s.isAutomationCandidate}`
+  ).join("\n");
+
+  const prompt = `You are a senior process improvement consultant with 30 years of experience.
+Analyse the AS-IS process and produce an optimised TO-BE process.
+
+${context ? `TARGET PROCESS: ${context.targetProcess ?? "N/A"}\nSUCCESS CRITERIA: ${context.successCriteria ?? "N/A"}` : ""}
+${marketResearch?.bestPractices ? `BEST PRACTICES:\n${marketResearch.bestPractices}` : ""}
+
+AS-IS STEPS (${asiSteps.length} steps):
+${stepsText}
+
+Design a TO-BE process that:
+- Eliminates every bottleneck and rework loop
+- Consolidates or removes redundant steps
+- Automates manual tasks where it makes business sense
+- Resequences steps for maximum efficiency
+- Uses digital handoffs where possible
+
+Return ONLY a valid JSON array: ${TOBE_STEP_SCHEMA}
+
+Rules: Start with "start" step, end with "end" step, 6–20 steps total. Return JSON only.`;
+
+  const raw = await generateText("You are a process improvement expert. Return only valid JSON.", prompt, 4096);
+  const jsonMatch = raw.match(/\[[\s\S]*\]/);
+  if (!jsonMatch) { res.status(500).json({ error: "AI did not return a valid step list" }); return; }
+
+  let tobeStepDefs: any[];
+  try { tobeStepDefs = JSON.parse(jsonMatch[0]); }
+  catch { res.status(500).json({ error: "Failed to parse AI response" }); return; }
+
+  const newSteps = await upsertTobeSteps(engId, tobeStepDefs);
+
+  // Save this first generation as v1 iteration
+  const iterations = await db.select().from(tobeIterationsTable).where(eq(tobeIterationsTable.engagementId, engId));
+  const versionNumber = iterations.length + 1;
+  await saveIteration(engId, newSteps, `v${versionNumber} — Initial AI generation`, `Generated from ${asiSteps.length} AS-IS steps`);
+
+  const allIterations = await db.select().from(tobeIterationsTable)
+    .where(eq(tobeIterationsTable.engagementId, engId))
+    .orderBy(asc(tobeIterationsTable.versionNumber));
+
+  res.json({ steps: newSteps, iterations: allIterations });
+});
+
+// ── POST iterate — refine TO-BE with AI based on user instruction ─────────────
+
+router.post("/design/:engId/tobe-map/iterate", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const { instruction } = req.body as { instruction: string };
+  if (!instruction?.trim()) { res.status(400).json({ error: "instruction is required" }); return; }
+
+  // Get current tobe steps
+  const currentSteps = await db.select().from(processStepsTable)
+    .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "tobe")))
+    .orderBy(asc(processStepsTable.sortOrder));
+
+  if (currentSteps.length === 0) { res.status(400).json({ error: "No TO-BE map exists yet — generate one first" }); return; }
+
+  const [context] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+
+  const currentText = currentSteps.map((s, i) =>
+    `${i + 1}. [${s.swimlane ?? s.ownerRole ?? "Process"}] ${s.stepName} (${s.stepType})${s.isAutomationCandidate ? " ⚡" : ""}${s.systemTool ? " via " + s.systemTool : ""}`
+  ).join("\n");
+
+  const prompt = `You are a senior process improvement consultant.
+
+CURRENT TO-BE PROCESS (${currentSteps.length} steps):
+${currentText}
+
+${context ? `TARGET PROCESS: ${context.targetProcess ?? "N/A"}\nSUCCESS CRITERIA: ${context.successCriteria ?? "N/A"}` : ""}
+
+USER REFINEMENT INSTRUCTION:
+"${instruction}"
+
+Apply the instruction to refine the TO-BE process. Make targeted changes while keeping what's already good.
+Return the full updated TO-BE process as ONLY a valid JSON array: ${TOBE_STEP_SCHEMA}
+
+Rules: Keep "start" and "end" steps, 6–20 steps total. Return JSON only.`;
+
+  const raw = await generateText("You are a process improvement expert. Apply the given refinement instruction. Return only valid JSON.", prompt, 4096);
+  const jsonMatch = raw.match(/\[[\s\S]*\]/);
+  if (!jsonMatch) { res.status(500).json({ error: "AI did not return a valid step list" }); return; }
+
+  let tobeStepDefs: any[];
+  try { tobeStepDefs = JSON.parse(jsonMatch[0]); }
+  catch { res.status(500).json({ error: "Failed to parse AI response" }); return; }
+
+  // Save current as iteration before overwriting
+  await saveIteration(engId, currentSteps, `Saved before refinement`, `Prior to: "${instruction.slice(0, 80)}"`, instruction);
+
+  const newSteps = await upsertTobeSteps(engId, tobeStepDefs);
+
+  // Save the new version as an iteration too
+  const allIter = await db.select().from(tobeIterationsTable).where(eq(tobeIterationsTable.engagementId, engId));
+  await saveIteration(engId, newSteps, `v${allIter.length + 1} — AI refined`, `"${instruction.slice(0, 100)}"`, instruction);
+
+  const allIterations = await db.select().from(tobeIterationsTable)
+    .where(eq(tobeIterationsTable.engagementId, engId))
+    .orderBy(asc(tobeIterationsTable.versionNumber));
+
+  res.json({ steps: newSteps, iterations: allIterations });
+});
+
+// ── GET iterations list ───────────────────────────────────────────────────────
+
+router.get("/design/:engId/tobe-map/iterations", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const iterations = await db.select().from(tobeIterationsTable)
+    .where(eq(tobeIterationsTable.engagementId, engId))
+    .orderBy(asc(tobeIterationsTable.versionNumber));
+  res.json({ iterations });
+});
+
+// ── POST restore an iteration ─────────────────────────────────────────────────
+
+router.post("/design/:engId/tobe-map/iterations/:iterId/restore", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const iterId = parseInt(Array.isArray(req.params.iterId) ? req.params.iterId[0] : req.params.iterId, 10);
+
+  const [iteration] = await db.select().from(tobeIterationsTable)
+    .where(and(eq(tobeIterationsTable.id, iterId), eq(tobeIterationsTable.engagementId, engId)));
+  if (!iteration) { res.status(404).json({ error: "Iteration not found" }); return; }
+
+  // Save current as an iteration first
+  const currentSteps = await db.select().from(processStepsTable)
+    .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "tobe")));
+  if (currentSteps.length > 0) {
+    await saveIteration(engId, currentSteps, "Auto-saved before restore", `Saved before restoring ${iteration.label}`);
+  }
+
+  const stepsToRestore = iteration.steps as any[];
+  const newSteps = await upsertTobeSteps(engId, stepsToRestore);
+
+  const allIterations = await db.select().from(tobeIterationsTable)
+    .where(eq(tobeIterationsTable.engagementId, engId))
+    .orderBy(asc(tobeIterationsTable.versionNumber));
+
+  res.json({ steps: newSteps, iterations: allIterations });
 });
 
 export default router;

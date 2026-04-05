@@ -1,4 +1,4 @@
-import { pgTable, text, serial, timestamp, integer, boolean } from "drizzle-orm/pg-core";
+import { pgTable, text, serial, timestamp, integer, boolean, jsonb } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { engagementsTable } from "./engagements";
@@ -12,6 +12,10 @@ export const recommendationsTable = pgTable("recommendations", {
   linkedRootCauseId: integer("linked_root_cause_id").references(() => rootCausesTable.id),
   priority: text("priority").notNull().default("medium"),
   effort: text("effort").notNull().default("medium"),
+  impact: text("impact"),                // high | medium | low (outcome impact)
+  category: text("category"),            // automation | elimination | consolidation | resequence | digitise | governance
+  expectedBenefit: text("expected_benefit"),    // e.g. "Saves 4 hrs/week per FTE"
+  affectedSteps: text("affected_steps"), // comma-separated step names this addresses
   isDraft: boolean("is_draft").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
@@ -55,10 +59,24 @@ export const changeImpactsTable = pgTable("change_impacts", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+// Stores each saved version of the TO-BE process map for version history
+export const tobeIterationsTable = pgTable("tobe_iterations", {
+  id: serial("id").primaryKey(),
+  engagementId: integer("engagement_id").notNull().references(() => engagementsTable.id),
+  versionNumber: integer("version_number").notNull().default(1),
+  label: text("label"),           // e.g. "v1 — Initial", "v2 — Fewer manual steps", "v3 — AI refined: remove approvals"
+  notes: text("notes"),           // AI or user explanation of what changed vs previous
+  prompt: text("prompt"),         // The user's refinement instruction (if AI-refined)
+  steps: jsonb("steps").notNull(), // Array of step objects (snapshot)
+  statsSummary: jsonb("stats_summary"), // { stepsIn, stepsOut, autoCount, bottlenecksRemoved }
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export type Recommendation = typeof recommendationsTable.$inferSelect;
 export type TechRecommendation = typeof techRecommendationsTable.$inferSelect;
 export type RaciEntry = typeof raciMatrixTable.$inferSelect;
 export type ChangeImpact = typeof changeImpactsTable.$inferSelect;
+export type TobeIteration = typeof tobeIterationsTable.$inferSelect;
 
 export const insertRecommendationSchema = createInsertSchema(recommendationsTable).omit({ id: true, createdAt: true, updatedAt: true });
 export const insertTechRecommendationSchema = createInsertSchema(techRecommendationsTable).omit({ id: true, createdAt: true, updatedAt: true });

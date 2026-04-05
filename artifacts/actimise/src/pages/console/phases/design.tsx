@@ -1,5 +1,4 @@
-import { useState, useEffect } from "react";
-import { useGetDesign, useGetEngagement } from "@workspace/api-client-react";
+import { useState, useEffect, useRef } from "react";
 import { EngagementLayout } from "@/components/EngagementLayout";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
 import { ProcessMapDiagram } from "@/components/ProcessMapDiagram";
@@ -7,20 +6,47 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
+import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
-import { Play, ChevronRight, Lightbulb, Monitor, Users, AlertTriangle, GitMerge, Loader2 } from "lucide-react";
+import {
+  Play, ChevronRight, Lightbulb, Monitor, Users, AlertTriangle,
+  GitMerge, Wand2, History, RotateCcw, Zap, TrendingUp, Clock,
+  CheckCircle2, ArrowRight, Target, Cpu, AlertCircle
+} from "lucide-react";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
 
 interface Props { params: { engId: string } }
 
 const PRIORITY_COLORS: Record<string, string> = {
-  high: "bg-red-100 text-red-800",
-  medium: "bg-amber-100 text-amber-800",
-  low: "bg-green-100 text-green-800",
+  high: "bg-red-100 text-red-800 border-red-200",
+  medium: "bg-amber-100 text-amber-800 border-amber-200",
+  low: "bg-green-100 text-green-800 border-green-200",
+};
+
+const EFFORT_COLORS: Record<string, string> = {
+  low: "bg-green-50 text-green-700",
+  medium: "bg-amber-50 text-amber-700",
+  high: "bg-red-50 text-red-700",
+};
+
+const IMPACT_COLORS: Record<string, string> = {
+  high: "bg-blue-100 text-blue-800",
+  medium: "bg-blue-50 text-blue-700",
+  low: "bg-slate-50 text-slate-600",
+};
+
+const CATEGORY_CONFIG: Record<string, { label: string; color: string; icon: React.ReactNode }> = {
+  automation:    { label: "Automation",    color: "bg-purple-100 text-purple-800", icon: <Zap className="h-3 w-3" /> },
+  elimination:   { label: "Elimination",   color: "bg-red-100 text-red-700",       icon: <AlertCircle className="h-3 w-3" /> },
+  consolidation: { label: "Consolidation", color: "bg-orange-100 text-orange-800", icon: <GitMerge className="h-3 w-3" /> },
+  resequence:    { label: "Resequence",    color: "bg-cyan-100 text-cyan-800",     icon: <ArrowRight className="h-3 w-3" /> },
+  digitise:      { label: "Digitise",      color: "bg-blue-100 text-blue-800",     icon: <Cpu className="h-3 w-3" /> },
+  governance:    { label: "Governance",    color: "bg-slate-100 text-slate-700",   icon: <Target className="h-3 w-3" /> },
+  standardise:   { label: "Standardise",   color: "bg-teal-100 text-teal-800",     icon: <CheckCircle2 className="h-3 w-3" /> },
 };
 
 export default function DesignPage({ params }: Props) {
@@ -28,20 +54,34 @@ export default function DesignPage({ params }: Props) {
   const { token } = useAuth();
   const { toast } = useToast();
   const [, setLocation] = useLocation();
-  const { data, isLoading, refetch } = useGetDesign(engId);
-  const { data: engagement } = useGetEngagement(engId);
+  const iterInputRef = useRef<HTMLTextAreaElement>(null);
+
+  const [data, setData] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState<string | null>(null);
   const [advancing, setAdvancing] = useState(false);
   const [tobeSteps, setTobeSteps] = useState<any[]>([]);
+  const [iterations, setIterations] = useState<any[]>([]);
+  const [showHistory, setShowHistory] = useState(false);
+  const [instruction, setInstruction] = useState("");
+  const [iterating, setIterating] = useState(false);
+  const [currentPhase, setCurrentPhase] = useState<number | null>(null);
 
-  const recommendations = (data as any)?.recommendations ?? [];
-  const techRecs = (data as any)?.techRecommendations ?? [];
-  const raciMatrix = (data as any)?.raciMatrix ?? [];
-  const changeImpacts = (data as any)?.changeImpacts ?? [];
+  const loadAll = async () => {
+    try {
+      const [d, mapData, eng] = await Promise.all([
+        apiFetch<any>(`/design/${engId}`, token),
+        apiFetch<any>(`/design/${engId}/tobe-map`, token).catch(() => ({ steps: [], iterations: [] })),
+        apiFetch<any>(`/engagements/${engId}`, token).catch(() => null),
+      ]);
+      setData(d);
+      setTobeSteps(mapData?.steps ?? []);
+      setIterations(mapData?.iterations ?? []);
+      if (eng?.currentPhase) setCurrentPhase(eng.currentPhase);
+    } finally { setLoading(false); }
+  };
 
-  useEffect(() => {
-    apiFetch<any>(`/design/${engId}/tobe-map`, token).then(m => { setTobeSteps(m?.steps ?? []); }).catch(() => {});
-  }, [engId, token]);
+  useEffect(() => { loadAll(); }, [engId, token]);
 
   const generate = async (type: string) => {
     setGenerating(type);
@@ -54,12 +94,10 @@ export default function DesignPage({ params }: Props) {
       };
       await apiFetch(endpoints[type], token, { method: "POST" });
       toast({ title: "Generated successfully" });
-      await refetch();
+      await loadAll();
     } catch (err: any) {
       toast({ title: "Generation failed", description: err.message, variant: "destructive" });
-    } finally {
-      setGenerating(null);
-    }
+    } finally { setGenerating(null); }
   };
 
   const generateTobeMap = async () => {
@@ -67,11 +105,39 @@ export default function DesignPage({ params }: Props) {
     try {
       const result = await apiFetch<any>(`/design/${engId}/tobe-map/generate`, token, { method: "POST" });
       setTobeSteps(result?.steps ?? []);
+      setIterations(result?.iterations ?? []);
       toast({ title: "TO-BE map generated" });
     } catch (err: any) {
       toast({ title: "TO-BE map failed", description: err.message, variant: "destructive" });
-    } finally {
-      setGenerating(null);
+    } finally { setGenerating(null); }
+  };
+
+  const iterateMap = async () => {
+    if (!instruction.trim()) return;
+    setIterating(true);
+    try {
+      const result = await apiFetch<any>(`/design/${engId}/tobe-map/iterate`, token, {
+        method: "POST",
+        body: JSON.stringify({ instruction: instruction.trim() }),
+      });
+      setTobeSteps(result?.steps ?? []);
+      setIterations(result?.iterations ?? []);
+      setInstruction("");
+      toast({ title: "Map refined" });
+    } catch (err: any) {
+      toast({ title: "Refinement failed", description: err.message, variant: "destructive" });
+    } finally { setIterating(false); }
+  };
+
+  const restoreIteration = async (iterId: number, label: string) => {
+    try {
+      const result = await apiFetch<any>(`/design/${engId}/tobe-map/iterations/${iterId}/restore`, token, { method: "POST" });
+      setTobeSteps(result?.steps ?? []);
+      setIterations(result?.iterations ?? []);
+      setShowHistory(false);
+      toast({ title: "Version restored", description: label });
+    } catch (err: any) {
+      toast({ title: "Restore failed", description: err.message, variant: "destructive" });
     }
   };
 
@@ -82,12 +148,16 @@ export default function DesignPage({ params }: Props) {
       setLocation(`/console/engagement/${engId}/plan`);
     } catch (err: any) {
       toast({ title: "Failed", description: err.message, variant: "destructive" });
-    } finally {
-      setAdvancing(false);
-    }
+    } finally { setAdvancing(false); }
   };
 
-  if (isLoading) return (
+  const recommendations = data?.recommendations ?? [];
+  const techRecs = data?.techRecommendations ?? [];
+  const raciMatrix = data?.raciMatrix ?? [];
+  const changeImpacts = data?.changeImpacts ?? [];
+  const tobeAutoCount = tobeSteps.filter(s => s.isAutomationCandidate).length;
+
+  if (loading) return (
     <EngagementLayout engagementId={engId} phaseName="Phase 4: Design" phaseKey="design">
       <div className="space-y-4">{[1, 2].map(i => <Skeleton key={i} className="h-32 w-full" />)}</div>
     </EngagementLayout>
@@ -98,14 +168,20 @@ export default function DesignPage({ params }: Props) {
       <div className="space-y-4">
         <Tabs defaultValue="recommendations">
           <TabsList>
-            <TabsTrigger value="recommendations">Recommendations</TabsTrigger>
+            <TabsTrigger value="recommendations">
+              Recommendations
+              {recommendations.length > 0 && <span className="ml-1.5 text-xs bg-primary/10 text-primary rounded-full px-1.5">{recommendations.length}</span>}
+            </TabsTrigger>
             <TabsTrigger value="tech">Technology</TabsTrigger>
             <TabsTrigger value="raci">RACI Matrix</TabsTrigger>
             <TabsTrigger value="change">Change Impact</TabsTrigger>
-            <TabsTrigger value="tobe" className="gap-1.5"><GitMerge className="h-3.5 w-3.5" />TO-BE Map</TabsTrigger>
+            <TabsTrigger value="tobe" className="gap-1.5">
+              <GitMerge className="h-3.5 w-3.5" />TO-BE Map
+              {tobeSteps.length > 0 && <span className="ml-1 text-xs bg-primary/10 text-primary rounded-full px-1.5">{tobeSteps.length}</span>}
+            </TabsTrigger>
           </TabsList>
 
-          {/* RECOMMENDATIONS */}
+          {/* ── RECOMMENDATIONS ─────────────────────────────────────────────── */}
           <TabsContent value="recommendations" className="mt-4 space-y-4">
             <div className="flex justify-between items-center">
               <p className="text-sm text-muted-foreground">AI-generated process improvement recommendations</p>
@@ -122,32 +198,66 @@ export default function DesignPage({ params }: Props) {
             ) : (
               <div className="space-y-3">
                 <AiDraftBanner />
-                {recommendations.map((r: any, i: number) => (
-                  <Card key={r.id}>
-                    <CardContent className="pt-4">
-                      <div className="flex items-start gap-3">
-                        <div className="h-6 w-6 rounded-full bg-primary/10 flex items-center justify-center text-primary text-xs font-bold flex-shrink-0 mt-0.5">
-                          {i + 1}
-                        </div>
-                        <div className="flex-1">
-                          <div className="flex items-center gap-2 mb-1">
-                            <p className="font-medium">{r.title}</p>
-                            <span className={cn("text-xs px-2 py-0.5 rounded-full", PRIORITY_COLORS[r.priority])}>
-                              {r.priority}
-                            </span>
-                            <span className="text-xs text-muted-foreground">Effort: {r.effort}</span>
-                          </div>
-                          <p className="text-sm text-muted-foreground">{r.description}</p>
-                        </div>
+                {["high", "medium", "low"].map(priority => {
+                  const group = recommendations.filter((r: any) => r.priority === priority);
+                  if (group.length === 0) return null;
+                  return (
+                    <div key={priority}>
+                      <div className="flex items-center gap-2 mb-2">
+                        <span className={cn("text-xs font-semibold px-2.5 py-0.5 rounded-full capitalize border", PRIORITY_COLORS[priority])}>{priority} priority</span>
                       </div>
-                    </CardContent>
-                  </Card>
-                ))}
+                      <div className="space-y-2">
+                        {group.map((r: any, i: number) => {
+                          const cat = CATEGORY_CONFIG[r.category] ?? null;
+                          return (
+                            <Card key={r.id} className="border-l-4" style={{ borderLeftColor: priority === "high" ? "#dc2626" : priority === "medium" ? "#d97706" : "#16a34a" }}>
+                              <CardContent className="pt-4">
+                                <div className="flex items-start gap-3">
+                                  <div className="h-6 w-6 rounded-full bg-primary/10 flex items-center justify-center text-primary text-xs font-bold flex-shrink-0 mt-0.5">
+                                    {i + 1}
+                                  </div>
+                                  <div className="flex-1">
+                                    <p className="font-medium">{r.title}</p>
+                                    <p className="text-sm text-muted-foreground mt-1">{r.description}</p>
+                                    <div className="flex gap-2 mt-2 flex-wrap items-center">
+                                      {cat && (
+                                        <span className={cn("text-xs px-2 py-0.5 rounded-full font-medium flex items-center gap-1", cat.color)}>
+                                          {cat.icon} {cat.label}
+                                        </span>
+                                      )}
+                                      <span className={cn("text-xs px-2 py-0.5 rounded-full font-medium flex items-center gap-1", EFFORT_COLORS[r.effort] ?? "bg-gray-100 text-gray-700")}>
+                                        <Clock className="h-3 w-3" /> {r.effort ?? "?"} effort
+                                      </span>
+                                      <span className={cn("text-xs px-2 py-0.5 rounded-full font-medium flex items-center gap-1", IMPACT_COLORS[r.impact] ?? "bg-gray-100 text-gray-700")}>
+                                        <TrendingUp className="h-3 w-3" /> {r.impact ?? "?"} impact
+                                      </span>
+                                    </div>
+                                    {r.expectedBenefit && (
+                                      <div className="mt-2 flex items-start gap-1.5 text-sm text-green-700 font-medium bg-green-50 rounded-md px-3 py-2">
+                                        <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
+                                        <span>{r.expectedBenefit}</span>
+                                      </div>
+                                    )}
+                                    {r.affectedSteps && (
+                                      <p className="text-xs text-muted-foreground mt-1.5">
+                                        <span className="font-medium">Affects:</span> {r.affectedSteps}
+                                      </p>
+                                    )}
+                                  </div>
+                                </div>
+                              </CardContent>
+                            </Card>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </TabsContent>
 
-          {/* TECH RECOMMENDATIONS */}
+          {/* ── TECH RECOMMENDATIONS ────────────────────────────────────────── */}
           <TabsContent value="tech" className="mt-4 space-y-4">
             <div className="flex justify-between items-center">
               <p className="text-sm text-muted-foreground">AI-recommended technology solutions</p>
@@ -170,17 +280,12 @@ export default function DesignPage({ params }: Props) {
                       <div className="flex items-start justify-between">
                         <div className="flex-1">
                           <div className="flex items-center gap-2 mb-1">
-                            <p className="font-semibold">{t.productName}</p>
-                            {t.priceTier && <Badge variant="outline" className="text-xs">{t.priceTier}</Badge>}
-                            <Badge variant="outline" className="text-xs">{t.implementationComplexity} complexity</Badge>
+                            <p className="font-semibold">{t.toolName ?? t.productName}</p>
+                            {t.category && <Badge variant="outline" className="text-xs capitalize">{t.category}</Badge>}
                           </div>
-                          <p className="text-sm text-muted-foreground mb-2">{t.problemSolved}</p>
-                          {t.integrationConsiderations && (
-                            <p className="text-xs text-muted-foreground">Integration: {t.integrationConsiderations}</p>
-                          )}
-                          {t.alternatives && (
-                            <p className="text-xs text-muted-foreground">Alternatives: {t.alternatives}</p>
-                          )}
+                          {t.purpose && <p className="text-sm text-muted-foreground mb-1">{t.purpose}</p>}
+                          {t.rationale && <p className="text-sm">{t.rationale}</p>}
+                          {t.estimatedCost && <p className="text-xs text-muted-foreground mt-2">Est. cost: {t.estimatedCost}</p>}
                         </div>
                       </div>
                     </CardContent>
@@ -190,7 +295,7 @@ export default function DesignPage({ params }: Props) {
             )}
           </TabsContent>
 
-          {/* RACI MATRIX */}
+          {/* ── RACI MATRIX ─────────────────────────────────────────────────── */}
           <TabsContent value="raci" className="mt-4 space-y-4">
             <div className="flex justify-between items-center">
               <p className="text-sm text-muted-foreground">Roles and responsibilities matrix</p>
@@ -235,7 +340,7 @@ export default function DesignPage({ params }: Props) {
             )}
           </TabsContent>
 
-          {/* CHANGE IMPACT */}
+          {/* ── CHANGE IMPACT ────────────────────────────────────────────────── */}
           <TabsContent value="change" className="mt-4 space-y-4">
             <div className="flex justify-between items-center">
               <p className="text-sm text-muted-foreground">Change impact assessment</p>
@@ -256,7 +361,7 @@ export default function DesignPage({ params }: Props) {
                   <Card key={ci.id}>
                     <CardContent className="pt-4">
                       <div className="flex items-start gap-3">
-                        <span className={cn("text-xs px-2 py-1 rounded-full font-medium flex-shrink-0", PRIORITY_COLORS[ci.impactLevel])}>
+                        <span className={cn("text-xs px-2 py-1 rounded-full font-medium flex-shrink-0 border capitalize", PRIORITY_COLORS[ci.impactLevel])}>
                           {ci.impactLevel}
                         </span>
                         <div>
@@ -264,9 +369,7 @@ export default function DesignPage({ params }: Props) {
                           <p className="text-sm text-muted-foreground mt-1">{ci.description}</p>
                           {ci.affectedRoles && <p className="text-xs text-muted-foreground mt-1">Affected: {ci.affectedRoles}</p>}
                           {ci.mitigationActions && (
-                            <div className="mt-2 p-2 bg-green-50 rounded text-xs text-green-800">
-                              Mitigation: {ci.mitigationActions}
-                            </div>
+                            <div className="mt-2 p-2 bg-green-50 rounded text-xs text-green-800">Mitigation: {ci.mitigationActions}</div>
                           )}
                         </div>
                       </div>
@@ -276,19 +379,9 @@ export default function DesignPage({ params }: Props) {
               </div>
             )}
           </TabsContent>
-          {/* TO-BE MAP */}
-          <TabsContent value="tobe" className="mt-4 space-y-4">
-            <div className="flex justify-between items-center">
-              <div>
-                <p className="font-medium">TO-BE Process Map</p>
-                <p className="text-sm text-muted-foreground">Optimised future-state process, incorporating recommendations and best practices</p>
-              </div>
-              <Button size="sm" onClick={generateTobeMap} disabled={!!generating}>
-                {generating === "tobeMap" ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <GitMerge className="h-4 w-4 mr-2" />}
-                {generating === "tobeMap" ? "Generating..." : tobeSteps.length > 0 ? "Regenerate" : "Generate TO-BE Map"}
-              </Button>
-            </div>
 
+          {/* ── TO-BE MAP ───────────────────────────────────────────────────── */}
+          <TabsContent value="tobe" className="mt-4 space-y-4">
             {tobeSteps.length === 0 ? (
               <div className="text-center py-12 border-2 border-dashed rounded-lg text-muted-foreground">
                 <GitMerge className="h-10 w-10 mx-auto mb-3 opacity-40" />
@@ -297,24 +390,113 @@ export default function DesignPage({ params }: Props) {
                 <Button variant="outline" className="mt-3" onClick={generateTobeMap} disabled={!!generating}>Generate Now</Button>
               </div>
             ) : (
-              <div className="space-y-3">
+              <>
+                <div className="flex items-center justify-between flex-wrap gap-3">
+                  <div className="flex items-center gap-4 text-sm text-muted-foreground flex-wrap">
+                    <span className="font-medium text-foreground">{tobeSteps.length} steps</span>
+                    {tobeAutoCount > 0 && <span className="text-purple-600 font-medium flex items-center gap-1"><Zap className="h-3.5 w-3.5" /> {tobeAutoCount} automated</span>}
+                    {iterations.length > 0 && <span>{iterations.length} version{iterations.length !== 1 ? "s" : ""}</span>}
+                  </div>
+                  <div className="flex gap-2">
+                    {iterations.length > 0 && (
+                      <Button variant="outline" size="sm" onClick={() => setShowHistory(!showHistory)}>
+                        <History className="h-4 w-4 mr-1.5" /> History
+                      </Button>
+                    )}
+                    <Button variant="outline" size="sm" onClick={generateTobeMap} disabled={!!generating}>
+                      <GitMerge className={cn("h-4 w-4 mr-1.5", generating === "tobeMap" && "animate-spin")} />
+                      Regenerate
+                    </Button>
+                  </div>
+                </div>
+
                 <AiDraftBanner message="AI-generated TO-BE map — validate with client before finalising." />
-                <div className="flex items-center gap-3 text-xs text-muted-foreground">
-                  <span>{tobeSteps.length} optimised steps</span>
-                  {tobeSteps.filter(s => s.isAutomationCandidate).length > 0 && (
-                    <span className="text-purple-600 font-medium">⚡ {tobeSteps.filter(s => s.isAutomationCandidate).length} automated</span>
+
+                <div className="flex gap-4">
+                  <div className="flex-1 min-w-0 space-y-4">
+                    <ProcessMapDiagram steps={tobeSteps} title="TO-BE Process Map" layer="tobe" />
+
+                    {/* AI Iteration panel */}
+                    <Card className="border-dashed border-2 border-primary/30">
+                      <CardHeader className="pb-3">
+                        <CardTitle className="text-sm flex items-center gap-2">
+                          <Wand2 className="h-4 w-4 text-primary" /> Refine with AI
+                        </CardTitle>
+                        <CardDescription className="text-xs">
+                          Tell AI how to improve this map — targeted changes applied to the current version
+                        </CardDescription>
+                      </CardHeader>
+                      <CardContent className="space-y-3">
+                        <Textarea
+                          ref={iterInputRef}
+                          placeholder="e.g. Remove the approval gate and route directly to fulfilment…"
+                          value={instruction}
+                          onChange={e => setInstruction(e.target.value)}
+                          className="resize-none text-sm"
+                          rows={3}
+                          onKeyDown={e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) iterateMap(); }}
+                        />
+                        <div className="flex items-center justify-between">
+                          <p className="text-xs text-muted-foreground">⌘↵ to submit</p>
+                          <Button size="sm" onClick={iterateMap} disabled={iterating || !instruction.trim()}>
+                            <Wand2 className={cn("h-3.5 w-3.5 mr-1.5", iterating && "animate-spin")} />
+                            {iterating ? "Refining…" : "Refine Map"}
+                          </Button>
+                        </div>
+                        <div className="flex gap-2 flex-wrap pt-1">
+                          {["Remove all bottlenecks", "Add automated notifications", "Eliminate rework loops", "Add parallel processing"].map(s => (
+                            <button key={s} onClick={() => setInstruction(s)}
+                              className="text-xs px-2.5 py-1 rounded-full border border-primary/20 text-primary/80 hover:bg-primary/5 transition-colors">
+                              {s}
+                            </button>
+                          ))}
+                        </div>
+                      </CardContent>
+                    </Card>
+                  </div>
+
+                  {showHistory && iterations.length > 0 && (
+                    <div className="w-72 shrink-0">
+                      <Card className="h-fit sticky top-4">
+                        <CardHeader className="pb-3">
+                          <CardTitle className="text-sm flex items-center gap-2"><History className="h-4 w-4" /> Version History</CardTitle>
+                          <CardDescription className="text-xs">{iterations.length} saved versions</CardDescription>
+                        </CardHeader>
+                        <CardContent className="space-y-2 max-h-[60vh] overflow-y-auto">
+                          {[...iterations].reverse().map((iter: any) => {
+                            const stats = iter.statsSummary as any;
+                            return (
+                              <div key={iter.id} className="p-3 border rounded-lg text-xs space-y-1.5">
+                                <p className="font-semibold text-sm leading-tight">{iter.label ?? `v${iter.versionNumber}`}</p>
+                                {iter.notes && <p className="text-muted-foreground leading-snug">{iter.notes}</p>}
+                                {stats && (
+                                  <div className="flex gap-3 text-muted-foreground">
+                                    <span>{stats.stepsTotal} steps</span>
+                                    {stats.autoCount > 0 && <span className="text-purple-600">⚡ {stats.autoCount}</span>}
+                                  </div>
+                                )}
+                                {iter.prompt && <p className="italic text-muted-foreground truncate" title={iter.prompt}>"{iter.prompt}"</p>}
+                                <Button size="sm" variant="outline" className="w-full h-7 text-xs"
+                                  onClick={() => restoreIteration(iter.id, iter.label ?? `v${iter.versionNumber}`)}>
+                                  <RotateCcw className="h-3 w-3 mr-1" /> Restore
+                                </Button>
+                              </div>
+                            );
+                          })}
+                        </CardContent>
+                      </Card>
+                    </div>
                   )}
                 </div>
-                <ProcessMapDiagram steps={tobeSteps} title="TO-BE Process Map" layer="tobe" />
-              </div>
+              </>
             )}
           </TabsContent>
         </Tabs>
 
         <div className="flex justify-end pt-4 border-t">
-          <Button onClick={advancePhase} disabled={advancing || (engagement as any)?.currentPhase > 4}>
-            {(engagement as any)?.currentPhase > 4 ? "Already Advanced" : advancing ? "Advancing..." : "Complete Design → Plan"}
-            {!advancing && (engagement as any)?.currentPhase === 4 && <ChevronRight className="h-4 w-4 ml-2" />}
+          <Button onClick={advancePhase} disabled={advancing || (currentPhase !== null && currentPhase > 4)}>
+            {currentPhase !== null && currentPhase > 4 ? "Already Advanced" : advancing ? "Advancing..." : "Complete Design → Plan"}
+            {!advancing && (currentPhase === null || currentPhase === 4) && <ChevronRight className="h-4 w-4 ml-2" />}
           </Button>
         </div>
       </div>

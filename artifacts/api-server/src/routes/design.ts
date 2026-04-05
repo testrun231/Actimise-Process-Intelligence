@@ -38,35 +38,53 @@ router.post("/design/:engId/recommendations/generate", requireAuth, async (req, 
   const [analysis] = await db.select().from(analysisResultsTable).where(eq(analysisResultsTable.engagementId, engId));
   const [context] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
 
-  const prompt = `You are a management consultant generating specific, actionable process improvement recommendations.
+  const steps = await db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId));
+  const asiSteps = steps.filter(s => s.layer === "asis");
+  const bottleneckCount = asiSteps.filter(s => s.isBottleneck).length;
+  const reworkCount = asiSteps.filter(s => s.isRework).length;
+  const automationCandidateCount = asiSteps.filter(s => s.isAutomationCandidate).length;
 
-ROOT CAUSES:
-${JSON.stringify(rootCauses)}
+  const prompt = `You are a senior management consultant with 30 years of BA/process improvement experience.
+Generate specific, ranked process improvement recommendations for this engagement.
 
-ANALYSIS RESULTS:
+ROOT CAUSES IDENTIFIED:
+${JSON.stringify(rootCauses.map(r => ({ id: r.id, title: (r as any).title ?? (r as any).description ?? String(r) })))}
+
+ANALYSIS SUMMARY:
 ${JSON.stringify(analysis)}
 
 CLIENT CONTEXT:
 ${JSON.stringify(context ?? "Not available")}
 
-Generate 5-8 specific recommendations. Return valid JSON array:
+AS-IS PROCESS FACTS:
+- Total steps: ${asiSteps.length}
+- Bottlenecks: ${bottleneckCount}
+- Rework loops: ${reworkCount}
+- Automation candidates: ${automationCandidateCount}
+
+Generate 6-9 specific, actionable recommendations. Return ONLY a valid JSON array:
 [
   {
-    "title": "<specific recommendation title>",
-    "description": "<specific description with what needs to change and why>",
-    "linkedRootCauseId": <id or null>,
-    "priority": "<high|medium|low>",
-    "effort": "<high|medium|low>"
+    "title": "Specific action title (max 10 words)",
+    "description": "Exactly what changes, how it changes, and why — be specific about the process impact",
+    "category": "automation|elimination|consolidation|resequence|digitise|governance|standardise",
+    "linkedRootCauseId": <integer id from root causes above, or null>,
+    "priority": "high|medium|low",
+    "effort": "high|medium|low",
+    "impact": "high|medium|low",
+    "expectedBenefit": "Quantified expected outcome e.g. 'Removes 3 manual handoffs, saves ~2 hrs/case' or 'Eliminates rework loop affecting 40% of cases'",
+    "affectedSteps": "Comma-separated names of specific process steps this addresses"
   }
 ]
 
-Requirements:
-- Each recommendation must directly address a root cause or analysis finding
-- Be specific about WHAT changes, HOW it changes, and WHY
-- Prioritise high-impact low-effort changes first
-- Do not invent issues not present in the data`;
+Rules:
+- Each recommendation must address a specific root cause or observed issue — no generic advice
+- Order by priority (high first), then by impact-to-effort ratio
+- category must be exactly one of: automation, elimination, consolidation, resequence, digitise, governance, standardise
+- expectedBenefit must be quantified where possible
+- Return JSON only, no markdown, no prose`;
 
-  const raw = await generateText("You are a process improvement expert.", prompt);
+  const raw = await generateText("You are a senior process improvement consultant. Return only valid JSON arrays.", prompt, 4096);
 
   let recs: Array<Record<string, unknown>> = [];
   try {
@@ -87,6 +105,10 @@ Requirements:
       linkedRootCauseId: (r.linkedRootCauseId as number | null) ?? null,
       priority: (r.priority as string) ?? "medium",
       effort: (r.effort as string) ?? "medium",
+      impact: (r.impact as string) ?? "medium",
+      category: (r.category as string) ?? null,
+      expectedBenefit: (r.expectedBenefit as string) ?? null,
+      affectedSteps: (r.affectedSteps as string) ?? null,
       isDraft: true,
     }).returning();
     inserted.push(rec);
