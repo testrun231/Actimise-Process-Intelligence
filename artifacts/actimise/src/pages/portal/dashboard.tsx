@@ -1,13 +1,13 @@
+import { useState, useEffect } from "react";
 import { useLocation } from "wouter";
-import { useGetEngagements } from "@workspace/api-client-react";
 import { useAuth } from "@/hooks/use-auth";
+import { apiFetch } from "@/lib/api";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { LogOut, Briefcase, TrendingUp } from "lucide-react";
-import { cn } from "@/lib/utils";
 import { Progress } from "@/components/ui/progress";
+import { LogOut, Briefcase } from "lucide-react";
+import { cn } from "@/lib/utils";
 
 const PHASE_NAMES = ["", "Discovery", "Capture", "Diagnose", "Design", "Plan", "Enable", "Implement", "Measure"];
 
@@ -17,10 +17,29 @@ const STATUS_COLORS: Record<string, string> = {
   paused: "bg-amber-100 text-amber-800",
 };
 
+interface Engagement {
+  id: number;
+  title: string;
+  description: string | null;
+  status: string;
+  currentPhase: number;
+  organisationName: string | null;
+  leadConsultantName: string | null;
+}
+
 export default function PortalDashboard() {
   const [, setLocation] = useLocation();
-  const { user, logout } = useAuth();
-  const { data: engagements, isLoading } = useGetEngagements();
+  const { user, token, logout } = useAuth();
+  const [engagements, setEngagements] = useState<Engagement[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!token) return;
+    apiFetch<Engagement[]>("/engagements", token)
+      .then(setEngagements)
+      .catch(() => setEngagements([]))
+      .finally(() => setLoading(false));
+  }, [token]);
 
   const handleLogout = () => {
     logout();
@@ -29,7 +48,6 @@ export default function PortalDashboard() {
 
   return (
     <div className="min-h-screen bg-background">
-      {/* Header */}
       <header className="border-b bg-card sticky top-0 z-40">
         <div className="flex items-center h-14 px-4 gap-4 max-w-5xl mx-auto">
           <div className="flex items-center gap-2">
@@ -51,16 +69,15 @@ export default function PortalDashboard() {
         </div>
       </header>
 
-      {/* Main */}
       <main className="max-w-5xl mx-auto p-4 md:p-6">
         <div className="mb-6">
           <h1 className="text-2xl font-bold">Your Engagements</h1>
           <p className="text-muted-foreground">Track the progress of your process improvement programme</p>
         </div>
 
-        {isLoading ? (
+        {loading ? (
           <div className="space-y-4">{[1, 2].map(i => <Skeleton key={i} className="h-40 w-full" />)}</div>
-        ) : !(engagements as any[])?.length ? (
+        ) : engagements.length === 0 ? (
           <div className="text-center py-16 text-muted-foreground">
             <Briefcase className="h-10 w-10 mx-auto mb-3 opacity-40" />
             <p className="font-medium">No engagements yet</p>
@@ -68,7 +85,7 @@ export default function PortalDashboard() {
           </div>
         ) : (
           <div className="grid gap-4">
-            {(engagements as any[]).map((eng) => {
+            {engagements.map((eng) => {
               const progressPct = Math.round(((eng.currentPhase - 1) / 7) * 100);
               return (
                 <Card key={eng.id} className="hover:shadow-md transition-shadow">
@@ -82,14 +99,14 @@ export default function PortalDashboard() {
                           </span>
                         </div>
                         {eng.description && <p className="text-sm text-muted-foreground">{eng.description}</p>}
+                        {eng.organisationName && <p className="text-xs text-muted-foreground mt-0.5">{eng.organisationName}</p>}
                       </div>
-                      <div className="text-right ml-4">
+                      <div className="text-right ml-4 shrink-0">
                         <p className="text-xs text-muted-foreground">Current Phase</p>
                         <p className="font-semibold text-primary">{PHASE_NAMES[eng.currentPhase]}</p>
                       </div>
                     </div>
 
-                    {/* Phase progress bar */}
                     <div className="space-y-1">
                       <div className="flex justify-between text-xs text-muted-foreground">
                         <span>Phase {eng.currentPhase} of 8</span>
@@ -98,7 +115,6 @@ export default function PortalDashboard() {
                       <Progress value={progressPct} className="h-2" />
                     </div>
 
-                    {/* Phase labels */}
                     <div className="flex gap-1 mt-3 overflow-x-auto pb-1">
                       {PHASE_NAMES.slice(1).map((phase, idx) => (
                         <div
