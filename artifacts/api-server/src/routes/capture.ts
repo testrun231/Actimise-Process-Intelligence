@@ -901,6 +901,158 @@ router.get("/capture/:engId/procedures", requireAuth, async (req, res): Promise<
   res.json(procedures);
 });
 
+// ── AI: Import event log CSV ─────────────────────────────────────────────────
+
+router.post("/capture/:engId/import-event-log", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const { csvText, sessionId, columnHints } = req.body as {
+    csvText: string;
+    sessionId?: number;
+    columnHints?: { caseId?: string; activity?: string; timestamp?: string; resource?: string };
+  };
+
+  if (!csvText?.trim()) { res.status(400).json({ error: "CSV data required" }); return; }
+
+  const [context] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const contextStr = context
+    ? `Target process: ${context.targetProcess ?? "N/A"}\nSector: ${context.sector ?? "N/A"}\nProblem: ${context.problemStatement ?? "N/A"}\nSystems in use: ${context.systemsInUse ?? "N/A"}`
+    : "";
+
+  // Truncate very large CSVs to avoid token limits
+  const maxChars = 15000;
+  const truncated = csvText.length > maxChars;
+  const csvSample = truncated ? csvText.slice(0, maxChars) + "\n... [truncated]" : csvText;
+
+  const hintText = columnHints
+    ? `Column mapping provided by user: CaseID="${columnHints.caseId ?? "auto-detect"}", Activity="${columnHints.activity ?? "auto-detect"}", Timestamp="${columnHints.timestamp ?? "auto-detect"}", Resource="${columnHints.resource ?? "auto-detect"}"`
+    : "Auto-detect column mapping from headers.";
+
+  const prompt = `You are a Process Mining expert analysing a business process event log in CSV format.
+
+${contextStr ? `CLIENT CONTEXT:\n${contextStr}\n\n` : ""}${hintText}
+
+EVENT LOG CSV (may be truncated if very large):
+${csvSample}
+
+Instructions:
+1. Identify the column that represents the ACTIVITY/TASK name
+2. Identify the RESOURCE/USER column (who performs the activity)
+3. Identify the TIMESTAMP column (when each event occurs)
+4. Count frequency of each unique activity across all cases
+5. Identify the most common activity sequence (process flow)
+6. Map each unique activity to a BPMN process step
+
+Return valid JSON:
+{
+  "columnsDetected": {
+    "caseId": "column name",
+    "activity": "column name",
+    "timestamp": "column name",
+    "resource": "column name or null"
+  },
+  "stats": {
+    "totalCases": 0,
+    "totalEvents": 0,
+    "uniqueActivities": 0,
+    "dateRange": "YYYY-MM-DD to YYYY-MM-DD or null"
+  },
+  "steps": [
+    {
+      "stepName": "Activity name as-is from the log",
+      "description": "What this activity represents in the process context",
+      "ownerRole": "Resource/role from the log (most common for this activity)",
+      "systemTool": "System implied by activity name or null",
+      "stepClass": "manual|automated|decision|review",
+      "stepType": "task|decision|start|end|subprocess",
+      "bpmnElementType": "userTask|serviceTask|businessRuleTask|gatewayExclusive|startEvent|endEvent",
+      "isBottleneck": false,
+      "isRework": false,
+      "isValueAdd": true,
+      "isAutomationCandidate": false,
+      "painPoints": "Any rework, rejections, or error patterns visible in the log",
+      "inputs": null,
+      "outputs": null,
+      "swimlane": "Role or department lane",
+      "frequencyCount": 0,
+      "avgDurationMinutes": null
+    }
+  ],
+  "processName": "Inferred process name",
+  "summary": "2-3 sentence summary of what this event log reveals about the process",
+  "keyInsights": "Key findings from the event log data (rework patterns, bottlenecks, high-frequency steps)",
+  "warnings": "Any data quality issues, missing values, or limitations"
+}
+
+Order steps by typical process sequence (not frequency). Mark steps as isRework=true if the activity name contains words like 'reject', 'resend', 'fix', 'correct', 're-', 'retry'. Mark isAutomationCandidate=true for high-volume repetitive steps.`;
+
+  const raw = await generateText(
+    "You are a process mining and BPM expert. Analyse event logs accurately. Return only valid JSON.",
+    prompt,
+    8192
+  );
+
+  let extracted: {
+    columnsDetected?: Record<string, string | null>;
+    stats?: Record<string, unknown>;
+    steps: Record<string, unknown>[];
+    processName: string;
+    summary: string;
+    keyInsights?: string;
+    warnings?: string;
+  } = { steps: [], processName: "", summary: "" };
+
+  try {
+    const jsonMatch = raw.match(/\{[\s\S]*\}/);
+    if (jsonMatch) extracted = JSON.parse(jsonMatch[0]);
+  } catch {
+    req.log.warn("Failed to parse event log import JSON");
+    res.status(500).json({ error: "Failed to parse AI response" }); return;
+  }
+
+  const existingSteps = await db.select().from(processStepsTable)
+    .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis")));
+  let sortOrder = existingSteps.length;
+  const inserted = [];
+
+  for (const step of extracted.steps ?? []) {
+    const [s] = await db.insert(processStepsTable).values({
+      engagementId: engId,
+      captureSessionId: sessionId ?? null,
+      layer: "asis",
+      stepName: String(step.stepName ?? "Unnamed step"),
+      description: step.description ? String(step.description) : null,
+      ownerRole: step.ownerRole ? String(step.ownerRole) : null,
+      systemTool: step.systemTool ? String(step.systemTool) : null,
+      stepClass: String(step.stepClass ?? "manual"),
+      stepType: String(step.stepType ?? "task"),
+      bpmnElementType: step.bpmnElementType ? String(step.bpmnElementType) : null,
+      swimlane: step.swimlane ? String(step.swimlane) : null,
+      isBottleneck: Boolean(step.isBottleneck),
+      isRework: Boolean(step.isRework),
+      isValueAdd: step.isValueAdd !== false,
+      isAutomationCandidate: Boolean(step.isAutomationCandidate),
+      painPoints: step.painPoints ? String(step.painPoints) : null,
+      inputs: step.inputs ? String(step.inputs) : null,
+      outputs: step.outputs ? String(step.outputs) : null,
+      sortOrder: sortOrder++,
+      aiGenerated: true,
+      confidenceScore: 0.9,
+    }).returning();
+    inserted.push(s);
+  }
+
+  res.json({
+    steps: inserted,
+    columnsDetected: extracted.columnsDetected ?? {},
+    stats: extracted.stats ?? {},
+    summary: extracted.summary,
+    keyInsights: extracted.keyInsights ?? "",
+    warnings: extracted.warnings ?? "",
+    processName: extracted.processName,
+    truncated,
+  });
+});
+
 // ── AI: Generate TO-BE map ───────────────────────────────────────────────────
 
 router.get("/design/:engId/tobe-map", requireAuth, async (req, res): Promise<void> => {
