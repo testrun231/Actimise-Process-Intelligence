@@ -15,7 +15,8 @@ import { apiFetch } from "@/lib/api";
 import {
   RefreshCw, Lightbulb, Cpu, CheckCircle2, GitMerge, History,
   Wand2, ChevronRight, RotateCcw, ArrowRight, Zap, TrendingUp,
-  Clock, AlertCircle, Target, FileText
+  Clock, AlertCircle, Target, FileText, User, Server, Sparkles,
+  ChevronDown, ChevronUp, Database
 } from "lucide-react";
 import { Link } from "wouter";
 import { cn } from "@/lib/utils";
@@ -58,23 +59,27 @@ export default function PortalDesignPage({ params }: Props) {
 
   const [data, setData] = useState<any>(null);
   const [tobeSteps, setTobeSteps] = useState<any[]>([]);
+  const [asIsSteps, setAsIsSteps] = useState<any[]>([]);
   const [iterations, setIterations] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [generatingMap, setGeneratingMap] = useState(false);
   const [iterating, setIterating] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
+  const [showBreakdown, setShowBreakdown] = useState(true);
   const [instruction, setInstruction] = useState("");
 
   const load = async () => {
     try {
-      const [d, mapData] = await Promise.all([
+      const [d, mapData, captureData] = await Promise.all([
         apiFetch<any>(`/design/${engId}`, token),
         apiFetch<any>(`/design/${engId}/tobe-map`, token).catch(() => ({ steps: [], iterations: [] })),
+        apiFetch<any>(`/capture/${engId}`, token).catch(() => ({ steps: [] })),
       ]);
       setData(d);
       setTobeSteps(mapData?.steps ?? []);
       setIterations(mapData?.iterations ?? []);
+      setAsIsSteps((captureData?.steps ?? []).filter((s: any) => s.layer === "asis"));
     } catch { } finally { setLoading(false); }
   };
 
@@ -358,6 +363,180 @@ export default function PortalDesignPage({ params }: Props) {
                   {/* Main map */}
                   <div className="flex-1 min-w-0 space-y-4">
                     <ProcessMapDiagram steps={tobeSteps} title="TO-BE Process Map" layer="tobe" />
+
+                    {/* Process Breakdown */}
+                    {(() => {
+                      const asIsSysSet = new Set(asIsSteps.map((s: any) => s.systemTool).filter(Boolean).map((t: string) => t.toLowerCase()));
+                      const contentSteps = tobeSteps.filter(s => s.stepType !== "start" && s.stepType !== "end");
+                      if (contentSteps.length === 0) return null;
+
+                      return (
+                        <Card>
+                          <CardHeader className="pb-3 cursor-pointer select-none" onClick={() => setShowBreakdown(b => !b)}>
+                            <div className="flex items-center justify-between">
+                              <div>
+                                <CardTitle className="text-base flex items-center gap-2">
+                                  <FileText className="h-4 w-4 text-primary" /> Process Walkthrough
+                                </CardTitle>
+                                <CardDescription className="text-xs mt-0.5">
+                                  Step-by-step breakdown of how the future state process works — with systems and improvements
+                                </CardDescription>
+                              </div>
+                              {showBreakdown ? <ChevronUp className="h-4 w-4 text-muted-foreground" /> : <ChevronDown className="h-4 w-4 text-muted-foreground" />}
+                            </div>
+                          </CardHeader>
+
+                          {showBreakdown && (
+                            <CardContent className="space-y-3 pt-0">
+                              {contentSteps.map((step: any, idx: number) => {
+                                const isAuto = step.isAutomationCandidate;
+                                const isDecision = step.stepType === "decision";
+                                const sysLabel = step.systemTool;
+                                // Determine existing vs recommended
+                                const sysType: "existing" | "recommended" | null = !sysLabel
+                                  ? null
+                                  : step.inputs === "suggested"
+                                  ? "recommended"
+                                  : step.inputs === "existing"
+                                  ? "existing"
+                                  : asIsSysSet.has(sysLabel.toLowerCase())
+                                  ? "existing"
+                                  : "recommended";
+
+                                return (
+                                  <div key={step.id} className={cn(
+                                    "rounded-lg border p-4 space-y-3",
+                                    isAuto && "border-purple-200 bg-purple-50/30",
+                                    isDecision && !isAuto && "border-amber-200 bg-amber-50/20",
+                                    !isAuto && !isDecision && "bg-muted/20"
+                                  )}>
+                                    {/* Header row */}
+                                    <div className="flex items-start gap-3">
+                                      <div className={cn(
+                                        "shrink-0 w-7 h-7 rounded-full text-xs font-bold flex items-center justify-center mt-0.5",
+                                        isAuto ? "bg-purple-100 text-purple-700" : "bg-primary/10 text-primary"
+                                      )}>
+                                        {idx + 1}
+                                      </div>
+                                      <div className="flex-1 min-w-0">
+                                        <div className="flex flex-wrap items-center gap-2 mb-1">
+                                          <p className="font-semibold text-sm">{step.stepName}</p>
+                                          {isAuto && (
+                                            <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-purple-100 text-purple-700 font-medium">
+                                              <Zap className="h-3 w-3" /> Automated
+                                            </span>
+                                          )}
+                                          {isDecision && (
+                                            <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-medium">
+                                              Decision Gate
+                                            </span>
+                                          )}
+                                        </div>
+
+                                        {/* Owner */}
+                                        {(step.ownerRole || step.swimlane) && (
+                                          <div className="flex items-center gap-1.5 text-xs text-muted-foreground mb-2">
+                                            <User className="h-3 w-3" />
+                                            <span>{[step.swimlane, step.ownerRole].filter(Boolean).join(" · ")}</span>
+                                          </div>
+                                        )}
+
+                                        {/* How it works */}
+                                        {step.description && (
+                                          <div className="space-y-1">
+                                            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">How it works</p>
+                                            <p className="text-sm leading-relaxed">{step.description}</p>
+                                          </div>
+                                        )}
+                                      </div>
+                                    </div>
+
+                                    {/* System + Improvement row */}
+                                    <div className="flex flex-col gap-2 pl-10">
+                                      {/* System */}
+                                      {sysLabel && sysType && (
+                                        <div className="flex items-center gap-2 flex-wrap">
+                                          {sysType === "existing" ? (
+                                            <Server className="h-3.5 w-3.5 text-slate-500 shrink-0" />
+                                          ) : (
+                                            <Sparkles className="h-3.5 w-3.5 text-blue-500 shrink-0" />
+                                          )}
+                                          <span className="text-xs text-muted-foreground font-medium">
+                                            {sysType === "existing" ? "System used:" : "Recommended system:"}
+                                          </span>
+                                          <span className={cn(
+                                            "inline-flex items-center gap-1 text-xs px-2.5 py-0.5 rounded-full font-medium border",
+                                            sysType === "existing"
+                                              ? "bg-slate-100 text-slate-700 border-slate-200"
+                                              : "bg-blue-50 text-blue-700 border-blue-200"
+                                          )}>
+                                            {sysType === "recommended" && <Sparkles className="h-2.5 w-2.5" />}
+                                            {sysLabel}
+                                            {sysType === "recommended" && <span className="ml-0.5 text-blue-500">· New</span>}
+                                          </span>
+                                        </div>
+                                      )}
+                                      {!sysLabel && (
+                                        <div className="flex items-center gap-2">
+                                          <Database className="h-3.5 w-3.5 text-muted-foreground/50 shrink-0" />
+                                          <span className="text-xs text-muted-foreground">No system required</span>
+                                        </div>
+                                      )}
+
+                                      {/* Improvement note */}
+                                      {step.painPoints && (
+                                        <div className="flex items-start gap-2 bg-green-50 border border-green-100 rounded-md px-3 py-2">
+                                          <CheckCircle2 className="h-3.5 w-3.5 text-green-600 shrink-0 mt-0.5" />
+                                          <p className="text-xs text-green-800 leading-relaxed">{step.painPoints}</p>
+                                        </div>
+                                      )}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+
+                              {/* Systems summary */}
+                              {(() => {
+                                const existingSys = contentSteps.filter((s: any) => s.inputs === "existing" || (s.systemTool && asIsSysSet.has(s.systemTool.toLowerCase()))).map((s: any) => s.systemTool).filter(Boolean);
+                                const newSys = contentSteps.filter((s: any) => s.inputs === "suggested" || (s.systemTool && !asIsSysSet.has(s.systemTool.toLowerCase()))).map((s: any) => s.systemTool).filter(Boolean);
+                                const uniqExisting = [...new Set(existingSys)];
+                                const uniqNew = [...new Set(newSys)];
+                                if (!uniqExisting.length && !uniqNew.length) return null;
+                                return (
+                                  <div className="rounded-lg border bg-muted/20 p-4 space-y-3">
+                                    <p className="text-sm font-semibold">Systems Summary</p>
+                                    {uniqExisting.length > 0 && (
+                                      <div>
+                                        <p className="text-xs font-medium text-muted-foreground mb-1.5">Existing systems retained</p>
+                                        <div className="flex flex-wrap gap-1.5">
+                                          {uniqExisting.map(s => (
+                                            <span key={s} className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 border border-slate-200 font-medium">
+                                              <Server className="h-2.5 w-2.5" /> {s}
+                                            </span>
+                                          ))}
+                                        </div>
+                                      </div>
+                                    )}
+                                    {uniqNew.length > 0 && (
+                                      <div>
+                                        <p className="text-xs font-medium text-muted-foreground mb-1.5">Recommended new systems</p>
+                                        <div className="flex flex-wrap gap-1.5">
+                                          {uniqNew.map(s => (
+                                            <span key={s} className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200 font-medium">
+                                              <Sparkles className="h-2.5 w-2.5" /> {s}
+                                            </span>
+                                          ))}
+                                        </div>
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })()}
+                            </CardContent>
+                          )}
+                        </Card>
+                      );
+                    })()}
 
                     {/* AI Iteration panel */}
                     <Card className="border-dashed border-2 border-primary/30">

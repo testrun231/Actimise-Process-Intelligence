@@ -1179,6 +1179,10 @@ async function upsertTobeSteps(engId: number, tobeStepDefs: any[]) {
       isRework: Boolean(s.isRework),
       isAutomationCandidate: Boolean(s.isAutomationCandidate),
       isValueAdd: s.isValueAdd !== false,
+      // painPoints repurposed in TO-BE context to store the improvement note
+      painPoints: s.improvementNote ?? null,
+      // inputs repurposed to store whether systemTool is existing or new
+      inputs: s.isExistingSystem === false ? "suggested" : s.systemTool ? "existing" : null,
       sortOrder: i,
     }))
   ).returning();
@@ -1207,12 +1211,14 @@ const TOBE_STEP_SCHEMA = `[
     "stepType": "task|decision|start|end",
     "ownerRole": "Role name",
     "swimlane": "Department or Role",
-    "description": "What happens in this step",
-    "systemTool": "Tool name or null",
+    "description": "Plain-English explanation of exactly what happens in this step and how it works in the future state (2-3 sentences for the client to read)",
+    "systemTool": "Tool or system name used in this step (existing system kept from AS-IS, or recommended new system) — null if no system",
+    "isExistingSystem": true,
     "isBottleneck": false,
     "isRework": false,
     "isAutomationCandidate": true,
-    "isValueAdd": true
+    "isValueAdd": true,
+    "improvementNote": "One sentence explaining what this step improves or fixes compared to the old process — null for start/end steps"
   }
 ]`;
 
@@ -1253,13 +1259,18 @@ router.post("/design/:engId/tobe-map/generate", requireAuth, async (req, res): P
   const [marketResearch] = await db.select().from(marketResearchTable).where(eq(marketResearchTable.engagementId, engId));
 
   const stepsText = asiSteps.map((s, i) =>
-    `${i + 1}. role="${s.swimlane ?? s.ownerRole ?? "Process"}" name="${s.stepName}" type="${s.stepType}" bottleneck=${s.isBottleneck} rework=${s.isRework} autoCandidate=${s.isAutomationCandidate}`
+    `${i + 1}. role="${s.swimlane ?? s.ownerRole ?? "Process"}" name="${s.stepName}" type="${s.stepType}" system="${s.systemTool ?? "none"}" bottleneck=${s.isBottleneck} rework=${s.isRework} autoCandidate=${s.isAutomationCandidate}`
   ).join("\n");
 
-  const prompt = `You are a senior process improvement consultant with 30 years of experience.
+  const asIsSystems = [...new Set(asiSteps.map(s => s.systemTool).filter(Boolean))];
+  const systemsStr = asIsSystems.length > 0
+    ? `\nEXISTING SYSTEMS IN USE: ${asIsSystems.join(", ")} — keep these where they add value; suggest replacements or new tools only where clearly beneficial.`
+    : "";
+
+  const prompt = `You are a senior process improvement consultant with 30 years of experience. Use British English throughout.
 Analyse the AS-IS process and produce an optimised TO-BE process.
 
-${context ? `TARGET PROCESS: ${context.targetProcess ?? "N/A"}\nSUCCESS CRITERIA: ${context.successCriteria ?? "N/A"}` : ""}
+${context ? `TARGET PROCESS: ${context.targetProcess ?? "N/A"}\nSECTOR: ${context.sector ?? "N/A"}\nSUCCESS CRITERIA: ${context.successCriteria ?? "N/A"}` : ""}${systemsStr}
 ${marketResearch?.bestPractices ? `BEST PRACTICES:\n${marketResearch.bestPractices}` : ""}
 
 AS-IS STEPS (${asiSteps.length} steps):
@@ -1271,6 +1282,11 @@ Design a TO-BE process that:
 - Automates manual tasks where it makes business sense
 - Resequences steps for maximum efficiency
 - Uses digital handoffs where possible
+
+For each step provide:
+- A clear 2-3 sentence description explaining exactly how this step works in the future state (written for the client to understand)
+- The system or tool used (set isExistingSystem=true if it was already used in AS-IS, false if it is a newly recommended tool)
+- An improvementNote explaining what is better compared to the old process (null for start/end steps)
 
 Return ONLY a valid JSON array: ${TOBE_STEP_SCHEMA}
 
@@ -1318,7 +1334,7 @@ router.post("/design/:engId/tobe-map/iterate", requireAuth, async (req, res): Pr
     `${i + 1}. [${s.swimlane ?? s.ownerRole ?? "Process"}] ${s.stepName} (${s.stepType})${s.isAutomationCandidate ? " ⚡" : ""}${s.systemTool ? " via " + s.systemTool : ""}`
   ).join("\n");
 
-  const prompt = `You are a senior process improvement consultant.
+  const prompt = `You are a senior process improvement consultant. Use British English throughout.
 
 CURRENT TO-BE PROCESS (${currentSteps.length} steps):
 ${currentText}
@@ -1329,6 +1345,7 @@ USER REFINEMENT INSTRUCTION:
 "${instruction}"
 
 Apply the instruction to refine the TO-BE process. Make targeted changes while keeping what's already good.
+For each step include a clear description (2-3 sentences, written for the client), the systemTool (with isExistingSystem=true if kept from before, false if newly recommended), and an improvementNote explaining what is better (null for start/end).
 Return the full updated TO-BE process as ONLY a valid JSON array: ${TOBE_STEP_SCHEMA}
 
 Rules: Keep "start" and "end" steps, 6–20 steps total. Return JSON only.`;
