@@ -11,7 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
-import { ChevronRight, CheckCircle2, Circle, Clock, AlertCircle, Plus } from "lucide-react";
+import { ChevronRight, CheckCircle2, Circle, Clock, AlertCircle, Plus, Zap, TrendingUp, Milestone } from "lucide-react";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
 
@@ -88,16 +88,38 @@ export default function ImplementPage({ params }: Props) {
     </EngagementLayout>
   );
 
-  const PHASE_NAMES: Record<string, string> = {
-    quick_wins: "Quick Wins",
-    medium_term: "Medium Term",
-    long_term: "Long Term",
+  const PHASE_CONFIG: Record<string, { label: string; sublabel: string; color: string; headerBg: string; dot: string; icon: React.ReactNode }> = {
+    quick_wins: {
+      label: "Quick Wins",
+      sublabel: "0–30 days",
+      color: "border-l-emerald-500",
+      headerBg: "bg-emerald-50 border-emerald-200",
+      dot: "bg-emerald-500",
+      icon: <Zap className="h-4 w-4 text-emerald-600" />,
+    },
+    medium_term: {
+      label: "Medium Term",
+      sublabel: "1–3 months",
+      color: "border-l-amber-500",
+      headerBg: "bg-amber-50 border-amber-200",
+      dot: "bg-amber-500",
+      icon: <TrendingUp className="h-4 w-4 text-amber-600" />,
+    },
+    long_term: {
+      label: "Long Term",
+      sublabel: "3–6 months",
+      color: "border-l-blue-500",
+      headerBg: "bg-blue-50 border-blue-200",
+      dot: "bg-blue-500",
+      icon: <Milestone className="h-4 w-4 text-blue-600" />,
+    },
   };
 
   const byPhase = ["quick_wins", "medium_term", "long_term"].map(p => ({
     phase: p,
-    label: PHASE_NAMES[p],
+    config: PHASE_CONFIG[p],
     items: roadmap.filter((r: any) => r.phase === p),
+    complete: roadmap.filter((r: any) => r.phase === p && r.status === "complete").length,
   }));
 
   return (
@@ -127,22 +149,41 @@ export default function ImplementPage({ params }: Props) {
           </TabsList>
 
           {/* ROADMAP TRACKER */}
-          <TabsContent value="roadmap" className="mt-4 space-y-6">
-            {byPhase.map(({ phase, label, items }) => (
+          <TabsContent value="roadmap" className="mt-4 space-y-5">
+            {byPhase.map(({ phase, config, items, complete }) => (
               <div key={phase}>
-                <h3 className="font-semibold text-sm text-muted-foreground uppercase tracking-wider mb-3">{label}</h3>
+                <div className={cn("flex items-center justify-between p-3 rounded-lg border mb-3", config.headerBg)}>
+                  <div className="flex items-center gap-2">
+                    {config.icon}
+                    <div>
+                      <span className="font-semibold text-sm">{config.label}</span>
+                      <span className="text-xs text-muted-foreground ml-2">{config.sublabel}</span>
+                    </div>
+                  </div>
+                  {items.length > 0 && (
+                    <span className="text-xs text-muted-foreground font-medium">{complete}/{items.length} done</span>
+                  )}
+                </div>
                 {items.length === 0 ? (
-                  <p className="text-sm text-muted-foreground italic">No items in this phase</p>
+                  <p className="text-sm text-muted-foreground italic pl-2">No items in this phase</p>
                 ) : (
-                  <div className="space-y-2">
+                  <div className="space-y-2 pl-1">
                     {items.map((item: any) => (
-                      <div key={item.id} className="flex items-center gap-3 p-3 border rounded-lg hover:bg-muted/30 transition-colors">
+                      <div key={item.id} className={cn("flex items-center gap-3 p-3 border-l-4 rounded-r-lg bg-white hover:bg-muted/20 transition-colors", config.color, item.status === "complete" && "opacity-60")}>
                         <div className="flex-shrink-0">{STATUS_ICONS[item.status] ?? STATUS_ICONS.planned}</div>
                         <div className="flex-1 min-w-0">
-                          <p className="text-sm font-medium truncate">{item.description}</p>
-                          <div className="flex items-center gap-2 text-xs text-muted-foreground mt-0.5">
+                          <p className={cn("text-sm font-medium", item.status === "complete" && "line-through text-muted-foreground")}>{item.description}</p>
+                          <div className="flex items-center gap-3 text-xs text-muted-foreground mt-0.5 flex-wrap">
                             {item.owner && <span>{item.owner}</span>}
                             {item.timeline && <span>· {item.timeline}</span>}
+                            {item.impactLevel && (
+                              <span className={cn(
+                                "px-1.5 py-0.5 rounded-full",
+                                item.impactLevel === "high" ? "bg-red-100 text-red-700" : item.impactLevel === "medium" ? "bg-amber-100 text-amber-700" : "bg-green-100 text-green-700"
+                              )}>
+                                {item.impactLevel} impact
+                              </span>
+                            )}
                           </div>
                         </div>
                         <Select
@@ -150,7 +191,7 @@ export default function ImplementPage({ params }: Props) {
                           onValueChange={v => updateStatus(item.id, v)}
                           disabled={updatingId === item.id}
                         >
-                          <SelectTrigger className="w-32 h-7 text-xs">
+                          <SelectTrigger className="w-32 h-7 text-xs shrink-0">
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>

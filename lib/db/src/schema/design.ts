@@ -72,6 +72,19 @@ export const tobeIterationsTable = pgTable("tobe_iterations", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const marketIntelligenceTable = pgTable("market_intelligence", {
+  id: serial("id").primaryKey(),
+  engagementId: integer("engagement_id").notNull().references(() => engagementsTable.id).unique(),
+  industryContext: text("industry_context"),
+  benchmarks: text("benchmarks"),
+  competitorPractices: text("competitor_practices"),
+  bestPractices: text("best_practices"),
+  gaps: text("gaps"),
+  isDraft: boolean("is_draft").notNull().default(true),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
+});
+
+export type MarketIntelligence = typeof marketIntelligenceTable.$inferSelect;
 export type Recommendation = typeof recommendationsTable.$inferSelect;
 export type TechRecommendation = typeof techRecommendationsTable.$inferSelect;
 export type RaciEntry = typeof raciMatrixTable.$inferSelect;

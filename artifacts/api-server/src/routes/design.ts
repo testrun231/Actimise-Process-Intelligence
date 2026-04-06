@@ -9,6 +9,7 @@ import {
   analysisResultsTable,
   clientContextTable,
   processStepsTable,
+  marketIntelligenceTable,
 } from "@workspace/db";
 import { eq, asc } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
@@ -28,7 +29,8 @@ router.get("/design/:engId", requireAuth, async (req, res): Promise<void> => {
   const techRecommendations = await db.select().from(techRecommendationsTable).where(eq(techRecommendationsTable.engagementId, engId)).orderBy(asc(techRecommendationsTable.createdAt));
   const raciMatrix = await db.select().from(raciMatrixTable).where(eq(raciMatrixTable.engagementId, engId));
   const changeImpacts = await db.select().from(changeImpactsTable).where(eq(changeImpactsTable.engagementId, engId));
-  res.json({ recommendations, techRecommendations, raciMatrix, changeImpacts });
+  const [marketIntelligence] = await db.select().from(marketIntelligenceTable).where(eq(marketIntelligenceTable.engagementId, engId));
+  res.json({ recommendations, techRecommendations, raciMatrix, changeImpacts, marketIntelligence: marketIntelligence ?? null });
 });
 
 router.post("/design/:engId/recommendations/generate", requireAuth, async (req, res): Promise<void> => {
@@ -148,37 +150,42 @@ router.post("/design/:engId/tech-recommendations/generate", requireAuth, async (
   const [context] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
   const steps = await db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId));
 
-  const prompt = `You are a technology consultant recommending specific software tools.
-
-ROOT CAUSES:
-${JSON.stringify(rootCauses)}
-
-PROCESS IMPROVEMENT RECOMMENDATIONS:
-${JSON.stringify(recommendations)}
+  const automationCandidates = steps.filter(s => s.isAutomationCandidate);
+  const prompt = `You are a senior technology consultant with 30 years' experience recommending specific software tools to business clients. Use British English throughout.
 
 CLIENT CONTEXT:
 ${JSON.stringify(context ?? "Not available")}
 
-AUTOMATION CANDIDATE STEPS:
-${JSON.stringify(steps.filter(s => s.isAutomationCandidate))}
+ROOT CAUSES IDENTIFIED:
+${rootCauses.map(rc => `[ID:${rc.id}] ${rc.title}: ${rc.description}`).join("\n")}
 
-Generate 3-6 technology recommendations. Return valid JSON array:
+PROCESS IMPROVEMENT RECOMMENDATIONS:
+${recommendations.map(r => `${r.title}: ${r.description} (category: ${r.category})`).join("\n")}
+
+AUTOMATION CANDIDATE STEPS:
+${automationCandidates.map(s => `${s.name}: ${s.description}`).join("\n") || "None identified"}
+
+Generate 4-7 precise technology recommendations. Each must:
+- Name a REAL, commercially available product with vendor (e.g. "Microsoft Power Automate", "UiPath", "Salesforce Service Cloud", "ServiceNow", "Zapier", "Celonis", "ABBYY FlexiCapture")
+- Address a specific root cause or automation opportunity from the data above
+- Include implementation complexity reflecting realistic IT effort
+- Note whether existing Microsoft 365 / Google Workspace licences already cover some functionality
+- Write "problemSolved" as 2-3 sentences explaining the specific business problem and how the tool resolves it with measurable benefit language (e.g. "reduces manual touchpoints by ~60%")
+- Write "integrationConsiderations" covering data migration, API availability, SSO, and any legacy system constraints
+- Name 2 real alternatives in "alternatives" with brief differentiation notes
+
+Return valid JSON array only:
 [
   {
-    "productName": "<specific product/vendor name>",
-    "problemSolved": "<specific problem this technology addresses>",
-    "linkedRootCauseId": <id or null>,
+    "productName": "<Vendor Product Name>",
+    "problemSolved": "<2-3 sentences: specific problem + how tool solves it + expected benefit>",
+    "linkedRootCauseId": <integer id from root causes above, or null>,
     "implementationComplexity": "<high|medium|low>",
     "priceTier": "<enterprise|mid-market|low-cost|open-source>",
-    "integrationConsiderations": "<what integrations are needed with existing systems>",
-    "alternatives": "<2 alternative products to consider>"
+    "integrationConsiderations": "<data migration, APIs, SSO, legacy constraints>",
+    "alternatives": "<Alt 1 (differentiator); Alt 2 (differentiator)>"
   }
-]
-
-Requirements:
-- Only recommend real, commercially available products
-- Be specific about WHY each tool fits this client's context
-- Consider the client's sector and size when recommending`;
+]`;
 
   const raw = await generateText("You are a technology consultant.", prompt);
 
@@ -337,6 +344,78 @@ Return valid JSON array:
     inserted.push(entry);
   }
   res.json(inserted);
+});
+
+// Market Intelligence
+router.post("/design/:engId/market-intelligence/generate", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+
+  const [context] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const rootCauses = await db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId));
+  const recommendations = await db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId));
+
+  const prompt = `You are a senior management consultant producing a market intelligence and competitor benchmarking report. Use British English throughout.
+
+CLIENT CONTEXT:
+${JSON.stringify(context ?? "Not available")}
+
+ROOT CAUSES IDENTIFIED:
+${rootCauses.map(rc => `${rc.title}: ${rc.description}`).join("\n")}
+
+IMPROVEMENT RECOMMENDATIONS:
+${recommendations.map(r => `${r.title}: ${r.description}`).join("\n")}
+
+Produce a market intelligence report with FIVE sections. Be specific, data-informed, and consulting-grade. Use bullet points and numbered lists within each section.
+
+Return a JSON object with these exact keys:
+
+{
+  "industryContext": "<2-3 paragraphs on the current state of this industry/sector: market trends, regulatory pressures, digital transformation drivers, and macro forces shaping process management in this space. Include statistics where plausible.>",
+
+  "benchmarks": "<Industry performance benchmarks relevant to this client's processes. Cover KPIs such as cycle times, error rates, cost-per-transaction, staff-to-throughput ratios, and automation adoption rates. Format as a structured list: KPI name | Industry Average | Best-in-Class | Context>",
+
+  "competitorPractices": "<How leading organisations in this sector handle similar processes. Name 3-5 specific approaches or programmes that competitors or market leaders are known for, and what advantage they deliver. Be concrete — e.g. 'Major UK insurers have deployed RPA for claims triaging, achieving 40% faster first-response times.'>",
+
+  "bestPractices": "<Industry best practices and standards for the processes in scope. Reference frameworks, methodologies, or certified standards where relevant (e.g. ISO, Lean, Six Sigma, ITIL, BPM standards). List 5-8 actionable best practices this client should adopt.>",
+
+  "gaps": "<Specific gaps identified between this client's current state (based on root causes and context) and industry best practice / competitor standards. Frame each gap as an opportunity with estimated business impact. List 4-6 gaps.>"
+}`;
+
+  const raw = await generateText("You are a senior management consultant with deep sector expertise.", prompt);
+
+  let parsed: Record<string, string> = {};
+  try {
+    const jsonMatch = raw.match(/\{[\s\S]*\}/);
+    if (jsonMatch) parsed = JSON.parse(jsonMatch[0]);
+  } catch {
+    res.status(500).json({ error: "Failed to parse AI response" });
+    return;
+  }
+
+  const existing = await db.select().from(marketIntelligenceTable).where(eq(marketIntelligenceTable.engagementId, engId));
+  let result;
+  if (existing.length > 0) {
+    [result] = await db.update(marketIntelligenceTable).set({
+      industryContext: parsed.industryContext ?? null,
+      benchmarks: parsed.benchmarks ?? null,
+      competitorPractices: parsed.competitorPractices ?? null,
+      bestPractices: parsed.bestPractices ?? null,
+      gaps: parsed.gaps ?? null,
+      isDraft: false,
+    }).where(eq(marketIntelligenceTable.engagementId, engId)).returning();
+  } else {
+    [result] = await db.insert(marketIntelligenceTable).values({
+      engagementId: engId,
+      industryContext: parsed.industryContext ?? null,
+      benchmarks: parsed.benchmarks ?? null,
+      competitorPractices: parsed.competitorPractices ?? null,
+      bestPractices: parsed.bestPractices ?? null,
+      gaps: parsed.gaps ?? null,
+      isDraft: false,
+    }).returning();
+  }
+
+  res.json(result);
 });
 
 export default router;

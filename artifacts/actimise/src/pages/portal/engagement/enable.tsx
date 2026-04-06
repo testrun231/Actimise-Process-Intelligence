@@ -1,17 +1,234 @@
 import { useState, useEffect } from "react";
 import { PortalEngagementLayout } from "@/components/PortalEngagementLayout";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
-import { RefreshCw, BookOpen, Users, Shield, Layers } from "lucide-react";
+import {
+  RefreshCw, BookOpen, Shield, Layers, ChevronDown,
+  Target, Users, Calendar, Clock, ArrowUp, CheckCircle2,
+  Play, FileText, Download
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface Props { params: { engId: string } }
+
+function ProcedureSteps({ text }: { text: string }) {
+  const lines = text.split(/\n/).map(s => s.trim()).filter(Boolean);
+  return (
+    <div className="space-y-2.5">
+      {lines.map((line, i) => {
+        const match = line.match(/^(\d+)\.\s*(.*)/);
+        if (match) {
+          return (
+            <div key={i} className="flex gap-3">
+              <div className="flex-shrink-0 w-6 h-6 rounded-full bg-primary text-white flex items-center justify-center text-xs font-bold">{match[1]}</div>
+              <p className="text-sm leading-relaxed pt-0.5">{match[2]}</p>
+            </div>
+          );
+        }
+        return <p key={i} className="text-sm leading-relaxed">{line}</p>;
+      })}
+    </div>
+  );
+}
+
+function SopCard({ sop }: { sop: any }) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <Card className="border-l-4 border-l-primary/60">
+      <CardHeader className="cursor-pointer pb-3" onClick={() => setExpanded(!expanded)}>
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center flex-shrink-0">
+              <FileText className="h-4 w-4 text-primary" />
+            </div>
+            <CardTitle className="text-sm">{sop.stepName}</CardTitle>
+          </div>
+          <ChevronDown className={cn("h-4 w-4 text-muted-foreground transition-transform flex-shrink-0", expanded && "rotate-180")} />
+        </div>
+      </CardHeader>
+      {expanded && (
+        <CardContent className="pt-0 space-y-4">
+          {sop.purpose && (
+            <div className="p-3 bg-slate-50 rounded-lg">
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">Purpose</p>
+              <p className="text-sm">{sop.purpose}</p>
+            </div>
+          )}
+          {sop.rolesAndResponsibilities && (
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">Roles & Responsibilities</p>
+              <p className="text-sm whitespace-pre-line">{sop.rolesAndResponsibilities}</p>
+            </div>
+          )}
+          {sop.trigger && (
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">This step starts when</p>
+              <p className="text-sm">{sop.trigger}</p>
+            </div>
+          )}
+          {sop.procedure && (
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3">Step-by-Step Procedure</p>
+              <ProcedureSteps text={sop.procedure} />
+            </div>
+          )}
+          {sop.qualityChecks && (
+            <div className="p-3 bg-green-50 border border-green-100 rounded-lg">
+              <p className="text-xs font-semibold uppercase tracking-wider text-green-700 mb-1">Quality Checks</p>
+              <p className="text-sm text-green-800">{sop.qualityChecks}</p>
+            </div>
+          )}
+          {sop.escalationPath && (
+            <div className="p-3 bg-amber-50 border border-amber-100 rounded-lg">
+              <p className="text-xs font-semibold uppercase tracking-wider text-amber-700 mb-1">Escalation</p>
+              <p className="text-sm text-amber-800">{sop.escalationPath}</p>
+            </div>
+          )}
+        </CardContent>
+      )}
+    </Card>
+  );
+}
+
+function GovernanceSummary({ governance }: { governance: any }) {
+  const freqColors: Record<string, string> = {
+    Daily: "bg-blue-100 text-blue-800",
+    Weekly: "bg-purple-100 text-purple-800",
+    Monthly: "bg-amber-100 text-amber-800",
+    Quarterly: "bg-green-100 text-green-800",
+  };
+
+  return (
+    <div className="space-y-5">
+      {governance.processOwner && (
+        <div className="flex items-center gap-4 p-4 bg-slate-900 text-white rounded-xl">
+          <div className="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center flex-shrink-0">
+            <Shield className="h-5 w-5" />
+          </div>
+          <div>
+            <p className="text-xs text-slate-400 uppercase tracking-wider mb-0.5">Process Owner</p>
+            <p className="font-semibold">{governance.processOwner}</p>
+          </div>
+        </div>
+      )}
+
+      {governance.reviewCadence && (
+        <div>
+          <div className="flex items-center gap-2 mb-3">
+            <Calendar className="h-4 w-4 text-slate-500" />
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Review Schedule</p>
+          </div>
+          {(() => {
+            const lines = governance.reviewCadence.split(/\.\s+(?=[A-Z])/).map((s: string) => s.trim()).filter(Boolean);
+            return (
+              <div className="space-y-2">
+                {lines.map((line: string, i: number) => {
+                  const colonIdx = line.indexOf(":");
+                  const freq = colonIdx > -1 ? line.substring(0, colonIdx).trim() : "";
+                  const detail = colonIdx > -1 ? line.substring(colonIdx + 1).trim() : line;
+                  return (
+                    <div key={i} className="flex items-start gap-3 p-3 border rounded-lg bg-slate-50/50">
+                      {freq && (
+                        <Badge className={cn("text-xs flex-shrink-0", freqColors[freq] ?? "bg-slate-100 text-slate-700")}>{freq}</Badge>
+                      )}
+                      <p className="text-sm text-muted-foreground">{detail}</p>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()}
+        </div>
+      )}
+
+      {governance.kpis && (
+        <div>
+          <div className="flex items-center gap-2 mb-3">
+            <Target className="h-4 w-4 text-slate-500" />
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">KPIs to Track</p>
+          </div>
+          <p className="text-sm whitespace-pre-line text-muted-foreground">{governance.kpis}</p>
+        </div>
+      )}
+
+      {governance.escalationRoutes && (
+        <div>
+          <div className="flex items-center gap-2 mb-2">
+            <ArrowUp className="h-4 w-4 text-slate-500" />
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">If Something Goes Wrong</p>
+          </div>
+          <p className="text-sm whitespace-pre-line text-muted-foreground">{governance.escalationRoutes}</p>
+        </div>
+      )}
+
+      {(governance.day30Checkpoints || governance.day60Checkpoints || governance.day90Checkpoints) && (
+        <div>
+          <div className="flex items-center gap-2 mb-3">
+            <Clock className="h-4 w-4 text-slate-500" />
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Review Milestones</p>
+          </div>
+          <div className="grid grid-cols-3 gap-3">
+            {[
+              { label: "30 Days", value: governance.day30Checkpoints, color: "border-t-blue-400" },
+              { label: "60 Days", value: governance.day60Checkpoints, color: "border-t-purple-400" },
+              { label: "90 Days", value: governance.day90Checkpoints, color: "border-t-green-400" },
+            ].map(({ label, value, color }) => (
+              <Card key={label} className={cn("border-t-4", color)}>
+                <CardHeader className="pb-1 pt-3 px-3">
+                  <CardTitle className="text-xs uppercase tracking-wider text-muted-foreground">{label}</CardTitle>
+                </CardHeader>
+                <CardContent className="text-xs text-muted-foreground px-3 pb-3 whitespace-pre-line">{value ?? "Not defined"}</CardContent>
+              </Card>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TrainingItem({ material }: { material: any }) {
+  const [expanded, setExpanded] = useState(false);
+  const typeLabel: Record<string, string> = {
+    quick_reference: "Quick Reference",
+    facilitator_guide: "Facilitator Guide",
+    e_learning: "E-Learning",
+    "e-learning": "E-Learning",
+  };
+  return (
+    <div className="border rounded-lg overflow-hidden">
+      <button
+        className="w-full flex items-start justify-between gap-3 p-4 text-left hover:bg-slate-50 transition-colors"
+        onClick={() => setExpanded(!expanded)}
+      >
+        <div className="flex items-start gap-3">
+          <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center flex-shrink-0 mt-0.5">
+            <BookOpen className="h-4 w-4 text-primary" />
+          </div>
+          <div>
+            <p className="font-medium text-sm">{material.title}</p>
+            <div className="flex gap-1.5 mt-1 flex-wrap">
+              <Badge variant="outline" className="text-xs">{material.role}</Badge>
+              <Badge variant="outline" className="text-xs">{typeLabel[material.type] ?? material.type}</Badge>
+            </div>
+          </div>
+        </div>
+        <ChevronDown className={cn("h-4 w-4 text-muted-foreground transition-transform flex-shrink-0 mt-1", expanded && "rotate-180")} />
+      </button>
+      {expanded && material.content && (
+        <div className="px-4 pb-4 border-t bg-slate-50/50">
+          <p className="text-sm whitespace-pre-line leading-relaxed pt-4">{material.content}</p>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function PortalEnablePage({ params }: Props) {
   const engId = parseInt(params.engId, 10);
@@ -35,7 +252,7 @@ export default function PortalEnablePage({ params }: Props) {
     setGenerating(true);
     try {
       await apiFetch(`/enable/${engId}/generate`, token, { method: "POST" });
-      toast({ title: "Enablement content created", description: "SOPs, training materials and governance model are ready." });
+      toast({ title: "Enablement pack created", description: "SOPs, governance framework and training materials are ready." });
       await load();
     } catch (err: any) {
       toast({ title: "Generation failed", description: err.message, variant: "destructive" });
@@ -44,7 +261,9 @@ export default function PortalEnablePage({ params }: Props) {
 
   const sops = data?.sops ?? [];
   const governance = data?.governance;
-  const training = data?.training ?? [];
+  const training = data?.trainingMaterials ?? [];
+  const clientTraining = training.filter((m: any) => m.audience !== "consultant");
+  const otherTraining = training.filter((m: any) => m.audience === "consultant" || clientTraining.length === 0);
 
   const hasContent = sops.length > 0 || governance || training.length > 0;
 
@@ -61,12 +280,12 @@ export default function PortalEnablePage({ params }: Props) {
           <div>
             <h1 className="text-2xl font-bold">Phase 6: Enable</h1>
             <p className="text-muted-foreground mt-1">
-              Prepare your team for the changes — standard operating procedures, training materials, and governance model.
+              Your team enablement pack — SOPs, governance framework and training materials to support the new ways of working.
             </p>
           </div>
           <Button onClick={generateContent} disabled={generating} className="shrink-0">
             <RefreshCw className={cn("h-4 w-4 mr-2", generating && "animate-spin")} />
-            {generating ? "Creating..." : hasContent ? "Regenerate" : "Generate Content"}
+            {generating ? "Generating pack..." : hasContent ? "Regenerate" : "Generate Enablement Pack"}
           </Button>
         </div>
 
@@ -74,108 +293,71 @@ export default function PortalEnablePage({ params }: Props) {
           <Card>
             <CardContent className="py-16 text-center text-muted-foreground">
               <BookOpen className="h-12 w-12 mx-auto mb-4 opacity-30" />
-              <p className="font-semibold text-lg mb-2">Enablement content not yet created</p>
+              <p className="font-semibold text-lg mb-2">Enablement pack not yet created</p>
               <p className="text-sm mb-6 max-w-md mx-auto">
-                Complete the Plan phase first, then generate your SOPs, training materials and governance framework.
+                Your consultant will generate your SOPs, training materials and governance framework after the Plan phase is complete.
               </p>
               <Button size="lg" onClick={generateContent} disabled={generating}>
-                {generating ? "Creating enablement content..." : "Create Enablement Pack"}
+                {generating ? "Creating enablement pack..." : "Create Enablement Pack"}
               </Button>
             </CardContent>
           </Card>
         ) : (
-          <div className="space-y-4">
+          <div className="space-y-6">
             <AiDraftBanner clientFacing />
 
             {/* SOPs */}
             {sops.length > 0 && (
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2"><Layers className="h-5 w-5" /> Standard Operating Procedures</CardTitle>
-                  <CardDescription>Step-by-step guides for the new process</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  {sops.map((sop: any) => (
-                    <div key={sop.id} className="p-4 border rounded-lg space-y-2">
-                      <div className="flex items-start justify-between gap-2">
-                        <p className="font-semibold">{sop.title}</p>
-                        {sop.version && <Badge variant="outline" className="shrink-0 text-xs">v{sop.version}</Badge>}
-                      </div>
-                      {sop.purpose && <p className="text-sm text-muted-foreground">{sop.purpose}</p>}
-                      {sop.steps && (
-                        <div className="mt-3">
-                          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">Steps</p>
-                          <p className="text-sm whitespace-pre-line">{sop.steps}</p>
-                        </div>
-                      )}
-                      {sop.owner && <p className="text-xs text-muted-foreground mt-2">Owner: {sop.owner}</p>}
-                    </div>
-                  ))}
-                </CardContent>
-              </Card>
-            )}
-
-            {/* Training */}
-            {training.length > 0 && (
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2"><BookOpen className="h-5 w-5" /> Training Materials</CardTitle>
-                  <CardDescription>Resources to help your team learn the new ways of working</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  {training.map((t: any) => (
-                    <div key={t.id} className="p-3 border rounded-lg">
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <p className="font-medium">{t.title}</p>
-                          {t.description && <p className="text-sm text-muted-foreground mt-0.5">{t.description}</p>}
-                        </div>
-                        <div className="flex gap-1 shrink-0">
-                          {t.audience && <Badge variant="outline" className="text-xs">{t.audience}</Badge>}
-                          {t.format && <Badge variant="secondary" className="text-xs">{t.format}</Badge>}
-                        </div>
-                      </div>
-                      {t.content && <p className="text-sm mt-2 whitespace-pre-line">{t.content}</p>}
-                    </div>
-                  ))}
-                </CardContent>
-              </Card>
+              <div>
+                <div className="flex items-center gap-3 mb-4">
+                  <div className="flex items-center justify-center w-7 h-7 rounded-full bg-slate-900 text-white text-xs font-bold shrink-0">1</div>
+                  <div className="flex items-center gap-2">
+                    <Layers className="h-4 w-4 text-slate-500" />
+                    <h2 className="text-base font-semibold">Standard Operating Procedures</h2>
+                  </div>
+                  <div className="flex-1 h-px bg-border ml-2" />
+                </div>
+                <p className="text-sm text-muted-foreground mb-4">Step-by-step guides for each stage of the new process. Click any SOP to see the full procedure.</p>
+                <div className="space-y-3">
+                  {sops.map((sop: any) => <SopCard key={sop.id} sop={sop} />)}
+                </div>
+              </div>
             )}
 
             {/* Governance */}
             {governance && (
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2"><Shield className="h-5 w-5" /> Governance Model</CardTitle>
-                  <CardDescription>How the process will be owned and managed going forward</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  {governance.ownershipStructure && (
-                    <div>
-                      <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1">Ownership</p>
-                      <p className="text-sm whitespace-pre-line">{governance.ownershipStructure}</p>
-                    </div>
-                  )}
-                  {governance.reviewCadence && (
-                    <div>
-                      <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1">Review Cadence</p>
-                      <p className="text-sm whitespace-pre-line">{governance.reviewCadence}</p>
-                    </div>
-                  )}
-                  {governance.escalationPath && (
-                    <div>
-                      <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1">Escalation Path</p>
-                      <p className="text-sm whitespace-pre-line">{governance.escalationPath}</p>
-                    </div>
-                  )}
-                  {governance.kpis && (
-                    <div>
-                      <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1">KPIs to Monitor</p>
-                      <p className="text-sm whitespace-pre-line">{governance.kpis}</p>
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
+              <div>
+                <div className="flex items-center gap-3 mb-4">
+                  <div className="flex items-center justify-center w-7 h-7 rounded-full bg-slate-900 text-white text-xs font-bold shrink-0">2</div>
+                  <div className="flex items-center gap-2">
+                    <Shield className="h-4 w-4 text-slate-500" />
+                    <h2 className="text-base font-semibold">Governance Framework</h2>
+                  </div>
+                  <div className="flex-1 h-px bg-border ml-2" />
+                </div>
+                <p className="text-sm text-muted-foreground mb-4">How the process will be owned, monitored and managed on an ongoing basis.</p>
+                <GovernanceSummary governance={governance} />
+              </div>
+            )}
+
+            {/* Training */}
+            {training.length > 0 && (
+              <div>
+                <div className="flex items-center gap-3 mb-4">
+                  <div className="flex items-center justify-center w-7 h-7 rounded-full bg-slate-900 text-white text-xs font-bold shrink-0">{sops.length > 0 && governance ? 3 : sops.length > 0 || governance ? 2 : 1}</div>
+                  <div className="flex items-center gap-2">
+                    <BookOpen className="h-4 w-4 text-slate-500" />
+                    <h2 className="text-base font-semibold">Training Materials</h2>
+                  </div>
+                  <div className="flex-1 h-px bg-border ml-2" />
+                </div>
+                <p className="text-sm text-muted-foreground mb-4">Role-specific guides to help your team learn the new process.</p>
+                <div className="space-y-2">
+                  {(clientTraining.length > 0 ? clientTraining : training).map((t: any) => (
+                    <TrainingItem key={t.id} material={t} />
+                  ))}
+                </div>
+              </div>
             )}
           </div>
         )}

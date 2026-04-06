@@ -9,7 +9,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
-import { Play, ChevronRight, Map, ShieldAlert, Sliders } from "lucide-react";
+import { Play, ChevronRight, Map, ShieldAlert, Sliders, Wand2, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
 
@@ -35,6 +35,7 @@ export default function PlanPage({ params }: Props) {
   const { data, isLoading, refetch } = useGetPlan(engId);
   const { data: engagement } = useGetEngagement(engId);
   const [generating, setGenerating] = useState(false);
+  const [generatingRisks, setGeneratingRisks] = useState(false);
   const [advancing, setAdvancing] = useState(false);
 
   const roadmap = (data as any)?.roadmap ?? [];
@@ -51,6 +52,19 @@ export default function PlanPage({ params }: Props) {
       toast({ title: "Failed", description: err.message, variant: "destructive" });
     } finally {
       setGenerating(false);
+    }
+  };
+
+  const generateRisks = async () => {
+    setGeneratingRisks(true);
+    try {
+      await apiFetch(`/plan/${engId}/risks/generate`, token, { method: "POST" });
+      toast({ title: "Risk register generated", description: "Risks linked to each recommendation and roadmap item." });
+      await refetch();
+    } catch (err: any) {
+      toast({ title: "Failed", description: err.message, variant: "destructive" });
+    } finally {
+      setGeneratingRisks(false);
     }
   };
 
@@ -170,47 +184,85 @@ export default function PlanPage({ params }: Props) {
 
           {/* RISKS */}
           <TabsContent value="risks" className="mt-4 space-y-4">
-            <div className="flex justify-between items-center">
-              <p className="text-sm text-muted-foreground">Risk register with likelihood × impact scores</p>
-              <Button size="sm" onClick={addRisk}><Play className="h-4 w-4 mr-2" />Add Risk</Button>
+            <div className="flex justify-between items-center gap-3">
+              <p className="text-sm text-muted-foreground">Risk register — auto-generated and linked to each recommendation and roadmap item</p>
+              <div className="flex gap-2">
+                <Button size="sm" variant="outline" onClick={addRisk} disabled={generatingRisks}>
+                  <Play className="h-4 w-4 mr-2" />Add Manual
+                </Button>
+                <Button size="sm" onClick={generateRisks} disabled={generatingRisks || roadmap.length === 0}>
+                  <Wand2 className={cn("h-4 w-4 mr-2", generatingRisks && "animate-pulse")} />
+                  {generatingRisks ? "Generating..." : risks.length ? "Regenerate Risks" : "Auto-Generate Risks"}
+                </Button>
+              </div>
             </div>
             {risks.length === 0 ? (
               <div className="text-center py-12 border-2 border-dashed rounded-lg text-muted-foreground">
                 <ShieldAlert className="h-10 w-10 mx-auto mb-3 opacity-40" />
-                <p>No risks logged</p>
-                <Button variant="outline" className="mt-3" onClick={addRisk}>Add Risk</Button>
+                <p className="font-medium mb-1">No risks logged</p>
+                <p className="text-xs mb-4">{roadmap.length === 0 ? "Generate a roadmap first, then auto-generate risks." : "Click 'Auto-Generate Risks' to create AI-linked risks for each recommendation."}</p>
+                {roadmap.length > 0 && (
+                  <Button onClick={generateRisks} disabled={generatingRisks}>
+                    <Wand2 className="h-4 w-4 mr-2" />Auto-Generate Risks
+                  </Button>
+                )}
               </div>
             ) : (
               <div className="space-y-3">
-                {risks.sort((a: any, b: any) => b.riskScore - a.riskScore).map((risk: any) => (
-                  <Card key={risk.id}>
-                    <CardContent className="pt-4">
-                      <div className="flex items-start justify-between">
-                        <div className="flex-1">
-                          <div className="flex items-center gap-2">
-                            <p className="font-medium">{risk.title}</p>
-                            <span className={cn(
-                              "text-xs px-2 py-0.5 rounded-full font-bold",
-                              risk.riskScore >= 15 ? "bg-red-100 text-red-800" : risk.riskScore >= 9 ? "bg-amber-100 text-amber-800" : "bg-green-100 text-green-800"
-                            )}>
-                              Score: {risk.riskScore}
-                            </span>
-                          </div>
-                          <p className="text-sm text-muted-foreground mt-1">{risk.description}</p>
-                          {risk.mitigationAction && (
-                            <div className="mt-2 p-2 bg-blue-50 rounded text-xs text-blue-800">
-                              Mitigation: {risk.mitigationAction}
-                            </div>
-                          )}
-                        </div>
-                        <div className="ml-4 text-center">
-                          <p className="text-xs text-muted-foreground">L×I</p>
-                          <p className="text-sm">{risk.likelihood}×{risk.impact}</p>
-                        </div>
+                {(() => {
+                  const critical = risks.filter((r: any) => r.riskScore >= 15);
+                  const high = risks.filter((r: any) => r.riskScore >= 9 && r.riskScore < 15);
+                  const moderate = risks.filter((r: any) => r.riskScore < 9);
+                  const groups = [
+                    { label: "Critical Risk", colour: "bg-red-50 border-red-200", dot: "bg-red-500", items: critical },
+                    { label: "High Risk", colour: "bg-amber-50 border-amber-200", dot: "bg-amber-500", items: high },
+                    { label: "Moderate Risk", colour: "bg-green-50 border-green-200", dot: "bg-green-500", items: moderate },
+                  ].filter(g => g.items.length > 0);
+                  return groups.map(group => (
+                    <div key={group.label}>
+                      <div className="flex items-center gap-2 mb-2">
+                        <div className={cn("w-2 h-2 rounded-full", group.dot)} />
+                        <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{group.label}</span>
+                        <span className="text-xs text-muted-foreground">({group.items.length})</span>
                       </div>
-                    </CardContent>
-                  </Card>
-                ))}
+                      <div className="space-y-2">
+                        {group.items.sort((a: any, b: any) => b.riskScore - a.riskScore).map((risk: any) => (
+                          <Card key={risk.id} className={cn("border", group.colour)}>
+                            <CardContent className="pt-4 pb-3">
+                              <div className="flex items-start gap-3">
+                                <div className="flex-shrink-0 text-center min-w-[48px]">
+                                  <div className={cn(
+                                    "text-lg font-bold leading-none",
+                                    risk.riskScore >= 15 ? "text-red-600" : risk.riskScore >= 9 ? "text-amber-600" : "text-green-600"
+                                  )}>{risk.riskScore}</div>
+                                  <div className="text-xs text-muted-foreground">{risk.likelihood}×{risk.impact}</div>
+                                </div>
+                                <div className="flex-1 min-w-0">
+                                  <div className="flex items-center gap-2 flex-wrap mb-1">
+                                    <p className="font-medium text-sm">{risk.title}</p>
+                                    {risk.category && (
+                                      <Badge variant="outline" className="text-xs capitalize">{risk.category.replace(/_/g, " ")}</Badge>
+                                    )}
+                                    {risk.owner && (
+                                      <span className="text-xs text-muted-foreground">Owner: {risk.owner}</span>
+                                    )}
+                                  </div>
+                                  <p className="text-sm text-muted-foreground">{risk.description}</p>
+                                  {risk.mitigationAction && (
+                                    <div className="mt-2 p-2.5 bg-blue-50 border border-blue-100 rounded-md">
+                                      <p className="text-xs font-semibold text-blue-700 uppercase tracking-wide mb-1">Mitigation</p>
+                                      <p className="text-xs text-blue-800 leading-relaxed">{risk.mitigationAction}</p>
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            </CardContent>
+                          </Card>
+                        ))}
+                      </div>
+                    </div>
+                  ));
+                })()}
               </div>
             )}
           </TabsContent>

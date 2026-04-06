@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { PortalEngagementLayout } from "@/components/PortalEngagementLayout";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
@@ -13,16 +13,43 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
-import { CheckCircle2, Clock, AlertCircle, Plus, Rocket } from "lucide-react";
+import {
+  CheckCircle2, Clock, AlertCircle, Plus, Rocket,
+  Zap, TrendingUp, Milestone
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface Props { params: { engId: string } }
 
-const STATUS_COLORS: Record<string, string> = {
-  planned: "bg-slate-100 text-slate-700",
-  in_progress: "bg-blue-100 text-blue-700",
-  complete: "bg-green-100 text-green-700",
-  blocked: "bg-red-100 text-red-700",
+const STATUS_STYLES: Record<string, { bg: string; text: string; label: string }> = {
+  planned: { bg: "bg-slate-100", text: "text-slate-700", label: "Planned" },
+  in_progress: { bg: "bg-blue-100", text: "text-blue-700", label: "In Progress" },
+  complete: { bg: "bg-emerald-100", text: "text-emerald-700", label: "Complete" },
+  blocked: { bg: "bg-red-100", text: "text-red-700", label: "Blocked" },
+};
+
+const PHASE_CONFIG: Record<string, { label: string; sublabel: string; headerBg: string; borderColor: string; icon: React.ReactNode }> = {
+  quick_wins: {
+    label: "Quick Wins",
+    sublabel: "0–30 days",
+    headerBg: "bg-emerald-50 border-emerald-200",
+    borderColor: "border-l-emerald-500",
+    icon: <Zap className="h-4 w-4 text-emerald-600" />,
+  },
+  medium_term: {
+    label: "Medium Term",
+    sublabel: "1–3 months",
+    headerBg: "bg-amber-50 border-amber-200",
+    borderColor: "border-l-amber-500",
+    icon: <TrendingUp className="h-4 w-4 text-amber-600" />,
+  },
+  long_term: {
+    label: "Long Term",
+    sublabel: "3–6 months",
+    headerBg: "bg-blue-50 border-blue-200",
+    borderColor: "border-l-blue-500",
+    icon: <Milestone className="h-4 w-4 text-blue-600" />,
+  },
 };
 
 export default function PortalImplementPage({ params }: Props) {
@@ -80,6 +107,15 @@ export default function PortalImplementPage({ params }: Props) {
   const complete = data?.complete ?? 0;
   const inProgress = data?.inProgress ?? 0;
 
+  const byPhase = ["quick_wins", "medium_term", "long_term"].map(p => ({
+    phase: p,
+    config: PHASE_CONFIG[p],
+    items: roadmap.filter((r: any) => r.phase === p),
+    complete: roadmap.filter((r: any) => r.phase === p && r.status === "complete").length,
+  }));
+
+  const hasPhaseGrouping = byPhase.some(g => g.items.length > 0);
+
   if (loading) return (
     <PortalEngagementLayout engagementId={engId} phaseKey="implement">
       <div className="space-y-4">{[1, 2].map(i => <Skeleton key={i} className="h-32 w-full" />)}</div>
@@ -93,12 +129,14 @@ export default function PortalImplementPage({ params }: Props) {
           <div>
             <h1 className="text-2xl font-bold">Phase 7: Implement</h1>
             <p className="text-muted-foreground mt-1">
-              Track your implementation progress. Update tasks as you complete them and raise issues if you hit obstacles.
+              Track your progress. Update tasks as you complete them and raise an issue if you hit an obstacle.
             </p>
           </div>
-          <Button variant="outline" onClick={() => setShowIssue(true)} className="shrink-0">
-            <AlertCircle className="h-4 w-4 mr-2" /> Raise Issue
-          </Button>
+          {roadmap.length > 0 && (
+            <Button variant="outline" onClick={() => setShowIssue(true)} className="shrink-0">
+              <AlertCircle className="h-4 w-4 mr-2" /> Raise Issue
+            </Button>
+          )}
         </div>
 
         {roadmap.length === 0 ? (
@@ -110,92 +148,145 @@ export default function PortalImplementPage({ params }: Props) {
             </CardContent>
           </Card>
         ) : (
-          <div className="space-y-4">
-            {/* Progress */}
+          <div className="space-y-5">
+            {/* Progress summary */}
             <Card>
-              <CardContent className="pt-4">
-                <div className="flex justify-between text-sm mb-2">
-                  <span className="font-medium">{complete} of {roadmap.length} tasks complete</span>
-                  <span className="text-muted-foreground">{inProgress} in progress</span>
+              <CardContent className="pt-5 pb-4">
+                <div className="flex items-center justify-between mb-3">
+                  <div>
+                    <span className="text-sm font-semibold">{complete} of {roadmap.length} tasks complete</span>
+                    {inProgress > 0 && <span className="text-xs text-muted-foreground ml-2">· {inProgress} in progress</span>}
+                  </div>
+                  <span className="text-2xl font-bold text-primary">{progress}%</span>
                 </div>
                 <Progress value={progress} className="h-2.5" />
-                <p className="text-xs text-muted-foreground mt-1">{progress}% complete</p>
+                <div className="flex gap-4 mt-3 text-xs text-muted-foreground">
+                  {byPhase.filter(g => g.items.length > 0).map(g => (
+                    <span key={g.phase}>
+                      <span className="font-medium">{g.label}:</span> {g.complete}/{g.items.length}
+                    </span>
+                  ))}
+                </div>
               </CardContent>
             </Card>
 
-            {/* Tasks */}
-            <Card>
-              <CardHeader>
-                <CardTitle>Implementation Tasks</CardTitle>
-                <CardDescription>Click a task to update its status</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-2">
-                {roadmap.map((item: any) => (
-                  <div key={item.id} className="flex gap-3 items-start p-3 border rounded-lg">
-                    <button
-                      onClick={() => {
-                        const next = item.status === "planned" ? "in_progress" : item.status === "in_progress" ? "complete" : "planned";
-                        updateTaskStatus(item.id, next);
-                      }}
-                      className="shrink-0 mt-0.5 hover:opacity-70 transition-opacity"
-                    >
-                      {item.status === "complete"
-                        ? <CheckCircle2 className="h-5 w-5 text-green-500" />
-                        : item.status === "in_progress"
-                        ? <Clock className="h-5 w-5 text-blue-500" />
-                        : <div className="h-5 w-5 rounded-full border-2 border-muted-foreground/30 hover:border-primary transition-colors" />}
-                    </button>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-start gap-2 flex-wrap">
-                        <p className={cn("font-medium", item.status === "complete" && "line-through text-muted-foreground")}>
-                          {item.title}
-                        </p>
-                        <span className={cn("text-xs px-2 py-0.5 rounded-full capitalize", STATUS_COLORS[item.status] ?? "bg-gray-100")}>
-                          {item.status?.replace("_", " ")}
-                        </span>
-                      </div>
-                      {item.description && <p className="text-sm text-muted-foreground mt-1">{item.description}</p>}
-                      <div className="flex gap-3 mt-1 text-xs text-muted-foreground flex-wrap">
-                        {item.owner && <span>Owner: {item.owner}</span>}
-                        {item.targetDate && <span>Target: {new Date(item.targetDate).toLocaleDateString()}</span>}
-                      </div>
+            {/* Tasks grouped by phase */}
+            {hasPhaseGrouping ? (
+              byPhase.filter(g => g.items.length > 0).map(({ phase, config, items, complete: phaseComplete }) => (
+                <div key={phase}>
+                  <div className={cn("flex items-center justify-between p-3 rounded-lg border mb-3", config.headerBg)}>
+                    <div className="flex items-center gap-2">
+                      {config.icon}
+                      <span className="font-semibold text-sm">{config.label}</span>
+                      <span className="text-xs text-muted-foreground">{config.sublabel}</span>
                     </div>
-                    <Select value={item.status} onValueChange={v => updateTaskStatus(item.id, v)}>
-                      <SelectTrigger className="w-32 h-7 text-xs shrink-0">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="planned">Planned</SelectItem>
-                        <SelectItem value="in_progress">In Progress</SelectItem>
-                        <SelectItem value="complete">Complete</SelectItem>
-                        <SelectItem value="blocked">Blocked</SelectItem>
-                      </SelectContent>
-                    </Select>
+                    <span className="text-xs text-muted-foreground font-medium">{phaseComplete}/{items.length} done</span>
                   </div>
-                ))}
-              </CardContent>
-            </Card>
+                  <div className="space-y-2 pl-1">
+                    {items.map((item: any) => {
+                      const style = STATUS_STYLES[item.status] ?? STATUS_STYLES.planned;
+                      return (
+                        <div key={item.id} className={cn("flex gap-3 items-start p-3.5 border-l-4 rounded-r-xl bg-white border border-l-4", config.borderColor, item.status === "complete" && "opacity-60")}>
+                          <button
+                            onClick={() => {
+                              const next = item.status === "planned" ? "in_progress" : item.status === "in_progress" ? "complete" : "planned";
+                              updateTaskStatus(item.id, next);
+                            }}
+                            className="shrink-0 mt-0.5 hover:opacity-70 transition-opacity"
+                          >
+                            {item.status === "complete"
+                              ? <CheckCircle2 className="h-5 w-5 text-emerald-500" />
+                              : item.status === "in_progress"
+                              ? <Clock className="h-5 w-5 text-blue-500" />
+                              : <div className="h-5 w-5 rounded-full border-2 border-muted-foreground/30 hover:border-primary transition-colors" />}
+                          </button>
+                          <div className="flex-1 min-w-0">
+                            <p className={cn("font-medium text-sm", item.status === "complete" && "line-through text-muted-foreground")}>
+                              {item.title ?? item.description}
+                            </p>
+                            {item.description && item.title && (
+                              <p className="text-sm text-muted-foreground mt-0.5">{item.description}</p>
+                            )}
+                            <div className="flex gap-3 mt-1 text-xs text-muted-foreground flex-wrap items-center">
+                              {item.owner && <span>Owner: {item.owner}</span>}
+                              {item.targetDate && <span>Target: {new Date(item.targetDate).toLocaleDateString()}</span>}
+                              {item.timeline && !item.targetDate && <span>{item.timeline}</span>}
+                              <span className={cn("px-2 py-0.5 rounded-full font-medium", style.bg, style.text)}>{style.label}</span>
+                            </div>
+                          </div>
+                          <Select value={item.status} onValueChange={v => updateTaskStatus(item.id, v)}>
+                            <SelectTrigger className="w-28 h-7 text-xs shrink-0">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="planned">Planned</SelectItem>
+                              <SelectItem value="in_progress">In Progress</SelectItem>
+                              <SelectItem value="complete">Complete</SelectItem>
+                              <SelectItem value="blocked">Blocked</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))
+            ) : (
+              <Card>
+                <CardContent className="space-y-2 pt-4">
+                  {roadmap.map((item: any) => {
+                    const style = STATUS_STYLES[item.status] ?? STATUS_STYLES.planned;
+                    return (
+                      <div key={item.id} className="flex gap-3 items-start p-3 border rounded-xl">
+                        <button
+                          onClick={() => {
+                            const next = item.status === "planned" ? "in_progress" : item.status === "in_progress" ? "complete" : "planned";
+                            updateTaskStatus(item.id, next);
+                          }}
+                          className="shrink-0 mt-0.5 hover:opacity-70 transition-opacity"
+                        >
+                          {item.status === "complete"
+                            ? <CheckCircle2 className="h-5 w-5 text-emerald-500" />
+                            : item.status === "in_progress"
+                            ? <Clock className="h-5 w-5 text-blue-500" />
+                            : <div className="h-5 w-5 rounded-full border-2 border-muted-foreground/30" />}
+                        </button>
+                        <div className="flex-1 min-w-0">
+                          <p className={cn("font-medium text-sm", item.status === "complete" && "line-through text-muted-foreground")}>
+                            {item.title ?? item.description}
+                          </p>
+                          {item.owner && <p className="text-xs text-muted-foreground mt-0.5">Owner: {item.owner}</p>}
+                        </div>
+                        <span className={cn("text-xs px-2 py-0.5 rounded-full font-medium shrink-0", style.bg, style.text)}>{style.label}</span>
+                      </div>
+                    );
+                  })}
+                </CardContent>
+              </Card>
+            )}
 
             {/* Issues */}
             {issues.length > 0 && (
               <Card>
-                <CardHeader className="flex flex-row items-center justify-between space-y-0">
+                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
                   <div>
-                    <CardTitle className="flex items-center gap-2"><AlertCircle className="h-5 w-5 text-amber-500" /> Issues</CardTitle>
-                    <CardDescription>{issues.length} issue{issues.length !== 1 ? "s" : ""} raised</CardDescription>
+                    <CardTitle className="flex items-center gap-2 text-base"><AlertCircle className="h-4 w-4 text-amber-500" /> Issues Raised</CardTitle>
                   </div>
-                  <Button variant="outline" size="sm" onClick={() => setShowIssue(true)}><Plus className="h-4 w-4 mr-1" /> Raise</Button>
+                  <Button variant="outline" size="sm" onClick={() => setShowIssue(true)}><Plus className="h-4 w-4 mr-1" /> Raise Issue</Button>
                 </CardHeader>
                 <CardContent className="space-y-2">
                   {issues.map((issue: any) => (
                     <div key={issue.id} className="p-3 border rounded-lg">
                       <div className="flex items-start gap-2">
                         <div className="flex-1">
-                          <p className="font-medium">{issue.title}</p>
+                          <p className="font-medium text-sm">{issue.title}</p>
                           {issue.description && <p className="text-sm text-muted-foreground mt-0.5">{issue.description}</p>}
                         </div>
                         <div className="flex gap-1 shrink-0">
-                          <Badge variant="outline" className="text-xs capitalize">{issue.severity}</Badge>
+                          <Badge variant="outline" className={cn("text-xs capitalize",
+                            issue.severity === "critical" ? "bg-red-50 text-red-700 border-red-200" :
+                            issue.severity === "high" ? "bg-amber-50 text-amber-700 border-amber-200" : ""
+                          )}>{issue.severity}</Badge>
                           <Badge variant={issue.status === "resolved" ? "default" : "secondary"} className="text-xs capitalize">{issue.status}</Badge>
                         </div>
                       </div>
@@ -203,6 +294,15 @@ export default function PortalImplementPage({ params }: Props) {
                   ))}
                 </CardContent>
               </Card>
+            )}
+
+            {issues.length === 0 && (
+              <div className="flex items-center justify-between p-3 border rounded-lg bg-muted/30">
+                <span className="text-sm text-muted-foreground">Hit an obstacle? Raise an issue and your consultant will be notified.</span>
+                <Button size="sm" variant="outline" onClick={() => setShowIssue(true)}>
+                  <AlertCircle className="h-4 w-4 mr-2" />Raise Issue
+                </Button>
+              </div>
             )}
           </div>
         )}

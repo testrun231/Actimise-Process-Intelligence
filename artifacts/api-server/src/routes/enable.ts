@@ -23,6 +23,167 @@ router.get("/enable/:engId", requireAuth, async (req, res): Promise<void> => {
   res.json({ sops, governance: governance ?? null, trainingMaterials });
 });
 
+// Bulk generate all three (used by portal)
+router.post("/enable/:engId/generate", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+
+  const steps = await db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId));
+  const tobe = steps.filter(s => s.layer === "tobe");
+  const asis = steps.filter(s => s.layer === "asis");
+  const targetSteps = tobe.length > 0 ? tobe : asis;
+  const [context] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const recommendations = await db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId));
+  const roadmap = await db.select().from(roadmapItemsTable).where(eq(roadmapItemsTable.engagementId, engId));
+
+  // Generate SOPs
+  const sopPrompt = `You are a senior process documentation specialist with 30 years of BA experience. Generate professional, industry-standard SOPs for each process step. Use British English throughout.
+
+PROCESS STEPS:
+${JSON.stringify(targetSteps)}
+
+CLIENT CONTEXT:
+${JSON.stringify(context ?? "Not available")}
+
+RECOMMENDATIONS BEING IMPLEMENTED:
+${JSON.stringify(recommendations)}
+
+Return a JSON array. Each SOP must be highly specific, role-named, and actionable:
+[
+  {
+    "processStepId": <step id or null>,
+    "stepName": "<exact step name>",
+    "purpose": "<why this step exists — business rationale>",
+    "scope": "<what is in scope and explicitly what is out of scope>",
+    "rolesAndResponsibilities": "<specific named roles and what each does — use RACI language>",
+    "trigger": "<the specific event or condition that starts this step>",
+    "requiredInputs": "<documents, data, system states required before starting>",
+    "procedure": "<numbered sub-steps: 1. Do X\\n2. Check Y\\n3. Approve Z — be precise>",
+    "decisionRules": "<clear decision criteria: IF condition THEN action>",
+    "qualityChecks": "<specific verification steps and acceptance criteria>",
+    "approvalRules": "<who must approve what, under what conditions>",
+    "exceptionHandling": "<what to do when things go wrong — specific scenarios>",
+    "escalationPath": "<named roles and time thresholds for escalation>"
+  }
+]`;
+
+  const sopRaw = await generateText("You are a process documentation expert. Use British English.", sopPrompt);
+  let sops: Array<Record<string, unknown>> = [];
+  try {
+    const m = sopRaw.match(/\[[\s\S]*\]/);
+    if (m) sops = JSON.parse(m[0]);
+  } catch { }
+
+  await db.delete(sopEntriesTable).where(eq(sopEntriesTable.engagementId, engId));
+  const insertedSops = [];
+  for (const sop of sops) {
+    const [entry] = await db.insert(sopEntriesTable).values({
+      engagementId: engId,
+      processStepId: (sop.processStepId as number | null) ?? null,
+      stepName: (sop.stepName as string) ?? "Step",
+      purpose: (sop.purpose as string) ?? null,
+      scope: (sop.scope as string) ?? null,
+      rolesAndResponsibilities: (sop.rolesAndResponsibilities as string) ?? null,
+      trigger: (sop.trigger as string) ?? null,
+      requiredInputs: (sop.requiredInputs as string) ?? null,
+      procedure: (sop.procedure as string) ?? null,
+      decisionRules: (sop.decisionRules as string) ?? null,
+      qualityChecks: (sop.qualityChecks as string) ?? null,
+      approvalRules: (sop.approvalRules as string) ?? null,
+      exceptionHandling: (sop.exceptionHandling as string) ?? null,
+      escalationPath: (sop.escalationPath as string) ?? null,
+      isDraft: true,
+    }).returning();
+    insertedSops.push(entry);
+  }
+
+  // Generate Governance
+  const govPrompt = `Generate a structured governance framework for sustainable process ownership. Use British English throughout.
+
+CLIENT CONTEXT:
+${JSON.stringify(context ?? "Not available")}
+
+IMPLEMENTED CHANGES:
+${JSON.stringify(recommendations)}
+
+IMPLEMENTATION ROADMAP:
+${JSON.stringify(roadmap)}
+
+Return valid JSON (not an array). Be specific, structured, and use named roles from the context:
+{
+  "processOwner": "<specific named role with authority and accountability>",
+  "reviewCadence": "<structured cadence: Daily: [what/who/duration]. Weekly: [what/who/duration]. Monthly: [what/who/duration]. Quarterly: [what/who/duration]>",
+  "kpis": "<pipe-separated KPIs with targets: KPI Name: target | KPI Name: target>",
+  "governanceStructure": "<steering committee, process council structure — who sits on it, quorum, mandate>",
+  "escalationRoutes": "<tiered escalation: Level 1: [role] for [issue type] within [timeframe]. Level 2: [role] for [issue type] within [timeframe]>",
+  "day30Checkpoints": "<specific items to review at 30 days — named metrics, named owners>",
+  "day60Checkpoints": "<specific items to review at 60 days — named metrics, named owners>",
+  "day90Checkpoints": "<specific items to review at 90 days — named metrics, named owners>"
+}`;
+
+  const govRaw = await generateText("You are a process governance expert. Use British English.", govPrompt);
+  let gov: Record<string, string | null> = {};
+  try {
+    const m = govRaw.match(/\{[\s\S]*\}/);
+    if (m) gov = JSON.parse(m[0]);
+  } catch { gov = { governanceStructure: govRaw }; }
+
+  const existing = await db.select().from(governanceModelTable).where(eq(governanceModelTable.engagementId, engId));
+  if (existing[0]) {
+    await db.update(governanceModelTable).set({ ...gov, isDraft: true }).where(eq(governanceModelTable.engagementId, engId));
+  } else {
+    await db.insert(governanceModelTable).values({ engagementId: engId, ...gov, isDraft: true });
+  }
+
+  // Generate Training
+  const trainingPrompt = `Generate structured, professional training materials based on the SOPs and client context. Use British English throughout. 
+Produce TWO types of materials for each key role:
+1. A CLIENT-FACING quick reference guide (clear, jargon-free, practical steps)
+2. A CONSULTANT/FACILITATOR guide (deeper context, facilitation notes, Q&A prep, change management tips)
+
+SOPS GENERATED:
+${JSON.stringify(insertedSops)}
+
+CLIENT CONTEXT:
+${JSON.stringify(context ?? "Not available")}
+
+Return valid JSON array:
+[
+  {
+    "role": "<role name>",
+    "type": "<quick_reference|facilitator_guide|e_learning>",
+    "audience": "<client|consultant>",
+    "title": "<descriptive material title>",
+    "content": "<full structured content of the material — include headings, numbered steps, key points, and examples>"
+  }
+]
+
+Include at minimum: a quick_reference for each process role (audience: client), and a facilitator_guide for the process owner (audience: consultant).`;
+
+  const trainingRaw = await generateText("You are a training and organisational development expert. Use British English.", trainingPrompt);
+  let materials: Array<Record<string, unknown>> = [];
+  try {
+    const m = trainingRaw.match(/\[[\s\S]*\]/);
+    if (m) materials = JSON.parse(m[0]);
+  } catch { }
+
+  await db.delete(trainingMaterialsTable).where(eq(trainingMaterialsTable.engagementId, engId));
+  const insertedTraining = [];
+  for (const mat of materials) {
+    const [entry] = await db.insert(trainingMaterialsTable).values({
+      engagementId: engId,
+      role: (mat.role as string) ?? "All Staff",
+      type: (mat.type as string) ?? "quick_reference",
+      title: (mat.title as string) ?? "Training Material",
+      content: (mat.content as string) ?? null,
+      isDraft: true,
+    }).returning();
+    insertedTraining.push(entry);
+  }
+
+  const [finalGov] = await db.select().from(governanceModelTable).where(eq(governanceModelTable.engagementId, engId));
+  res.json({ sops: insertedSops, governance: finalGov ?? null, trainingMaterials: insertedTraining });
+});
+
 router.post("/enable/:engId/sops/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 

@@ -349,10 +349,23 @@ function TechnicalView({ result, rootCauses }: { result: any; rootCauses: any[] 
                     {rc.whyChain && (
                       <div>
                         <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">5-Why Chain</p>
-                        <div className="border-l-2 border-slate-200 pl-4 space-y-2">
-                          {rc.whyChain.split(/\n/).filter(Boolean).map((line: string, j: number) => (
-                            <p key={j} className="text-sm leading-relaxed">{line}</p>
-                          ))}
+                        <div className="space-y-2">
+                          {rc.whyChain
+                            .split(/(?=\d+\.\s)/)
+                            .map((s: string) => s.trim())
+                            .filter(Boolean)
+                            .map((line: string, j: number) => {
+                              const match = line.match(/^(\d+)\.\s*(.*)/s);
+                              if (!match) return <p key={j} className="text-sm leading-relaxed text-muted-foreground">{line}</p>;
+                              return (
+                                <div key={j} className="flex gap-3">
+                                  <div className="flex-shrink-0 w-6 h-6 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center text-xs font-bold text-slate-600">
+                                    {match[1]}
+                                  </div>
+                                  <p className="text-sm leading-relaxed pt-0.5">{match[2]}</p>
+                                </div>
+                              );
+                            })}
                         </div>
                       </div>
                     )}

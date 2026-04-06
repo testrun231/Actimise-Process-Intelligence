@@ -9,6 +9,7 @@ import {
   analysisResultsTable,
   clientContextTable,
 } from "@workspace/db";
+
 import { eq, asc } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
 import { generateText } from "../lib/ai";
@@ -114,6 +115,90 @@ router.delete("/plan/:engId/roadmap/:id", requireAuth, async (req, res): Promise
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
   await db.delete(roadmapItemsTable).where(eq(roadmapItemsTable.id, id));
   res.sendStatus(204);
+});
+
+// Auto-generate risks from recommendations and roadmap
+router.post("/plan/:engId/risks/generate", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+
+  const recommendations = await db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId));
+  const roadmap = await db.select().from(roadmapItemsTable).where(eq(roadmapItemsTable.engagementId, engId));
+  const [analysis] = await db.select().from(analysisResultsTable).where(eq(analysisResultsTable.engagementId, engId));
+  const [context] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+
+  if (recommendations.length === 0 && roadmap.length === 0) {
+    res.status(400).json({ error: "Generate a roadmap first before auto-generating risks." });
+    return;
+  }
+
+  const prompt = `You are a senior management consultant and risk specialist. Generate a comprehensive risk register for this process improvement programme.
+
+CLIENT CONTEXT:
+${JSON.stringify(context ?? "Not available")}
+
+RECOMMENDATIONS BEING IMPLEMENTED:
+${JSON.stringify(recommendations)}
+
+IMPLEMENTATION ROADMAP:
+${JSON.stringify(roadmap)}
+
+ANALYSIS SUMMARY:
+${JSON.stringify(analysis ? { inefficiencyScore: analysis.inefficiencyScore, bottleneckCount: analysis.bottleneckCount, reworkCount: analysis.reworkCount } : "Not available")}
+
+Generate 8-14 specific risks covering people, process, technology, and change management dimensions. Each risk must be:
+- Specifically tied to one or more recommendations or roadmap items in this engagement
+- Realistic given the client context (sector, organisation size, process type)
+- Written in British English
+- Actionable in its mitigation strategy
+
+Return a valid JSON array only:
+[
+  {
+    "title": "<concise risk title>",
+    "description": "<what the risk is and how it arises from the specific changes being made>",
+    "category": "<people|process|technology|change_management|data|compliance>",
+    "likelihood": <1-5>,
+    "impact": <1-5>,
+    "mitigationAction": "<specific, actionable mitigation steps>",
+    "owner": "<role responsible for managing this risk>",
+    "linkedChange": "<which recommendation or roadmap item this risk relates to>"
+  }
+]
+
+Risk scoring guide: 1=very unlikely/negligible, 5=near certain/catastrophic
+Ensure a spread of risk types — do not cluster all risks around one theme.`;
+
+  const raw = await generateText("You are a senior risk and programme management consultant. Use British English.", prompt);
+
+  let items: Array<Record<string, unknown>> = [];
+  try {
+    const jsonMatch = raw.match(/\[[\s\S]*\]/);
+    if (jsonMatch) items = JSON.parse(jsonMatch[0]);
+  } catch {
+    res.status(500).json({ error: "Failed to parse AI response" });
+    return;
+  }
+
+  await db.delete(risksTable).where(eq(risksTable.engagementId, engId));
+  const inserted = [];
+  for (const item of items) {
+    const likelihood = Math.min(5, Math.max(1, (item.likelihood as number) ?? 3));
+    const impact = Math.min(5, Math.max(1, (item.impact as number) ?? 3));
+    const [entry] = await db.insert(risksTable).values({
+      engagementId: engId,
+      title: (item.title as string) ?? "Risk",
+      description: (item.description as string) ?? "",
+      category: (item.category as string) ?? "process",
+      likelihood,
+      impact,
+      riskScore: likelihood * impact,
+      mitigationAction: (item.mitigationAction as string) ?? null,
+      owner: (item.owner as string) ?? null,
+      status: "open",
+    }).returning();
+    inserted.push(entry);
+  }
+  res.json(inserted);
 });
 
 // Risks
