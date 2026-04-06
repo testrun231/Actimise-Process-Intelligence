@@ -108,19 +108,17 @@ export default function EngagementReportPage({ params }: Props) {
       <div className="max-w-4xl mx-auto px-8 py-10 space-y-2" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
 
         {/* ── COVER PAGE ───────────────────────────────────────────────────── */}
-        <div className="min-h-[60vh] flex flex-col justify-between pb-12 border-b-4 border-primary mb-12">
-          <div>
-            <div className="inline-block bg-primary text-white text-xs font-bold px-3 py-1 rounded-full mb-6">CONFIDENTIAL</div>
-            <h1 className="text-4xl font-bold text-slate-900 leading-tight mb-3">
-              Process Improvement Report
-            </h1>
-            <p className="text-2xl text-slate-500 font-light">{engagementName}</p>
-          </div>
-          <div className="space-y-2 text-sm text-slate-500">
-            {context?.targetProcess && <p><span className="font-semibold text-slate-700">Process:</span> {context.targetProcess}</p>}
-            {context?.sector && <p><span className="font-semibold text-slate-700">Sector:</span> {context.sector}</p>}
-            <p><span className="font-semibold text-slate-700">Report Date:</span> {reportDate}</p>
-            <p><span className="font-semibold text-slate-700">Prepared by:</span> Actimise Process Intelligence</p>
+        <div className="pb-8 border-b-4 border-primary mb-10">
+          <div className="inline-block bg-primary text-white text-xs font-bold px-3 py-1 rounded-full mb-5 tracking-wider">CONFIDENTIAL</div>
+          <h1 className="text-4xl font-bold text-slate-900 leading-tight mb-2">
+            Process Improvement Report
+          </h1>
+          <p className="text-2xl text-slate-400 font-light mb-6">{engagementName}</p>
+          <div className="grid grid-cols-2 gap-x-8 gap-y-1.5 text-sm text-slate-600 max-w-md">
+            {context?.targetProcess && <p><span className="font-semibold text-slate-800">Process:</span> {context.targetProcess}</p>}
+            {context?.sector && <p><span className="font-semibold text-slate-800">Sector:</span> {context.sector}</p>}
+            <p><span className="font-semibold text-slate-800">Report Date:</span> {reportDate}</p>
+            <p><span className="font-semibold text-slate-800">Prepared by:</span> Actimise Process Intelligence</p>
           </div>
         </div>
 

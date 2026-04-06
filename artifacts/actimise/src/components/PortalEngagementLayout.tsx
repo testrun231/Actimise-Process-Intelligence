@@ -4,7 +4,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
-import { LogOut, ChevronLeft, CheckCircle2, Circle, Lock } from "lucide-react";
+import { LogOut, ChevronLeft, CheckCircle2, Circle, Lock, Bot } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const PHASES = [
@@ -129,6 +129,27 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
                 );
               })}
             </nav>
+
+            {/* AI Assistant button */}
+            <div className="mt-4 pt-4 border-t">
+              <button
+                onClick={() => setLocation(`/portal/engagement/${engagementId}/assist`)}
+                className={cn(
+                  "w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-left transition-colors text-sm",
+                  phaseKey === "assist"
+                    ? "bg-primary text-primary-foreground"
+                    : "hover:bg-muted cursor-pointer text-foreground"
+                )}
+              >
+                <Bot className={cn("h-4 w-4 shrink-0", phaseKey === "assist" ? "text-primary-foreground" : "text-primary")} />
+                <div>
+                  <p className="font-medium leading-tight">AI Assistant</p>
+                  <p className={cn("text-xs leading-tight mt-0.5", phaseKey === "assist" ? "text-primary-foreground/70" : "text-muted-foreground")}>
+                    Implementation guidance
+                  </p>
+                </div>
+              </button>
+            </div>
           </div>
         </aside>
 

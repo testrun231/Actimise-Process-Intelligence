@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { PortalEngagementLayout } from "@/components/PortalEngagementLayout";
+import { PhaseGuide } from "@/components/PhaseGuide";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -394,6 +395,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
       </AlertDialog>
 
       <div className="space-y-4">
+        <PhaseGuide phaseKey="discovery" />
         <div>
           <h1 className="text-2xl font-bold">Phase 1: Discovery</h1>
           <p className="text-muted-foreground mt-1">

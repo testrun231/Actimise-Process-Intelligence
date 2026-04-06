@@ -79,6 +79,10 @@ All engagement phase routes follow: `/console/engagement/:engId/<phase>`
 - **Global Chat Widget**: Floating AI chatbot on all engagement pages (`POST /api/chat/:engId/message`), uses full engagement context (SSE streaming)
 - **MermaidChart component**: `artifacts/actimise/src/components/MermaidChart.tsx`
 - **GlobalChat component**: `artifacts/actimise/src/components/GlobalChat.tsx`
+- **Market Intelligence**: AI-generated market context for Design phase (`POST /api/design/:engId/market-intelligence/generate`)
+- **AI Implementation Assistant**: Chat interface with image upload at `/portal/engagement/:engId/assist` (`POST /api/assist/:engId`). Uses gpt-4o with vision, has full engagement context (root causes, recommendations, tech recs, roadmap). Accessible from all portal sidebar navs.
+- **PhaseGuide component**: `artifacts/actimise/src/components/PhaseGuide.tsx` — collapsible phase guide added to ALL 8 portal phase pages
+- **MarkdownContent component**: `artifacts/actimise/src/components/MarkdownContent.tsx` — renders AI markdown in portal views
 
 ## DB Tables (added)
 

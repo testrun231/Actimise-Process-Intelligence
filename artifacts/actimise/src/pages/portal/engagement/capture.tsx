@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { PortalEngagementLayout } from "@/components/PortalEngagementLayout";
+import { PhaseGuide } from "@/components/PhaseGuide";
 import { ProcessMapDiagram } from "@/components/ProcessMapDiagram";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -423,6 +424,7 @@ export default function PortalCapturePage({ params }: Props) {
   return (
     <PortalEngagementLayout engagementId={engId} phaseKey="capture">
       <div className="space-y-5">
+        <PhaseGuide phaseKey="capture" />
         <div>
           <h1 className="text-2xl font-bold">Phase 2: Process Capture</h1>
           <p className="text-muted-foreground mt-1">

@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { PortalEngagementLayout } from "@/components/PortalEngagementLayout";
+import { PhaseGuide } from "@/components/PhaseGuide";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
 import { ProcessMapDiagram } from "@/components/ProcessMapDiagram";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -152,6 +153,7 @@ export default function PortalDesignPage({ params }: Props) {
   return (
     <PortalEngagementLayout engagementId={engId} phaseKey="design">
       <div className="space-y-5">
+        <PhaseGuide phaseKey="design" />
         <div>
           <div className="flex items-start justify-between gap-4">
             <div>

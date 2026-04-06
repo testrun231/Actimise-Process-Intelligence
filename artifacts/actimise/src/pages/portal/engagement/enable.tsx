@@ -1,6 +1,8 @@
 import { useState, useEffect } from "react";
 import { PortalEngagementLayout } from "@/components/PortalEngagementLayout";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
+import { PhaseGuide } from "@/components/PhaseGuide";
+import { MarkdownContent } from "@/components/MarkdownContent";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -222,8 +224,8 @@ function TrainingItem({ material }: { material: any }) {
         <ChevronDown className={cn("h-4 w-4 text-muted-foreground transition-transform flex-shrink-0 mt-1", expanded && "rotate-180")} />
       </button>
       {expanded && material.content && (
-        <div className="px-4 pb-4 border-t bg-slate-50/50">
-          <p className="text-sm whitespace-pre-line leading-relaxed pt-4">{material.content}</p>
+        <div className="px-4 pb-5 border-t bg-slate-50/50 pt-4">
+          <MarkdownContent content={material.content} />
         </div>
       )}
     </div>
@@ -276,11 +278,13 @@ export default function PortalEnablePage({ params }: Props) {
   return (
     <PortalEngagementLayout engagementId={engId} phaseKey="enable">
       <div className="space-y-5">
+        <PhaseGuide phaseKey="enable" />
+
         <div className="flex items-start justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold">Phase 6: Enable</h1>
             <p className="text-muted-foreground mt-1">
-              Your team enablement pack — SOPs, governance framework and training materials to support the new ways of working.
+              Your team enablement pack — procedures, governance framework and training materials to support the new ways of working.
             </p>
           </div>
           <Button onClick={generateContent} disabled={generating} className="shrink-0">
