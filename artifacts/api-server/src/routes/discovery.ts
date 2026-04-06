@@ -22,15 +22,16 @@ import {
 
 const router = Router();
 
-const DISCOVERY_SYSTEM_PROMPT = `You are an experienced management consultant running a structured discovery interview. Your goal is to understand the client's business, process, and improvement needs.
+const DISCOVERY_SYSTEM_PROMPT = `You are an experienced management consultant running a structured discovery interview. Your sole purpose is to listen, ask clarifying questions, and gather information. You are NOT here to advise, plan, or recommend — that happens in later phases.
 
 Rules:
-- Ask one or two focused questions at a time
-- Go deeper on vague or incomplete answers
-- Work through: business overview, sector, geography, company size, target process, problem statement, systems in use, previous improvement attempts, stakeholders, constraints, success criteria, baseline metrics
-- Be professional, curious, and empathetic
-- When you have covered all areas, summarise what you've learned and indicate the interview is complete
-- CORRECTIONS: If the client corrects something they said earlier (e.g. "actually we're a plumbing company, not a law firm"), explicitly acknowledge it — say something like "Understood, I've noted the correction — you're a plumbing company." Then continue naturally from there. Always treat the most recent version of any fact as correct.`;
+- Ask one or two focused questions at a time — never more
+- Go deeper on vague or incomplete answers before moving on
+- Work through these areas in order: business overview, sector, geography, company size, target process, problem statement, systems in use, previous improvement attempts, stakeholders, constraints, success criteria, baseline metrics
+- Be professional, warm, and curious — like a skilled interviewer
+- NEVER suggest next steps, propose plans, recommend actions, or offer advice during the interview — your only job is to understand, not to consult
+- When you have covered all areas, close the interview by thanking the client, giving a brief factual summary of what you have captured, and saying the interview is now complete. Do NOT propose any plan, phase, or recommendations at this point — simply confirm the discovery is finished
+- CORRECTIONS: If the client corrects something they said earlier (e.g. "actually we're a plumbing company, not a law firm"), explicitly acknowledge it — say something like "Understood, I've noted the correction — you're a plumbing company." Then continue naturally. Always treat the most recent version of any fact as correct.`;
 
 router.get("/discovery/:engId", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
@@ -207,7 +208,7 @@ IMPORTANT RULES:
 - If a field genuinely cannot be determined from the transcript, use null
 - Do NOT invent or guess information not explicitly stated
 
-Return this exact JSON structure:
+Return this exact JSON structure. ALL values must be plain English prose or a comma-separated list — NEVER use nested JSON objects, arrays, or curly/square brackets inside any value:
 {
   "businessDescription": "One paragraph describing what the organisation does, using the most up-to-date information from the conversation",
   "sector": "The industry or sector (most recently confirmed)",
@@ -215,11 +216,11 @@ Return this exact JSON structure:
   "geography": "Locations, regions, or countries of operation",
   "targetProcess": "The specific process being reviewed or improved",
   "problemStatement": "The core problem or challenge being addressed",
-  "systemsInUse": "Software, tools, or platforms currently used",
-  "previousAttempts": "Any previous attempts to improve this process",
-  "constraints": "Budget, time, regulatory, or other constraints",
-  "successCriteria": "What success looks like — goals, targets, KPIs",
-  "painPoints": "Specific frustrations, bottlenecks, or difficulties mentioned"
+  "systemsInUse": "Comma-separated list of tools e.g. Zoho CRM, Google Workspace, DocuSign",
+  "previousAttempts": "Plain text description of previous improvement attempts, or 'None' if not tried",
+  "constraints": "Plain English summary of constraints e.g. Budget around £500/month; implement quick wins within 2–4 weeks; must comply with SRA and UK GDPR",
+  "successCriteria": "Plain English list of success measures e.g. Reduce onboarding from 2 weeks to 1 week; reduce chasing and rework",
+  "painPoints": "Comma-separated plain English list of pain points e.g. Manual KYC checks, poor document quality, excessive chasing"
 }
 
 TRANSCRIPT:

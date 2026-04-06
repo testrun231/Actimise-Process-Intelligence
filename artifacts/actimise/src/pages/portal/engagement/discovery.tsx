@@ -52,6 +52,44 @@ function detectCoveredTopics(messages: { role: string; content: string }[]): Set
   return covered;
 }
 
+// ── Safe field renderer (handles raw JSON values gracefully) ─────────────
+
+function renderContextValue(value: string) {
+  const trimmed = value.trim();
+  // Try to parse as JSON array or object
+  if ((trimmed.startsWith("[") && trimmed.endsWith("]")) ||
+      (trimmed.startsWith("{") && trimmed.endsWith("}"))) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) {
+        return (
+          <ul className="space-y-1">
+            {parsed.map((item: unknown, i: number) => (
+              <li key={i} className="flex gap-2 items-start">
+                <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-slate-400 shrink-0" />
+                <span>{String(item)}</span>
+              </li>
+            ))}
+          </ul>
+        );
+      }
+      if (typeof parsed === "object" && parsed !== null) {
+        return (
+          <ul className="space-y-1">
+            {Object.entries(parsed).map(([k, v]) => (
+              <li key={k} className="flex gap-2 items-start">
+                <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-slate-400 shrink-0" />
+                <span><span className="font-medium capitalize">{k}:</span> {String(v)}</span>
+              </li>
+            ))}
+          </ul>
+        );
+      }
+    } catch {}
+  }
+  return <span className="leading-relaxed">{value}</span>;
+}
+
 // ── Markdown-lite renderer ────────────────────────────────────────────────
 
 function renderMessage(text: string) {
@@ -710,7 +748,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
                       ].filter(([, v]) => v).map(([label, value]) => (
                         <div key={label as string} className="p-3 bg-slate-50 rounded-lg border space-y-1">
                           <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">{label}</p>
-                          <p className="text-sm text-slate-700 leading-relaxed">{value}</p>
+                          <div className="text-sm text-slate-700">{renderContextValue(value as string)}</div>
                         </div>
                       ))}
                     </div>
