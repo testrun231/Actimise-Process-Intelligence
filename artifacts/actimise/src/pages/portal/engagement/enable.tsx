@@ -98,16 +98,52 @@ function SopCard({ sop }: { sop: any }) {
   );
 }
 
+function parseKpis(raw: string): string[] {
+  // Split on pipe | or newline, trim, filter empty
+  const parts = raw.split(/\||\n/).map(s => s.trim()).filter(Boolean);
+  return parts;
+}
+
+function parseEscalationLevels(raw: string): { level: string; detail: string }[] {
+  // Try to detect "Level N: ..." patterns
+  const levelRegex = /Level\s+(\d+)[:\s]+([^]*?)(?=Level\s+\d+|$)/gi;
+  const results: { level: string; detail: string }[] = [];
+  let match;
+  while ((match = levelRegex.exec(raw)) !== null) {
+    results.push({ level: `Level ${match[1]}`, detail: match[2].trim() });
+  }
+  if (results.length > 0) return results;
+  // Fallback: split on sentences starting with capital after full stop
+  return raw.split(/\.\s+(?=[A-Z])/).filter(Boolean).map((s, i) => ({
+    level: `Step ${i + 1}`,
+    detail: s.trim(),
+  }));
+}
+
+function parseCheckpointItems(raw: string): string[] {
+  if (!raw) return [];
+  // Split on numbered items like "1) " or "1. "
+  const items = raw.split(/\d+[.)]\s+/).map(s => s.trim()).filter(Boolean);
+  return items.length > 1 ? items : [raw];
+}
+
 function GovernanceSummary({ governance }: { governance: any }) {
   const freqColors: Record<string, string> = {
-    Daily: "bg-blue-100 text-blue-800",
-    Weekly: "bg-purple-100 text-purple-800",
-    Monthly: "bg-amber-100 text-amber-800",
-    Quarterly: "bg-green-100 text-green-800",
+    Daily: "bg-blue-100 text-blue-700 border-blue-200",
+    Weekly: "bg-violet-100 text-violet-700 border-violet-200",
+    Monthly: "bg-amber-100 text-amber-700 border-amber-200",
+    Quarterly: "bg-emerald-100 text-emerald-700 border-emerald-200",
   };
 
+  const escalationLevelColors = [
+    "border-l-blue-400 bg-blue-50",
+    "border-l-amber-400 bg-amber-50",
+    "border-l-orange-400 bg-orange-50",
+    "border-l-red-400 bg-red-50",
+  ];
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {governance.processOwner && (
         <div className="flex items-center gap-4 p-4 bg-slate-900 text-white rounded-xl">
           <div className="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center flex-shrink-0">
@@ -124,28 +160,26 @@ function GovernanceSummary({ governance }: { governance: any }) {
         <div>
           <div className="flex items-center gap-2 mb-3">
             <Calendar className="h-4 w-4 text-slate-500" />
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Review Schedule</p>
+            <p className="text-sm font-semibold text-slate-700">Review Schedule</p>
           </div>
-          {(() => {
-            const lines = governance.reviewCadence.split(/\.\s+(?=[A-Z])/).map((s: string) => s.trim()).filter(Boolean);
-            return (
-              <div className="space-y-2">
-                {lines.map((line: string, i: number) => {
-                  const colonIdx = line.indexOf(":");
-                  const freq = colonIdx > -1 ? line.substring(0, colonIdx).trim() : "";
-                  const detail = colonIdx > -1 ? line.substring(colonIdx + 1).trim() : line;
-                  return (
-                    <div key={i} className="flex items-start gap-3 p-3 border rounded-lg bg-slate-50/50">
-                      {freq && (
-                        <Badge className={cn("text-xs flex-shrink-0", freqColors[freq] ?? "bg-slate-100 text-slate-700")}>{freq}</Badge>
-                      )}
-                      <p className="text-sm text-muted-foreground">{detail}</p>
-                    </div>
-                  );
-                })}
-              </div>
-            );
-          })()}
+          <div className="space-y-2">
+            {governance.reviewCadence.split(/\.\s+(?=[A-Z])/).map((line: string, i: number) => {
+              const colonIdx = line.indexOf(":");
+              const freq = colonIdx > -1 ? line.substring(0, colonIdx).trim() : "";
+              const detail = colonIdx > -1 ? line.substring(colonIdx + 1).trim() : line;
+              const colorClass = freqColors[freq] ?? "bg-slate-100 text-slate-700 border-slate-200";
+              return (
+                <div key={i} className="flex items-start gap-3 p-3.5 border rounded-lg bg-white shadow-sm">
+                  {freq && (
+                    <span className={cn("text-xs font-semibold px-2.5 py-1 rounded-full border flex-shrink-0 mt-0.5", colorClass)}>
+                      {freq}
+                    </span>
+                  )}
+                  <p className="text-sm text-slate-600 leading-relaxed">{detail}</p>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 
@@ -153,19 +187,37 @@ function GovernanceSummary({ governance }: { governance: any }) {
         <div>
           <div className="flex items-center gap-2 mb-3">
             <Target className="h-4 w-4 text-slate-500" />
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">KPIs to Track</p>
+            <p className="text-sm font-semibold text-slate-700">KPIs to Track</p>
           </div>
-          <p className="text-sm whitespace-pre-line text-muted-foreground">{governance.kpis}</p>
+          <div className="space-y-2">
+            {parseKpis(governance.kpis).map((kpi, i) => (
+              <div key={i} className="flex items-start gap-3 p-3 bg-white border rounded-lg shadow-sm">
+                <div className="w-5 h-5 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0 mt-0.5">
+                  <CheckCircle2 className="h-3 w-3 text-primary" />
+                </div>
+                <p className="text-sm text-slate-700 leading-relaxed">{kpi}</p>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
       {governance.escalationRoutes && (
         <div>
-          <div className="flex items-center gap-2 mb-2">
+          <div className="flex items-center gap-2 mb-3">
             <ArrowUp className="h-4 w-4 text-slate-500" />
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">If Something Goes Wrong</p>
+            <p className="text-sm font-semibold text-slate-700">If Something Goes Wrong</p>
           </div>
-          <p className="text-sm whitespace-pre-line text-muted-foreground">{governance.escalationRoutes}</p>
+          <div className="space-y-2">
+            {parseEscalationLevels(governance.escalationRoutes).map(({ level, detail }, i) => (
+              <div key={i} className={cn("flex items-start gap-3 p-3.5 border-l-4 rounded-r-lg", escalationLevelColors[i] ?? "border-l-slate-400 bg-slate-50")}>
+                <div className="flex-shrink-0">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">{level}</span>
+                </div>
+                <p className="text-sm text-slate-700 leading-relaxed">{detail}</p>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
@@ -173,19 +225,32 @@ function GovernanceSummary({ governance }: { governance: any }) {
         <div>
           <div className="flex items-center gap-2 mb-3">
             <Clock className="h-4 w-4 text-slate-500" />
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Review Milestones</p>
+            <p className="text-sm font-semibold text-slate-700">Review Milestones</p>
           </div>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {[
-              { label: "30 Days", value: governance.day30Checkpoints, color: "border-t-blue-400" },
-              { label: "60 Days", value: governance.day60Checkpoints, color: "border-t-purple-400" },
-              { label: "90 Days", value: governance.day90Checkpoints, color: "border-t-green-400" },
-            ].map(({ label, value, color }) => (
-              <Card key={label} className={cn("border-t-4", color)}>
-                <CardHeader className="pb-1 pt-3 px-3">
-                  <CardTitle className="text-xs uppercase tracking-wider text-muted-foreground">{label}</CardTitle>
+              { label: "30 Days", value: governance.day30Checkpoints, accent: "border-t-blue-400", badge: "bg-blue-100 text-blue-700" },
+              { label: "60 Days", value: governance.day60Checkpoints, accent: "border-t-violet-400", badge: "bg-violet-100 text-violet-700" },
+              { label: "90 Days", value: governance.day90Checkpoints, accent: "border-t-emerald-400", badge: "bg-emerald-100 text-emerald-700" },
+            ].map(({ label, value, accent, badge }) => (
+              <Card key={label} className={cn("border-t-4 shadow-sm", accent)}>
+                <CardHeader className="pb-2 pt-3 px-4">
+                  <span className={cn("text-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded-full w-fit", badge)}>{label}</span>
                 </CardHeader>
-                <CardContent className="text-xs text-muted-foreground px-3 pb-3 whitespace-pre-line">{value ?? "Not defined"}</CardContent>
+                <CardContent className="px-4 pb-4">
+                  {value ? (
+                    <ul className="space-y-2">
+                      {parseCheckpointItems(value).map((item, j) => (
+                        <li key={j} className="flex items-start gap-2 text-sm text-slate-600">
+                          <span className="flex-shrink-0 w-4 h-4 rounded-full bg-slate-200 text-slate-600 text-xs flex items-center justify-center mt-0.5 font-semibold">{j + 1}</span>
+                          <span className="leading-relaxed">{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-sm text-muted-foreground italic">Not yet defined</p>
+                  )}
+                </CardContent>
               </Card>
             ))}
           </div>

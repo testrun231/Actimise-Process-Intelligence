@@ -35,29 +35,30 @@ router.post("/enable/:engId/generate", requireAuth, async (req, res): Promise<vo
   const recommendations = await db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId));
   const roadmap = await db.select().from(roadmapItemsTable).where(eq(roadmapItemsTable.engagementId, engId));
 
-  // Generate SOPs
-  const sopPrompt = `You are a senior process documentation specialist with 30 years of BA experience. Generate professional, industry-standard SOPs for each process step. Use British English throughout.
+  // Generate SOPs — use process steps if available, otherwise derive from recommendations
+  const hasSteps = targetSteps.length > 0;
+  const sopContext = hasSteps
+    ? `PROCESS STEPS TO CREATE SOPs FOR:\n${JSON.stringify(targetSteps)}`
+    : `No process steps have been captured yet. Instead, generate SOPs based on the recommendations below — create one SOP per key recommendation or logical workstream.\n\nRECOMMENDATIONS:\n${JSON.stringify(recommendations)}\n\nROADMAP ITEMS:\n${JSON.stringify(roadmap)}`;
 
-PROCESS STEPS:
-${JSON.stringify(targetSteps)}
+  const sopPrompt = `You are a senior process documentation specialist with 30 years of BA experience. Generate professional, industry-standard SOPs. Use British English throughout. Always generate at least 3–5 SOPs.
+
+${sopContext}
 
 CLIENT CONTEXT:
 ${JSON.stringify(context ?? "Not available")}
 
-RECOMMENDATIONS BEING IMPLEMENTED:
-${JSON.stringify(recommendations)}
-
 Return a JSON array. Each SOP must be highly specific, role-named, and actionable:
 [
   {
-    "processStepId": <step id or null>,
-    "stepName": "<exact step name>",
-    "purpose": "<why this step exists — business rationale>",
+    "processStepId": null,
+    "stepName": "<clear, specific name for this procedure>",
+    "purpose": "<why this procedure exists — business rationale in 1-2 sentences>",
     "scope": "<what is in scope and explicitly what is out of scope>",
     "rolesAndResponsibilities": "<specific named roles and what each does — use RACI language>",
-    "trigger": "<the specific event or condition that starts this step>",
+    "trigger": "<the specific event or condition that starts this procedure>",
     "requiredInputs": "<documents, data, system states required before starting>",
-    "procedure": "<numbered sub-steps: 1. Do X\\n2. Check Y\\n3. Approve Z — be precise>",
+    "procedure": "<numbered sub-steps: 1. Do X\\n2. Check Y\\n3. Approve Z — be precise, minimum 5 steps>",
     "decisionRules": "<clear decision criteria: IF condition THEN action>",
     "qualityChecks": "<specific verification steps and acceptance criteria>",
     "approvalRules": "<who must approve what, under what conditions>",
