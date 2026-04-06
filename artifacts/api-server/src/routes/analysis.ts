@@ -98,24 +98,25 @@ router.post("/analysis/:engId/run", requireAuth, async (req, res): Promise<void>
     stepCount: asisSteps.length,
   };
 
-  const prompt = `You are a senior process improvement consultant conducting a rigorous diagnosis.
+  const prompt = `You are a senior management consultant writing a formal process diagnostic report for a client.
 
-IMPORTANT RULES:
-- Base findings ONLY on the supplied data
-- Cite specific step names from the data
-- Quote discovery transcript evidence where relevant
-- Show calculations
-- State explicitly what data is missing instead of inventing it
-- Do not invent numbers or facts
+LANGUAGE RULES — strictly enforced:
+- Write in plain, professional business English only
+- NEVER reference JSON field names, schema properties, or variable names (e.g. never write "isBottleneck", "manualStepRatio", "reworkCount", "handleTimeMinutes" — translate them to human language instead)
+- NEVER include brackets, curly braces, code notation, or raw data dumps in text fields
+- Where a step is flagged as a bottleneck, say "the [Step Name] step is a bottleneck" — not "isBottleneck: true"
+- Where 50% of steps are manual, say "half of the process steps are performed manually" — not "manualStepRatio = 0.5"
+- Be concise and direct — this is read by business stakeholders, not developers
+- Where data is missing or insufficient, say so in one plain sentence
 
-COMPUTED METRICS (calculated from structured data):
+COMPUTED PROCESS METRICS:
 ${JSON.stringify(computedMetrics, null, 2)}
 
 CLIENT CONTEXT:
-${JSON.stringify(context ?? "Not available")}
+${JSON.stringify(context ?? "Not provided")}
 
 BASELINE METRICS:
-${JSON.stringify(metrics)}
+${JSON.stringify(metrics.length > 0 ? metrics : "None recorded")}
 
 DISCOVERY TRANSCRIPT:
 ${transcript || "No transcript available"}
@@ -126,21 +127,29 @@ ${stepsJson}
 MARKET RESEARCH:
 ${JSON.stringify(research ?? "Not available")}
 
-Return valid JSON with this exact structure:
+Return valid JSON with this exact structure. All text must be clean business English — no field names, no JSON notation, no code:
 {
-  "inefficiencyScore": <number 0-100, higher = more inefficient>,
-  "inefficiencyExplanation": "<explanation of score>",
-  "keyObservations": "<numbered list of 3-7 specific observations grounded in named steps and evidence>",
-  "automationOpportunities": "<specific automation opportunities tied to named steps>",
-  "businessCaseEstimate": "<estimate with explicit assumptions and calculations>",
-  "benchmarkComparison": "<comparison to industry benchmarks if research available, or state unavailable>",
+  "inefficiencyScore": <integer 0-100, higher = more inefficient>,
+  "inefficiencyExplanation": "<2-3 plain-English sentences explaining the score — cite step names and specific observations, no field names>",
+  "keyObservations": [
+    "<observation 1 — one clear sentence citing a specific step or pattern>",
+    "<observation 2>",
+    "<observation 3 — up to 6 total>"
+  ],
+  "automationOpportunities": [
+    {
+      "step": "<step name>",
+      "opportunity": "<one concise sentence describing what to automate and the expected benefit>"
+    }
+  ],
+  "businessCaseEstimate": "<2-3 sentences giving a plain-English indicative value and rationale. State assumptions. If insufficient data, say so plainly.>",
+  "benchmarkComparison": "<1-2 sentences comparing to sector norms if research is available, otherwise one sentence stating it is not available for this engagement>",
   "rootCauses": [
     {
-      "title": "<root cause title>",
-      "description": "<description>",
-      "whyChain": "<5 Whys analysis>",
-      "linkedSteps": "<comma-separated step names>",
-      "category": "<category: process/technology/people/governance>"
+      "title": "<short root cause title — max 8 words>",
+      "description": "<2-3 plain-English sentences describing the root cause and why it matters>",
+      "linkedSteps": "<comma-separated step names most affected>",
+      "category": "<one of: process / technology / people / governance>"
     }
   ]
 }`;
@@ -160,12 +169,23 @@ Return valid JSON with this exact structure:
     analysisData = { keyObservations: raw };
   }
 
+  // Serialize list fields — new format returns arrays, store as JSON strings so the schema stays unchanged
+  const rawObservations = analysisData.keyObservations;
+  const keyObservationsStr = Array.isArray(rawObservations)
+    ? JSON.stringify(rawObservations)
+    : typeof rawObservations === "string" ? rawObservations : null;
+
+  const rawAuto = analysisData.automationOpportunities;
+  const automationOpportunitiesStr = Array.isArray(rawAuto)
+    ? JSON.stringify(rawAuto)
+    : typeof rawAuto === "string" ? rawAuto : null;
+
   const resultValues = {
     engagementId: engId,
     inefficiencyScore: typeof analysisData.inefficiencyScore === "number" ? analysisData.inefficiencyScore : null,
     inefficiencyExplanation: (analysisData.inefficiencyExplanation as string) ?? null,
-    keyObservations: (analysisData.keyObservations as string) ?? null,
-    automationOpportunities: (analysisData.automationOpportunities as string) ?? null,
+    keyObservations: keyObservationsStr,
+    automationOpportunities: automationOpportunitiesStr,
     businessCaseEstimate: (analysisData.businessCaseEstimate as string) ?? null,
     benchmarkComparison: (analysisData.benchmarkComparison as string) ?? null,
     totalCycleTimeMinutes: totalCycleTime || null,
