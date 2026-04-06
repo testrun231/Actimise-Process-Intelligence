@@ -217,6 +217,7 @@ export default function PortalCapturePage({ params }: Props) {
   const [loading, setLoading] = useState(true);
   const [analysing, setAnalysing] = useState(false);
   const [analysisSummary, setAnalysisSummary] = useState<any>(null);
+  const [processContext, setProcessContext] = useState("");
 
   // Dialogs
   const [showNewSession, setShowNewSession] = useState(false);
@@ -368,6 +369,7 @@ export default function PortalCapturePage({ params }: Props) {
       const body: any = { sessionId: activeSessionId };
       if (recorder.screenshots.length > 0) body.screenshots = recorder.screenshots;
       if (recorder.transcript.trim()) body.transcript = recorder.transcript;
+      if (processContext.trim()) body.processContext = processContext.trim();
       const result = await apiFetch<any>(`/capture/${engId}/analyse-screenshots`, token, {
         method: "POST", body: JSON.stringify(body),
       });
@@ -590,6 +592,27 @@ export default function PortalCapturePage({ params }: Props) {
                   </div>
                 )}
 
+                {/* Process context — shown before recording starts */}
+                {!recorder.recording && !recorder.screenshots.length && !recorder.transcript && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="process-context" className="flex items-center gap-1.5 text-sm font-medium">
+                      <Sparkles className="h-3.5 w-3.5 text-primary" />
+                      What are you about to record? <span className="text-muted-foreground font-normal">(optional but recommended)</span>
+                    </Label>
+                    <Textarea
+                      id="process-context"
+                      placeholder="e.g. I'm walking through how we onboard a new client — starting with receiving the intake form in Gmail, then creating the contact in Zoho CRM, then running ID checks manually via email..."
+                      value={processContext}
+                      onChange={e => setProcessContext(e.target.value)}
+                      rows={3}
+                      className="text-sm resize-none"
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      This helps the AI understand what it's seeing — which system, what role, what the intent of each screen is.
+                    </p>
+                  </div>
+                )}
+
                 <div className="flex items-center gap-3">
                   {!recorder.recording ? (
                     <Button onClick={recorder.start} size="lg" className="gap-2">
@@ -602,7 +625,7 @@ export default function PortalCapturePage({ params }: Props) {
                     </Button>
                   )}
                   {(recorder.screenshots.length > 0 || recorder.transcript) && !recorder.recording && (
-                    <Button variant="outline" onClick={recorder.reset}>Reset</Button>
+                    <Button variant="outline" onClick={() => { recorder.reset(); setProcessContext(""); }}>Reset</Button>
                   )}
                 </div>
 

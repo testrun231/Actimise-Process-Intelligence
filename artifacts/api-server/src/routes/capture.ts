@@ -347,10 +347,11 @@ Return valid JSON:
 
 router.post("/capture/:engId/analyse-screenshots", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
-  const { screenshots, transcript, sessionId } = req.body as {
+  const { screenshots, transcript, sessionId, processContext } = req.body as {
     screenshots: string[]; // base64 data URLs
     transcript?: string;
     sessionId?: number;
+    processContext?: string;
   };
 
   if (!screenshots?.length && !transcript) {
@@ -364,10 +365,11 @@ router.post("/capture/:engId/analyse-screenshots", requireAuth, async (req, res)
   const content: any[] = [
     {
       type: "text",
-      text: `You are analysing screenshots from a screen recording of a ${context?.targetProcess ?? "business"} process walkthrough.
+      text: `You are analysing screenshots from a screen recording of a business process walkthrough.
 
-${context ? `CONTEXT: Sector: ${context.sector ?? "N/A"}, Process: ${context.targetProcess ?? "N/A"}` : ""}
-${transcript ? `\nAUDIO TRANSCRIPT:\n${transcript}` : ""}
+${context ? `ENGAGEMENT CONTEXT:\n- Sector: ${context.sector ?? "N/A"}\n- Process under review: ${context.targetProcess ?? "N/A"}\n- Problem statement: ${context.problemStatement ?? "N/A"}` : ""}
+${processContext ? `\nUSER DESCRIPTION — What they told us they were recording:\n"${processContext}"\nUse this to correctly interpret each screen, infer the role performing each step, and name steps accurately.` : ""}
+${transcript ? `\nAUDIO TRANSCRIPT (what they said while recording):\n${transcript}` : ""}
 
 Carefully analyse EVERY screenshot and extract ALL process steps shown. Look for:
 - Forms being filled in
