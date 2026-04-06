@@ -11,6 +11,7 @@ import {
 import { eq, asc } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
 import { generateText, streamText } from "../lib/ai";
+import { textToSpeech, speechToText, ensureCompatibleFormat } from "@workspace/integrations-openai-ai-server/audio";
 import {
   CreateStakeholderBody,
   CreateBaselineMetricBody,
@@ -90,6 +91,89 @@ router.post("/discovery/:engId/session/:sessionId/message", requireAuth, async (
   await db.insert(discoveryMessagesTable).values({ sessionId, role: "assistant", content: fullResponse });
   res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
   res.end();
+});
+
+// ── Text-to-Speech ─────────────────────────────────────────────────────────
+router.post("/discovery/:engId/tts", requireAuth, async (req, res): Promise<void> => {
+  const { text, voice = "nova" } = req.body ?? {};
+  if (!text || typeof text !== "string") { res.status(400).json({ error: "text is required" }); return; }
+  try {
+    const audio = await textToSpeech(text.slice(0, 4096), voice as any, "mp3");
+    res.setHeader("Content-Type", "audio/mpeg");
+    res.setHeader("Cache-Control", "no-cache");
+    res.send(audio);
+  } catch (err: any) {
+    req.log.error({ err: err.message }, "TTS failed");
+    res.status(500).json({ error: "TTS generation failed" });
+  }
+});
+
+// ── Speech-to-Text (transcription) ─────────────────────────────────────────
+router.post("/discovery/:engId/transcribe", requireAuth, async (req, res): Promise<void> => {
+  const chunks: Buffer[] = [];
+  req.on("data", (chunk: Buffer) => chunks.push(chunk));
+  req.on("end", async () => {
+    try {
+      const buffer = Buffer.concat(chunks);
+      if (buffer.length === 0) { res.status(400).json({ error: "No audio data" }); return; }
+      const { buffer: compatible, format } = await ensureCompatibleFormat(buffer);
+      const text = await speechToText(compatible, format);
+      res.json({ text });
+    } catch (err: any) {
+      req.log.error({ err: err.message }, "Transcription failed");
+      res.status(500).json({ error: "Transcription failed" });
+    }
+  });
+  req.on("error", (err) => {
+    req.log.error({ err: err.message }, "Transcription request error");
+    res.status(500).json({ error: "Request error" });
+  });
+});
+
+// ── Auto-extract stakeholders from transcript ──────────────────────────────
+router.post("/discovery/:engId/extract-stakeholders", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const [session] = await db.select().from(discoverySessionsTable).where(eq(discoverySessionsTable.engagementId, engId));
+  if (!session) { res.status(400).json({ error: "No discovery session" }); return; }
+
+  const messages = await db.select().from(discoveryMessagesTable)
+    .where(eq(discoveryMessagesTable.sessionId, session.id))
+    .orderBy(asc(discoveryMessagesTable.createdAt));
+  const transcript = messages.map(m => `${m.role.toUpperCase()}: ${m.content}`).join("\n\n");
+
+  const raw = await generateText(
+    "You are a data extraction assistant. Extract people mentioned in this transcript. Return only valid JSON.",
+    `Extract all named people (stakeholders) mentioned in this discovery interview. For each person include: name, role/title, influenceLevel (high/medium/low), interestLevel (high/medium/low), stance (champion/supporter/neutral/sceptic/blocker).
+Return JSON array: [{"name":"...","role":"...","influenceLevel":"medium","interestLevel":"medium","stance":"neutral"}]
+Only include real named people explicitly mentioned. Return [] if none found.
+
+TRANSCRIPT:
+${transcript}`
+  );
+
+  let extracted: any[] = [];
+  try {
+    const match = raw.match(/\[[\s\S]*\]/);
+    if (match) extracted = JSON.parse(match[0]);
+  } catch { extracted = []; }
+
+  const existing = await db.select().from(stakeholdersTable).where(eq(stakeholdersTable.engagementId, engId));
+  const existingNames = new Set(existing.map(s => s.name.toLowerCase()));
+
+  let added = 0;
+  for (const person of extracted) {
+    if (!person.name || existingNames.has(person.name.toLowerCase())) continue;
+    await db.insert(stakeholdersTable).values({
+      engagementId: engId,
+      name: person.name,
+      role: person.role ?? "Unknown",
+      influenceLevel: ["high","medium","low"].includes(person.influenceLevel) ? person.influenceLevel : "medium",
+      interestLevel: ["high","medium","low"].includes(person.interestLevel) ? person.interestLevel : "medium",
+      stance: ["champion","supporter","neutral","sceptic","blocker"].includes(person.stance) ? person.stance : "neutral",
+    });
+    added++;
+  }
+  res.json({ extracted: extracted.length, added });
 });
 
 router.post("/discovery/:engId/extract-context", requireAuth, async (req, res): Promise<void> => {
