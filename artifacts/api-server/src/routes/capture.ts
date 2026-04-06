@@ -447,7 +447,7 @@ Return valid JSON:
   for (const step of extracted.steps ?? []) {
     const [s] = await db.insert(processStepsTable).values({
       engagementId: engId,
-      captureSessionId: sessionId ?? null,
+      captureSessionId: (sessionId && sessionId > 0) ? sessionId : null,
       layer: "asis",
       stepName: String(step.stepName ?? "Unnamed step"),
       description: step.description ? String(step.description) : null,
@@ -475,7 +475,7 @@ Return valid JSON:
   if (transcript) {
     await db.insert(captureTranscriptsTable).values({
       engagementId: engId,
-      captureSessionId: sessionId ?? null,
+      captureSessionId: (sessionId && sessionId > 0) ? sessionId : null,
       rawTranscript: transcript,
       processedStepsJson: JSON.stringify(extracted),
     });
@@ -596,7 +596,7 @@ Return ONLY valid JSON (no markdown, no prose):
   for (const step of extracted.steps ?? []) {
     const [s] = await db.insert(processStepsTable).values({
       engagementId: engId,
-      captureSessionId: sessionId ?? null,
+      captureSessionId: (sessionId && sessionId > 0) ? sessionId : null,
       layer: "asis",
       stepName: String(step.stepName ?? "Unnamed step"),
       description: step.description ? String(step.description) : null,
@@ -708,7 +708,7 @@ Extract ALL steps mentioned. Be thorough. Assign realistic step types. Mark any 
   for (const step of extracted.steps ?? []) {
     const [inserted] = await db.insert(processStepsTable).values({
       engagementId: engId,
-      captureSessionId: sessionId ?? null,
+      captureSessionId: (sessionId && sessionId > 0) ? sessionId : null,
       layer: "asis",
       stepName: String(step.stepName ?? "Unnamed step"),
       description: step.description ? String(step.description) : null,
@@ -982,18 +982,20 @@ router.get("/capture/:engId/procedures", requireAuth, async (req, res): Promise<
 
 router.post("/capture/:engId/import-event-log", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
-  const { csvText, sessionId, columnHints } = req.body as {
+  const { csvText, sessionId, columnHints, sourceSystem } = req.body as {
     csvText: string;
     sessionId?: number;
+    sourceSystem?: string;
     columnHints?: { caseId?: string; activity?: string; timestamp?: string; resource?: string };
   };
 
-  if (!csvText?.trim()) { res.status(400).json({ error: "CSV data required" }); return; }
+  if (!csvText?.trim()) { res.status(400).json({ error: "Event log data required" }); return; }
 
   const [context] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
   const contextStr = context
     ? `Target process: ${context.targetProcess ?? "N/A"}\nSector: ${context.sector ?? "N/A"}\nProblem: ${context.problemStatement ?? "N/A"}\nSystems in use: ${context.systemsInUse ?? "N/A"}`
     : "";
+  const sourceSystemStr = sourceSystem ? `\nSource system for this data: ${sourceSystem}` : "";
 
   // Smart sampling for large CSVs — preserve header + evenly-spaced rows
   const lines = csvText.split("\n").filter(l => l.trim());
@@ -1011,15 +1013,15 @@ router.post("/capture/:engId/import-event-log", requireAuth, async (req, res): P
   const csvSample = [header, ...sampledLines].join("\n");
   const rowStats = `Total rows in file: ${dataLines.length.toLocaleString()} | Rows sent for analysis: ${sampledLines.length}${truncated ? " (evenly sampled)" : ""}`;
 
-  req.log.info({ totalRows: dataLines.length, sampledRows: sampledLines.length }, "CSV import");
+  req.log.info({ totalRows: dataLines.length, sampledRows: sampledLines.length, sourceSystem: sourceSystem ?? "unknown" }, "Event log import");
 
   const hintText = columnHints
     ? `Column mapping provided by user: CaseID="${columnHints.caseId ?? "auto-detect"}", Activity="${columnHints.activity ?? "auto-detect"}", Timestamp="${columnHints.timestamp ?? "auto-detect"}", Resource="${columnHints.resource ?? "auto-detect"}"`
     : "Auto-detect column mapping from headers.";
 
-  const prompt = `You are a Process Mining expert analysing a business process event log in CSV format.
+  const prompt = `You are a Process Mining expert analysing a business process event log. The data may be in CSV, JSON, XML, XES, or Excel-exported text format.
 
-${contextStr ? `CLIENT CONTEXT:\n${contextStr}\n\n` : ""}${hintText}
+${contextStr ? `CLIENT CONTEXT:\n${contextStr}${sourceSystemStr}\n\n` : sourceSystemStr ? `SOURCE SYSTEM: ${sourceSystem}\n\n` : ""}${hintText}
 ${rowStats}
 
 DATA QUALITY NOTE: Real-world event logs are often messy. Handle these issues gracefully:
@@ -1116,7 +1118,7 @@ Order steps by typical process sequence (not frequency). Mark steps as isRework=
   for (const step of extracted.steps ?? []) {
     const [s] = await db.insert(processStepsTable).values({
       engagementId: engId,
-      captureSessionId: sessionId ?? null,
+      captureSessionId: (sessionId && sessionId > 0) ? sessionId : null,
       layer: "asis",
       stepName: String(step.stepName ?? "Unnamed step"),
       description: step.description ? String(step.description) : null,

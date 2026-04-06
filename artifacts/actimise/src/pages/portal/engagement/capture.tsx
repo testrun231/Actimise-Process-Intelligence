@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
+import * as XLSX from "xlsx";
 import { PortalEngagementLayout } from "@/components/PortalEngagementLayout";
 import { PhaseGuide } from "@/components/PhaseGuide";
 import { ProcessMapDiagram } from "@/components/ProcessMapDiagram";
@@ -20,9 +21,21 @@ import {
   Plus, Trash2, Pencil, AlertTriangle, Cpu, LayoutList,
   Monitor, Mic, Square, RefreshCw, Upload, GitMerge,
   ArrowRight, FileSpreadsheet, Info, CheckCircle2, Sparkles,
-  ChevronUp, ChevronDown, Link2
+  ChevronUp, ChevronDown, Link2, X, Loader2
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+
+interface ImportQueueItem {
+  id: string;
+  fileName: string;
+  sourceSystem: string;
+  rawText: string;
+  rowCount: number;
+  format: string;
+  status: "pending" | "processing" | "done" | "error";
+  result?: any;
+  error?: string;
+}
 
 interface Props { params: { engId: string } }
 
@@ -225,12 +238,11 @@ export default function PortalCapturePage({ params }: Props) {
   const [editingStep, setEditingStep] = useState<any>(null);
   const [newSessionName, setNewSessionName] = useState("");
 
-  // CSV import
-  const [csvText, setCsvText] = useState("");
+  // Event log import
+  const [importQueue, setImportQueue] = useState<ImportQueueItem[]>([]);
   const [csvImporting, setCsvImporting] = useState(false);
-  const [csvResult, setCsvResult] = useState<any>(null);
-  const [csvRowCount, setCsvRowCount] = useState(0);
-  const csvInputRef = useRef<HTMLInputElement>(null);
+  const [pasteText, setPasteText] = useState("");
+  const importInputRef = useRef<HTMLInputElement>(null);
 
   const [stepForm, setStepForm] = useState({
     stepName: "", description: "", ownerRole: "", systemTool: "", swimlane: "",
@@ -382,34 +394,124 @@ export default function PortalCapturePage({ params }: Props) {
     } finally { setAnalysing(false); }
   };
 
-  // ── CSV import ─────────────────────────────────────────────────────────────
+  // ── Event log import (multi-file, multi-format) ────────────────────────────
 
-  const handleCsvFile = (file: File) => {
-    const reader = new FileReader();
-    reader.onload = e => {
-      const text = String(e.target?.result ?? "");
-      setCsvText(text);
-      const rows = text.split("\n").filter(l => l.trim()).length - 1;
-      setCsvRowCount(Math.max(0, rows));
-    };
-    reader.readAsText(file);
+  const detectFormat = (fileName: string): string => {
+    const ext = fileName.split(".").pop()?.toLowerCase() ?? "";
+    if (ext === "xlsx" || ext === "xls") return "Excel";
+    if (ext === "json") return "JSON";
+    if (ext === "xes") return "XES";
+    if (ext === "xml") return "XML";
+    return "CSV";
   };
 
-  const importCsv = async () => {
-    if (!csvText.trim()) return;
-    setCsvImporting(true);
-    try {
-      const result = await apiFetch<any>(`/capture/${engId}/import-event-log`, token, {
-        method: "POST",
-        body: JSON.stringify({ csvText, sessionId: activeSessionId }),
+  const guessSourceSystem = (fileName: string): string => {
+    const lower = fileName.toLowerCase();
+    if (lower.includes("sap")) return "SAP";
+    if (lower.includes("salesforce") || lower.includes("sfdc")) return "Salesforce";
+    if (lower.includes("servicenow") || lower.includes("snow")) return "ServiceNow";
+    if (lower.includes("dynamics") || lower.includes("d365")) return "Microsoft Dynamics";
+    if (lower.includes("zoho")) return "Zoho";
+    if (lower.includes("jira")) return "Jira";
+    if (lower.includes("hubspot")) return "HubSpot";
+    if (lower.includes("netsuite")) return "NetSuite";
+    if (lower.includes("oracle")) return "Oracle";
+    return "";
+  };
+
+  const fileToText = async (file: File): Promise<{ text: string; rowCount: number }> => {
+    const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+
+    if (ext === "xlsx" || ext === "xls") {
+      return new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = e => {
+          const data = new Uint8Array(e.target?.result as ArrayBuffer);
+          const workbook = XLSX.read(data, { type: "array" });
+          const sheet = workbook.Sheets[workbook.SheetNames[0]];
+          const csv = XLSX.utils.sheet_to_csv(sheet);
+          const rows = csv.split("\n").filter(l => l.trim()).length - 1;
+          resolve({ text: csv, rowCount: Math.max(0, rows) });
+        };
+        reader.readAsArrayBuffer(file);
       });
-      setCsvResult(result);
-      toast({ title: `${result.steps?.length ?? 0} process steps imported successfully` });
-      setCsvText(""); setCsvRowCount(0);
-      await load();
-    } catch (err: any) {
-      toast({ title: "Import failed", description: err.message, variant: "destructive" });
-    } finally { setCsvImporting(false); }
+    }
+
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = e => {
+        const text = String(e.target?.result ?? "");
+        const rows = text.split("\n").filter(l => l.trim()).length - 1;
+        resolve({ text, rowCount: Math.max(0, rows) });
+      };
+      reader.readAsText(file);
+    });
+  };
+
+  const addFilesToQueue = async (files: FileList | File[]) => {
+    const arr = Array.from(files);
+    const newItems: ImportQueueItem[] = [];
+    for (const file of arr) {
+      const format = detectFormat(file.name);
+      const { text, rowCount } = await fileToText(file);
+      newItems.push({
+        id: `${Date.now()}-${Math.random()}`,
+        fileName: file.name,
+        sourceSystem: guessSourceSystem(file.name),
+        rawText: text,
+        rowCount,
+        format,
+        status: "pending",
+      });
+    }
+    setImportQueue(prev => [...prev, ...newItems]);
+  };
+
+  const addPasteToQueue = () => {
+    if (!pasteText.trim()) return;
+    const rows = pasteText.split("\n").filter(l => l.trim()).length - 1;
+    setImportQueue(prev => [...prev, {
+      id: `paste-${Date.now()}`,
+      fileName: "Pasted data",
+      sourceSystem: "",
+      rawText: pasteText,
+      rowCount: Math.max(0, rows),
+      format: "CSV",
+      status: "pending",
+    }]);
+    setPasteText("");
+  };
+
+  const removeFromQueue = (id: string) => setImportQueue(prev => prev.filter(i => i.id !== id));
+
+  const updateQueueItem = (id: string, updates: Partial<ImportQueueItem>) =>
+    setImportQueue(prev => prev.map(i => i.id === id ? { ...i, ...updates } : i));
+
+  const runImportAll = async () => {
+    const pending = importQueue.filter(i => i.status === "pending");
+    if (!pending.length) return;
+    setCsvImporting(true);
+    let totalSteps = 0;
+    for (const item of pending) {
+      updateQueueItem(item.id, { status: "processing" });
+      try {
+        const result = await apiFetch<any>(`/capture/${engId}/import-event-log`, token, {
+          method: "POST",
+          body: JSON.stringify({
+            csvText: item.rawText,
+            sessionId: activeSessionId,
+            sourceSystem: item.sourceSystem || item.fileName,
+          }),
+        });
+        totalSteps += result.steps?.length ?? 0;
+        updateQueueItem(item.id, { status: "done", result });
+      } catch (err: any) {
+        updateQueueItem(item.id, { status: "error", error: err.message });
+      }
+    }
+    await load();
+    setCsvImporting(false);
+    if (totalSteps > 0) toast({ title: `${totalSteps} process steps imported across ${pending.length} file${pending.length > 1 ? "s" : ""}` });
   };
 
   // AS-IS map renders directly from allSteps — no AI generation needed
@@ -698,87 +800,150 @@ export default function PortalCapturePage({ params }: Props) {
               <CardHeader>
                 <CardTitle className="flex items-center gap-2"><FileSpreadsheet className="h-5 w-5" /> Event Log Import</CardTitle>
                 <CardDescription>
-                  Import a CSV export from your business system. This produces the most accurate process maps — based on real transaction data, not memory.
+                  Import activity logs from any business system. The AI reads real transaction data to build an accurate process map — not relying on memory.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
+
+                {/* Info panel */}
                 <div className="p-3 bg-muted/30 rounded-lg border space-y-2">
                   <p className="text-sm font-semibold flex items-center gap-2"><Info className="h-4 w-4" /> What to export</p>
-                  <p className="text-sm text-muted-foreground">
-                    Export any activity or transaction log from your system — each row is one event (e.g. one invoice touched by one person at one time).
-                  </p>
+                  <p className="text-sm text-muted-foreground">Export any activity or transaction log — each row is one event (e.g. one invoice touched by one person at one time). Import from multiple systems at once.</p>
                   <p className="text-xs font-mono bg-background px-2 py-1.5 rounded border text-muted-foreground">
                     CaseID, Activity, Timestamp, Resource<br />
                     INV-001, Submit Invoice, 2024-01-15 09:12, Alice<br />
                     INV-001, Manager Approval, 2024-01-15 14:30, Bob
                   </p>
-                  <p className="text-xs text-muted-foreground">
-                    Works with exports from SAP, Salesforce, ServiceNow, Microsoft Dynamics, Excel, and any system that logs activity history. Handles messy, inconsistent data automatically.
-                  </p>
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {["CSV", "Excel (.xlsx/.xls)", "JSON", "XML", "XES (process mining)"].map(f => (
+                      <Badge key={f} variant="secondary" className="text-xs">{f}</Badge>
+                    ))}
+                  </div>
+                  <p className="text-xs text-muted-foreground">Works with SAP, Salesforce, ServiceNow, Dynamics 365, Zoho, Jira, HubSpot, and any system that logs activity history.</p>
                 </div>
 
+                {/* Drop zone */}
                 <div
                   className="border-2 border-dashed rounded-lg p-8 text-center cursor-pointer hover:border-primary/50 transition-colors"
-                  onClick={() => csvInputRef.current?.click()}
+                  onClick={() => importInputRef.current?.click()}
                   onDragOver={e => e.preventDefault()}
-                  onDrop={e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) handleCsvFile(f); }}
+                  onDrop={e => { e.preventDefault(); if (e.dataTransfer.files.length) addFilesToQueue(e.dataTransfer.files); }}
                 >
                   <Upload className="h-8 w-8 mx-auto mb-2 text-muted-foreground opacity-50" />
-                  <p className="text-sm font-medium">Drop CSV file here or click to browse</p>
-                  <p className="text-xs text-muted-foreground mt-1">No row limit — large files are automatically sampled</p>
-                  <input ref={csvInputRef} type="file" accept=".csv,.txt" className="hidden"
-                    onChange={e => { const f = e.target.files?.[0]; if (f) handleCsvFile(f); }} />
-                </div>
-
-                <div>
-                  <Label className="text-sm">Or paste CSV data directly</Label>
-                  <Textarea
-                    placeholder="Paste your CSV here..."
-                    value={csvText}
-                    onChange={e => { setCsvText(e.target.value); setCsvRowCount(e.target.value.split("\n").filter(l => l.trim()).length - 1); }}
-                    rows={6}
-                    className="mt-1 font-mono text-xs resize-y"
+                  <p className="text-sm font-medium">Drop files here or click to browse</p>
+                  <p className="text-xs text-muted-foreground mt-1">Select multiple files from different systems — each will be imported separately</p>
+                  <input
+                    ref={importInputRef}
+                    type="file"
+                    multiple
+                    accept=".csv,.txt,.xlsx,.xls,.json,.xml,.xes"
+                    className="hidden"
+                    onChange={e => { if (e.target.files?.length) addFilesToQueue(e.target.files); e.target.value = ""; }}
                   />
                 </div>
 
-                {csvText.trim() && (
-                  <div className="space-y-3">
-                    <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                      <FileSpreadsheet className="h-4 w-4" />
-                      <span>{csvRowCount.toLocaleString()} data rows detected</span>
-                      {csvRowCount > 2000 && <span className="text-blue-600 font-medium">(will be intelligently sampled to 2,000 representative rows)</span>}
-                    </div>
-                    <Button onClick={importCsv} disabled={csvImporting} className="w-full">
-                      <RefreshCw className={cn("h-4 w-4 mr-2", csvImporting && "animate-spin")} />
-                      {csvImporting ? "AI is analysing your data..." : "Import & Analyse with AI"}
+                {/* Paste */}
+                <div className="space-y-1.5">
+                  <Label className="text-sm">Or paste data directly</Label>
+                  <Textarea
+                    placeholder="Paste CSV, JSON, or XML here..."
+                    value={pasteText}
+                    onChange={e => setPasteText(e.target.value)}
+                    rows={4}
+                    className="font-mono text-xs resize-y"
+                  />
+                  {pasteText.trim() && (
+                    <Button variant="outline" size="sm" onClick={addPasteToQueue}>
+                      <Plus className="h-3.5 w-3.5 mr-1.5" /> Add to import queue
                     </Button>
-                  </div>
-                )}
+                  )}
+                </div>
 
-                {csvResult && (
-                  <div className="space-y-3 p-4 bg-green-50 border border-green-200 rounded-lg">
-                    <div className="flex items-center gap-2">
-                      <CheckCircle2 className="h-5 w-5 text-green-600" />
-                      <p className="font-semibold text-green-800">{csvResult.steps?.length ?? 0} process steps imported</p>
+                {/* Queue */}
+                {importQueue.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <p className="text-sm font-semibold">{importQueue.length} file{importQueue.length > 1 ? "s" : ""} queued</p>
+                      <Button
+                        variant="ghost" size="sm"
+                        onClick={() => setImportQueue(prev => prev.filter(i => i.status !== "pending"))}
+                        className="text-xs text-muted-foreground"
+                      >Clear pending</Button>
                     </div>
-                    {csvResult.processName && <p className="text-sm font-medium">Process identified: {csvResult.processName}</p>}
-                    {csvResult.stats && Object.values(csvResult.stats).some(Boolean) && (
-                      <div className="grid grid-cols-3 gap-2 text-center">
-                        {csvResult.stats.totalCases > 0 && <div className="p-2 bg-white rounded border"><p className="text-lg font-bold">{Number(csvResult.stats.totalCases).toLocaleString()}</p><p className="text-xs text-muted-foreground">Cases</p></div>}
-                        {csvResult.stats.totalEvents > 0 && <div className="p-2 bg-white rounded border"><p className="text-lg font-bold">{Number(csvResult.stats.totalEvents).toLocaleString()}</p><p className="text-xs text-muted-foreground">Events</p></div>}
-                        {csvResult.stats.uniqueActivities > 0 && <div className="p-2 bg-white rounded border"><p className="text-lg font-bold">{csvResult.stats.uniqueActivities}</p><p className="text-xs text-muted-foreground">Activities</p></div>}
+
+                    {importQueue.map(item => (
+                      <div key={item.id} className={cn(
+                        "rounded-lg border p-3 space-y-2",
+                        item.status === "done" && "bg-green-50 border-green-200",
+                        item.status === "error" && "bg-red-50 border-red-200",
+                        item.status === "processing" && "bg-blue-50 border-blue-200",
+                        item.status === "pending" && "bg-background",
+                      )}>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            {item.status === "processing" && <Loader2 className="h-4 w-4 animate-spin text-blue-600 shrink-0" />}
+                            {item.status === "done" && <CheckCircle2 className="h-4 w-4 text-green-600 shrink-0" />}
+                            {item.status === "error" && <AlertTriangle className="h-4 w-4 text-red-500 shrink-0" />}
+                            {item.status === "pending" && <FileSpreadsheet className="h-4 w-4 text-muted-foreground shrink-0" />}
+                            <span className="text-sm font-medium truncate">{item.fileName}</span>
+                            <Badge variant="outline" className="text-xs shrink-0">{item.format}</Badge>
+                            <span className="text-xs text-muted-foreground shrink-0">{item.rowCount.toLocaleString()} rows</span>
+                          </div>
+                          {item.status === "pending" && (
+                            <Button variant="ghost" size="sm" className="h-6 w-6 p-0 shrink-0" onClick={() => removeFromQueue(item.id)}>
+                              <X className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
+                        </div>
+
+                        {item.status === "pending" && (
+                          <div className="flex items-center gap-2">
+                            <Label className="text-xs shrink-0 text-muted-foreground">Source system:</Label>
+                            <Input
+                              className="h-7 text-xs"
+                              placeholder="e.g. SAP, Salesforce, Zoho CRM..."
+                              value={item.sourceSystem}
+                              onChange={e => updateQueueItem(item.id, { sourceSystem: e.target.value })}
+                            />
+                          </div>
+                        )}
+
+                        {item.status === "done" && item.result && (
+                          <div className="space-y-1.5">
+                            <p className="text-sm font-medium text-green-800">{item.result.steps?.length ?? 0} steps imported{item.result.processName ? ` · ${item.result.processName}` : ""}</p>
+                            {item.result.stats && (
+                              <div className="flex gap-3 text-xs text-muted-foreground">
+                                {item.result.stats.totalCases > 0 && <span>{Number(item.result.stats.totalCases).toLocaleString()} cases</span>}
+                                {item.result.stats.totalEvents > 0 && <span>{Number(item.result.stats.totalEvents).toLocaleString()} events</span>}
+                                {item.result.stats.uniqueActivities > 0 && <span>{item.result.stats.uniqueActivities} unique activities</span>}
+                              </div>
+                            )}
+                            {item.result.summary && <p className="text-xs text-muted-foreground">{item.result.summary}</p>}
+                            {item.result.warnings && <p className="text-xs text-amber-600">⚠ {item.result.warnings}</p>}
+                          </div>
+                        )}
+
+                        {item.status === "error" && (
+                          <p className="text-xs text-red-600">{item.error ?? "Import failed"}</p>
+                        )}
+                      </div>
+                    ))}
+
+                    {importQueue.some(i => i.status === "pending") && (
+                      <Button onClick={runImportAll} disabled={csvImporting} className="w-full">
+                        <RefreshCw className={cn("h-4 w-4 mr-2", csvImporting && "animate-spin")} />
+                        {csvImporting
+                          ? `Analysing ${importQueue.find(i => i.status === "processing")?.fileName ?? "data"}...`
+                          : `Import & Analyse ${importQueue.filter(i => i.status === "pending").length} file${importQueue.filter(i => i.status === "pending").length > 1 ? "s" : ""} with AI`}
+                      </Button>
+                    )}
+
+                    {importQueue.every(i => i.status === "done" || i.status === "error") && (
+                      <div className="space-y-2">
+                        <p className="text-sm font-medium text-green-700">Steps are now visible in the Steps tab — review and edit them, then generate your AS-IS map.</p>
+                        <Button variant="outline" size="sm" onClick={() => setImportQueue([])}>Import more files</Button>
                       </div>
                     )}
-                    {csvResult.columnsDetected && (
-                      <p className="text-xs text-muted-foreground">
-                        Columns: {Object.entries(csvResult.columnsDetected).filter(([, v]) => v).map(([k, v]) => `${k} = "${v}"`).join(" · ")}
-                      </p>
-                    )}
-                    {csvResult.summary && <p className="text-sm text-muted-foreground">{csvResult.summary}</p>}
-                    {csvResult.keyInsights && <p className="text-sm">{csvResult.keyInsights}</p>}
-                    {csvResult.warnings && <p className="text-xs text-amber-600">⚠ Note: {csvResult.warnings}</p>}
-                    <p className="text-sm font-medium text-green-700">Steps are now visible in the Steps tab — review and edit them there, then generate your AS-IS map.</p>
-                    <Button variant="outline" size="sm" onClick={() => setCsvResult(null)}>Import Another File</Button>
                   </div>
                 )}
               </CardContent>
