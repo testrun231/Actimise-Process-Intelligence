@@ -130,6 +130,72 @@ router.post("/discovery/:engId/transcribe", requireAuth, async (req, res): Promi
   });
 });
 
+// ── Voice turn: transcribe + AI response + TTS in one SSE stream ──────────
+// SSE events: {type:"user_transcript",text}, {type:"response_chunk",text}, {type:"audio",data:base64mp3}, {done:true}
+router.post("/discovery/:engId/voice-turn", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const { sessionId: sessionIdRaw } = req.query;
+  const sessionId = sessionIdRaw ? parseInt(sessionIdRaw as string, 10) : null;
+  if (!sessionId) { res.status(400).json({ error: "sessionId required" }); return; }
+
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("Connection", "keep-alive");
+
+  const sendEvent = (data: object) => { res.write(`data: ${JSON.stringify(data)}\n\n`); };
+
+  const chunks: Buffer[] = [];
+  req.on("data", (c: Buffer) => chunks.push(c));
+  req.on("end", async () => {
+    try {
+      const buffer = Buffer.concat(chunks);
+      if (buffer.length < 500) { sendEvent({ error: "No audio" }); res.end(); return; }
+
+      // 1. Transcribe
+      const { buffer: compatible, format } = await ensureCompatibleFormat(buffer);
+      const userText = await speechToText(compatible, format);
+      if (!userText?.trim()) { sendEvent({ done: true }); res.end(); return; }
+      sendEvent({ type: "user_transcript", text: userText });
+
+      // 2. Save user message
+      await db.insert(discoveryMessagesTable).values({ sessionId, role: "user", content: userText });
+
+      // 3. Get conversation history
+      const allMessages = await db.select().from(discoveryMessagesTable)
+        .where(eq(discoveryMessagesTable.sessionId, sessionId))
+        .orderBy(asc(discoveryMessagesTable.createdAt));
+      const chatMessages = allMessages.map(m => ({ role: m.role as "user" | "assistant", content: m.content }));
+
+      // 4. Stream AI response
+      let fullResponse = "";
+      await streamText(DISCOVERY_SYSTEM_PROMPT, chatMessages, (chunk) => {
+        fullResponse += chunk;
+        sendEvent({ type: "response_chunk", text: chunk });
+      });
+
+      // 5. Save assistant message
+      await db.insert(discoveryMessagesTable).values({ sessionId, role: "assistant", content: fullResponse });
+
+      // 6. Generate TTS audio
+      try {
+        const audioBuffer = await textToSpeech(fullResponse.slice(0, 1200), "nova" as any, "mp3");
+        const base64 = (audioBuffer as Buffer).toString("base64");
+        sendEvent({ type: "audio", data: base64 });
+      } catch (err: any) {
+        req.log.warn({ err: err.message }, "TTS failed for voice turn, skipping audio");
+      }
+
+      sendEvent({ done: true });
+      res.end();
+    } catch (err: any) {
+      req.log.error({ err: err.message }, "voice-turn failed");
+      sendEvent({ error: err.message });
+      res.end();
+    }
+  });
+  req.on("error", (err) => { req.log.error({ err: err.message }, "voice-turn request error"); res.end(); });
+});
+
 // ── Auto-extract stakeholders from transcript ──────────────────────────────
 router.post("/discovery/:engId/extract-stakeholders", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
