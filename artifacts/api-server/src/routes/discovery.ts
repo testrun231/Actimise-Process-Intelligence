@@ -29,7 +29,8 @@ Rules:
 - Go deeper on vague or incomplete answers
 - Work through: business overview, sector, geography, company size, target process, problem statement, systems in use, previous improvement attempts, stakeholders, constraints, success criteria, baseline metrics
 - Be professional, curious, and empathetic
-- When you have covered all areas, summarise what you've learned and indicate the interview is complete`;
+- When you have covered all areas, summarise what you've learned and indicate the interview is complete
+- CORRECTIONS: If the client corrects something they said earlier (e.g. "actually we're a plumbing company, not a law firm"), explicitly acknowledge it — say something like "Understood, I've noted the correction — you're a plumbing company." Then continue naturally from there. Always treat the most recent version of any fact as correct.`;
 
 router.get("/discovery/:engId", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
@@ -193,32 +194,56 @@ router.post("/discovery/:engId/extract-context", requireAuth, async (req, res): 
   const [session] = await db.select().from(discoverySessionsTable).where(eq(discoverySessionsTable.engagementId, engId));
   if (!session) { res.status(400).json({ error: "No discovery session found" }); return; }
 
-  const messages = await db.select().from(discoveryMessagesTable).where(eq(discoveryMessagesTable.sessionId, session.id)).orderBy(asc(discoveryMessagesTable.createdAt));
+  const messages = await db.select().from(discoveryMessagesTable)
+    .where(eq(discoveryMessagesTable.sessionId, session.id))
+    .orderBy(asc(discoveryMessagesTable.createdAt));
   const transcript = messages.map(m => `${m.role.toUpperCase()}: ${m.content}`).join("\n\n");
 
-  const prompt = `Extract structured information from this discovery interview transcript. Return valid JSON only with these fields:
-{
-  "businessDescription": "...",
-  "sector": "...",
-  "companySize": "...",
-  "geography": "...",
-  "targetProcess": "...",
-  "problemStatement": "...",
-  "systemsInUse": "...",
-  "previousAttempts": "...",
-  "constraints": "...",
-  "successCriteria": "...",
-  "painPoints": "..."
-}
+  const prompt = `Extract structured information from this discovery interview transcript. Return valid JSON only.
 
-If a field cannot be determined from the transcript, use null. Do not invent information.
+IMPORTANT RULES:
+- Read the ENTIRE transcript from start to finish
+- If the client corrects themselves at any point (e.g. "actually we're a plumbing company, not a law firm"), always use the CORRECTED, most recent version
+- If a field genuinely cannot be determined from the transcript, use null
+- Do NOT invent or guess information not explicitly stated
+
+Return this exact JSON structure:
+{
+  "businessDescription": "One paragraph describing what the organisation does, using the most up-to-date information from the conversation",
+  "sector": "The industry or sector (most recently confirmed)",
+  "companySize": "Number of staff, team size, or scale",
+  "geography": "Locations, regions, or countries of operation",
+  "targetProcess": "The specific process being reviewed or improved",
+  "problemStatement": "The core problem or challenge being addressed",
+  "systemsInUse": "Software, tools, or platforms currently used",
+  "previousAttempts": "Any previous attempts to improve this process",
+  "constraints": "Budget, time, regulatory, or other constraints",
+  "successCriteria": "What success looks like — goals, targets, KPIs",
+  "painPoints": "Specific frustrations, bottlenecks, or difficulties mentioned"
+}
 
 TRANSCRIPT:
 ${transcript}`;
 
-  const raw = await generateText("You are a data extraction assistant. Extract structured data from transcripts accurately. Return only valid JSON.", prompt);
+  const raw = await generateText(
+    "You are a precise data extraction assistant. Read the full transcript carefully, honour any corrections or clarifications the client makes, and extract only what is explicitly stated. Return only valid JSON.",
+    prompt
+  );
 
-  let extracted: Record<string, string | null> = {};
+  let extracted: {
+    businessDescription?: string | null;
+    sector?: string | null;
+    companySize?: string | null;
+    geography?: string | null;
+    targetProcess?: string | null;
+    problemStatement?: string | null;
+    systemsInUse?: string | null;
+    previousAttempts?: string | null;
+    constraints?: string | null;
+    successCriteria?: string | null;
+    painPoints?: string | null;
+  } = {};
+
   try {
     const jsonMatch = raw.match(/\{[\s\S]*\}/);
     if (jsonMatch) extracted = JSON.parse(jsonMatch[0]);
@@ -226,12 +251,32 @@ ${transcript}`;
     req.log.warn("Failed to parse extracted context JSON");
   }
 
+  // Explicit column mapping — avoids Drizzle camelCase→snake_case inference issues
+  const updateValues = {
+    businessDescription: extracted.businessDescription ?? null,
+    sector: extracted.sector ?? null,
+    companySize: extracted.companySize ?? null,
+    geography: extracted.geography ?? null,
+    targetProcess: extracted.targetProcess ?? null,
+    problemStatement: extracted.problemStatement ?? null,
+    systemsInUse: extracted.systemsInUse ?? null,
+    previousAttempts: extracted.previousAttempts ?? null,
+    constraints: extracted.constraints ?? null,
+    successCriteria: extracted.successCriteria ?? null,
+    painPoints: extracted.painPoints ?? null,
+  };
+
   const existing = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
   let context;
   if (existing[0]) {
-    [context] = await db.update(clientContextTable).set(extracted).where(eq(clientContextTable.engagementId, engId)).returning();
+    [context] = await db.update(clientContextTable)
+      .set(updateValues)
+      .where(eq(clientContextTable.engagementId, engId))
+      .returning();
   } else {
-    [context] = await db.insert(clientContextTable).values({ engagementId: engId, ...extracted }).returning();
+    [context] = await db.insert(clientContextTable)
+      .values({ engagementId: engId, ...updateValues })
+      .returning();
   }
   res.json(context);
 });

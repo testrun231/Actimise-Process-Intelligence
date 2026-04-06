@@ -121,6 +121,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
   const [activeTab, setActiveTab] = useState("interview");
   const [resetDialogOpen, setResetDialogOpen] = useState(false);
   const [resetting, setResetting] = useState(false);
+  const [msgCountAtLastSave, setMsgCountAtLastSave] = useState<number | null>(null);
 
   // Stakeholder dialog
   const [stakeholderDialog, setStakeholderDialog] = useState(false);
@@ -136,7 +137,11 @@ export default function PortalDiscoveryPage({ params }: Props) {
     try {
       const d = await apiFetch<any>(`/discovery/${engId}`, token);
       setData(d);
-      if (d?.session?.messages) setChatMessages(d.session.messages);
+      if (d?.session?.messages) {
+        setChatMessages(d.session.messages);
+        // If a summary already exists, record how many messages were there at that point
+        if (d.clientContext) setMsgCountAtLastSave(d.session.messages.length);
+      }
     } catch { } finally { setLoading(false); }
   };
 
@@ -148,6 +153,8 @@ export default function PortalDiscoveryPage({ params }: Props) {
   const stakeholders = data?.stakeholders ?? [];
   const covered = detectCoveredTopics(chatMessages);
   const progressPct = Math.round((covered.size / TOPICS.length) * 100);
+  // True when messages have been added/changed since the summary was last saved
+  const summaryStale = context != null && msgCountAtLastSave != null && chatMessages.length > msgCountAtLastSave;
 
   // ── TTS ───────────────────────────────────────────────────────────────────
 
@@ -253,7 +260,8 @@ export default function PortalDiscoveryPage({ params }: Props) {
     setExtracting(true);
     try {
       await apiFetch(`/discovery/${engId}/extract-context`, token, { method: "POST" });
-      toast({ title: "Summary saved" });
+      setMsgCountAtLastSave(chatMessages.length);
+      toast({ title: "Summary updated", description: "All corrections and updates have been captured." });
       await load();
     } catch (err: any) {
       toast({ title: "Extraction failed", description: err.message, variant: "destructive" });
@@ -592,15 +600,29 @@ export default function PortalDiscoveryPage({ params }: Props) {
 
                 {/* Action bar */}
                 {chatMessages.length > 4 && (
-                  <div className="border-t px-4 py-3 bg-slate-50 flex flex-wrap gap-2">
-                    <Button variant="outline" size="sm" onClick={extractContext} disabled={extracting} className="gap-1.5">
-                      <RefreshCw className={cn("h-3.5 w-3.5", extracting && "animate-spin")} />
-                      {extracting ? "Saving..." : "Save Summary"}
-                    </Button>
-                    <Button variant="outline" size="sm" onClick={extractStakeholders} disabled={extractingStakeholders} className="gap-1.5">
-                      <Users className={cn("h-3.5 w-3.5", extractingStakeholders && "animate-spin")} />
-                      {extractingStakeholders ? "Finding..." : "Find People from Conversation"}
-                    </Button>
+                  <div className="border-t px-4 py-3 bg-slate-50 space-y-2">
+                    {summaryStale && (
+                      <div className="flex items-center gap-2 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                        <RefreshCw className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                        <span>Your conversation has changed since the last summary. Click <strong>Update Summary</strong> to reflect any corrections.</span>
+                      </div>
+                    )}
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        variant={summaryStale ? "default" : "outline"}
+                        size="sm"
+                        onClick={extractContext}
+                        disabled={extracting}
+                        className="gap-1.5"
+                      >
+                        <RefreshCw className={cn("h-3.5 w-3.5", extracting && "animate-spin")} />
+                        {extracting ? "Updating..." : summaryStale ? "Update Summary" : "Save Summary"}
+                      </Button>
+                      <Button variant="outline" size="sm" onClick={extractStakeholders} disabled={extractingStakeholders} className="gap-1.5">
+                        <Users className={cn("h-3.5 w-3.5", extractingStakeholders && "animate-spin")} />
+                        {extractingStakeholders ? "Finding..." : "Find People from Conversation"}
+                      </Button>
+                    </div>
                   </div>
                 )}
               </div>
@@ -635,6 +657,18 @@ export default function PortalDiscoveryPage({ params }: Props) {
                   </div>
                 ) : (
                   <div className="space-y-3">
+                    {summaryStale && (
+                      <div className="flex items-center justify-between gap-3 p-3 bg-amber-50 border border-amber-200 rounded-lg">
+                        <div className="flex items-center gap-2 text-sm text-amber-700">
+                          <RefreshCw className="h-4 w-4 shrink-0 text-amber-500" />
+                          <span>This summary may not reflect recent corrections or updates from your conversation.</span>
+                        </div>
+                        <Button size="sm" onClick={extractContext} disabled={extracting} className="shrink-0 gap-1.5">
+                          <RefreshCw className={cn("h-3.5 w-3.5", extracting && "animate-spin")} />
+                          {extracting ? "Updating..." : "Update Now"}
+                        </Button>
+                      </div>
+                    )}
                     <AiDraftBanner clientFacing />
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mt-2">
                       {[
