@@ -1,0 +1,365 @@
+It is that the AI currently feels:
+
+too visible in the wrong places
+not reliable enough in the important places
+not proactive enough where it should shine
+and not differentiated enough from a normal “AI assistant inside a workflow app”
+
+So the issue is not “too much AI.”
+The issue is the AI role is not productised sharply enough.
+
+What feels wrong for an AI-led product
+1. The AI feels like a chatbot, not an expert system
+
+This is the biggest issue.
+
+Right now “Alex — AI Business Analyst” feels like a generic assistant sitting inside your app.
+That makes the product feel like:
+
+“ChatGPT in a consultancy dashboard”
+
+instead of:
+
+“an AI process analyst built for diagnostic work”
+
+That is why it feels off.
+
+For an AI-led product, the AI should feel like it has:
+
+a specific job
+a specific method
+a specific reasoning structure
+a specific output style
+
+At the moment it feels conversational first, specialist second.
+
+Better feel
+
+The AI should feel like:
+
+process interviewer
+process miner
+bottleneck detector
+redesign engine
+implementation planner
+
+Not just a chat agent.
+
+2. The AI already showed it can lose context
+
+The plumbing/law firm example is a trust killer.
+
+In an AI-led product, trust is everything.
+
+If the AI:
+
+mixes contexts
+carries over wrong assumptions
+asks the user to correct it
+or appears confused
+
+then the user stops seeing it as a serious diagnostic engine.
+
+For an AI-led workflow product, the AI must feel:
+
+grounded
+stateful
+scoped to the engagement
+impossible to confuse easily
+
+Right now the AI feels too open-ended.
+
+That makes it feel fragile.
+
+3. The AI is most visible in Discovery, where it is weakest
+
+This is a product design problem.
+
+The AI is front-and-centre during the one part where users are most likely to notice mistakes:
+
+scoping
+context understanding
+interpreting ambiguous business inputs
+
+That is where hallucination, misunderstanding, and awkward questioning are most obvious.
+
+Meanwhile, the parts where AI could feel strongest are less emotionally central in the UI:
+
+pattern detection
+bottleneck detection
+process summarisation
+issue clustering
+recommendation generation
+as-is / to-be transformation
+
+So the product currently showcases the AI at the wrong moment.
+
+Better
+
+AI should impress most in:
+
+turning raw process data into structure
+surfacing non-obvious issues
+connecting evidence to diagnosis
+generating strong redesign suggestions
+building implementation logic
+
+That is where users think:
+“this is clever.”
+
+4. The AI sounds too generic
+
+The wording on several screens feels like generic assistant copy:
+
+AI-assisted
+generated from your captured data
+review and adjust as needed
+
+That is fine functionally, but it does not create a sharp product identity.
+
+An AI-led product needs the AI to feel like it has a proprietary engine behind it.
+
+Not necessarily through hype, but through specificity.
+
+Right now the copy does not tell me:
+
+what the AI actually analysed
+how it reached its conclusions
+why this is different from a generic LLM wrapper
+
+So the AI feels present, but not special.
+
+5. The AI is not showing enough “working”
+
+This is crucial.
+
+For an AI-led diagnostic product, users need to feel:
+
+“I can see why the AI concluded that.”
+
+At the moment, the AI gives findings and recommendations, but the reasoning chain is too hidden.
+
+For example, if it says:
+
+Documents Reviewed is a bottleneck
+Compliance Approval is a bottleneck
+
+I want to see:
+
+based on what evidence
+across how many cases
+what timings were abnormal
+what patterns repeated
+what impact this had downstream
+
+Without that, it feels like smart text generation rather than intelligent diagnosis.
+
+For AI-led products, hidden magic often feels weaker than visible reasoning.
+
+6. The AI is not proactive enough
+
+An AI-led product should feel like it is driving the work forward.
+
+Right now it feels like the user goes phase to phase, and AI writes outputs inside each phase.
+
+That is useful, but not exciting.
+
+A stronger AI-led experience would feel more like:
+
+“I’ve detected 3 likely bottlenecks before you reached Diagnose”
+“These two steps appear to be duplicate handling”
+“You have not captured enough evidence for a reliable conclusion here”
+“This recommendation is weak until ownership data is added”
+“I found 4 manual steps that could collapse into 2”
+“Your future-state design still retains the original bottleneck”
+
+That kind of proactive behaviour makes it feel like a real AI product.
+
+Right now it feels reactive.
+
+7. The AI is not differentiated by mode
+
+Everything feels like one general-purpose intelligence layer.
+
+For an AI-led product, it would feel much stronger if the AI had distinct operating modes.
+
+For example:
+
+Interview mode for discovery
+Process analysis mode for capture/diagnose
+Redesign mode for future-state design
+Implementation mode for roadmap/governance
+Measurement mode for ROI/benefits tracking
+
+Why this matters:
+the user then feels they are working with an AI system that changes mindset depending on task.
+
+Right now it feels like one assistant wearing different hats.
+
+8. The AI outputs are too polished too early
+
+This is subtle but important.
+
+In AI-led products, when the AI jumps quickly to polished summaries and recommendations, users sometimes trust it less.
+
+Why:
+it can feel like the AI is making nice-looking conclusions before enough evidence exists.
+
+That is exactly the risk in consulting-style products.
+
+The AI needs to feel comfortable saying:
+
+insufficient evidence
+low confidence
+likely hypothesis
+needs more process data
+recommendation not yet supportable
+
+That makes it feel more intelligent, not less.
+
+At the moment, it feels slightly too ready to produce finished outputs.
+
+9. The AI has not been turned into a “method”
+
+This is probably the deepest issue.
+
+A good AI-led product does not just have AI screens.
+It has an AI method.
+
+The user should feel that the system follows a consistent internal logic, such as:
+
+understand process scope
+capture evidence
+normalise process steps
+identify timing and lag anomalies
+cluster issues
+test root-cause hypotheses
+generate redesign options
+sequence implementation changes
+
+If the app communicated this better, the AI would feel much more real and much more proprietary.
+
+Right now the AI feels embedded in the journey, but not architected as a recognisable method.
+
+The real problem in one line
+
+For an AI-led product, it currently feels like:
+
+AI is present everywhere, but not sharply defined anywhere.
+
+That is why it feels wrong.
+
+What an AI-led version should feel like
+
+The user should feel like they are working with:
+
+an AI Process Analyst
+
+not
+
+an AI chat assistant inside a process app
+
+That means the AI should come across as:
+
+scoped
+analytical
+evidence-grounded
+proactive
+confidence-rated
+method-driven
+traceable
+specialised by task
+The 7 biggest fixes from an AI-led perspective
+1. Kill chatbot energy
+
+Keep conversational input if you want, but frame the AI as:
+
+Analyst
+Diagnostic Engine
+Redesign Engine
+Review Agent
+
+not as a chat companion.
+
+2. Show the AI’s reasoning chain
+
+For every major conclusion, show:
+
+source steps
+data signals
+repeated patterns
+confidence
+
+That will massively improve trust.
+
+3. Make AI more proactive
+
+It should flag:
+
+missing evidence
+suspicious patterns
+weak recommendations
+conflicting inputs
+likely bottlenecks early
+4. Add confidence and evidence levels
+
+Examples:
+
+High confidence: based on 38 cases and repeated delay pattern
+Medium confidence: based on interview notes and 4 manually captured cases
+Low confidence: hypothesis only, insufficient timing data
+
+This makes the AI feel serious.
+
+5. Split the AI into specialised modes
+
+Even if it is one model behind the scenes, the product should present distinct roles.
+
+6. Reduce generic “AI-assisted” labels
+
+Replace them with specific behaviours:
+
+“Detected from event and step data”
+“Generated from repeated lag patterns”
+“Drafted from captured process design”
+“Low-confidence recommendation until ownership data is completed”
+
+That feels much smarter.
+
+7. Make the AI strongest in analysis and redesign
+
+That is where your product can win.
+
+Let Discovery be more structured.
+Let AI dominate in:
+
+anomaly detection
+issue clustering
+redesign logic
+implementation logic
+benefits estimation
+My blunt verdict
+
+From an AI-led product point of view, it feels wrong because:
+
+it currently feels like a workflow app with AI layered into it,
+
+instead of
+
+an AI-native process diagnosis engine.
+
+That is the shift you need.
+
+The best mental model for the redesign
+
+You want the product to feel like:
+
+“Upload/process/capture your workflow, and the AI analyst progressively constructs a consulting-grade diagnosis.”
+
+Not:
+
+“Move through phases and see what the AI writes.”
+
+That distinction is everything.
+
+If you want, I’ll map out the exact AI-native product structure for this same app, including what the AI should do on each screen and how to make it feel genuinely intelligent.
