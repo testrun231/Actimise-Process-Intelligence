@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { PortalEngagementLayout } from "@/components/PortalEngagementLayout";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -11,13 +11,15 @@ import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
 import {
   RefreshCw, BarChart2, AlertCircle, CheckCircle2,
-  Zap, TrendingDown, DollarSign, BarChart,
+  Zap, TrendingDown, DollarSign, BarChart, FlaskConical,
+  FileText, Search, Layers, ChevronDown, ChevronUp,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface Props { params: { engId: string } }
 
-// Parse a field that may be a JSON array or a plain string
+type View = "overview" | "technical";
+
 function parseList<T = string>(raw: string | null | undefined): T[] | null {
   if (!raw) return null;
   try {
@@ -27,29 +29,35 @@ function parseList<T = string>(raw: string | null | undefined): T[] | null {
   return null;
 }
 
-const CATEGORY_META: Record<string, { label: string; color: string }> = {
-  process:    { label: "Process",    color: "bg-orange-100 text-orange-800 border-orange-200" },
-  technology: { label: "Technology", color: "bg-blue-100 text-blue-800 border-blue-200" },
-  people:     { label: "People",     color: "bg-purple-100 text-purple-800 border-purple-200" },
-  governance: { label: "Governance", color: "bg-red-100 text-red-800 border-red-200" },
+function parseTechDetail(raw: string | null | undefined): Record<string, any> | null {
+  if (!raw) return null;
+  try { return JSON.parse(raw); } catch { return null; }
+}
+
+const CATEGORY_META: Record<string, { label: string; colour: string }> = {
+  process:    { label: "Process",    colour: "bg-orange-100 text-orange-800 border-orange-200" },
+  technology: { label: "Technology", colour: "bg-blue-100 text-blue-800 border-blue-200" },
+  people:     { label: "People",     colour: "bg-purple-100 text-purple-800 border-purple-200" },
+  governance: { label: "Governance", colour: "bg-red-100 text-red-800 border-red-200" },
 };
 
 function ScoreBadge({ score }: { score: number }) {
-  const level = score >= 70 ? { label: "High", bg: "bg-red-500", badge: "bg-red-100 text-red-800 border-red-200" }
-    : score >= 40 ? { label: "Medium", bg: "bg-amber-500", badge: "bg-amber-100 text-amber-800 border-amber-200" }
-    : { label: "Low", bg: "bg-emerald-500", badge: "bg-emerald-100 text-emerald-800 border-emerald-200" };
+  const level = score >= 70
+    ? { label: "High inefficiency",   bar: "bg-red-500",     badge: "bg-red-100 text-red-800 border-red-200" }
+    : score >= 40
+    ? { label: "Moderate inefficiency", bar: "bg-amber-500",  badge: "bg-amber-100 text-amber-800 border-amber-200" }
+    : { label: "Low inefficiency",    bar: "bg-emerald-500", badge: "bg-emerald-100 text-emerald-800 border-emerald-200" };
   return (
     <div className="space-y-3">
       <div className="flex items-end gap-3">
         <span className="text-5xl font-bold tracking-tight">{Math.round(score)}</span>
         <span className="text-xl text-muted-foreground mb-1.5">/ 100</span>
         <Badge className={cn("mb-1.5 ml-auto text-sm px-3 py-1 border", level.badge)} variant="outline">
-          {level.label} inefficiency
+          {level.label}
         </Badge>
       </div>
-      {/* Progress bar */}
       <div className="h-2.5 bg-slate-100 rounded-full overflow-hidden">
-        <div className={cn("h-full rounded-full transition-all", level.bg)} style={{ width: `${score}%` }} />
+        <div className={cn("h-full rounded-full transition-all", level.bar)} style={{ width: `${score}%` }} />
       </div>
     </div>
   );
@@ -64,16 +72,370 @@ function ReportSection({ number, icon, title, children }: {
         <div className="flex items-center justify-center w-7 h-7 rounded-full bg-slate-900 text-white text-xs font-bold shrink-0">
           {number}
         </div>
-        <div className="flex items-center gap-2">
-          {icon}
-          <h2 className="text-base font-semibold">{title}</h2>
-        </div>
+        <div className="flex items-center gap-2">{icon}<h2 className="text-base font-semibold">{title}</h2></div>
         <Separator className="flex-1 ml-2" />
       </div>
       {children}
     </div>
   );
 }
+
+function Expandable({ label, children }: { label: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="border rounded-lg overflow-hidden">
+      <button
+        className="w-full flex items-center justify-between px-4 py-3 text-sm font-medium text-left bg-slate-50 hover:bg-slate-100 transition-colors"
+        onClick={() => setOpen(o => !o)}
+      >
+        {label}
+        {open ? <ChevronUp className="h-4 w-4 text-muted-foreground" /> : <ChevronDown className="h-4 w-4 text-muted-foreground" />}
+      </button>
+      {open && <div className="px-4 py-3 text-sm leading-relaxed">{children}</div>}
+    </div>
+  );
+}
+
+// ─── Overview view ────────────────────────────────────────────────────────────
+
+function OverviewView({ result, rootCauses }: { result: any; rootCauses: any[] }) {
+  const observations: string[] | null = parseList<string>(result.keyObservations);
+  const autoOps: Array<{ step: string; opportunity: string }> | null =
+    parseList<{ step: string; opportunity: string }>(result.automationOpportunities);
+  let sectionNum = 0;
+  const n = () => ++sectionNum;
+
+  return (
+    <div className="space-y-8">
+      {/* Score */}
+      <ReportSection number={n()} icon={<BarChart className="h-4 w-4 text-slate-500" />} title="Overall Assessment">
+        <Card>
+          <CardContent className="pt-6 space-y-4">
+            {result.inefficiencyScore != null && <ScoreBadge score={result.inefficiencyScore} />}
+            {result.inefficiencyExplanation && (
+              <p className="text-sm leading-relaxed text-muted-foreground">{result.inefficiencyExplanation}</p>
+            )}
+          </CardContent>
+        </Card>
+      </ReportSection>
+
+      {/* Key findings */}
+      {(observations || result.keyObservations) && (
+        <ReportSection number={n()} icon={<CheckCircle2 className="h-4 w-4 text-slate-500" />} title="Key Findings">
+          <Card>
+            <CardContent className="pt-5">
+              {observations ? (
+                <ol className="space-y-3">
+                  {observations.map((obs, i) => (
+                    <li key={i} className="flex gap-3 items-start">
+                      <span className="flex-shrink-0 w-6 h-6 rounded-full bg-slate-100 text-slate-600 text-xs font-semibold flex items-center justify-center mt-0.5">
+                        {i + 1}
+                      </span>
+                      <p className="text-sm leading-relaxed pt-0.5">{obs}</p>
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <p className="text-sm leading-relaxed whitespace-pre-line">{result.keyObservations}</p>
+              )}
+            </CardContent>
+          </Card>
+        </ReportSection>
+      )}
+
+      {/* Root causes */}
+      {rootCauses.length > 0 && (
+        <ReportSection number={n()} icon={<TrendingDown className="h-4 w-4 text-slate-500" />} title="Root Causes">
+          <div className="space-y-3">
+            {rootCauses.map((rc: any, i: number) => {
+              const cat = CATEGORY_META[rc.category?.toLowerCase()] ?? null;
+              return (
+                <Card key={rc.id ?? i}>
+                  <CardContent className="pt-5 space-y-1.5">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h3 className="font-semibold text-sm">{rc.title}</h3>
+                      {cat && (
+                        <Badge className={cn("text-xs border", cat.colour)} variant="outline">{cat.label}</Badge>
+                      )}
+                    </div>
+                    {rc.description && <p className="text-sm text-muted-foreground leading-relaxed">{rc.description}</p>}
+                    {rc.linkedSteps && (
+                      <p className="text-xs text-slate-500 pt-0.5">
+                        <span className="font-medium text-slate-600">Affected steps: </span>{rc.linkedSteps}
+                      </p>
+                    )}
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </div>
+        </ReportSection>
+      )}
+
+      {/* Automation opportunities */}
+      {(autoOps || result.automationOpportunities) && (
+        <ReportSection number={n()} icon={<Zap className="h-4 w-4 text-slate-500" />} title="Automation Opportunities">
+          {autoOps ? (
+            <div className="space-y-2">
+              {autoOps.map((op, i) => (
+                <Card key={i}>
+                  <CardContent className="pt-4 pb-4 flex gap-3 items-start">
+                    <div className="flex-shrink-0 w-6 h-6 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center mt-0.5">
+                      <Zap className="h-3 w-3" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-medium mb-0.5">{op.step}</p>
+                      <p className="text-sm text-muted-foreground leading-relaxed">{op.opportunity}</p>
+                    </div>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          ) : (
+            <Card><CardContent className="pt-5">
+              <p className="text-sm leading-relaxed whitespace-pre-line">{result.automationOpportunities}</p>
+            </CardContent></Card>
+          )}
+        </ReportSection>
+      )}
+
+      {/* Business case */}
+      {result.businessCaseEstimate && (
+        <ReportSection number={n()} icon={<DollarSign className="h-4 w-4 text-slate-500" />} title="Business Case">
+          <Card><CardContent className="pt-5">
+            <p className="text-sm leading-relaxed">{result.businessCaseEstimate}</p>
+          </CardContent></Card>
+        </ReportSection>
+      )}
+
+      {/* Benchmark comparison */}
+      {result.benchmarkComparison && (
+        <ReportSection number={n()} icon={<BarChart2 className="h-4 w-4 text-slate-500" />} title="Industry Context">
+          <Card><CardContent className="pt-5">
+            <p className="text-sm leading-relaxed">{result.benchmarkComparison}</p>
+          </CardContent></Card>
+        </ReportSection>
+      )}
+    </div>
+  );
+}
+
+// ─── Technical view ───────────────────────────────────────────────────────────
+
+function TechnicalView({ result, rootCauses }: { result: any; rootCauses: any[] }) {
+  const tech = parseTechDetail(result.technicalDetail);
+  const autoOps: Array<{ step: string; opportunity: string }> | null =
+    parseList<{ step: string; opportunity: string }>(result.automationOpportunities);
+
+  if (!tech) {
+    return (
+      <Card>
+        <CardContent className="py-10 text-center text-muted-foreground">
+          <FlaskConical className="h-10 w-10 mx-auto mb-3 opacity-25" />
+          <p className="font-medium">Technical detail not available</p>
+          <p className="text-sm mt-1">Re-run the analysis to generate a technical breakdown.</p>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  let sectionNum = 0;
+  const n = () => ++sectionNum;
+
+  const autoEvidence: any[] = tech.automationEvidence ?? [];
+  const obsEvidence: any[] = tech.observationEvidence ?? [];
+  const rcDetail: any[] = tech.rootCauseDetail ?? [];
+
+  return (
+    <div className="space-y-8">
+
+      {/* Metrics breakdown */}
+      {tech.metricsBreakdown && (
+        <ReportSection number={n()} icon={<BarChart className="h-4 w-4 text-slate-500" />} title="Process Metrics Breakdown">
+          <Card>
+            <CardContent className="pt-5 space-y-4">
+              {/* Metric chips */}
+              {(result.totalCycleTimeMinutes || result.valueAddRatio != null || result.manualStepRatio != null) && (
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                  {result.totalCycleTimeMinutes > 0 && (
+                    <div className="bg-slate-50 border rounded-lg p-3 text-center">
+                      <div className="text-xs text-muted-foreground mb-1">Total Cycle Time</div>
+                      <div className="font-bold">{result.totalCycleTimeMinutes} min</div>
+                    </div>
+                  )}
+                  {result.totalHandleTimeMinutes > 0 && (
+                    <div className="bg-slate-50 border rounded-lg p-3 text-center">
+                      <div className="text-xs text-muted-foreground mb-1">Handle Time</div>
+                      <div className="font-bold">{result.totalHandleTimeMinutes} min</div>
+                    </div>
+                  )}
+                  {result.totalWaitTimeMinutes > 0 && (
+                    <div className="bg-slate-50 border rounded-lg p-3 text-center">
+                      <div className="text-xs text-muted-foreground mb-1">Wait Time</div>
+                      <div className="font-bold">{result.totalWaitTimeMinutes} min</div>
+                    </div>
+                  )}
+                  {result.valueAddRatio != null && (
+                    <div className="bg-slate-50 border rounded-lg p-3 text-center">
+                      <div className="text-xs text-muted-foreground mb-1">Value-Add Ratio</div>
+                      <div className="font-bold">{Math.round(result.valueAddRatio * 100)}%</div>
+                    </div>
+                  )}
+                  {result.manualStepRatio != null && (
+                    <div className="bg-slate-50 border rounded-lg p-3 text-center">
+                      <div className="text-xs text-muted-foreground mb-1">Manual Steps</div>
+                      <div className="font-bold">{Math.round(result.manualStepRatio * 100)}%</div>
+                    </div>
+                  )}
+                  {result.bottleneckCount != null && (
+                    <div className="bg-slate-50 border rounded-lg p-3 text-center">
+                      <div className="text-xs text-muted-foreground mb-1">Bottlenecks</div>
+                      <div className="font-bold">{result.bottleneckCount}</div>
+                    </div>
+                  )}
+                  {result.reworkCount != null && (
+                    <div className="bg-slate-50 border rounded-lg p-3 text-center">
+                      <div className="text-xs text-muted-foreground mb-1">Rework Steps</div>
+                      <div className="font-bold">{result.reworkCount}</div>
+                    </div>
+                  )}
+                </div>
+              )}
+              <p className="text-sm leading-relaxed text-muted-foreground">{tech.metricsBreakdown}</p>
+            </CardContent>
+          </Card>
+        </ReportSection>
+      )}
+
+      {/* Findings with evidence */}
+      {obsEvidence.length > 0 && (
+        <ReportSection number={n()} icon={<Search className="h-4 w-4 text-slate-500" />} title="Findings — Supporting Evidence">
+          <div className="space-y-2">
+            {obsEvidence.map((obs: any, i: number) => (
+              <Expandable key={i} label={obs.observation ?? `Finding ${i + 1}`}>
+                <div className="space-y-3">
+                  {obs.evidence && (
+                    <div>
+                      <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Evidence</p>
+                      <p className="text-sm leading-relaxed">{obs.evidence}</p>
+                    </div>
+                  )}
+                  {obs.methodology && (
+                    <div>
+                      <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Methodology</p>
+                      <p className="text-sm leading-relaxed text-muted-foreground">{obs.methodology}</p>
+                    </div>
+                  )}
+                </div>
+              </Expandable>
+            ))}
+          </div>
+        </ReportSection>
+      )}
+
+      {/* Root cause deep dive */}
+      {rcDetail.length > 0 && (
+        <ReportSection number={n()} icon={<TrendingDown className="h-4 w-4 text-slate-500" />} title="Root Cause Analysis — 5 Whys">
+          <div className="space-y-2">
+            {rcDetail.map((rc: any, i: number) => {
+              const summary = rootCauses.find(r => r.title === rc.title);
+              const cat = summary?.category ? CATEGORY_META[summary.category.toLowerCase()] : null;
+              return (
+                <Expandable key={i} label={rc.title ?? `Root Cause ${i + 1}`}>
+                  <div className="space-y-4">
+                    {cat && (
+                      <Badge className={cn("text-xs border", cat.colour)} variant="outline">{cat.label}</Badge>
+                    )}
+                    {rc.whyChain && (
+                      <div>
+                        <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">5-Why Chain</p>
+                        <div className="border-l-2 border-slate-200 pl-4 space-y-2">
+                          {rc.whyChain.split(/\n/).filter(Boolean).map((line: string, j: number) => (
+                            <p key={j} className="text-sm leading-relaxed">{line}</p>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    {rc.dataEvidence && (
+                      <div>
+                        <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Data Evidence</p>
+                        <p className="text-sm leading-relaxed text-muted-foreground">{rc.dataEvidence}</p>
+                      </div>
+                    )}
+                    {rc.linkedSteps && (
+                      <p className="text-xs text-slate-500">
+                        <span className="font-medium text-slate-600">Affected steps: </span>{rc.linkedSteps}
+                      </p>
+                    )}
+                  </div>
+                </Expandable>
+              );
+            })}
+          </div>
+        </ReportSection>
+      )}
+
+      {/* Automation evidence */}
+      {(autoEvidence.length > 0 || (autoOps && autoOps.length > 0)) && (
+        <ReportSection number={n()} icon={<Zap className="h-4 w-4 text-slate-500" />} title="Automation Analysis">
+          <div className="space-y-2">
+            {(autoEvidence.length > 0 ? autoEvidence : (autoOps ?? [])).map((op: any, i: number) => (
+              <Expandable key={i} label={op.step ?? `Opportunity ${i + 1}`}>
+                <div className="space-y-3">
+                  {op.indicators && (
+                    <div>
+                      <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Automation Indicators</p>
+                      <p className="text-sm leading-relaxed">{op.indicators}</p>
+                    </div>
+                  )}
+                  {op.implementationApproach && (
+                    <div>
+                      <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Implementation Approach</p>
+                      <p className="text-sm leading-relaxed">{op.implementationApproach}</p>
+                    </div>
+                  )}
+                  {op.estimatedBenefit && (
+                    <div className="bg-emerald-50 border border-emerald-100 rounded-md px-3 py-2">
+                      <p className="text-xs font-semibold text-emerald-700 uppercase tracking-wide mb-1">Estimated Benefit</p>
+                      <p className="text-sm text-emerald-800">{op.estimatedBenefit}</p>
+                    </div>
+                  )}
+                  {op.opportunity && !op.indicators && (
+                    <p className="text-sm leading-relaxed">{op.opportunity}</p>
+                  )}
+                </div>
+              </Expandable>
+            ))}
+          </div>
+        </ReportSection>
+      )}
+
+      {/* Business case workings */}
+      {tech.businessCaseWorkings && (
+        <ReportSection number={n()} icon={<DollarSign className="h-4 w-4 text-slate-500" />} title="Business Case — Full Workings">
+          <Card>
+            <CardContent className="pt-5">
+              <p className="text-sm leading-relaxed whitespace-pre-line">{tech.businessCaseWorkings}</p>
+            </CardContent>
+          </Card>
+        </ReportSection>
+      )}
+
+      {/* Data quality */}
+      {tech.dataQualityAssessment && (
+        <ReportSection number={n()} icon={<Layers className="h-4 w-4 text-slate-500" />} title="Data Quality Assessment">
+          <Card>
+            <CardContent className="pt-5">
+              <p className="text-sm leading-relaxed">{tech.dataQualityAssessment}</p>
+            </CardContent>
+          </Card>
+        </ReportSection>
+      )}
+    </div>
+  );
+}
+
+// ─── Main page ────────────────────────────────────────────────────────────────
 
 export default function PortalAnalysisPage({ params }: Props) {
   const engId = parseInt(params.engId, 10);
@@ -83,6 +445,7 @@ export default function PortalAnalysisPage({ params }: Props) {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [analysing, setAnalysing] = useState(false);
+  const [view, setView] = useState<View>("overview");
 
   const load = async () => {
     try {
@@ -107,11 +470,6 @@ export default function PortalAnalysisPage({ params }: Props) {
   const result = data?.result;
   const rootCauses: any[] = data?.rootCauses ?? [];
 
-  // Parse structured list fields
-  const observations: string[] | null = parseList<string>(result?.keyObservations);
-  const autoOps: Array<{ step: string; opportunity: string }> | null =
-    parseList<{ step: string; opportunity: string }>(result?.automationOpportunities);
-
   if (loading) return (
     <PortalEngagementLayout engagementId={engId} phaseKey="analysis">
       <div className="space-y-4">{[1, 2, 3].map(i => <Skeleton key={i} className="h-32 w-full" />)}</div>
@@ -123,16 +481,21 @@ export default function PortalAnalysisPage({ params }: Props) {
       <div className="space-y-6">
 
         {/* Page header */}
-        <div className="flex items-start justify-between gap-4">
+        <div className="flex items-start justify-between gap-4 flex-wrap">
           <div>
             <h1 className="text-2xl font-bold">Process Diagnostic Report</h1>
             <p className="text-muted-foreground mt-1 text-sm">
               A structured review of your current process — identifying what's working, what isn't, and where the greatest opportunities for improvement lie.
             </p>
           </div>
-          <Button onClick={runAnalysis} disabled={analysing} variant={result ? "outline" : "default"} className="shrink-0">
+          <Button
+            onClick={runAnalysis}
+            disabled={analysing}
+            variant={result ? "outline" : "default"}
+            className="shrink-0"
+          >
             <RefreshCw className={cn("h-4 w-4 mr-2", analysing && "animate-spin")} />
-            {analysing ? "Analysing..." : result ? "Re-run analysis" : "Run Analysis"}
+            {analysing ? "Analysing…" : result ? "Re-run analysis" : "Run Analysis"}
           </Button>
         </div>
 
@@ -140,7 +503,7 @@ export default function PortalAnalysisPage({ params }: Props) {
         {result?.dataQualityWarning && (
           <div className="flex items-start gap-2.5 p-3 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800">
             <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-amber-500" />
-            <span>{result.dataQualityWarning}. For a more complete analysis, ensure all process steps have been captured and the discovery interview is finished.</span>
+            <span>{result.dataQualityWarning}. Ensure all process steps have been captured and the discovery interview is complete for a more thorough report.</span>
           </div>
         )}
 
@@ -149,149 +512,59 @@ export default function PortalAnalysisPage({ params }: Props) {
           <Card>
             <CardContent className="py-16 text-center text-muted-foreground">
               <BarChart2 className="h-12 w-12 mx-auto mb-4 opacity-25" />
-              <p className="font-semibold text-lg mb-2 text-foreground">No report yet</p>
+              <p className="font-semibold text-lg mb-2 text-foreground">No report generated yet</p>
               <p className="text-sm mb-6 max-w-md mx-auto">
-                Once you've completed the Discovery interview and added your process steps in Phase 2, click below to generate your diagnostic report.
+                Once you've completed the discovery interview and added your process steps, click below to generate your diagnostic report.
               </p>
               <Button onClick={runAnalysis} disabled={analysing} size="lg">
                 <RefreshCw className={cn("h-4 w-4 mr-2", analysing && "animate-spin")} />
-                {analysing ? "Analysing your process..." : "Generate Report"}
+                {analysing ? "Analysing your process…" : "Generate Report"}
               </Button>
             </CardContent>
           </Card>
         ) : (
-          <div className="space-y-8">
+          <div className="space-y-6">
             <AiDraftBanner clientFacing />
 
-            {/* ── Section 1: Inefficiency Score ───────────────────── */}
-            <ReportSection number={1} icon={<BarChart className="h-4 w-4 text-slate-500" />} title="Overall Assessment">
-              <Card>
-                <CardContent className="pt-6 space-y-4">
-                  {result.inefficiencyScore != null && (
-                    <ScoreBadge score={result.inefficiencyScore} />
-                  )}
-                  {result.inefficiencyExplanation && (
-                    <p className="text-sm leading-relaxed text-muted-foreground">
-                      {result.inefficiencyExplanation}
-                    </p>
-                  )}
-                </CardContent>
-              </Card>
-            </ReportSection>
-
-            {/* ── Section 2: Key Findings ─────────────────────────── */}
-            {(observations || result.keyObservations) && (
-              <ReportSection number={2} icon={<CheckCircle2 className="h-4 w-4 text-slate-500" />} title="Key Findings">
-                <Card>
-                  <CardContent className="pt-5">
-                    {observations ? (
-                      <ol className="space-y-3">
-                        {observations.map((obs, i) => (
-                          <li key={i} className="flex gap-3 items-start">
-                            <span className="flex-shrink-0 w-6 h-6 rounded-full bg-slate-100 text-slate-600 text-xs font-semibold flex items-center justify-center mt-0.5">
-                              {i + 1}
-                            </span>
-                            <p className="text-sm leading-relaxed pt-0.5">{obs}</p>
-                          </li>
-                        ))}
-                      </ol>
-                    ) : (
-                      <p className="text-sm leading-relaxed whitespace-pre-line">{result.keyObservations}</p>
-                    )}
-                  </CardContent>
-                </Card>
-              </ReportSection>
-            )}
-
-            {/* ── Section 3: Root Causes ──────────────────────────── */}
-            {rootCauses.length > 0 && (
-              <ReportSection number={3} icon={<TrendingDown className="h-4 w-4 text-slate-500" />} title="Root Causes">
-                <div className="space-y-3">
-                  {rootCauses.map((rc: any, i: number) => {
-                    const cat = CATEGORY_META[rc.category?.toLowerCase()] ?? null;
-                    return (
-                      <Card key={rc.id ?? i} className="overflow-hidden">
-                        <CardContent className="pt-5">
-                          <div className="flex items-start gap-3">
-                            <div className="flex-1 min-w-0 space-y-1.5">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <h3 className="font-semibold text-sm">{rc.title}</h3>
-                                {cat && (
-                                  <Badge className={cn("text-xs border", cat.color)} variant="outline">
-                                    {cat.label}
-                                  </Badge>
-                                )}
-                              </div>
-                              {rc.description && (
-                                <p className="text-sm text-muted-foreground leading-relaxed">{rc.description}</p>
-                              )}
-                              {rc.linkedSteps && (
-                                <p className="text-xs text-slate-500 pt-1">
-                                  <span className="font-medium text-slate-600">Affected steps: </span>
-                                  {rc.linkedSteps}
-                                </p>
-                              )}
-                            </div>
-                          </div>
-                        </CardContent>
-                      </Card>
-                    );
-                  })}
-                </div>
-              </ReportSection>
-            )}
-
-            {/* ── Section 4: Automation Opportunities ────────────── */}
-            {(autoOps || result.automationOpportunities) && (
-              <ReportSection number={4} icon={<Zap className="h-4 w-4 text-slate-500" />} title="Automation Opportunities">
-                {autoOps ? (
-                  <div className="space-y-2">
-                    {autoOps.map((op, i) => (
-                      <Card key={i}>
-                        <CardContent className="pt-4 pb-4 flex gap-3 items-start">
-                          <div className="flex-shrink-0 w-6 h-6 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center mt-0.5">
-                            <Zap className="h-3 w-3" />
-                          </div>
-                          <div>
-                            <p className="text-sm font-medium mb-0.5">{op.step}</p>
-                            <p className="text-sm text-muted-foreground leading-relaxed">{op.opportunity}</p>
-                          </div>
-                        </CardContent>
-                      </Card>
-                    ))}
-                  </div>
-                ) : (
-                  <Card>
-                    <CardContent className="pt-5">
-                      <p className="text-sm leading-relaxed whitespace-pre-line">{result.automationOpportunities}</p>
-                    </CardContent>
-                  </Card>
+            {/* View toggle */}
+            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg w-fit">
+              <button
+                onClick={() => setView("overview")}
+                className={cn(
+                  "flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium transition-all",
+                  view === "overview"
+                    ? "bg-white shadow-sm text-slate-900"
+                    : "text-slate-500 hover:text-slate-700"
                 )}
-              </ReportSection>
-            )}
+              >
+                <FileText className="h-4 w-4" />
+                Executive Summary
+              </button>
+              <button
+                onClick={() => setView("technical")}
+                className={cn(
+                  "flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium transition-all",
+                  view === "technical"
+                    ? "bg-white shadow-sm text-slate-900"
+                    : "text-slate-500 hover:text-slate-700"
+                )}
+              >
+                <FlaskConical className="h-4 w-4" />
+                Technical Breakdown
+              </button>
+            </div>
 
-            {/* ── Section 5: Business Case ────────────────────────── */}
-            {result.businessCaseEstimate && (
-              <ReportSection number={5} icon={<DollarSign className="h-4 w-4 text-slate-500" />} title="Business Case">
-                <Card>
-                  <CardContent className="pt-5">
-                    <p className="text-sm leading-relaxed">{result.businessCaseEstimate}</p>
-                  </CardContent>
-                </Card>
-              </ReportSection>
-            )}
+            {/* View description */}
+            <p className="text-xs text-muted-foreground -mt-3">
+              {view === "overview"
+                ? "A concise summary of findings, root causes, and opportunities — suitable for leadership and stakeholders."
+                : "Full supporting evidence, 5-why chains, automation implementation detail, and business case workings — for analysts and project teams."}
+            </p>
 
-            {/* ── Section 6: Benchmark Comparison ─────────────────── */}
-            {result.benchmarkComparison && (
-              <ReportSection number={6} icon={<BarChart2 className="h-4 w-4 text-slate-500" />} title="Industry Context">
-                <Card>
-                  <CardContent className="pt-5">
-                    <p className="text-sm leading-relaxed">{result.benchmarkComparison}</p>
-                  </CardContent>
-                </Card>
-              </ReportSection>
-            )}
-
+            {view === "overview"
+              ? <OverviewView result={result} rootCauses={rootCauses} />
+              : <TechnicalView result={result} rootCauses={rootCauses} />
+            }
           </div>
         )}
       </div>

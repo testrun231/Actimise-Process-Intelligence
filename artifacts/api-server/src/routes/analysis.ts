@@ -98,16 +98,15 @@ router.post("/analysis/:engId/run", requireAuth, async (req, res): Promise<void>
     stepCount: asisSteps.length,
   };
 
-  const prompt = `You are a senior management consultant writing a formal process diagnostic report for a client.
+  const prompt = `You are a senior management consultant writing a formal process diagnostic report for a client. You must produce TWO views of the analysis simultaneously: a plain-English executive summary, and a detailed technical breakdown for process analysts and IT stakeholders.
 
-LANGUAGE RULES — strictly enforced:
-- Write in plain, professional business English only
-- NEVER reference JSON field names, schema properties, or variable names (e.g. never write "isBottleneck", "manualStepRatio", "reworkCount", "handleTimeMinutes" — translate them to human language instead)
-- NEVER include brackets, curly braces, code notation, or raw data dumps in text fields
-- Where a step is flagged as a bottleneck, say "the [Step Name] step is a bottleneck" — not "isBottleneck: true"
-- Where 50% of steps are manual, say "half of the process steps are performed manually" — not "manualStepRatio = 0.5"
-- Be concise and direct — this is read by business stakeholders, not developers
-- Where data is missing or insufficient, say so in one plain sentence
+LANGUAGE RULES — strictly enforced for all text fields:
+- Write in British English throughout (use "analyse" not "analyze", "optimise" not "optimize", "organisation" not "organization", "recognise" not "recognize", "prioritise" not "prioritize")
+- NEVER reference JSON field names, schema properties, or variable names in any text field (never write "isBottleneck: true", "manualStepRatio", "reworkCount", "handleTimeMinutes" — always translate to human language)
+- NEVER include raw JSON, brackets, curly braces, or code notation in text fields
+- Where a step is flagged as a bottleneck, write "the [Step Name] step is a bottleneck" — not "isBottleneck: true"
+- Where 50% of steps are manual, write "half of the process steps are performed manually" — not "manualStepRatio = 0.5"
+- Where data is missing, state this clearly in one plain sentence
 
 COMPUTED PROCESS METRICS:
 ${JSON.stringify(computedMetrics, null, 2)}
@@ -127,14 +126,14 @@ ${stepsJson}
 MARKET RESEARCH:
 ${JSON.stringify(research ?? "Not available")}
 
-Return valid JSON with this exact structure. All text must be clean business English — no field names, no JSON notation, no code:
+Return valid JSON with this exact structure. All text must be clean British business English:
 {
   "inefficiencyScore": <integer 0-100, higher = more inefficient>,
-  "inefficiencyExplanation": "<2-3 plain-English sentences explaining the score — cite step names and specific observations, no field names>",
+  "inefficiencyExplanation": "<2-3 plain sentences explaining the score — cite specific step names, no field names>",
   "keyObservations": [
     "<observation 1 — one clear sentence citing a specific step or pattern>",
     "<observation 2>",
-    "<observation 3 — up to 6 total>"
+    "<up to 6 total>"
   ],
   "automationOpportunities": [
     {
@@ -142,16 +141,44 @@ Return valid JSON with this exact structure. All text must be clean business Eng
       "opportunity": "<one concise sentence describing what to automate and the expected benefit>"
     }
   ],
-  "businessCaseEstimate": "<2-3 sentences giving a plain-English indicative value and rationale. State assumptions. If insufficient data, say so plainly.>",
-  "benchmarkComparison": "<1-2 sentences comparing to sector norms if research is available, otherwise one sentence stating it is not available for this engagement>",
+  "businessCaseEstimate": "<2-3 sentences giving an indicative value and rationale with stated assumptions>",
+  "benchmarkComparison": "<1-2 sentences comparing to sector norms, or stating benchmarks are unavailable>",
   "rootCauses": [
     {
       "title": "<short root cause title — max 8 words>",
-      "description": "<2-3 plain-English sentences describing the root cause and why it matters>",
+      "description": "<2-3 plain sentences describing the root cause and why it matters>",
       "linkedSteps": "<comma-separated step names most affected>",
       "category": "<one of: process / technology / people / governance>"
     }
-  ]
+  ],
+  "technicalDetail": {
+    "metricsBreakdown": "<Detailed paragraph: explain each computed metric with the underlying calculation shown in plain English. Explain what the ratios mean and what they imply about the process. If values are zero or null, explain why (e.g. timing data not yet captured).>",
+    "observationEvidence": [
+      {
+        "observation": "<repeat the key finding>",
+        "evidence": "<the specific data points, step attributes, and transcript quotes that support this finding>",
+        "methodology": "<how this conclusion was reached — what signals were combined>"
+      }
+    ],
+    "rootCauseDetail": [
+      {
+        "title": "<same title as in summary>",
+        "whyChain": "<Full 5-Whys chain written as numbered steps. Each step must be a complete sentence. Start with the observable symptom and drill to the systemic root cause.>",
+        "dataEvidence": "<specific step names, metrics, and transcript quotes that evidence this root cause>",
+        "linkedSteps": "<same as summary>"
+      }
+    ],
+    "automationEvidence": [
+      {
+        "step": "<step name>",
+        "indicators": "<what specific attributes of this step make it an automation candidate — be precise>",
+        "implementationApproach": "<one paragraph: what tooling or approach would deliver this, what the integration points are, and what the estimated complexity is (low/medium/high)>",
+        "estimatedBenefit": "<quantified or qualified benefit statement with stated assumptions>"
+      }
+    ],
+    "businessCaseWorkings": "<Full paragraph with explicit assumptions, calculation methodology, and sensitivity. Show your working. State the confidence level and what additional data would sharpen the estimate.>",
+    "dataQualityAssessment": "<Detailed assessment: what data was available, what was missing, how data gaps affected the analysis, and what to capture before the next analysis run to improve confidence.>"
+  }
 }`;
 
   const raw = await generateText("You are a management consultant AI. Produce grounded, evidence-based analysis.", prompt);
@@ -169,7 +196,7 @@ Return valid JSON with this exact structure. All text must be clean business Eng
     analysisData = { keyObservations: raw };
   }
 
-  // Serialize list fields — new format returns arrays, store as JSON strings so the schema stays unchanged
+  // Serialize list fields — arrays stored as JSON strings so the schema stays unchanged
   const rawObservations = analysisData.keyObservations;
   const keyObservationsStr = Array.isArray(rawObservations)
     ? JSON.stringify(rawObservations)
@@ -179,6 +206,10 @@ Return valid JSON with this exact structure. All text must be clean business Eng
   const automationOpportunitiesStr = Array.isArray(rawAuto)
     ? JSON.stringify(rawAuto)
     : typeof rawAuto === "string" ? rawAuto : null;
+
+  // Extract and store technical detail blob
+  const technicalDetailObj = analysisData.technicalDetail ?? null;
+  const technicalDetailStr = technicalDetailObj ? JSON.stringify(technicalDetailObj) : null;
 
   const resultValues = {
     engagementId: engId,
@@ -196,6 +227,7 @@ Return valid JSON with this exact structure. All text must be clean business Eng
     bottleneckCount,
     reworkCount,
     dataQualityWarning,
+    technicalDetail: technicalDetailStr,
     isDraft: true,
   };
 

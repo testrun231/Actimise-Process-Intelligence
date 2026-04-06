@@ -20,6 +20,7 @@ export const analysisResultsTable = pgTable("analysis_results", {
   bottleneckCount: integer("bottleneck_count"),
   reworkCount: integer("rework_count"),
   dataQualityWarning: text("data_quality_warning"),
+  technicalDetail: text("technical_detail"),
   isDraft: boolean("is_draft").notNull().default(true),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });
