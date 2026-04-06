@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { LogOut, ChevronLeft, CheckCircle2, Circle, Lock, Bot } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { GlobalChat } from "@/components/GlobalChat";
 
 const PHASES = [
   { key: "discovery",  label: "Discovery",  num: 1, desc: "Understand your process" },
@@ -158,6 +159,8 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
           {children}
         </main>
       </div>
+
+      <GlobalChat engagementId={engagementId} />
     </div>
   );
 }

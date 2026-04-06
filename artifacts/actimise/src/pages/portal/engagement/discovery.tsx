@@ -66,39 +66,51 @@ function renderMessage(text: string) {
   });
 }
 
-// ── Voice recorder hook ───────────────────────────────────────────────────
+// ── Web Speech API hook (real-time, no server round-trip) ─────────────────
 
-function useVoiceRecorder() {
-  const [isRecording, setIsRecording] = useState(false);
-  const recorderRef = useRef<MediaRecorder | null>(null);
-  const chunksRef = useRef<Blob[]>([]);
+function useWebSpeech(onTranscript: (text: string, isFinal: boolean) => void) {
+  const [isListening, setIsListening] = useState(false);
+  const recognitionRef = useRef<any>(null);
+  const supported = typeof window !== "undefined" &&
+    !!(window as any).SpeechRecognition || !!(window as any).webkitSpeechRecognition;
 
-  const startRecording = useCallback(async () => {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    const mimeType = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"].find(t => MediaRecorder.isTypeSupported(t));
-    const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
-    recorderRef.current = recorder;
-    chunksRef.current = [];
-    recorder.ondataavailable = e => { if (e.data.size > 0) chunksRef.current.push(e.data); };
-    recorder.start(100);
-    setIsRecording(true);
+  const startListening = useCallback(() => {
+    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SR) throw new Error("Speech recognition not supported in this browser.");
+
+    const recognition = new SR();
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.lang = "en-GB";
+    recognition.maxAlternatives = 1;
+
+    recognition.onresult = (e: any) => {
+      let interim = "";
+      let final = "";
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const t = e.results[i][0].transcript;
+        if (e.results[i].isFinal) final += t;
+        else interim += t;
+      }
+      if (final) onTranscript(final, true);
+      else if (interim) onTranscript(interim, false);
+    };
+
+    recognition.onerror = () => { setIsListening(false); };
+    recognition.onend = () => { setIsListening(false); };
+
+    recognitionRef.current = recognition;
+    recognition.start();
+    setIsListening(true);
+  }, [onTranscript]);
+
+  const stopListening = useCallback(() => {
+    recognitionRef.current?.stop();
+    recognitionRef.current = null;
+    setIsListening(false);
   }, []);
 
-  const stopRecording = useCallback((): Promise<Blob> => {
-    return new Promise(resolve => {
-      const recorder = recorderRef.current;
-      if (!recorder || recorder.state !== "recording") { resolve(new Blob()); return; }
-      recorder.onstop = () => {
-        const blob = new Blob(chunksRef.current, { type: recorder.mimeType ?? "audio/webm" });
-        recorder.stream.getTracks().forEach(t => t.stop());
-        setIsRecording(false);
-        resolve(blob);
-      };
-      recorder.stop();
-    });
-  }, []);
-
-  return { isRecording, startRecording, stopRecording };
+  return { isListening, startListening, stopListening, supported };
 }
 
 // ── Component ─────────────────────────────────────────────────────────────
@@ -118,7 +130,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
   const [extractingStakeholders, setExtractingStakeholders] = useState(false);
   const [voiceEnabled, setVoiceEnabled] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
-  const [isTranscribing, setIsTranscribing] = useState(false);
+  const [interimTranscript, setInterimTranscript] = useState("");
   const [activeTab, setActiveTab] = useState("interview");
   const [resetDialogOpen, setResetDialogOpen] = useState(false);
   const [resetting, setResetting] = useState(false);
@@ -132,7 +144,19 @@ export default function PortalDiscoveryPage({ params }: Props) {
 
   const chatEndRef = useRef<HTMLDivElement>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const { isRecording, startRecording, stopRecording } = useVoiceRecorder();
+  const accumulatedRef = useRef("");
+
+  const handleSpeechTranscript = useCallback((text: string, isFinal: boolean) => {
+    if (isFinal) {
+      accumulatedRef.current += (accumulatedRef.current ? " " : "") + text;
+      setMessage(accumulatedRef.current);
+      setInterimTranscript("");
+    } else {
+      setInterimTranscript(text);
+    }
+  }, []);
+
+  const { isListening: isRecording, startListening: startRecording, stopListening: stopRecording } = useWebSpeech(handleSpeechTranscript);
 
   const load = async () => {
     try {
@@ -183,29 +207,16 @@ export default function PortalDiscoveryPage({ params }: Props) {
 
   // ── Voice recording ───────────────────────────────────────────────────────
 
-  const handleMicButton = async () => {
+  const handleMicButton = () => {
     if (isRecording) {
-      const blob = await stopRecording();
-      if (blob.size < 1000) return;
-      setIsTranscribing(true);
-      try {
-        const res = await fetch(apiUrl(`/discovery/${engId}/transcribe`), {
-          method: "POST",
-          headers: { "Authorization": `Bearer ${token}`, "Content-Type": blob.type || "audio/webm" },
-          body: blob,
-        });
-        if (res.ok) {
-          const { text } = await res.json();
-          if (text?.trim()) {
-            setMessage("");
-            await sendMessageText(text);
-          }
-        }
-      } catch { toast({ title: "Transcription failed", variant: "destructive" }); }
-      finally { setIsTranscribing(false); }
+      stopRecording();
+      setInterimTranscript("");
     } else {
-      try { await startRecording(); }
-      catch { toast({ title: "Microphone access needed", description: "Please allow microphone access in your browser.", variant: "destructive" }); }
+      accumulatedRef.current = "";
+      setMessage("");
+      setInterimTranscript("");
+      try { startRecording(); }
+      catch { toast({ title: "Microphone access needed", description: "Please allow microphone access in your browser, or use Chrome / Edge for best results.", variant: "destructive" }); }
     }
   };
 
@@ -252,6 +263,8 @@ export default function PortalDiscoveryPage({ params }: Props) {
     if (!message.trim() || !session) return;
     const text = message.trim();
     setMessage("");
+    accumulatedRef.current = "";
+    setInterimTranscript("");
     sendMessageText(text);
   };
 
@@ -562,30 +575,39 @@ export default function PortalDiscoveryPage({ params }: Props) {
                 {/* Input area */}
                 <div className="border-t px-4 py-3 bg-white">
                   <div className="flex gap-2 items-end">
-                    <Textarea
-                      placeholder={isRecording ? "Listening... tap mic again when done" : isTranscribing ? "Transcribing..." : "Type your answer... (Enter to send)"}
-                      value={message}
-                      onChange={e => setMessage(e.target.value)}
-                      onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); } }}
-                      rows={2}
-                      className="resize-none flex-1 text-sm"
-                      disabled={sending || isRecording || isTranscribing}
-                    />
+                    <div className="relative flex-1">
+                      <Textarea
+                        placeholder={isRecording ? "Listening — speak now..." : "Type your answer... (Enter to send)"}
+                        value={isRecording && interimTranscript ? (message ? message + " " + interimTranscript : interimTranscript) : message}
+                        onChange={e => { if (!isRecording) setMessage(e.target.value); }}
+                        onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); } }}
+                        rows={2}
+                        className={cn("resize-none text-sm w-full", isRecording && interimTranscript && "text-slate-400 italic")}
+                        disabled={sending}
+                        readOnly={isRecording}
+                      />
+                      {isRecording && (
+                        <span className="absolute top-2 right-2 flex items-center gap-1 text-xs text-red-500 bg-white/80 rounded px-1">
+                          <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
+                          Live
+                        </span>
+                      )}
+                    </div>
                     <div className="flex flex-col gap-2">
                       <Button
                         size="icon"
                         variant={isRecording ? "destructive" : "outline"}
                         onClick={handleMicButton}
-                        disabled={sending || isTranscribing}
-                        title={isRecording ? "Stop recording" : "Speak your answer"}
-                        className={cn("h-10 w-10 shrink-0", isRecording && "animate-pulse")}
+                        disabled={sending}
+                        title={isRecording ? "Stop listening" : "Speak your answer"}
+                        className={cn("h-10 w-10 shrink-0", isRecording && "ring-2 ring-red-300")}
                       >
-                        {isTranscribing ? <Loader2 className="h-4 w-4 animate-spin" /> : isRecording ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+                        {isRecording ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
                       </Button>
                       <Button
                         size="icon"
                         onClick={sendMessage}
-                        disabled={sending || !message.trim() || isRecording}
+                        disabled={sending || !message.trim()}
                         className="h-10 w-10 shrink-0"
                       >
                         <Send className="h-4 w-4" />
@@ -595,7 +617,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
                   {isRecording && (
                     <div className="flex items-center gap-2 mt-2 text-xs text-red-600">
                       <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
-                      Recording — tap the mic again when you've finished speaking
+                      Listening — tap mic again when you've finished, then review and send
                     </div>
                   )}
                 </div>
