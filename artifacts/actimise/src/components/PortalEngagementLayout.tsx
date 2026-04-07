@@ -7,11 +7,11 @@ import { Progress } from "@/components/ui/progress";
 import {
   LogOut, ChevronLeft, CheckCircle2, Circle, Lock, Bot,
   ChevronRight, Shield, AlertTriangle, X, History,
-  Users, Clock, UserCircle2, ArrowRightLeft
+  Users, Clock, UserCircle2, ArrowRightLeft, FileText
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { GlobalChat } from "@/components/GlobalChat";
-import { Glossary } from "@/components/Glossary";
+import { Glossary, GlossarySidebarTrigger } from "@/components/Glossary";
 
 const PHASES = [
   { key: "discovery",  label: "Discovery",  num: 1, desc: "Understand your process",  nextHint: "Make sure you've completed the discovery questionnaire and the AI has generated your problem statement." },
@@ -318,7 +318,7 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
             </nav>
 
             {/* AI Assistant button */}
-            <div className="mt-4 pt-4 border-t">
+            <div className="mt-4 pt-4 border-t space-y-1">
               <button
                 onClick={() => setLocation(`/portal/engagement/${engagementId}/assist`)}
                 className={cn(
@@ -334,6 +334,28 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
                   </p>
                 </div>
               </button>
+
+              {/* Glossary link */}
+              <GlossarySidebarTrigger />
+
+              {/* Final Report link — visible once Plan phase reached */}
+              {currentPhase >= 5 && (
+                <button
+                  onClick={() => setLocation(`/portal/engagement/${engagementId}/report`)}
+                  className={cn(
+                    "w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-left transition-colors text-sm",
+                    phaseKey === "report" ? "bg-primary text-primary-foreground" : "hover:bg-muted cursor-pointer text-foreground"
+                  )}
+                >
+                  <FileText className={cn("h-4 w-4 shrink-0", phaseKey === "report" ? "text-primary-foreground" : "text-emerald-600")} />
+                  <div>
+                    <p className="font-medium leading-tight">Final Report</p>
+                    <p className={cn("text-xs leading-tight mt-0.5", phaseKey === "report" ? "text-primary-foreground/70" : "text-muted-foreground")}>
+                      Download full programme report
+                    </p>
+                  </div>
+                </button>
+              )}
             </div>
 
             {/* Active users in sidebar */}
@@ -367,7 +389,7 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
         </aside>
 
         {/* Main content */}
-        <main className="flex-1 min-w-0 p-4 md:p-6 max-w-4xl">
+        <main className="flex-1 min-w-0 p-4 md:p-6">
           {children}
 
           {/* Phase advancement footer */}

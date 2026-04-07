@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { PortalEngagementLayout } from "@/components/PortalEngagementLayout";
+import { PageSectionNav } from "@/components/PageSectionNav";
 import { PhaseGuide } from "@/components/PhaseGuide";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -100,9 +101,15 @@ export default function PortalMeasurePage({ params }: Props) {
           </div>
         </div>
 
+        <PageSectionNav sections={[
+          { id: "measure-before-after", label: "Before & After" },
+          { id: "measure-roi", label: "ROI" },
+          { id: "measure-reviews", label: "Reviews" },
+        ]} />
+
         {/* Baseline metrics comparison */}
         {baselineMetrics.length > 0 && (
-          <Card>
+          <Card id="measure-before-after" className="scroll-mt-4">
             <CardHeader>
               <CardTitle className="flex items-center gap-2"><BarChart2 className="h-5 w-5" /> Before & After</CardTitle>
               <CardDescription>How your metrics have changed since the start of this engagement</CardDescription>
@@ -130,7 +137,7 @@ export default function PortalMeasurePage({ params }: Props) {
 
         {/* ROI */}
         {roi ? (
-          <Card>
+          <Card id="measure-roi" className="scroll-mt-4">
             <CardHeader>
               <CardTitle className="flex items-center gap-2"><TrendingUp className="h-5 w-5 text-green-500" /> Return on Investment</CardTitle>
             </CardHeader>
@@ -177,7 +184,7 @@ export default function PortalMeasurePage({ params }: Props) {
 
         {/* Reviews */}
         {reviews.length > 0 && (
-          <Card>
+          <Card id="measure-reviews" className="scroll-mt-4">
             <CardHeader className="flex flex-row items-center justify-between space-y-0">
               <div>
                 <CardTitle className="flex items-center gap-2"><Star className="h-5 w-5 text-amber-500" /> Post-Implementation Reviews</CardTitle>

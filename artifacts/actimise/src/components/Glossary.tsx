@@ -1,6 +1,8 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { BookMarked, X, Search, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
+
+const GLOSSARY_EVENT = "actimise:open-glossary";
 
 interface Term {
   term: string;
@@ -83,10 +85,34 @@ const TERMS: Term[] = [
 
 const CATEGORIES = [...new Set(TERMS.map(t => t.category))];
 
+/** Sidebar button — place inside the nav sidebar */
+export function GlossarySidebarTrigger() {
+  return (
+    <button
+      onClick={() => window.dispatchEvent(new CustomEvent(GLOSSARY_EVENT))}
+      className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-left transition-colors text-sm hover:bg-muted cursor-pointer text-foreground"
+    >
+      <BookMarked className="h-4 w-4 shrink-0 text-amber-600" />
+      <div>
+        <p className="font-medium leading-tight">Glossary</p>
+        <p className="text-xs leading-tight mt-0.5 text-muted-foreground">
+          Terms &amp; definitions explained
+        </p>
+      </div>
+    </button>
+  );
+}
+
 export function Glossary() {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [expandedCats, setExpandedCats] = useState<Set<string>>(new Set(CATEGORIES));
+
+  useEffect(() => {
+    const handler = () => setOpen(true);
+    window.addEventListener(GLOSSARY_EVENT, handler);
+    return () => window.removeEventListener(GLOSSARY_EVENT, handler);
+  }, []);
 
   const filtered = useMemo(() => {
     const q = query.toLowerCase().trim();
@@ -116,19 +142,6 @@ export function Glossary() {
 
   return (
     <>
-      {/* FAB trigger */}
-      <button
-        onClick={() => setOpen(true)}
-        title="Open glossary"
-        className={cn(
-          "fixed bottom-20 right-4 z-40 w-11 h-11 rounded-full shadow-lg flex items-center justify-center transition-all",
-          "bg-white border border-slate-200 hover:bg-primary hover:text-white hover:border-primary",
-          "text-slate-600"
-        )}
-      >
-        <BookMarked className="h-5 w-5" />
-      </button>
-
       {/* Slide-in panel */}
       {open && (
         <>

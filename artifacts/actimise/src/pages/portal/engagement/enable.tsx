@@ -16,6 +16,7 @@ import {
   FileText, Printer, TriangleAlert, User
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { PageSectionNav } from "@/components/PageSectionNav";
 
 interface Props { params: { engId: string } }
 
@@ -53,15 +54,15 @@ function ProcedureSteps({ text }: { text: string }) {
 
 // ── Collapsible top-level section block ────────────────────────────────────────
 function SectionBlock({
-  num, icon, title, badge, description, children, defaultOpen = true,
+  num, icon, title, badge, description, children, defaultOpen = true, id,
 }: {
   num: number; icon: React.ReactNode; title: string;
   badge?: React.ReactNode; description?: string;
-  children: React.ReactNode; defaultOpen?: boolean;
+  children: React.ReactNode; defaultOpen?: boolean; id?: string;
 }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <div className="rounded-xl border bg-white shadow-sm overflow-hidden">
+    <div id={id} className="rounded-xl border bg-white shadow-sm overflow-hidden scroll-mt-4">
       <button
         onClick={() => setOpen(o => !o)}
         className="w-full flex items-center gap-3 px-5 py-4 hover:bg-slate-50 transition-colors text-left"
@@ -762,10 +763,16 @@ export default function PortalEnablePage({ params }: Props) {
         ) : (
           <div className="space-y-4">
             <AiDraftBanner clientFacing />
+            <PageSectionNav sections={[
+              { id: "enable-sops", label: "SOPs" },
+              { id: "enable-governance", label: "Governance" },
+              { id: "enable-training", label: "Training" },
+            ]} />
 
             {/* 1. SOPs */}
             {sops.length > 0 && (
               <SectionBlock
+                id="enable-sops"
                 num={++sectionNum}
                 icon={<Layers className="h-4 w-4 text-slate-500" />}
                 title="Standard Operating Procedures"
@@ -779,6 +786,7 @@ export default function PortalEnablePage({ params }: Props) {
             {/* 2. Governance */}
             {governance && (
               <SectionBlock
+                id="enable-governance"
                 num={++sectionNum}
                 icon={<Shield className="h-4 w-4 text-slate-500" />}
                 title="Governance Framework"
@@ -791,6 +799,7 @@ export default function PortalEnablePage({ params }: Props) {
             {/* 3. Training */}
             {training.length > 0 && (
               <SectionBlock
+                id="enable-training"
                 num={++sectionNum}
                 icon={<BookOpen className="h-4 w-4 text-slate-500" />}
                 title="Training Materials"

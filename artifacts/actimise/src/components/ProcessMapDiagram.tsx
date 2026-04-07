@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -391,6 +391,8 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
   const hasSpecialEvents = layer === "tobe" &&
     (visualTypes.includes("message") || visualTypes.includes("timer") || visualTypes.includes("parallel"));
 
+  const [showLegend, setShowLegend] = useState(false);
+
   // Build legend entries for the HTML panel
   const htmlLegend = useMemo(() => {
     const entries: Array<{ shape: "circle" | "circle-thick" | "rect" | "diamond" | "event"; color: string; marker?: string; label: string; desc: string }> = [
@@ -414,6 +416,21 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
   ];
 
   return (
+    <div className="space-y-2">
+    {/* Map key toggle */}
+    <div className="flex items-center justify-end">
+      <button
+        onClick={() => setShowLegend(v => !v)}
+        className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border bg-white hover:bg-slate-50 transition-colors shadow-sm font-medium text-slate-600"
+      >
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" className="shrink-0">
+          <polygon points="7,1 13,7 7,13 1,7" fill="#FFF7ED" stroke="#F59E0B" strokeWidth="1.5"/>
+          <text x="7" y="10" textAnchor="middle" fontSize="7" fill="#F59E0B" fontWeight="700">×</text>
+        </svg>
+        {showLegend ? "Hide map key" : "Show map key"}
+      </button>
+    </div>
+
     <div className="flex gap-3 items-start">
     <div className="overflow-auto rounded-lg border bg-white shadow-sm flex-1 min-w-0">
       <svg width={totalW} height={totalH}
@@ -558,7 +575,7 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
     </div>
 
     {/* ── HTML legend panel ──────────────────────────────────────────────────── */}
-    <div className="shrink-0 w-52 rounded-lg border bg-white shadow-sm p-3 space-y-3 self-start sticky top-2 text-xs">
+    {showLegend && <div className="shrink-0 w-52 rounded-lg border bg-white shadow-sm p-3 space-y-3 self-start sticky top-2 text-xs">
       <p className="font-semibold text-[11px] uppercase tracking-wider text-muted-foreground pb-1 border-b">
         {layer === "tobe" ? "BPMN 2.0 Notation" : "Map Symbols"}
       </p>
@@ -629,6 +646,7 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
           Symbols follow the BPMN 2.0 international standard for business process modelling.
         </p>
       )}
+    </div>}
     </div>
     </div>
   );

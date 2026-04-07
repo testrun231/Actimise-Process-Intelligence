@@ -19,6 +19,7 @@ import {
   Zap, TrendingUp, Milestone
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { PageSectionNav } from "@/components/PageSectionNav";
 
 interface Props { params: { engId: string } }
 
@@ -151,8 +152,13 @@ export default function PortalImplementPage({ params }: Props) {
           </Card>
         ) : (
           <div className="space-y-5">
+            <PageSectionNav sections={[
+              { id: "impl-progress", label: "Progress" },
+              { id: "impl-tasks", label: "Tasks" },
+              { id: "impl-issues", label: "Issues" },
+            ]} />
             {/* Progress summary */}
-            <Card>
+            <Card id="impl-progress" className="scroll-mt-4">
               <CardContent className="pt-5 pb-4">
                 <div className="flex items-center justify-between mb-3">
                   <div>
@@ -173,6 +179,7 @@ export default function PortalImplementPage({ params }: Props) {
             </Card>
 
             {/* Tasks grouped by phase */}
+            <div id="impl-tasks" className="scroll-mt-4" />
             {hasPhaseGrouping ? (
               byPhase.filter(g => g.items.length > 0).map(({ phase, config, items, complete: phaseComplete }) => (
                 <div key={phase}>
@@ -269,7 +276,7 @@ export default function PortalImplementPage({ params }: Props) {
 
             {/* Issues */}
             {issues.length > 0 && (
-              <Card>
+              <Card id="impl-issues" className="scroll-mt-4">
                 <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
                   <div>
                     <CardTitle className="flex items-center gap-2 text-base"><AlertCircle className="h-4 w-4 text-amber-500" /> Issues Raised</CardTitle>

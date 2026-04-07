@@ -15,6 +15,7 @@ import {
   Zap, TrendingDown, DollarSign, BarChart, FlaskConical,
   FileText, Search, Layers, ChevronDown, ChevronUp,
 } from "lucide-react";
+import { PageSectionNav } from "@/components/PageSectionNav";
 import { cn } from "@/lib/utils";
 
 interface Props { params: { engId: string } }
@@ -64,11 +65,11 @@ function ScoreBadge({ score }: { score: number }) {
   );
 }
 
-function ReportSection({ number, icon, title, children }: {
-  number: number; icon: React.ReactNode; title: string; children: React.ReactNode;
+function ReportSection({ number, icon, title, children, id }: {
+  number: number; icon: React.ReactNode; title: string; children: React.ReactNode; id?: string;
 }) {
   return (
-    <div>
+    <div id={id} className="scroll-mt-4">
       <div className="flex items-center gap-3 mb-4">
         <div className="flex items-center justify-center w-7 h-7 rounded-full bg-slate-900 text-white text-xs font-bold shrink-0">
           {number}
@@ -97,6 +98,95 @@ function Expandable({ label, children }: { label: string; children: React.ReactN
   );
 }
 
+// ─── Business case visual card ────────────────────────────────────────────────
+
+function extractFigures(text: string) {
+  const figures: Array<{ label: string; value: string; colour: string }> = [];
+  // £X to £Y range
+  const rangeMatch = text.match(/£([\d,]+(?:\.\d+)?)\s*(?:to|–|-)\s*£([\d,]+(?:\.\d+)?)\s*(per\s+\w+(?:\s+\w+)?)?/i);
+  if (rangeMatch) figures.push({ label: rangeMatch[3] ? `Value ${rangeMatch[3]}` : "Estimated value range", value: `£${rangeMatch[1]} – £${rangeMatch[2]}`, colour: "text-emerald-700" });
+
+  // X to Y hours range
+  const hoursMatch = text.match(/(\d+)\s*(?:to|–|-)\s*(\d+)\s*hours?\s*(per\s+\w+(?:\s+\w+)?)?/i);
+  if (hoursMatch) figures.push({ label: hoursMatch[3] ? `Hours saved ${hoursMatch[3]}` : "Hours freed", value: `${hoursMatch[1]}–${hoursMatch[2]} hrs`, colour: "text-blue-700" });
+
+  // X to Y minutes
+  const minsMatch = text.match(/(\d+)\s*(?:to|–|-)\s*(\d+)\s*min(?:utes?)?\s*(per\s+\w+(?:\s+\w+)?)?/i);
+  if (minsMatch) figures.push({ label: minsMatch[3] ? `Time saved ${minsMatch[3]}` : "Minutes saved", value: `${minsMatch[1]}–${minsMatch[2]} min`, colour: "text-amber-700" });
+
+  // X per month onboardings / volume
+  const volMatch = text.match(/(\d+)\s*(onboarding|client|transaction|case|claim|deal)s?\s+per\s+month/i);
+  if (volMatch) figures.push({ label: `Monthly ${volMatch[2]}s`, value: volMatch[1], colour: "text-slate-700" });
+
+  return figures;
+}
+
+function splitSentences(text: string): string[] {
+  return text.split(/(?<=[.!?])\s+(?=[A-Z])/).map(s => s.trim()).filter(Boolean);
+}
+
+function BusinessCaseCard({ text }: { text: string }) {
+  const figures = extractFigures(text);
+  const sentences = splitSentences(text);
+  // Group into 2-3 sentence paragraphs
+  const paragraphs: string[][] = [];
+  for (let i = 0; i < sentences.length; i += 2) paragraphs.push(sentences.slice(i, i + 2));
+
+  return (
+    <div className="space-y-4">
+      {figures.length > 0 && (
+        <div className={`grid gap-3 ${figures.length >= 3 ? "grid-cols-3" : figures.length === 2 ? "grid-cols-2" : "grid-cols-1"}`}>
+          {figures.map((f, i) => (
+            <div key={i} className="rounded-xl border bg-slate-50 p-4 text-center shadow-sm">
+              <p className={`text-2xl font-bold ${f.colour}`}>{f.value}</p>
+              <p className="text-xs text-muted-foreground mt-1 leading-tight">{f.label}</p>
+            </div>
+          ))}
+        </div>
+      )}
+      <Card>
+        <CardContent className="pt-5 space-y-3">
+          {paragraphs.map((para, i) => (
+            <p key={i} className="text-sm leading-relaxed text-foreground/90">{para.join(" ")}</p>
+          ))}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function IndustryContextCard({ text }: { text: string }) {
+  const sentences = splitSentences(text);
+  const bullets = sentences.filter(s => s.length > 20);
+
+  return (
+    <div className="space-y-3">
+      {/* Pull-quote of first sentence */}
+      {bullets.length > 0 && (
+        <div className="rounded-xl border-l-4 border-primary bg-primary/5 px-5 py-4">
+          <p className="text-sm font-medium text-foreground leading-relaxed italic">
+            "{bullets[0]}"
+          </p>
+        </div>
+      )}
+      {bullets.length > 1 && (
+        <Card>
+          <CardContent className="pt-5">
+            <ul className="space-y-3">
+              {bullets.slice(1).map((b, i) => (
+                <li key={i} className="flex items-start gap-3">
+                  <BarChart2 className="h-4 w-4 text-primary shrink-0 mt-0.5" />
+                  <p className="text-sm leading-relaxed text-foreground/90">{b}</p>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  );
+}
+
 // ─── Overview view ────────────────────────────────────────────────────────────
 
 function OverviewView({ result, rootCauses }: { result: any; rootCauses: any[] }) {
@@ -108,8 +198,17 @@ function OverviewView({ result, rootCauses }: { result: any; rootCauses: any[] }
 
   return (
     <div className="space-y-8">
+      <PageSectionNav sections={[
+        { id: "analysis-assessment", label: "Assessment" },
+        { id: "analysis-findings", label: "Findings" },
+        { id: "analysis-causes", label: "Root Causes" },
+        { id: "analysis-automation", label: "Automation" },
+        { id: "analysis-bizcase", label: "Business Case" },
+        { id: "analysis-context", label: "Industry" },
+      ]} />
+
       {/* Score */}
-      <ReportSection number={n()} icon={<BarChart className="h-4 w-4 text-slate-500" />} title="Overall Assessment">
+      <ReportSection id="analysis-assessment" number={n()} icon={<BarChart className="h-4 w-4 text-slate-500" />} title="Overall Assessment">
         <Card>
           <CardContent className="pt-6 space-y-4">
             {result.inefficiencyScore != null && <ScoreBadge score={result.inefficiencyScore} />}
@@ -122,7 +221,7 @@ function OverviewView({ result, rootCauses }: { result: any; rootCauses: any[] }
 
       {/* Key findings */}
       {(observations || result.keyObservations) && (
-        <ReportSection number={n()} icon={<CheckCircle2 className="h-4 w-4 text-slate-500" />} title="Key Findings">
+        <ReportSection id="analysis-findings" number={n()} icon={<CheckCircle2 className="h-4 w-4 text-slate-500" />} title="Key Findings">
           <Card>
             <CardContent className="pt-5">
               {observations ? (
@@ -146,7 +245,7 @@ function OverviewView({ result, rootCauses }: { result: any; rootCauses: any[] }
 
       {/* Root causes */}
       {rootCauses.length > 0 && (
-        <ReportSection number={n()} icon={<TrendingDown className="h-4 w-4 text-slate-500" />} title="Root Causes">
+        <ReportSection id="analysis-causes" number={n()} icon={<TrendingDown className="h-4 w-4 text-slate-500" />} title="Root Causes">
           <div className="space-y-3">
             {rootCauses.map((rc: any, i: number) => {
               const cat = CATEGORY_META[rc.category?.toLowerCase()] ?? null;
@@ -175,7 +274,7 @@ function OverviewView({ result, rootCauses }: { result: any; rootCauses: any[] }
 
       {/* Automation opportunities */}
       {(autoOps || result.automationOpportunities) && (
-        <ReportSection number={n()} icon={<Zap className="h-4 w-4 text-slate-500" />} title="Automation Opportunities">
+        <ReportSection id="analysis-automation" number={n()} icon={<Zap className="h-4 w-4 text-slate-500" />} title="Automation Opportunities">
           {autoOps ? (
             <div className="space-y-2">
               {autoOps.map((op, i) => (
@@ -202,19 +301,15 @@ function OverviewView({ result, rootCauses }: { result: any; rootCauses: any[] }
 
       {/* Business case */}
       {result.businessCaseEstimate && (
-        <ReportSection number={n()} icon={<DollarSign className="h-4 w-4 text-slate-500" />} title="Business Case">
-          <Card><CardContent className="pt-5">
-            <p className="text-sm leading-relaxed">{result.businessCaseEstimate}</p>
-          </CardContent></Card>
+        <ReportSection id="analysis-bizcase" number={n()} icon={<DollarSign className="h-4 w-4 text-slate-500" />} title="Business Case">
+          <BusinessCaseCard text={result.businessCaseEstimate} />
         </ReportSection>
       )}
 
       {/* Benchmark comparison */}
       {result.benchmarkComparison && (
-        <ReportSection number={n()} icon={<BarChart2 className="h-4 w-4 text-slate-500" />} title="Industry Context">
-          <Card><CardContent className="pt-5">
-            <p className="text-sm leading-relaxed">{result.benchmarkComparison}</p>
-          </CardContent></Card>
+        <ReportSection id="analysis-context" number={n()} icon={<BarChart2 className="h-4 w-4 text-slate-500" />} title="Industry Context">
+          <IndustryContextCard text={result.benchmarkComparison} />
         </ReportSection>
       )}
     </div>
