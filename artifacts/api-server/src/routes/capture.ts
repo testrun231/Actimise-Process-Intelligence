@@ -1263,30 +1263,48 @@ router.post("/design/:engId/tobe-map/generate", requireAuth, async (req, res): P
   ).join("\n");
 
   const asIsSystems = [...new Set(asiSteps.map(s => s.systemTool).filter(Boolean))];
-  const systemsStr = asIsSystems.length > 0
-    ? `\nEXISTING SYSTEMS IN USE: ${asIsSystems.join(", ")} — keep these where they add value; suggest replacements or new tools only where clearly beneficial.`
+  const existingSystemsStr = asIsSystems.length > 0
+    ? `EXISTING SYSTEMS ALREADY IN USE: ${asIsSystems.join(", ")}`
     : "";
 
-  const prompt = `You are a senior process improvement consultant with 30 years of experience. Use British English throughout.
-Analyse the AS-IS process and produce an optimised TO-BE process.
+  const clientCtxStr = context ? [
+    context.targetProcess      && `TARGET PROCESS: ${context.targetProcess}`,
+    context.sector             && `SECTOR: ${context.sector}`,
+    context.companySize        && `COMPANY SIZE: ${context.companySize}`,
+    context.geography          && `GEOGRAPHY: ${context.geography}`,
+    context.systemsInUse       && `SYSTEMS IN USE (from discovery): ${context.systemsInUse}`,
+    context.constraints        && `CONSTRAINTS / BUDGET: ${context.constraints}`,
+    context.successCriteria    && `SUCCESS CRITERIA: ${context.successCriteria}`,
+    context.previousAttempts   && `PREVIOUS ATTEMPTS: ${context.previousAttempts}`,
+    context.problemStatement   && `PROBLEM STATEMENT: ${context.problemStatement}`,
+  ].filter(Boolean).join("\n") : "";
 
-${context ? `TARGET PROCESS: ${context.targetProcess ?? "N/A"}\nSECTOR: ${context.sector ?? "N/A"}\nSUCCESS CRITERIA: ${context.successCriteria ?? "N/A"}` : ""}${systemsStr}
-${marketResearch?.bestPractices ? `BEST PRACTICES:\n${marketResearch.bestPractices}` : ""}
+  const prompt = `You are a senior process improvement consultant with 30 years of experience. Use British English throughout.
+
+CLIENT CONTEXT:
+${clientCtxStr || "No context provided."}
+${existingSystemsStr ? "\n" + existingSystemsStr : ""}
+${marketResearch?.technologyLandscape ? `\nTECHNOLOGY LANDSCAPE FOR THIS SECTOR:\n${marketResearch.technologyLandscape}` : ""}
+${marketResearch?.bestPractices ? `\nBEST PRACTICES:\n${marketResearch.bestPractices}` : ""}
 
 AS-IS STEPS (${asiSteps.length} steps):
 ${stepsText}
 
-Design a TO-BE process that:
-- Eliminates every bottleneck and rework loop
-- Consolidates or removes redundant steps
-- Automates manual tasks where it makes business sense
-- Resequences steps for maximum efficiency
-- Uses digital handoffs where possible
+Design an optimised TO-BE process. For each step provide:
 
-For each step provide:
-- A clear 2-3 sentence description explaining exactly how this step works in the future state (written for the client to understand)
-- The system or tool used (set isExistingSystem=true if it was already used in AS-IS, false if it is a newly recommended tool)
-- An improvementNote explaining what is better compared to the old process (null for start/end steps)
+1. DESCRIPTION: 2-3 plain-English sentences explaining exactly how this step works in the future state. Write for a business client, not a technologist.
+
+2. SYSTEM TOOL: Recommend a SPECIFIC named product — not a generic category.
+   - Prefer products already in the client's existing systems list where they are fit for purpose.
+   - For NEW recommendations: choose tools appropriate for the client's sector, company size, and budget constraints. Examples by tier:
+     • Enterprise / large: Salesforce, SAP S/4HANA, ServiceNow, Workday, Microsoft Dynamics 365
+     • Mid-market: HubSpot, Zoho CRM, Monday.com, Asana, Xero, QuickBooks Enterprise
+     • SMB / budget-conscious: Zoho One, Notion, Airtable, Make (Integromat), n8n, Google Workspace, Trello
+     • Automation: Power Automate, Zapier, n8n, UiPath, Blue Prism (enterprise)
+     • Process mining: Celonis, Disco, ProM (open-source)
+   - Set isExistingSystem=true if the tool was in the existing systems list; false if newly recommended.
+
+3. IMPROVEMENT NOTE: One sentence explaining what this step improves or fixes vs the old process (null for start/end steps).
 
 Return ONLY a valid JSON array: ${TOBE_STEP_SCHEMA}
 
