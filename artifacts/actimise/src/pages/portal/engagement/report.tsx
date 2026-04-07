@@ -26,6 +26,67 @@ const CATEGORY_LABELS: Record<string, string> = {
   standardise: "Standardise",
 };
 
+function FormattedMarketText({ text, numbered = false, vendorStyle = false, textClass = "text-sm leading-relaxed" }: {
+  text: string; numbered?: boolean; vendorStyle?: boolean; textClass?: string;
+}) {
+  const lines = text.split("\n").map(l => l.trim()).filter(Boolean);
+  const intro: string[] = [];
+  const items: string[] = [];
+  let inItems = false;
+
+  for (const line of lines) {
+    const isDash = line.startsWith("- ");
+    const isNumbered = /^\d+[).\s]/.test(line);
+    if (isDash || isNumbered) { inItems = true; items.push(line.replace(/^[-\d]+[).\s]+/, "").trim()); }
+    else if (!inItems) { intro.push(line); }
+    else { items.push(line); }
+  }
+
+  const renderItem = (item: string, i: number) => {
+    if (vendorStyle) {
+      const colonIdx = item.indexOf(": ");
+      if (colonIdx > 0) {
+        const label = item.slice(0, colonIdx);
+        const rest = item.slice(colonIdx + 2);
+        return (
+          <li key={i} className="text-sm leading-relaxed">
+            <span className="font-semibold">{label}:</span>{" "}{rest}
+          </li>
+        );
+      }
+    }
+    return <li key={i} className={textClass}>{item}</li>;
+  };
+
+  if (items.length === 0) {
+    return <p className={textClass}>{text}</p>;
+  }
+
+  return (
+    <div className="space-y-2">
+      {intro.length > 0 && <p className={textClass}>{intro.join(" ")}</p>}
+      {numbered ? (
+        <ol className="list-decimal pl-5 space-y-2">{items.map(renderItem)}</ol>
+      ) : (
+        <ul className="space-y-2">{items.map((item, i) => (
+          <li key={i} className="flex items-start gap-2">
+            <span className="mt-1.5 shrink-0 w-1.5 h-1.5 rounded-full bg-current opacity-50" />
+            {vendorStyle ? (() => {
+              const colonIdx = item.indexOf(": ");
+              if (colonIdx > 0) {
+                const label = item.slice(0, colonIdx);
+                const rest = item.slice(colonIdx + 2);
+                return <span className={textClass}><span className="font-semibold">{label}:</span>{" "}{rest}</span>;
+              }
+              return <span className={textClass}>{item}</span>;
+            })() : <span className={textClass}>{item}</span>}
+          </li>
+        ))}</ul>
+      )}
+    </div>
+  );
+}
+
 function Section({ id, title, children, className }: { id?: string; title: string; children: React.ReactNode; className?: string }) {
   return (
     <section id={id} className={cn("print-section mb-10", className)}>
@@ -254,32 +315,40 @@ export default function EngagementReportPage({ params }: Props) {
             <div className="space-y-4">
               {marketResearch.sectorBenchmarks && (
                 <div className="bg-blue-50 border border-blue-200 rounded-lg p-5">
-                  <h3 className="font-bold text-blue-900 mb-2 flex items-center gap-2">
+                  <h3 className="font-bold text-blue-900 mb-3 flex items-center gap-2">
                     <TrendingUp className="h-4 w-4" /> Sector Benchmarks
                   </h3>
-                  <p className="text-blue-800 text-sm leading-relaxed whitespace-pre-wrap">{marketResearch.sectorBenchmarks}</p>
+                  <div className="text-blue-800">
+                    <FormattedMarketText text={marketResearch.sectorBenchmarks} textClass="text-sm leading-relaxed text-blue-800" />
+                  </div>
                 </div>
               )}
               {marketResearch.bestPractices && (
                 <div className="bg-green-50 border border-green-200 rounded-lg p-5">
-                  <h3 className="font-bold text-green-900 mb-2 flex items-center gap-2">
+                  <h3 className="font-bold text-green-900 mb-3 flex items-center gap-2">
                     <CheckCircle2 className="h-4 w-4" /> Industry Best Practices
                   </h3>
-                  <p className="text-green-800 text-sm leading-relaxed whitespace-pre-wrap">{marketResearch.bestPractices}</p>
+                  <div className="text-green-800">
+                    <FormattedMarketText text={marketResearch.bestPractices} numbered textClass="text-sm leading-relaxed text-green-800" />
+                  </div>
                 </div>
               )}
               {marketResearch.regulatoryContext && (
                 <div className="bg-amber-50 border border-amber-200 rounded-lg p-5">
-                  <h3 className="font-bold text-amber-900 mb-2 flex items-center gap-2">
+                  <h3 className="font-bold text-amber-900 mb-3 flex items-center gap-2">
                     <Target className="h-4 w-4" /> Regulatory Context
                   </h3>
-                  <p className="text-amber-800 text-sm leading-relaxed whitespace-pre-wrap">{marketResearch.regulatoryContext}</p>
+                  <div className="text-amber-800">
+                    <FormattedMarketText text={marketResearch.regulatoryContext} textClass="text-sm leading-relaxed text-amber-800" />
+                  </div>
                 </div>
               )}
               {marketResearch.technologyLandscape && (
                 <div className="bg-slate-50 border rounded-lg p-5">
-                  <h3 className="font-bold text-slate-800 mb-2">Technology Landscape</h3>
-                  <p className="text-slate-700 text-sm leading-relaxed whitespace-pre-wrap">{marketResearch.technologyLandscape}</p>
+                  <h3 className="font-bold text-slate-800 mb-3">Technology Landscape</h3>
+                  <div className="text-slate-700">
+                    <FormattedMarketText text={marketResearch.technologyLandscape} vendorStyle textClass="text-sm leading-relaxed text-slate-700" />
+                  </div>
                 </div>
               )}
             </div>

@@ -155,7 +155,7 @@ function SopDetailPanel({ sop, idx, total, accent, onClose }: {
               <User className="h-3.5 w-3.5 text-muted-foreground" />
               <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">Roles &amp; Responsibilities</p>
             </div>
-            <p className="text-sm leading-relaxed whitespace-pre-line pl-5 break-words">{sanitiseText(sop.rolesAndResponsibilities)}</p>
+            <div className="pl-5"><MarkdownContent content={sanitiseText(sop.rolesAndResponsibilities)} /></div>
           </div>
         )}
         {sop.requiredInputs && (
@@ -485,7 +485,7 @@ function GovernanceSummary({ governance }: { governance: any }) {
           onClick={() => toggle("structure")}
         >
           <div className="p-5">
-            <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-line break-words">{sanitiseText(governance.governanceStructure)}</p>
+            <MarkdownContent content={sanitiseText(governance.governanceStructure)} />
           </div>
         </InfoCard>
       )}

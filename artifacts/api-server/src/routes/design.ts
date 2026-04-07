@@ -27,7 +27,7 @@ import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
 const router = Router();
 
 const REC_FIELDS = ["title","description","expectedBenefit","affectedSteps"] as const;
-const TECH_FIELDS = ["productName","problemSolved","integrationConsiderations","alternatives"] as const;
+const TECH_FIELDS = ["productName","problemSolved","integrationConsiderations","alternatives","businessRelevance","keyFeatures"] as const;
 const RACI_FIELDS = ["processStep","responsible","accountable","consulted","informed"] as const;
 const CI_FIELDS = ["area","description","affectedRoles","mitigationActions"] as const;
 const MI_FIELDS = ["industryContext","benchmarks","competitorPractices","bestPractices","gaps"] as const;
@@ -198,6 +198,8 @@ Generate 4-7 precise technology recommendations. Each must:
 - Include implementation complexity reflecting realistic IT effort
 - Note whether existing Microsoft 365 / Google Workspace licences already cover some functionality
 - Write "problemSolved" as 2-3 sentences explaining the specific business problem and how the tool resolves it with measurable benefit language (e.g. "reduces manual touchpoints by ~60%")
+- Write "businessRelevance" as 2-3 sentences describing where in THIS client's specific business/process the tool would be used, which departments or roles would use it, and the tangible business benefit they would experience
+- Write "keyFeatures" as a comma-separated list of 3-4 specific product features most relevant to this client's situation (e.g. "AI document classification, automated chase emails, audit trail dashboard")
 - Write "integrationConsiderations" covering data migration, API availability, SSO, and any legacy system constraints
 - Name 2 real alternatives in "alternatives" with brief differentiation notes
 
@@ -206,6 +208,8 @@ Return valid JSON array only:
   {
     "productName": "<Vendor Product Name>",
     "problemSolved": "<2-3 sentences: specific problem + how tool solves it + expected benefit>",
+    "businessRelevance": "<2-3 sentences: where in this business this tool fits, who uses it, tangible benefit>",
+    "keyFeatures": "<feature 1, feature 2, feature 3, feature 4>",
     "linkedRootCauseId": <integer id from root causes above, or null>,
     "implementationComplexity": "<high|medium|low>",
     "priceTier": "<enterprise|mid-market|low-cost|open-source>",
@@ -232,6 +236,8 @@ Return valid JSON array only:
       engagementId: engId,
       productName: (t.productName as string) ?? "Technology",
       problemSolved: (t.problemSolved as string) ?? "",
+      businessRelevance: (t.businessRelevance as string) ?? null,
+      keyFeatures: (t.keyFeatures as string) ?? null,
       linkedRootCauseId: (t.linkedRootCauseId as number | null) ?? null,
       implementationComplexity: (t.implementationComplexity as string) ?? "medium",
       priceTier: (t.priceTier as string) ?? null,

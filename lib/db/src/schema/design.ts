@@ -31,6 +31,8 @@ export const techRecommendationsTable = pgTable("tech_recommendations", {
   priceTier: text("price_tier"),
   integrationConsiderations: text("integration_considerations"),
   alternatives: text("alternatives"),
+  businessRelevance: text("business_relevance"),
+  keyFeatures: text("key_features"),
   isClientSelected: boolean("is_client_selected").notNull().default(false),
   isDraft: boolean("is_draft").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

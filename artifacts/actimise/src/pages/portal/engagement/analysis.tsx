@@ -16,6 +16,7 @@ import {
   FileText, Search, Layers, ChevronDown, ChevronUp,
 } from "lucide-react";
 import { PageSectionNav } from "@/components/PageSectionNav";
+import { MarkdownContent } from "@/components/MarkdownContent";
 import { cn } from "@/lib/utils";
 
 interface Props { params: { engId: string } }
@@ -236,7 +237,7 @@ function OverviewView({ result, rootCauses }: { result: any; rootCauses: any[] }
                   ))}
                 </ol>
               ) : (
-                <p className="text-sm leading-relaxed whitespace-pre-line">{result.keyObservations}</p>
+                <MarkdownContent content={result.keyObservations ?? ""} />
               )}
             </CardContent>
           </Card>
@@ -293,7 +294,7 @@ function OverviewView({ result, rootCauses }: { result: any; rootCauses: any[] }
             </div>
           ) : (
             <Card><CardContent className="pt-5">
-              <p className="text-sm leading-relaxed whitespace-pre-line">{result.automationOpportunities}</p>
+              <MarkdownContent content={result.automationOpportunities ?? ""} />
             </CardContent></Card>
           )}
         </ReportSection>
@@ -524,7 +525,7 @@ function TechnicalView({ result, rootCauses }: { result: any; rootCauses: any[] 
         <ReportSection number={n()} icon={<DollarSign className="h-4 w-4 text-slate-500" />} title="Business Case — Full Workings">
           <Card>
             <CardContent className="pt-5">
-              <p className="text-sm leading-relaxed whitespace-pre-line">{tech.businessCaseWorkings}</p>
+              <MarkdownContent content={tech.businessCaseWorkings} />
             </CardContent>
           </Card>
         </ReportSection>

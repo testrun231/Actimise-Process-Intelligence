@@ -364,37 +364,62 @@ export default function PortalDesignPage({ params }: Props) {
                       ) : (
                         <div className="space-y-3">
                           {techRecommendations.map((tech: any, idx: number) => (
-                            <div key={tech.id} className="p-4 border rounded-lg space-y-2 bg-blue-50/30 border-blue-100">
-                              <div className="flex items-start justify-between gap-2">
-                                <div className="flex items-center gap-2">
-                                  <span className="shrink-0 w-6 h-6 rounded-full bg-blue-100 text-blue-700 text-xs font-bold flex items-center justify-center">
+                            <div key={tech.id} className="border rounded-xl overflow-hidden bg-white">
+                              {/* Header */}
+                              <div className="flex items-start justify-between gap-2 px-4 pt-4 pb-3 bg-blue-50/60 border-b border-blue-100">
+                                <div className="flex items-center gap-2.5">
+                                  <span className="shrink-0 w-6 h-6 rounded-full bg-blue-600 text-white text-xs font-bold flex items-center justify-center">
                                     {idx + 1}
                                   </span>
-                                  <p className="font-semibold text-sm">{tech.productName ?? tech.toolName}</p>
+                                  <p className="font-semibold text-sm text-slate-800">{tech.productName ?? tech.toolName}</p>
                                 </div>
-                                <div className="flex gap-1.5 shrink-0">
+                                <div className="flex gap-1.5 shrink-0 flex-wrap justify-end">
                                   {tech.implementationComplexity && (
                                     <Badge variant="outline" className="capitalize text-xs">{tech.implementationComplexity} complexity</Badge>
                                   )}
                                   {tech.priceTier && (
-                                    <Badge variant="outline" className="capitalize text-xs bg-slate-50">{tech.priceTier}</Badge>
+                                    <Badge variant="outline" className="capitalize text-xs bg-white">{tech.priceTier}</Badge>
                                   )}
                                 </div>
                               </div>
-                              {tech.problemSolved && (
-                                <p className="text-sm text-foreground/80 leading-relaxed pl-8">{tech.problemSolved}</p>
-                              )}
-                              {tech.integrationConsiderations && (
-                                <div className="pl-8 text-xs text-muted-foreground flex items-start gap-1.5">
-                                  <Database className="h-3 w-3 shrink-0 mt-0.5" />
-                                  <span><span className="font-medium text-foreground">Integration:</span> {tech.integrationConsiderations}</span>
+                              {/* Body */}
+                              <div className="p-4 space-y-3">
+                                {tech.problemSolved && (
+                                  <div>
+                                    <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Problem Solved</p>
+                                    <p className="text-sm text-foreground/80 leading-relaxed">{tech.problemSolved}</p>
+                                  </div>
+                                )}
+                                {tech.businessRelevance && (
+                                  <div className="bg-emerald-50 border border-emerald-100 rounded-lg px-3 py-2.5">
+                                    <p className="text-xs font-semibold text-emerald-700 uppercase tracking-wide mb-1">Relevance to Your Business</p>
+                                    <p className="text-sm text-emerald-900 leading-relaxed">{tech.businessRelevance}</p>
+                                  </div>
+                                )}
+                                {tech.keyFeatures && (
+                                  <div>
+                                    <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1.5">Key Features</p>
+                                    <div className="flex flex-wrap gap-1.5">
+                                      {tech.keyFeatures.split(",").map((f: string, fi: number) => f.trim() && (
+                                        <span key={fi} className="px-2 py-0.5 bg-slate-100 text-slate-700 text-xs rounded-full font-medium">{f.trim()}</span>
+                                      ))}
+                                    </div>
+                                  </div>
+                                )}
+                                <div className="border-t pt-2.5 space-y-2">
+                                  {tech.integrationConsiderations && (
+                                    <div className="text-xs text-muted-foreground flex items-start gap-1.5">
+                                      <Database className="h-3 w-3 shrink-0 mt-0.5 text-slate-400" />
+                                      <span><span className="font-medium text-foreground">Integration:</span> {tech.integrationConsiderations}</span>
+                                    </div>
+                                  )}
+                                  {tech.alternatives && (
+                                    <div className="text-xs text-muted-foreground">
+                                      <span className="font-medium text-foreground">Alternatives:</span> {tech.alternatives}
+                                    </div>
+                                  )}
                                 </div>
-                              )}
-                              {tech.alternatives && (
-                                <div className="pl-8 text-xs text-muted-foreground">
-                                  <span className="font-medium text-foreground">Alternatives:</span> {tech.alternatives}
-                                </div>
-                              )}
+                              </div>
                             </div>
                           ))}
                         </div>

@@ -47,16 +47,21 @@ router.get("/plan/:engId", requireAuth, async (req, res): Promise<void> => {
 
 // ── GET readiness plan ────────────────────────────────────────────────────────
 router.get("/plan/:engId/readiness", requireAuth, async (req, res): Promise<void> => {
-  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
-  const rows = await db.select().from(planReadinessTable).where(eq(planReadinessTable.engagementId, engId));
-  if (!rows[0]) { res.json(null); return; }
-  const row = rows[0];
-  res.json({
-    ...row,
-    readinessSummary: row.readinessSummary
-      ? (row.readinessSummary.startsWith("enc:v1:") ? decryptFields({ readinessSummary: row.readinessSummary } as any, READINESS_FIELDS).readinessSummary : row.readinessSummary)
-      : null,
-  });
+  try {
+    const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+    const rows = await db.select().from(planReadinessTable).where(eq(planReadinessTable.engagementId, engId));
+    if (!rows[0]) { res.json(null); return; }
+    const row = rows[0];
+    res.json({
+      ...row,
+      readinessSummary: row.readinessSummary
+        ? (row.readinessSummary.startsWith("enc:v1:") ? decryptFields({ readinessSummary: row.readinessSummary } as any, READINESS_FIELDS).readinessSummary : row.readinessSummary)
+        : null,
+    });
+  } catch (err: any) {
+    console.error("Plan readiness GET error:", err);
+    res.status(500).json({ error: err?.message ?? "Failed to fetch readiness plan" });
+  }
 });
 
 // ── POST generate readiness plan ─────────────────────────────────────────────

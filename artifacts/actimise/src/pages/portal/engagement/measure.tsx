@@ -15,6 +15,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
+import { MarkdownContent } from "@/components/MarkdownContent";
 import { RefreshCw, TrendingUp, BarChart2, Plus, Star } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -163,11 +164,11 @@ export default function PortalMeasurePage({ params }: Props) {
                   </div>
                 )}
               </div>
-              {roi.summary && <p className="text-sm leading-relaxed whitespace-pre-line">{roi.summary}</p>}
+              {roi.summary && <MarkdownContent content={roi.summary} />}
               {roi.qualitativeBenefits && (
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1">Qualitative Benefits</p>
-                  <p className="text-sm whitespace-pre-line">{roi.qualitativeBenefits}</p>
+                  <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">Qualitative Benefits</p>
+                  <MarkdownContent content={roi.qualitativeBenefits} />
                 </div>
               )}
             </CardContent>
