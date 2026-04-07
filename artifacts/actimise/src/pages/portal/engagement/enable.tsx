@@ -285,7 +285,7 @@ function InfoCard({
   icon: React.ReactNode; iconBg: string;
   title: string; summary: string;
   isOpen: boolean; onClick: () => void;
-  children: React.ReactNode;
+  children?: React.ReactNode;
 }) {
   return (
     <div>
@@ -312,7 +312,7 @@ function InfoCard({
           {isOpen ? "Collapse" : "View details"}
         </div>
       </button>
-      {isOpen && (
+      {isOpen && children && (
         <div className="mt-2 rounded-xl border bg-white shadow-sm overflow-hidden animate-in fade-in slide-in-from-top-2 duration-150">
           {children}
         </div>
@@ -474,45 +474,77 @@ function GovernanceSummary({ governance }: { governance: any }) {
         </InfoCard>
       )}
 
-      {/* 3-col info card row */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        {governance.reviewCadence && (
-          <InfoCard
-            icon={<Calendar className="h-5 w-5" />}
-            iconBg="bg-blue-100 text-blue-600"
-            title="Review Schedule"
-            summary={`${cadenceCount} review cadence${cadenceCount !== 1 ? "s" : ""} — daily, weekly and monthly check-ins`}
-            isOpen={open === "cadence"}
-            onClick={() => toggle("cadence")}
-          >
+      {/* 3-col info card row — buttons only; expanded panel renders BELOW at full width */}
+      <div className="space-y-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {governance.reviewCadence && (
+            <InfoCard
+              icon={<Calendar className="h-5 w-5" />}
+              iconBg="bg-blue-100 text-blue-600"
+              title="Review Schedule"
+              summary={`${cadenceCount} review cadence${cadenceCount !== 1 ? "s" : ""} — daily, weekly and monthly check-ins`}
+              isOpen={open === "cadence"}
+              onClick={() => toggle("cadence")}
+            />
+          )}
+          {governance.kpis && (
+            <InfoCard
+              icon={<Target className="h-5 w-5" />}
+              iconBg="bg-emerald-100 text-emerald-600"
+              title="KPIs to Track"
+              summary={`${kpiCount} key performance indicator${kpiCount !== 1 ? "s" : ""} to measure process health`}
+              isOpen={open === "kpis"}
+              onClick={() => toggle("kpis")}
+            />
+          )}
+          {governance.escalationRoutes && (
+            <InfoCard
+              icon={<ArrowUp className="h-5 w-5" />}
+              iconBg="bg-rose-100 text-rose-600"
+              title="Escalation Routes"
+              summary={`${escCount}-level escalation path — who to contact when issues arise`}
+              isOpen={open === "escalation"}
+              onClick={() => toggle("escalation")}
+            />
+          )}
+        </div>
+
+        {/* Full-width expanded detail — renders below the grid, not inside a column */}
+        {open === "cadence" && governance.reviewCadence && (
+          <div className="rounded-xl border bg-white shadow-sm overflow-hidden animate-in fade-in slide-in-from-top-2 duration-150">
+            <div className="flex items-center justify-between px-5 py-3 border-b bg-blue-50">
+              <div className="flex items-center gap-2">
+                <Calendar className="h-4 w-4 text-blue-600" />
+                <p className="font-semibold text-sm text-blue-900">Review Schedule</p>
+              </div>
+              <button onClick={() => setOpen(null)} className="w-6 h-6 rounded-full bg-blue-100 hover:bg-blue-200 flex items-center justify-center transition-colors text-blue-700 font-bold text-sm">×</button>
+            </div>
             <ReviewSchedulePanel raw={governance.reviewCadence} />
-          </InfoCard>
+          </div>
         )}
-
-        {governance.kpis && (
-          <InfoCard
-            icon={<Target className="h-5 w-5" />}
-            iconBg="bg-emerald-100 text-emerald-600"
-            title="KPIs to Track"
-            summary={`${kpiCount} key performance indicator${kpiCount !== 1 ? "s" : ""} to measure process health`}
-            isOpen={open === "kpis"}
-            onClick={() => toggle("kpis")}
-          >
+        {open === "kpis" && governance.kpis && (
+          <div className="rounded-xl border bg-white shadow-sm overflow-hidden animate-in fade-in slide-in-from-top-2 duration-150">
+            <div className="flex items-center justify-between px-5 py-3 border-b bg-emerald-50">
+              <div className="flex items-center gap-2">
+                <Target className="h-4 w-4 text-emerald-600" />
+                <p className="font-semibold text-sm text-emerald-900">KPIs to Track</p>
+              </div>
+              <button onClick={() => setOpen(null)} className="w-6 h-6 rounded-full bg-emerald-100 hover:bg-emerald-200 flex items-center justify-center transition-colors text-emerald-700 font-bold text-sm">×</button>
+            </div>
             <KpiPanel raw={governance.kpis} />
-          </InfoCard>
+          </div>
         )}
-
-        {governance.escalationRoutes && (
-          <InfoCard
-            icon={<ArrowUp className="h-5 w-5" />}
-            iconBg="bg-rose-100 text-rose-600"
-            title="Escalation Routes"
-            summary={`${escCount}-level escalation path — who to contact when issues arise`}
-            isOpen={open === "escalation"}
-            onClick={() => toggle("escalation")}
-          >
+        {open === "escalation" && governance.escalationRoutes && (
+          <div className="rounded-xl border bg-white shadow-sm overflow-hidden animate-in fade-in slide-in-from-top-2 duration-150">
+            <div className="flex items-center justify-between px-5 py-3 border-b bg-rose-50">
+              <div className="flex items-center gap-2">
+                <ArrowUp className="h-4 w-4 text-rose-600" />
+                <p className="font-semibold text-sm text-rose-900">Escalation Routes</p>
+              </div>
+              <button onClick={() => setOpen(null)} className="w-6 h-6 rounded-full bg-rose-100 hover:bg-rose-200 flex items-center justify-center transition-colors text-rose-700 font-bold text-sm">×</button>
+            </div>
             <EscalationPanel raw={governance.escalationRoutes} />
-          </InfoCard>
+          </div>
         )}
       </div>
 

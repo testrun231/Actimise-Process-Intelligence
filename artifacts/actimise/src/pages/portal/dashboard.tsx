@@ -6,7 +6,11 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Progress } from "@/components/ui/progress";
-import { LogOut, Briefcase, ArrowRight, CheckCircle2 } from "lucide-react";
+import {
+  LogOut, Briefcase, ArrowRight, CheckCircle2, ChevronDown,
+  Search, FileText, BarChart2, Lightbulb, Map, BookOpen,
+  Rocket, TrendingUp, MessageCircle, Info
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const PHASE_KEYS = ["", "discovery", "capture", "analysis", "design", "plan", "enable", "implement", "measure"];
@@ -17,6 +21,57 @@ const STATUS_COLORS: Record<string, string> = {
   complete: "bg-blue-100 text-blue-800",
   paused: "bg-amber-100 text-amber-800",
 };
+
+const PHASES = [
+  {
+    num: 1, key: "discovery", name: "Discovery",
+    icon: <Search className="h-4 w-4" />,
+    color: "bg-blue-100 text-blue-600",
+    desc: "We get to know your business, the process in question, and what success looks like for you.",
+  },
+  {
+    num: 2, key: "capture", name: "Capture",
+    icon: <FileText className="h-4 w-4" />,
+    color: "bg-violet-100 text-violet-600",
+    desc: "We map exactly how your process works today — every step, every person involved, every system touched.",
+  },
+  {
+    num: 3, key: "analysis", name: "Diagnose",
+    icon: <BarChart2 className="h-4 w-4" />,
+    color: "bg-rose-100 text-rose-600",
+    desc: "We identify where time is lost, where mistakes happen, and what's causing the biggest problems.",
+  },
+  {
+    num: 4, key: "design", name: "Design",
+    icon: <Lightbulb className="h-4 w-4" />,
+    color: "bg-amber-100 text-amber-600",
+    desc: "We design a better future state — a new way of working that fixes the root causes we've found.",
+  },
+  {
+    num: 5, key: "plan", name: "Plan",
+    icon: <Map className="h-4 w-4" />,
+    color: "bg-emerald-100 text-emerald-600",
+    desc: "We build a structured roadmap of everything needed to get from where you are to where you want to be.",
+  },
+  {
+    num: 6, key: "enable", name: "Enable",
+    icon: <BookOpen className="h-4 w-4" />,
+    color: "bg-teal-100 text-teal-600",
+    desc: "We create the procedures, training materials and governance framework your team needs to succeed.",
+  },
+  {
+    num: 7, key: "implement", name: "Implement",
+    icon: <Rocket className="h-4 w-4" />,
+    color: "bg-indigo-100 text-indigo-600",
+    desc: "The changes go live. We track progress, manage risks and keep the programme on course.",
+  },
+  {
+    num: 8, key: "measure", name: "Measure",
+    icon: <TrendingUp className="h-4 w-4" />,
+    color: "bg-cyan-100 text-cyan-600",
+    desc: "We measure the results against your original goals and capture the value delivered.",
+  },
+];
 
 interface Engagement {
   id: number;
@@ -33,6 +88,7 @@ export default function PortalDashboard() {
   const { user, token, logout } = useAuth();
   const [engagements, setEngagements] = useState<Engagement[]>([]);
   const [loading, setLoading] = useState(true);
+  const [showHowItWorks, setShowHowItWorks] = useState(false);
 
   useEffect(() => {
     if (!token) return;
@@ -52,8 +108,11 @@ export default function PortalDashboard() {
     setLocation(`/portal/engagement/${eng.id}/${phaseKey}`);
   };
 
+  const firstName = user?.name?.split(" ")[0] ?? "there";
+
   return (
     <div className="min-h-screen bg-background">
+      {/* ── Header ── */}
       <header className="border-b bg-card sticky top-0 z-40">
         <div className="flex items-center h-14 px-4 gap-4 max-w-5xl mx-auto">
           <div className="flex items-center gap-2">
@@ -75,104 +134,182 @@ export default function PortalDashboard() {
         </div>
       </header>
 
-      <main className="max-w-5xl mx-auto p-4 md:p-6">
-        <div className="mb-6">
-          <h1 className="text-2xl font-bold">Your Engagements</h1>
-          <p className="text-muted-foreground">Track and contribute to your process improvement programme</p>
+      <main className="max-w-5xl mx-auto p-4 md:p-6 space-y-8">
+
+        {/* ── Welcome hero ── */}
+        <div className="rounded-2xl bg-slate-900 text-white overflow-hidden">
+          <div className="px-6 py-8 md:px-10 md:py-10">
+            <p className="text-slate-400 text-sm font-medium uppercase tracking-widest mb-2">Welcome back</p>
+            <h1 className="text-2xl md:text-3xl font-bold mb-3">Hello, {firstName}.</h1>
+            <p className="text-slate-300 text-base leading-relaxed max-w-2xl mb-6">
+              This is your dedicated space throughout your process improvement programme with Actimise.
+              Everything your team needs — maps, analysis, procedures and progress — lives here and is kept up to date by your consultant.
+            </p>
+            <div className="flex flex-wrap gap-3">
+              <div className="flex items-center gap-2 bg-white/10 rounded-lg px-3 py-2">
+                <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                <span className="text-sm text-white">Transparent progress at every stage</span>
+              </div>
+              <div className="flex items-center gap-2 bg-white/10 rounded-lg px-3 py-2">
+                <MessageCircle className="h-4 w-4 text-blue-400" />
+                <span className="text-sm text-white">AI assistant available throughout</span>
+              </div>
+              <div className="flex items-center gap-2 bg-white/10 rounded-lg px-3 py-2">
+                <Info className="h-4 w-4 text-amber-400" />
+                <span className="text-sm text-white">All outputs reviewed and tailored to you</span>
+              </div>
+            </div>
+          </div>
         </div>
 
-        {loading ? (
-          <div className="space-y-4">{[1, 2].map(i => <Skeleton key={i} className="h-44 w-full" />)}</div>
-        ) : engagements.length === 0 ? (
-          <div className="text-center py-16 text-muted-foreground">
-            <Briefcase className="h-10 w-10 mx-auto mb-3 opacity-40" />
-            <p className="font-medium">No engagements yet</p>
-            <p className="text-sm">Your Actimise consultant will add you to an engagement</p>
-          </div>
-        ) : (
-          <div className="grid gap-4">
-            {engagements.map((eng) => {
-              const progressPct = Math.round(((eng.currentPhase - 1) / 7) * 100);
-              const currentPhaseName = PHASE_NAMES[eng.currentPhase] ?? "Discovery";
+        {/* ── How this works (collapsible) ── */}
+        <div className="rounded-xl border bg-white overflow-hidden">
+          <button
+            className="w-full flex items-center justify-between px-6 py-4 hover:bg-slate-50 transition-colors"
+            onClick={() => setShowHowItWorks(v => !v)}
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center">
+                <Map className="h-4 w-4 text-primary" />
+              </div>
+              <div className="text-left">
+                <p className="font-semibold text-sm">How this works</p>
+                <p className="text-xs text-muted-foreground">Your 8-phase programme explained</p>
+              </div>
+            </div>
+            <ChevronDown className={cn("h-4 w-4 text-muted-foreground transition-transform duration-200", showHowItWorks && "rotate-180")} />
+          </button>
 
-              return (
-                <Card
-                  key={eng.id}
-                  className="hover:shadow-md transition-all cursor-pointer border-2 hover:border-primary/30"
-                  onClick={() => openEngagement(eng)}
-                >
-                  <CardContent className="pt-4 pb-4">
-                    <div className="flex items-start justify-between mb-4 gap-4">
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 mb-1 flex-wrap">
-                          <h3 className="font-semibold text-lg">{eng.title}</h3>
-                          <span className={cn("text-xs px-2 py-0.5 rounded-full font-medium capitalize", STATUS_COLORS[eng.status] ?? "bg-gray-100 text-gray-800")}>
-                            {eng.status}
-                          </span>
+          {showHowItWorks && (
+            <div className="border-t px-6 py-6 animate-in fade-in slide-in-from-top-2 duration-150">
+              <p className="text-sm text-muted-foreground leading-relaxed mb-6 max-w-3xl">
+                Your programme follows a structured eight-phase methodology. Each phase builds on the last, and you will be able to see and contribute to the outputs at every step. Your consultant controls the pace and will guide you through each phase — you can always see where you are and what comes next.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {PHASES.map((phase) => (
+                  <div key={phase.num} className="flex items-start gap-3 p-3.5 rounded-xl border bg-slate-50/60">
+                    <div className={cn("w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5", phase.color)}>
+                      {phase.icon}
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2 mb-0.5">
+                        <span className="text-[11px] font-bold text-muted-foreground uppercase tracking-widest">Phase {phase.num}</span>
+                        <span className="font-semibold text-sm">{phase.name}</span>
+                      </div>
+                      <p className="text-xs text-muted-foreground leading-relaxed">{phase.desc}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="mt-5 p-4 bg-amber-50 border border-amber-100 rounded-xl">
+                <p className="text-xs font-bold uppercase tracking-widest text-amber-700 mb-1">What to expect</p>
+                <p className="text-sm text-amber-800 leading-relaxed">
+                  Each phase unlocks new content and actions for you to review. You'll receive a notification when your consultant has updated your programme. You can always use the AI Assistant (available from every phase) to ask questions about the work, the methodology, or next steps. All outputs are tailored specifically to your organisation — nothing here is generic.
+                </p>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* ── Engagements ── */}
+        <div>
+          <div className="mb-4">
+            <h2 className="text-lg font-bold">Your Engagements</h2>
+            <p className="text-sm text-muted-foreground">Click an engagement to enter your programme workspace</p>
+          </div>
+
+          {loading ? (
+            <div className="space-y-4">{[1, 2].map(i => <Skeleton key={i} className="h-44 w-full" />)}</div>
+          ) : engagements.length === 0 ? (
+            <div className="text-center py-16 text-muted-foreground border rounded-xl bg-white">
+              <Briefcase className="h-10 w-10 mx-auto mb-3 opacity-40" />
+              <p className="font-medium">No engagements yet</p>
+              <p className="text-sm">Your Actimise consultant will add you to an engagement shortly</p>
+            </div>
+          ) : (
+            <div className="grid gap-4">
+              {engagements.map((eng) => {
+                const progressPct = Math.round(((eng.currentPhase - 1) / 7) * 100);
+                const currentPhaseName = PHASE_NAMES[eng.currentPhase] ?? "Discovery";
+
+                return (
+                  <Card
+                    key={eng.id}
+                    className="hover:shadow-md transition-all cursor-pointer border-2 hover:border-primary/30"
+                    onClick={() => openEngagement(eng)}
+                  >
+                    <CardContent className="pt-4 pb-4">
+                      <div className="flex items-start justify-between mb-4 gap-4">
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2 mb-1 flex-wrap">
+                            <h3 className="font-semibold text-lg">{eng.title}</h3>
+                            <span className={cn("text-xs px-2 py-0.5 rounded-full font-medium capitalize", STATUS_COLORS[eng.status] ?? "bg-gray-100 text-gray-800")}>
+                              {eng.status}
+                            </span>
+                          </div>
+                          {eng.description && <p className="text-sm text-muted-foreground">{eng.description}</p>}
+                          {eng.organisationName && <p className="text-xs text-muted-foreground mt-0.5">{eng.organisationName}</p>}
                         </div>
-                        {eng.description && <p className="text-sm text-muted-foreground">{eng.description}</p>}
-                        {eng.organisationName && <p className="text-xs text-muted-foreground mt-0.5">{eng.organisationName}</p>}
+                        <Button
+                          size="sm"
+                          className="shrink-0 gap-1.5"
+                          onClick={(e) => { e.stopPropagation(); openEngagement(eng); }}
+                        >
+                          {eng.status === "complete" ? "View" : "Enter"}
+                          <ArrowRight className="h-3.5 w-3.5" />
+                        </Button>
                       </div>
-                      <Button
-                        size="sm"
-                        className="shrink-0 gap-1.5"
-                        onClick={(e) => { e.stopPropagation(); openEngagement(eng); }}
-                      >
-                        {eng.status === "complete" ? "View" : "Enter"}
-                        <ArrowRight className="h-3.5 w-3.5" />
-                      </Button>
-                    </div>
 
-                    {/* Progress */}
-                    <div className="space-y-2 mb-4">
-                      <div className="flex justify-between text-sm">
-                        <span className="font-medium text-primary">Currently in: Phase {eng.currentPhase} — {currentPhaseName}</span>
-                        <span className="text-muted-foreground">{progressPct}%</span>
+                      <div className="space-y-2 mb-4">
+                        <div className="flex justify-between text-sm">
+                          <span className="font-medium text-primary">Currently in: Phase {eng.currentPhase} — {currentPhaseName}</span>
+                          <span className="text-muted-foreground">{progressPct}%</span>
+                        </div>
+                        <Progress value={progressPct} className="h-2" />
                       </div>
-                      <Progress value={progressPct} className="h-2" />
-                    </div>
 
-                    {/* Phase pills */}
-                    <div className="flex gap-1.5 flex-wrap">
-                      {PHASE_NAMES.slice(1).map((phase, idx) => {
-                        const phaseNum = idx + 1;
-                        const isComplete = phaseNum < eng.currentPhase;
-                        const isCurrent = phaseNum === eng.currentPhase;
-                        return (
-                          <button
-                            key={phase}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (phaseNum <= eng.currentPhase) {
-                                setLocation(`/portal/engagement/${eng.id}/${PHASE_KEYS[phaseNum]}`);
-                              }
-                            }}
-                            disabled={phaseNum > eng.currentPhase}
-                            className={cn(
-                              "text-xs px-2.5 py-1 rounded-full flex items-center gap-1 transition-colors",
-                              isComplete
-                                ? "bg-primary/10 text-primary hover:bg-primary/20 cursor-pointer"
-                                : isCurrent
-                                ? "bg-primary text-primary-foreground"
-                                : "bg-muted text-muted-foreground cursor-not-allowed opacity-50"
-                            )}
-                          >
-                            {isComplete && <CheckCircle2 className="h-3 w-3" />}
-                            {phase}
-                          </button>
-                        );
-                      })}
-                    </div>
+                      <div className="flex gap-1.5 flex-wrap">
+                        {PHASE_NAMES.slice(1).map((phase, idx) => {
+                          const phaseNum = idx + 1;
+                          const isComplete = phaseNum < eng.currentPhase;
+                          const isCurrent = phaseNum === eng.currentPhase;
+                          return (
+                            <button
+                              key={phase}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (phaseNum <= eng.currentPhase) {
+                                  setLocation(`/portal/engagement/${eng.id}/${PHASE_KEYS[phaseNum]}`);
+                                }
+                              }}
+                              disabled={phaseNum > eng.currentPhase}
+                              className={cn(
+                                "text-xs px-2.5 py-1 rounded-full flex items-center gap-1 transition-colors",
+                                isComplete
+                                  ? "bg-primary/10 text-primary hover:bg-primary/20 cursor-pointer"
+                                  : isCurrent
+                                  ? "bg-primary text-primary-foreground"
+                                  : "bg-muted text-muted-foreground cursor-not-allowed opacity-50"
+                              )}
+                            >
+                              {isComplete && <CheckCircle2 className="h-3 w-3" />}
+                              {phase}
+                            </button>
+                          );
+                        })}
+                      </div>
 
-                    {eng.leadConsultantName && (
-                      <p className="text-xs text-muted-foreground mt-3">Lead consultant: {eng.leadConsultantName}</p>
-                    )}
-                  </CardContent>
-                </Card>
-              );
-            })}
-          </div>
-        )}
+                      {eng.leadConsultantName && (
+                        <p className="text-xs text-muted-foreground mt-3">Lead consultant: {eng.leadConsultantName}</p>
+                      )}
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </main>
     </div>
   );
