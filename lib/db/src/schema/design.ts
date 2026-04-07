@@ -72,6 +72,26 @@ export const tobeIterationsTable = pgTable("tobe_iterations", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+// ── Standard Operating Procedure documents generated from TO-BE process ───────
+export const sopDocumentsTable = pgTable("sop_documents", {
+  id: serial("id").primaryKey(),
+  engagementId: integer("engagement_id").notNull().references(() => engagementsTable.id),
+  processName: text("process_name").notNull(),
+  author: text("author"),
+  department: text("department"),
+  approvedDate: text("approved_date"),
+  version: text("version").notNull().default("1.0"),
+  sopGoal: text("sop_goal"),
+  // Array of { stepNumber, title, description, role?, system?, warning?, isAutomated? }
+  steps: jsonb("steps").notNull().default([]),
+  notes: text("notes"),
+  isDraft: boolean("is_draft").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
+});
+
+export type SopDocument = typeof sopDocumentsTable.$inferSelect;
+
 export const marketIntelligenceTable = pgTable("market_intelligence", {
   id: serial("id").primaryKey(),
   engagementId: integer("engagement_id").notNull().references(() => engagementsTable.id).unique(),

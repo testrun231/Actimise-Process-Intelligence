@@ -10,6 +10,8 @@ import {
   clientContextTable,
   processStepsTable,
   marketIntelligenceTable,
+  sopDocumentsTable,
+  engagementsTable,
 } from "@workspace/db";
 import { eq, asc } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
@@ -416,6 +418,137 @@ Return a JSON object with these exact keys:
   }
 
   res.json(result);
+});
+
+// ── SOP Documents ─────────────────────────────────────────────────────────────
+
+router.get("/design/:engId/sop", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const [sop] = await db.select().from(sopDocumentsTable).where(eq(sopDocumentsTable.engagementId, engId));
+  res.json(sop ?? null);
+});
+
+router.post("/design/:engId/sop/generate", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+
+  // Load engagement, context, and TO-BE steps
+  const [engagement] = await db.select().from(engagementsTable).where(eq(engagementsTable.id, engId));
+  const [context] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const allSteps = await db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId));
+  const tobeSteps = allSteps.filter(s => s.layer === "tobe");
+
+  if (tobeSteps.length === 0) {
+    res.status(400).json({ error: "No TO-BE process steps found. Generate the TO-BE map first." });
+    return;
+  }
+
+  // Filter out start/end for SOP body; keep them for context
+  const contentSteps = tobeSteps.filter(s => s.stepType !== "start" && s.stepType !== "end");
+
+  const stepsText = contentSteps.map((s, i) => {
+    const systemInfo = s.inputs === "existing"
+      ? `System: ${s.systemTool ?? "none"} (existing)`
+      : s.systemTool
+        ? `System: ${s.systemTool} (newly recommended)`
+        : "System: none";
+    return `Step ${i + 1}: ${s.stepName}
+Role: ${s.swimlane ?? s.ownerRole ?? "Team member"}
+${systemInfo}
+Type: ${s.stepType}${s.isAutomationCandidate ? " [Automated]" : ""}
+Current description: ${s.description ?? "(none provided)"}
+Improvement: ${s.painPoints ?? "N/A"}`;
+  }).join("\n\n");
+
+  const clientCtx = context ? [
+    context.targetProcess  && `Process: ${context.targetProcess}`,
+    context.sector         && `Sector: ${context.sector}`,
+    context.companySize    && `Organisation size: ${context.companySize}`,
+    context.geography      && `Geography: ${context.geography}`,
+    context.successCriteria && `Success criteria: ${context.successCriteria}`,
+  ].filter(Boolean).join("\n") : "";
+
+  const today = new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "long", year: "numeric" });
+
+  const sopSchema = JSON.stringify({
+    processName: "string — name of this process",
+    department: "string — which team/department owns this process",
+    sopGoal: "string — 2-3 sentences stating the purpose and outcome of this SOP, written for staff",
+    steps: [
+      {
+        stepNumber: 1,
+        title: "string — short imperative title, e.g. 'Receive customer request'",
+        description: "string — clear instructional text (2-5 sentences) telling staff exactly what to do, written in second-person imperative ('You must...', 'Ensure...', 'Check...'). Include what to do, what to check, and what to produce.",
+        role: "string — job title of person responsible",
+        system: "string or null — specific tool/system name",
+        isAutomated: "boolean",
+        warning: "string or null — important caution or common mistake to avoid"
+      }
+    ],
+    notes: "string — 3-5 general guidelines or principles staff must follow throughout this process (as a single multi-line string, each point on a new line starting with '• ')"
+  });
+
+  const prompt = `You are a senior management consultant and business analyst with 30 years of experience writing SOPs for complex organisations. Use British English throughout.
+
+CLIENT CONTEXT:
+${clientCtx || "No context provided."}
+Engagement: ${engagement?.name ?? "Process Improvement"}
+Document date: ${today}
+
+TO-BE PROCESS STEPS:
+${stepsText}
+
+Write a professional Standard Operating Procedure (SOP) document based on these TO-BE process steps.
+
+Requirements:
+- Write each step's description in clear, instructional British English — as if training a new staff member
+- Use second-person imperative voice: "Ensure you...", "Check that...", "Submit the form via..."
+- Be specific about what triggers each step, what the person must do, and what they must produce/hand off
+- For automated steps, explain what the system does automatically and what the person needs to monitor or verify
+- Warnings should flag the most common mistake or compliance risk at that step
+- The SOP goal should explain WHY this process matters to the business (outcome-focused)
+- Notes should include general principles of professionalism, quality, and escalation paths
+
+Return ONLY valid JSON matching this schema:
+${sopSchema}`;
+
+  const raw = await generateText("You are an expert SOP writer. Return only valid JSON.", prompt, 4096);
+  const jsonMatch = raw.match(/\{[\s\S]*\}/);
+  if (!jsonMatch) { res.status(500).json({ error: "AI did not return a valid SOP" }); return; }
+
+  let parsed: any;
+  try { parsed = JSON.parse(jsonMatch[0]); }
+  catch { res.status(500).json({ error: "Failed to parse AI SOP response" }); return; }
+
+  // Upsert the SOP (one per engagement)
+  const [existing] = await db.select().from(sopDocumentsTable).where(eq(sopDocumentsTable.engagementId, engId));
+  let sop;
+  if (existing) {
+    [sop] = await db.update(sopDocumentsTable).set({
+      processName: parsed.processName ?? (context?.targetProcess ?? "Process"),
+      department: parsed.department ?? null,
+      approvedDate: today,
+      version: String((parseFloat(existing.version ?? "1.0") + 0.1).toFixed(1)),
+      sopGoal: parsed.sopGoal ?? null,
+      steps: parsed.steps ?? [],
+      notes: parsed.notes ?? null,
+      isDraft: false,
+    }).where(eq(sopDocumentsTable.engagementId, engId)).returning();
+  } else {
+    [sop] = await db.insert(sopDocumentsTable).values({
+      engagementId: engId,
+      processName: parsed.processName ?? (context?.targetProcess ?? "Process"),
+      author: null,
+      department: parsed.department ?? null,
+      approvedDate: today,
+      version: "1.0",
+      sopGoal: parsed.sopGoal ?? null,
+      steps: parsed.steps ?? [],
+      notes: parsed.notes ?? null,
+      isDraft: false,
+    }).returning();
+  }
+
+  res.json(sop);
 });
 
 export default router;
