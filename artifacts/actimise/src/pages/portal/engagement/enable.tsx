@@ -3,7 +3,7 @@ import { PortalEngagementLayout } from "@/components/PortalEngagementLayout";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
 import { PhaseGuide } from "@/components/PhaseGuide";
 import { MarkdownContent } from "@/components/MarkdownContent";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -13,15 +13,26 @@ import { apiFetch } from "@/lib/api";
 import {
   RefreshCw, BookOpen, Shield, Layers, ChevronDown,
   Target, Users, Calendar, Clock, ArrowUp, CheckCircle2,
-  Play, FileText, Download, ChevronLeft, ChevronRight,
-  Printer, TriangleAlert, User
+  FileText, Printer, TriangleAlert, User
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface Props { params: { engId: string } }
 
+// ── Text sanitiser — replaces programmer-style operators with readable equivalents ──
+function sanitiseText(text: string | null | undefined): string {
+  if (!text) return "";
+  return text
+    .replace(/<=/g, "\u2264")   // ≤
+    .replace(/>=/g, "\u2265")   // ≥
+    .replace(/!=/g, "\u2260")   // ≠
+    .replace(/ -> /g, " \u2192 ") // →
+    .replace(/ => /g, " \u21D2 "); // ⇒
+}
+
+// ── Procedure renderer ─────────────────────────────────────────────────────────
 function ProcedureSteps({ text }: { text: string }) {
-  const lines = text.split(/\n/).map(s => s.trim()).filter(Boolean);
+  const lines = sanitiseText(text).split(/\n/).map(s => s.trim()).filter(Boolean);
   return (
     <div className="space-y-2.5">
       {lines.map((line, i) => {
@@ -30,17 +41,54 @@ function ProcedureSteps({ text }: { text: string }) {
           return (
             <div key={i} className="flex gap-3">
               <div className="flex-shrink-0 w-6 h-6 rounded-full bg-primary text-white flex items-center justify-center text-xs font-bold">{match[1]}</div>
-              <p className="text-sm leading-relaxed pt-0.5">{match[2]}</p>
+              <p className="text-sm leading-relaxed pt-0.5 break-words min-w-0 flex-1">{match[2]}</p>
             </div>
           );
         }
-        return <p key={i} className="text-sm leading-relaxed">{line}</p>;
+        return <p key={i} className="text-sm leading-relaxed break-words">{line}</p>;
       })}
     </div>
   );
 }
 
-// Accent colours cycling for SOP cards
+// ── Collapsible top-level section block ────────────────────────────────────────
+function SectionBlock({
+  num, icon, title, badge, description, children, defaultOpen = true,
+}: {
+  num: number; icon: React.ReactNode; title: string;
+  badge?: React.ReactNode; description?: string;
+  children: React.ReactNode; defaultOpen?: boolean;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <div className="rounded-xl border bg-white shadow-sm overflow-hidden">
+      <button
+        onClick={() => setOpen(o => !o)}
+        className="w-full flex items-center gap-3 px-5 py-4 hover:bg-slate-50 transition-colors text-left"
+      >
+        <div className="flex items-center justify-center w-7 h-7 rounded-full bg-slate-900 text-white text-xs font-bold shrink-0">
+          {num}
+        </div>
+        <div className="flex items-center gap-2 flex-1 min-w-0">
+          {icon}
+          <h2 className="text-base font-semibold truncate">{title}</h2>
+          {badge}
+        </div>
+        <ChevronDown className={cn("h-4 w-4 text-muted-foreground shrink-0 transition-transform duration-200", open && "rotate-180")} />
+      </button>
+      {open && (
+        <div className="border-t px-5 pb-5 pt-4 animate-in fade-in duration-150">
+          {description && (
+            <p className="text-sm text-muted-foreground mb-4">{description}</p>
+          )}
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── SOP accent colours ─────────────────────────────────────────────────────────
 const SOP_ACCENTS = [
   { ring: "ring-blue-400",   icon: "bg-blue-100 text-blue-600",   header: "bg-blue-600"   },
   { ring: "ring-violet-400", icon: "bg-violet-100 text-violet-600", header: "bg-violet-700" },
@@ -60,21 +108,12 @@ function SopDetailPanel({ sop, idx, total, accent, onClose }: {
   const label = `SOP ${String(idx + 1).padStart(2, "0")}`;
   return (
     <div className="rounded-xl border shadow-md overflow-hidden animate-in fade-in slide-in-from-top-2 duration-200">
-      <style>{`
-        @media print {
-          body > *:not(#sop-detail-print) { display: none !important; }
-          #sop-detail-print { display: block !important; position: fixed; inset: 0; background: white; padding: 2cm; }
-          .sop-no-print { display: none !important; }
-        }
-      `}</style>
-
-      {/* Header */}
       <div className={cn("text-white px-6 py-4 flex items-start justify-between gap-4", accent.header)}>
-        <div>
+        <div className="min-w-0">
           <p className="text-xs text-white/60 font-semibold uppercase tracking-widest mb-1">{label} · {idx + 1} of {total}</p>
-          <h3 className="text-base font-bold leading-snug">{sop.stepName}</h3>
+          <h3 className="text-base font-bold leading-snug break-words">{sanitiseText(sop.stepName)}</h3>
         </div>
-        <div className="sop-no-print flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           <Button size="sm" variant="outline" className="bg-white/10 border-white/20 text-white hover:bg-white/20 h-8 gap-1.5"
             onClick={() => window.print()}>
             <Printer className="h-3.5 w-3.5" /> Print
@@ -86,63 +125,51 @@ function SopDetailPanel({ sop, idx, total, accent, onClose }: {
         </div>
       </div>
 
-      <div id="sop-detail-print" className="bg-white px-6 py-5 space-y-5">
-        {/* Purpose */}
+      <div className="bg-white px-6 py-5 space-y-5">
         {sop.purpose && (
           <div className="p-4 bg-slate-50 border rounded-lg">
             <p className="text-[11px] font-bold uppercase tracking-widest text-slate-500 mb-2">Purpose</p>
-            <p className="text-sm leading-relaxed">{sop.purpose}</p>
+            <p className="text-sm leading-relaxed break-words">{sanitiseText(sop.purpose)}</p>
           </div>
         )}
-
-        {/* Trigger + Scope */}
         {(sop.trigger || sop.scope) && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {sop.trigger && (
               <div className="p-3 rounded-lg border bg-muted/20">
                 <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground mb-1.5">This step starts when</p>
-                <p className="text-sm leading-relaxed">{sop.trigger}</p>
+                <p className="text-sm leading-relaxed break-words">{sanitiseText(sop.trigger)}</p>
               </div>
             )}
             {sop.scope && (
               <div className="p-3 rounded-lg border bg-muted/20">
                 <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground mb-1.5">Scope</p>
-                <p className="text-sm leading-relaxed">{sop.scope}</p>
+                <p className="text-sm leading-relaxed break-words">{sanitiseText(sop.scope)}</p>
               </div>
             )}
           </div>
         )}
-
-        {/* Roles */}
         {sop.rolesAndResponsibilities && (
           <div>
             <div className="flex items-center gap-2 mb-2">
               <User className="h-3.5 w-3.5 text-muted-foreground" />
-              <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">Roles & Responsibilities</p>
+              <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">Roles &amp; Responsibilities</p>
             </div>
-            <p className="text-sm leading-relaxed whitespace-pre-line pl-5">{sop.rolesAndResponsibilities}</p>
+            <p className="text-sm leading-relaxed whitespace-pre-line pl-5 break-words">{sanitiseText(sop.rolesAndResponsibilities)}</p>
           </div>
         )}
-
-        {/* Required inputs */}
         {sop.requiredInputs && (
           <div>
             <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground mb-1.5">Required Before Starting</p>
-            <p className="text-sm text-muted-foreground leading-relaxed">{sop.requiredInputs}</p>
+            <p className="text-sm text-muted-foreground leading-relaxed break-words">{sanitiseText(sop.requiredInputs)}</p>
           </div>
         )}
-
         {sop.procedure && <div className="border-t" />}
-
-        {/* Step-by-step */}
         {sop.procedure && (
           <div>
             <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground mb-3">Step-by-Step Procedure</p>
             <ProcedureSteps text={sop.procedure} />
           </div>
         )}
-
-        {/* Quality + Escalation */}
         {(sop.qualityChecks || sop.escalationPath) && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
             {sop.qualityChecks && (
@@ -151,7 +178,7 @@ function SopDetailPanel({ sop, idx, total, accent, onClose }: {
                   <CheckCircle2 className="h-3.5 w-3.5 text-green-600" />
                   <p className="text-[11px] font-bold uppercase tracking-widest text-green-700">Quality Checks</p>
                 </div>
-                <p className="text-sm text-green-800 leading-relaxed">{sop.qualityChecks}</p>
+                <p className="text-sm text-green-800 leading-relaxed break-words">{sanitiseText(sop.qualityChecks)}</p>
               </div>
             )}
             {sop.escalationPath && (
@@ -160,7 +187,7 @@ function SopDetailPanel({ sop, idx, total, accent, onClose }: {
                   <TriangleAlert className="h-3.5 w-3.5 text-amber-600" />
                   <p className="text-[11px] font-bold uppercase tracking-widest text-amber-700">Escalation</p>
                 </div>
-                <p className="text-sm text-amber-800 leading-relaxed">{sop.escalationPath}</p>
+                <p className="text-sm text-amber-800 leading-relaxed break-words">{sanitiseText(sop.escalationPath)}</p>
               </div>
             )}
           </div>
@@ -172,34 +199,26 @@ function SopDetailPanel({ sop, idx, total, accent, onClose }: {
 
 function SopGrid({ sops }: { sops: any[] }) {
   const [selected, setSelected] = useState<number | null>(null);
-
   const toggle = (i: number) => setSelected(prev => prev === i ? null : i);
 
   return (
     <div className="space-y-4">
-      {/* ── Card grid ── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
         {sops.map((sop, i) => {
           const accent = SOP_ACCENTS[i % SOP_ACCENTS.length];
           const isSelected = selected === i;
           const label = `SOP ${String(i + 1).padStart(2, "0")}`;
-          // Truncate purpose to ~120 chars for the preview
-          const preview = sop.purpose
-            ? (sop.purpose.length > 120 ? sop.purpose.slice(0, 117) + "…" : sop.purpose)
-            : sop.scope ?? "";
-
+          const raw = sanitiseText(sop.purpose ?? sop.scope ?? "");
+          const preview = raw.length > 120 ? raw.slice(0, 117) + "…" : raw;
           return (
             <button
               key={sop.id ?? i}
               onClick={() => toggle(i)}
               className={cn(
                 "text-left rounded-xl border p-4 transition-all hover:shadow-md group",
-                isSelected
-                  ? `ring-2 shadow-md ${accent.ring} bg-white`
-                  : "bg-white hover:border-slate-300"
+                isSelected ? `ring-2 shadow-md ${accent.ring} bg-white` : "bg-white hover:border-slate-300"
               )}
             >
-              {/* Icon + number */}
               <div className="flex items-start justify-between mb-3">
                 <div className={cn("w-10 h-10 rounded-lg flex items-center justify-center shrink-0", accent.icon)}>
                   <FileText className="h-5 w-5" />
@@ -207,22 +226,14 @@ function SopGrid({ sops }: { sops: any[] }) {
                 <span className={cn(
                   "text-[11px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-full",
                   isSelected ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"
-                )}>
-                  {label}
-                </span>
+                )}>{label}</span>
               </div>
-
-              {/* Title */}
-              <p className="font-semibold text-sm leading-snug mb-2 group-hover:text-primary transition-colors">
-                {sop.stepName}
+              <p className="font-semibold text-sm leading-snug mb-2 group-hover:text-primary transition-colors break-words">
+                {sanitiseText(sop.stepName)}
               </p>
-
-              {/* Purpose preview */}
               {preview && (
                 <p className="text-xs text-muted-foreground leading-relaxed line-clamp-3">{preview}</p>
               )}
-
-              {/* Open indicator */}
               <div className={cn(
                 "mt-3 flex items-center gap-1 text-xs font-semibold transition-colors",
                 isSelected ? "text-primary" : "text-muted-foreground"
@@ -234,8 +245,6 @@ function SopGrid({ sops }: { sops: any[] }) {
           );
         })}
       </div>
-
-      {/* ── Expanded detail panel — appears below grid when a card is selected ── */}
       {selected !== null && (
         <SopDetailPanel
           sop={sops[selected]}
@@ -249,36 +258,43 @@ function SopGrid({ sops }: { sops: any[] }) {
   );
 }
 
+// ── Governance helpers ─────────────────────────────────────────────────────────
 function parseKpis(raw: string): string[] {
-  // Split on pipe | or newline, trim, filter empty
-  const parts = raw.split(/\||\n/).map(s => s.trim()).filter(Boolean);
-  return parts;
+  return raw.split(/\||\n/).map(s => sanitiseText(s.trim())).filter(Boolean);
 }
 
 function parseEscalationLevels(raw: string): { level: string; detail: string }[] {
-  // Try to detect "Level N: ..." patterns
   const levelRegex = /Level\s+(\d+)[:\s]+([^]*?)(?=Level\s+\d+|$)/gi;
   const results: { level: string; detail: string }[] = [];
   let match;
   while ((match = levelRegex.exec(raw)) !== null) {
-    results.push({ level: `Level ${match[1]}`, detail: match[2].trim() });
+    results.push({ level: `Level ${match[1]}`, detail: sanitiseText(match[2].trim()) });
   }
   if (results.length > 0) return results;
-  // Fallback: split on sentences starting with capital after full stop
   return raw.split(/\.\s+(?=[A-Z])/).filter(Boolean).map((s, i) => ({
     level: `Step ${i + 1}`,
-    detail: s.trim(),
+    detail: sanitiseText(s.trim()),
   }));
 }
 
 function parseCheckpointItems(raw: string): string[] {
   if (!raw) return [];
-  // Split on numbered items like "1) " or "1. "
-  const items = raw.split(/\d+[.)]\s+/).map(s => s.trim()).filter(Boolean);
-  return items.length > 1 ? items : [raw];
+  // Try newline-based numbered list first
+  const byLine = raw.split(/\n/).map(s => s.trim()).filter(Boolean);
+  const numberedLines = byLine.filter(l => /^\d+[.)]\s/.test(l));
+  if (numberedLines.length > 1) {
+    return numberedLines.map(l => sanitiseText(l.replace(/^\d+[.)]\s+/, "").trim()));
+  }
+  // Inline numbered pattern: split on ". N) " or ". N. "
+  const parts = raw.split(/\.\s+(?=\d+[.)]\s)/).map(s => sanitiseText(s.replace(/^\d+[.)]\s+/, "").trim())).filter(Boolean);
+  if (parts.length > 1) return parts;
+  // Try splitting on "; " as fallback
+  const bySemi = raw.split(/;\s+(?=[A-Z])/).map(s => sanitiseText(s.trim())).filter(Boolean);
+  if (bySemi.length > 1) return bySemi;
+  return [sanitiseText(raw.trim())];
 }
 
-// ─── Shared expandable info card ────────────────────────────────────────────
+// ── Shared expandable info card ────────────────────────────────────────────────
 function InfoCard({
   icon, iconBg, title, summary, isOpen, onClick, children,
 }: {
@@ -321,12 +337,12 @@ function InfoCard({
   );
 }
 
-// ─── Governance section ──────────────────────────────────────────────────────
-const FREQ_STYLES: Record<string, { pill: string; dot: string }> = {
-  Daily:     { pill: "bg-blue-100 text-blue-700 border-blue-200",   dot: "bg-blue-500"   },
-  Weekly:    { pill: "bg-violet-100 text-violet-700 border-violet-200", dot: "bg-violet-500" },
-  Monthly:   { pill: "bg-amber-100 text-amber-700 border-amber-200",   dot: "bg-amber-500"  },
-  Quarterly: { pill: "bg-emerald-100 text-emerald-700 border-emerald-200", dot: "bg-emerald-500" },
+// ── Governance sub-panels ──────────────────────────────────────────────────────
+const FREQ_STYLES: Record<string, { pill: string }> = {
+  Daily:     { pill: "bg-blue-100 text-blue-700 border-blue-200"   },
+  Weekly:    { pill: "bg-violet-100 text-violet-700 border-violet-200" },
+  Monthly:   { pill: "bg-amber-100 text-amber-700 border-amber-200"   },
+  Quarterly: { pill: "bg-emerald-100 text-emerald-700 border-emerald-200" },
 };
 
 const ESCALATION_STYLES = [
@@ -337,7 +353,7 @@ const ESCALATION_STYLES = [
 ];
 
 function ReviewSchedulePanel({ raw }: { raw: string }) {
-  const entries = raw.split(/\.\s+(?=[A-Z])/).filter(Boolean).map(line => {
+  const entries = sanitiseText(raw).split(/\.\s+(?=[A-Z])/).filter(Boolean).map(line => {
     const colonIdx = line.indexOf(":");
     const freq = colonIdx > -1 ? line.substring(0, colonIdx).trim() : "";
     const detail = colonIdx > -1 ? line.substring(colonIdx + 1).trim() : line;
@@ -354,7 +370,7 @@ function ReviewSchedulePanel({ raw }: { raw: string }) {
             ) : (
               <span className="w-2 h-2 rounded-full bg-slate-400 mt-2 shrink-0" />
             )}
-            <p className="text-sm text-slate-700 leading-relaxed">{detail}</p>
+            <p className="text-sm text-slate-700 leading-relaxed break-words min-w-0 flex-1">{detail}</p>
           </div>
         );
       })}
@@ -369,7 +385,7 @@ function KpiPanel({ raw }: { raw: string }) {
       {kpis.map((kpi, i) => (
         <div key={i} className="flex items-start gap-2.5 p-3.5 bg-emerald-50 border border-emerald-100 rounded-lg">
           <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
-          <p className="text-sm text-slate-700 leading-relaxed">{kpi}</p>
+          <p className="text-sm text-slate-700 leading-relaxed break-words min-w-0 flex-1">{kpi}</p>
         </div>
       ))}
     </div>
@@ -384,8 +400,8 @@ function EscalationPanel({ raw }: { raw: string }) {
         const s = ESCALATION_STYLES[i] ?? { border: "border-l-slate-400", bg: "bg-slate-50", badge: "bg-slate-100 text-slate-700" };
         return (
           <div key={i} className={cn("flex items-start gap-3 pl-4 pr-4 py-3 border-l-4 rounded-r-lg", s.border, s.bg)}>
-            <span className={cn("text-xs font-bold px-2 py-0.5 rounded-full shrink-0 mt-0.5", s.badge)}>{level}</span>
-            <p className="text-sm text-slate-700 leading-relaxed">{detail}</p>
+            <span className={cn("text-xs font-bold px-2 py-0.5 rounded-full shrink-0 mt-0.5 whitespace-nowrap", s.badge)}>{level}</span>
+            <p className="text-sm text-slate-700 leading-relaxed break-words min-w-0 flex-1">{detail}</p>
           </div>
         );
       })}
@@ -403,22 +419,22 @@ function MilestonesPanel({ governance }: { governance: any }) {
     <div className="p-5">
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         {tiers.map(({ label, value, topBorder, badge, num }) => (
-          <div key={label} className={cn("rounded-xl border-t-4 border border-b border-x shadow-sm overflow-hidden", topBorder)}>
-            <div className="px-4 pt-3 pb-2">
+          <div key={label} className={cn("rounded-xl border-t-4 border shadow-sm overflow-hidden min-w-0", topBorder)}>
+            <div className="px-4 pt-3 pb-2 border-b bg-slate-50">
               <span className={cn("text-xs font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full", badge)}>{label}</span>
             </div>
-            <div className="px-4 pb-4">
+            <div className="px-4 py-4">
               {value ? (
-                <ul className="space-y-2 mt-1">
+                <ul className="space-y-3">
                   {parseCheckpointItems(value).map((item, j) => (
-                    <li key={j} className="flex items-start gap-2 text-sm text-slate-600">
+                    <li key={j} className="flex items-start gap-2 min-w-0">
                       <span className={cn("shrink-0 w-5 h-5 rounded-full text-xs flex items-center justify-center font-semibold mt-0.5", num)}>{j + 1}</span>
-                      <span className="leading-relaxed">{item}</span>
+                      <span className="text-sm leading-relaxed text-slate-600 break-words min-w-0 flex-1">{item}</span>
                     </li>
                   ))}
                 </ul>
               ) : (
-                <p className="text-sm text-muted-foreground italic mt-2">Not yet defined</p>
+                <p className="text-sm text-muted-foreground italic">Not yet defined</p>
               )}
             </div>
           </div>
@@ -434,7 +450,6 @@ function GovernanceSummary({ governance }: { governance: any }) {
 
   const hasMilestones = governance.day30Checkpoints || governance.day60Checkpoints || governance.day90Checkpoints;
 
-  // Build summary snippets for card previews
   const cadenceCount = governance.reviewCadence
     ? governance.reviewCadence.split(/\.\s+(?=[A-Z])/).filter(Boolean).length
     : 0;
@@ -443,38 +458,38 @@ function GovernanceSummary({ governance }: { governance: any }) {
 
   return (
     <div className="space-y-5">
-      {/* Process Owner — always visible, prominent */}
+      {/* Process Owner */}
       {governance.processOwner && (
-        <div className="flex items-center gap-4 p-4 bg-slate-900 text-white rounded-xl shadow">
+        <div className="flex items-start gap-4 p-4 bg-slate-900 text-white rounded-xl shadow">
           <div className="w-11 h-11 rounded-full bg-white/10 flex items-center justify-center shrink-0">
             <Shield className="h-5 w-5" />
           </div>
-          <div>
+          <div className="min-w-0 flex-1">
             <p className="text-[11px] text-slate-400 uppercase tracking-widest font-semibold mb-0.5">Process Owner</p>
-            <p className="font-semibold text-sm leading-snug">{governance.processOwner}</p>
+            <p className="font-semibold text-sm leading-snug break-words">{sanitiseText(governance.processOwner)}</p>
           </div>
         </div>
       )}
 
-      {/* Governance Structure summary */}
+      {/* Governance Structure */}
       {governance.governanceStructure && (
         <InfoCard
           icon={<Layers className="h-5 w-5" />}
           iconBg="bg-indigo-100 text-indigo-600"
           title="Governance Structure"
-          summary={governance.governanceStructure.length > 120
+          summary={sanitiseText(governance.governanceStructure.length > 120
             ? governance.governanceStructure.slice(0, 117) + "…"
-            : governance.governanceStructure}
+            : governance.governanceStructure)}
           isOpen={open === "structure"}
           onClick={() => toggle("structure")}
         >
           <div className="p-5">
-            <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-line">{governance.governanceStructure}</p>
+            <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-line break-words">{sanitiseText(governance.governanceStructure)}</p>
           </div>
         </InfoCard>
       )}
 
-      {/* 3-col info card row — buttons only; expanded panel renders BELOW at full width */}
+      {/* 3-col card row */}
       <div className="space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {governance.reviewCadence && (
@@ -509,7 +524,7 @@ function GovernanceSummary({ governance }: { governance: any }) {
           )}
         </div>
 
-        {/* Full-width expanded detail — renders below the grid, not inside a column */}
+        {/* Full-width expanded panels */}
         {open === "cadence" && governance.reviewCadence && (
           <div className="rounded-xl border bg-white shadow-sm overflow-hidden animate-in fade-in slide-in-from-top-2 duration-150">
             <div className="flex items-center justify-between px-5 py-3 border-b bg-blue-50">
@@ -548,7 +563,7 @@ function GovernanceSummary({ governance }: { governance: any }) {
         )}
       </div>
 
-      {/* Review Milestones — full-width collapsible */}
+      {/* Review Milestones */}
       {hasMilestones && (
         <InfoCard
           icon={<Clock className="h-5 w-5" />}
@@ -565,7 +580,7 @@ function GovernanceSummary({ governance }: { governance: any }) {
   );
 }
 
-// ─── Training card grid (mirrors SopGrid pattern) ────────────────────────────
+// ── Training card grid ─────────────────────────────────────────────────────────
 const TRAINING_ACCENTS = [
   { ring: "ring-sky-400",    icon: "bg-sky-100 text-sky-600",       header: "bg-sky-700"     },
   { ring: "ring-violet-400", icon: "bg-violet-100 text-violet-600", header: "bg-violet-700"  },
@@ -591,14 +606,12 @@ function TrainingDetailPanel({ material, idx, total, accent, onClose }: {
   return (
     <div className="rounded-xl border shadow-md overflow-hidden animate-in fade-in slide-in-from-top-2 duration-200">
       <div className={cn("text-white px-6 py-4 flex items-start justify-between gap-4", accent.header)}>
-        <div>
+        <div className="min-w-0">
           <div className="flex items-center gap-2 mb-1">
             <span className="text-xs text-white/60 font-semibold uppercase tracking-widest">{typeLabel}</span>
-            {material.role && (
-              <span className="text-xs bg-white/15 px-2 py-0.5 rounded-full">{material.role}</span>
-            )}
+            {material.role && <span className="text-xs bg-white/15 px-2 py-0.5 rounded-full">{material.role}</span>}
           </div>
-          <h3 className="text-base font-bold leading-snug">{material.title}</h3>
+          <h3 className="text-base font-bold leading-snug break-words">{sanitiseText(material.title)}</h3>
         </div>
         <button onClick={onClose}
           className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors shrink-0">
@@ -626,9 +639,8 @@ function TrainingGrid({ materials }: { materials: any[] }) {
           const accent = TRAINING_ACCENTS[i % TRAINING_ACCENTS.length];
           const isSelected = selected === i;
           const typeLabel = TYPE_LABELS[m.type] ?? m.type;
-          const preview = m.content
-            ? (m.content.length > 120 ? m.content.replace(/[#*`]/g, "").slice(0, 117) + "…" : m.content.replace(/[#*`]/g, ""))
-            : "";
+          const raw = sanitiseText(m.content?.replace(/[#*`]/g, "") ?? "");
+          const preview = raw.length > 120 ? raw.slice(0, 117) + "…" : raw;
           return (
             <button
               key={m.id ?? i}
@@ -645,17 +657,11 @@ function TrainingGrid({ materials }: { materials: any[] }) {
                 <span className={cn(
                   "text-[11px] font-bold px-2 py-0.5 rounded-full border",
                   isSelected ? "bg-primary/10 text-primary border-primary/20" : "bg-muted text-muted-foreground border-transparent"
-                )}>
-                  {typeLabel}
-                </span>
+                )}>{typeLabel}</span>
               </div>
-              <p className="font-semibold text-sm leading-snug mb-1.5 group-hover:text-primary transition-colors">{m.title}</p>
-              {m.role && (
-                <p className="text-[11px] text-muted-foreground font-medium mb-2">Role: {m.role}</p>
-              )}
-              {preview && (
-                <p className="text-xs text-muted-foreground leading-relaxed line-clamp-3">{preview}</p>
-              )}
+              <p className="font-semibold text-sm leading-snug mb-1.5 group-hover:text-primary transition-colors break-words">{sanitiseText(m.title)}</p>
+              {m.role && <p className="text-[11px] text-muted-foreground font-medium mb-2">Role: {m.role}</p>}
+              {preview && <p className="text-xs text-muted-foreground leading-relaxed line-clamp-3">{preview}</p>}
               <div className={cn("mt-3 flex items-center gap-1 text-xs font-semibold transition-colors",
                 isSelected ? "text-primary" : "text-muted-foreground")}>
                 <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", isSelected && "rotate-180")} />
@@ -665,7 +671,6 @@ function TrainingGrid({ materials }: { materials: any[] }) {
           );
         })}
       </div>
-
       {selected !== null && (
         <TrainingDetailPanel
           material={materials[selected]}
@@ -679,6 +684,7 @@ function TrainingGrid({ materials }: { materials: any[] }) {
   );
 }
 
+// ── Page ───────────────────────────────────────────────────────────────────────
 export default function PortalEnablePage({ params }: Props) {
   const engId = parseInt(params.engId, 10);
   const { token } = useAuth();
@@ -712,8 +718,6 @@ export default function PortalEnablePage({ params }: Props) {
   const governance = data?.governance;
   const training = data?.trainingMaterials ?? [];
   const clientTraining = training.filter((m: any) => m.audience !== "consultant");
-  const otherTraining = training.filter((m: any) => m.audience === "consultant" || clientTraining.length === 0);
-
   const hasContent = sops.length > 0 || governance || training.length > 0;
 
   if (loading) return (
@@ -721,6 +725,8 @@ export default function PortalEnablePage({ params }: Props) {
       <div className="space-y-4">{[1, 2].map(i => <Skeleton key={i} className="h-32 w-full" />)}</div>
     </PortalEngagementLayout>
   );
+
+  let sectionNum = 0;
 
   return (
     <PortalEngagementLayout engagementId={engId} phaseKey="enable">
@@ -736,7 +742,7 @@ export default function PortalEnablePage({ params }: Props) {
           </div>
           <Button onClick={generateContent} disabled={generating} className="shrink-0">
             <RefreshCw className={cn("h-4 w-4 mr-2", generating && "animate-spin")} />
-            {generating ? "Generating pack..." : hasContent ? "Regenerate" : "Generate Enablement Pack"}
+            {generating ? "Generating pack…" : hasContent ? "Regenerate" : "Generate Enablement Pack"}
           </Button>
         </div>
 
@@ -749,67 +755,50 @@ export default function PortalEnablePage({ params }: Props) {
                 Your consultant will generate your SOPs, training materials and governance framework after the Plan phase is complete.
               </p>
               <Button size="lg" onClick={generateContent} disabled={generating}>
-                {generating ? "Creating enablement pack..." : "Create Enablement Pack"}
+                {generating ? "Creating enablement pack…" : "Create Enablement Pack"}
               </Button>
             </CardContent>
           </Card>
         ) : (
-          <div className="space-y-6">
+          <div className="space-y-4">
             <AiDraftBanner clientFacing />
 
-            {/* SOPs */}
+            {/* 1. SOPs */}
             {sops.length > 0 && (
-              <div>
-                <div className="flex items-center gap-3 mb-1">
-                  <div className="flex items-center justify-center w-7 h-7 rounded-full bg-slate-900 text-white text-xs font-bold shrink-0">1</div>
-                  <div className="flex items-center gap-2">
-                    <Layers className="h-4 w-4 text-slate-500" />
-                    <h2 className="text-base font-semibold">Standard Operating Procedures</h2>
-                    <Badge variant="outline" className="text-xs">{sops.length} procedures</Badge>
-                  </div>
-                  <div className="flex-1 h-px bg-border ml-2" />
-                </div>
-                <p className="text-sm text-muted-foreground mb-4 pl-10">
-                  Each card shows what the procedure covers. Click any card to expand the full step-by-step instructions inline.
-                </p>
+              <SectionBlock
+                num={++sectionNum}
+                icon={<Layers className="h-4 w-4 text-slate-500" />}
+                title="Standard Operating Procedures"
+                badge={<Badge variant="outline" className="text-xs ml-1">{sops.length} procedure{sops.length !== 1 ? "s" : ""}</Badge>}
+                description="Each card shows what the procedure covers. Click any card to expand the full step-by-step instructions inline."
+              >
                 <SopGrid sops={sops} />
-              </div>
+              </SectionBlock>
             )}
 
-            {/* Governance */}
+            {/* 2. Governance */}
             {governance && (
-              <div>
-                <div className="flex items-center gap-3 mb-4">
-                  <div className="flex items-center justify-center w-7 h-7 rounded-full bg-slate-900 text-white text-xs font-bold shrink-0">2</div>
-                  <div className="flex items-center gap-2">
-                    <Shield className="h-4 w-4 text-slate-500" />
-                    <h2 className="text-base font-semibold">Governance Framework</h2>
-                  </div>
-                  <div className="flex-1 h-px bg-border ml-2" />
-                </div>
-                <p className="text-sm text-muted-foreground mb-4 pl-10">
-                  How the process will be owned, monitored and managed. Click any card to expand the full detail.
-                </p>
+              <SectionBlock
+                num={++sectionNum}
+                icon={<Shield className="h-4 w-4 text-slate-500" />}
+                title="Governance Framework"
+                description="How the process will be owned, monitored and managed. Click any card to expand the full detail."
+              >
                 <GovernanceSummary governance={governance} />
-              </div>
+              </SectionBlock>
             )}
 
-            {/* Training */}
+            {/* 3. Training */}
             {training.length > 0 && (
-              <div>
-                <div className="flex items-center gap-3 mb-4">
-                  <div className="flex items-center justify-center w-7 h-7 rounded-full bg-slate-900 text-white text-xs font-bold shrink-0">{sops.length > 0 && governance ? 3 : sops.length > 0 || governance ? 2 : 1}</div>
-                  <div className="flex items-center gap-2">
-                    <BookOpen className="h-4 w-4 text-slate-500" />
-                    <h2 className="text-base font-semibold">Training Materials</h2>
-                  </div>
-                  <div className="flex-1 h-px bg-border ml-2" />
-                </div>
-                <p className="text-sm text-muted-foreground mb-4 pl-10">
-                  Each card shows the role and format. Click to open the full module inline.
-                </p>
+              <SectionBlock
+                num={++sectionNum}
+                icon={<BookOpen className="h-4 w-4 text-slate-500" />}
+                title="Training Materials"
+                badge={<Badge variant="outline" className="text-xs ml-1">{training.length} module{training.length !== 1 ? "s" : ""}</Badge>}
+                description="Each card shows the role and format. Click to open the full module inline."
+              >
                 <TrainingGrid materials={clientTraining.length > 0 ? clientTraining : training} />
-              </div>
+              </SectionBlock>
             )}
           </div>
         )}
