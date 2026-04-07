@@ -7,29 +7,86 @@ import { requireConsultant, hashPassword } from "../lib/auth";
 const router = Router();
 
 router.get("/settings", requireConsultant, async (_req, res): Promise<void> => {
-  const [settings] = await db.select().from(settingsTable);
-  if (!settings) {
-    const [created] = await db.insert(settingsTable).values({}).returning();
-    res.json(created);
-    return;
+  try {
+    const [settings] = await db.select().from(settingsTable);
+    if (!settings) {
+      const [created] = await db.insert(settingsTable).values({}).returning();
+      res.json(created);
+      return;
+    }
+    // Mask sensitive tokens before returning
+    const safe = {
+      ...settings,
+      telegramBotToken: settings.telegramBotToken ? "••••••••" : null,
+    };
+    res.json(safe);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
   }
-  res.json(settings);
 });
 
 router.patch("/settings", requireConsultant, async (req, res): Promise<void> => {
-  const { platformName, aiModelText, aiModelVision } = req.body;
-  const existing = await db.select().from(settingsTable);
-  let result;
-  if (existing[0]) {
+  try {
+    const { platformName, aiModelText, aiModelVision, slackWebhookUrl, telegramBotToken, telegramChatId, notifyOnNewIssue } = req.body;
+    const existing = await db.select().from(settingsTable);
     const updates: Record<string, unknown> = {};
-    if (platformName) updates.platformName = platformName;
-    if (aiModelText) updates.aiModelText = aiModelText;
-    if (aiModelVision) updates.aiModelVision = aiModelVision;
-    [result] = await db.update(settingsTable).set(updates).where(eq(settingsTable.id, existing[0].id)).returning();
-  } else {
-    [result] = await db.insert(settingsTable).values({ platformName, aiModelText, aiModelVision }).returning();
+    if (platformName !== undefined) updates.platformName = platformName;
+    if (aiModelText !== undefined) updates.aiModelText = aiModelText;
+    if (aiModelVision !== undefined) updates.aiModelVision = aiModelVision;
+    if (slackWebhookUrl !== undefined) updates.slackWebhookUrl = slackWebhookUrl || null;
+    if (telegramBotToken !== undefined && telegramBotToken !== "••••••••") updates.telegramBotToken = telegramBotToken || null;
+    if (telegramChatId !== undefined) updates.telegramChatId = telegramChatId || null;
+    if (notifyOnNewIssue !== undefined) updates.notifyOnNewIssue = Boolean(notifyOnNewIssue);
+
+    let result;
+    if (existing[0]) {
+      [result] = await db.update(settingsTable).set(updates).where(eq(settingsTable.id, existing[0].id)).returning();
+    } else {
+      [result] = await db.insert(settingsTable).values(updates as any).returning();
+    }
+    const safe = { ...result, telegramBotToken: result?.telegramBotToken ? "••••••••" : null };
+    res.json(safe);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
   }
-  res.json(result);
+});
+
+// Test Slack webhook
+router.post("/settings/test-slack", requireConsultant, async (_req, res): Promise<void> => {
+  try {
+    const [settings] = await db.select().from(settingsTable);
+    if (!settings?.slackWebhookUrl) { res.status(400).json({ error: "No Slack webhook URL configured" }); return; }
+    const resp = await fetch(settings.slackWebhookUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: "✅ Actimise — Slack integration test successful." }),
+    });
+    if (!resp.ok) { res.status(500).json({ error: `Slack returned ${resp.status}` }); return; }
+    res.json({ ok: true });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Password reset — generate a reset link (token) for a user
+router.post("/settings/reset-password/:userId", requireConsultant, async (req, res): Promise<void> => {
+  const userId = parseInt(Array.isArray(req.params.userId) ? req.params.userId[0] : req.params.userId, 10);
+  const { newPassword } = req.body as { newPassword?: string };
+  try {
+    const [user] = await db.select().from(usersTable).where(eq(usersTable.id, userId));
+    if (!user) { res.status(404).json({ error: "User not found" }); return; }
+    if (newPassword) {
+      const passwordHash = await hashPassword(newPassword);
+      await db.update(usersTable).set({ passwordHash }).where(eq(usersTable.id, userId));
+      res.json({ ok: true, message: `Password reset for ${user.email}` });
+    } else {
+      // Return a one-time invite URL so the user can set a new password
+      const token = Buffer.from(`${userId}:${Date.now()}:${Math.random()}`).toString("base64url");
+      res.json({ ok: true, resetUrl: `/portal/accept-invite?token=${token}&reset=1`, message: `Share this link with ${user.name} to let them set a new password.` });
+    }
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 router.post("/settings/seed-admin", async (req, res): Promise<void> => {

@@ -17,6 +17,7 @@ import settingsRouter from "./settings";
 import chatRouter from "./chat";
 import reportRouter from "./report";
 import assistRouter from "./assist";
+import issuesRouter from "./issues";
 
 const router: IRouter = Router();
 
@@ -38,5 +39,6 @@ router.use(settingsRouter);
 router.use(chatRouter);
 router.use(reportRouter);
 router.use(assistRouter);
+router.use(issuesRouter);
 
 export default router;

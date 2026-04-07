@@ -1,11 +1,12 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { ProcessMapDiagram } from "@/components/ProcessMapDiagram";
 import { MarkdownContent } from "@/components/MarkdownContent";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
-import { Printer, ArrowLeft, TrendingUp, Clock, AlertTriangle, Zap, CheckCircle2, Target } from "lucide-react";
+import { useToast } from "@/hooks/use-toast";
+import { Printer, ArrowLeft, TrendingUp, Clock, AlertTriangle, Zap, CheckCircle2, Target, RefreshCw, Loader2, BarChart2, Globe } from "lucide-react";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
 
@@ -129,17 +130,43 @@ function StatBox({ label, value, sub, color }: { label: string; value: string | 
 
 export default function EngagementReportPage({ params }: Props) {
   const engId = parseInt(params.engId, 10);
-  const { token } = useAuth();
+  const { token, user } = useAuth();
+  const { toast } = useToast();
   const [, setLocation] = useLocation();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [regenerating, setRegenerating] = useState<string | null>(null);
 
-  useEffect(() => {
+  const isConsultant = user?.role === "actimise_admin" || user?.role === "actimise_consultant";
+
+  const loadReport = useCallback(() => {
+    setLoading(true);
     apiFetch<any>(`/report/${engId}`, token)
       .then(setData)
       .catch(() => {})
       .finally(() => setLoading(false));
   }, [engId, token]);
+
+  useEffect(() => { loadReport(); }, [loadReport]);
+
+  const handleRegenerate = async (section: string) => {
+    setRegenerating(section);
+    try {
+      let endpoint = "";
+      if (section === "market") endpoint = `/design/${engId}/market-intelligence/generate`;
+      else if (section === "change") endpoint = `/design/${engId}/change-impact/generate`;
+      else if (section === "recs") endpoint = `/design/${engId}/recommendations/generate`;
+      if (endpoint) {
+        await apiFetch(endpoint, token, { method: "POST" });
+        toast({ title: "Section regenerated", description: "Report data has been updated." });
+      }
+      loadReport();
+    } catch (err: any) {
+      toast({ title: "Regeneration failed", description: err.message, variant: "destructive" });
+    } finally {
+      setRegenerating(null);
+    }
+  };
 
   if (loading) return (
     <div className="max-w-4xl mx-auto p-8 space-y-6">
@@ -175,12 +202,50 @@ export default function EngagementReportPage({ params }: Props) {
       `}</style>
 
       {/* Toolbar */}
-      <div className="no-print sticky top-0 z-10 bg-white border-b px-6 py-3 flex items-center justify-between shadow-sm">
+      <div className="no-print sticky top-0 z-10 bg-white border-b px-6 py-3 flex items-center justify-between shadow-sm gap-3 flex-wrap">
         <Button variant="ghost" size="sm" onClick={() => setLocation(`/portal/engagement/${engId}/design`)}>
           <ArrowLeft className="h-4 w-4 mr-2" /> Back to Design
         </Button>
-        <div className="flex items-center gap-3">
-          <p className="text-sm text-muted-foreground font-medium">{engagementName} — Process Improvement Report</p>
+        <div className="flex items-center gap-2 flex-wrap">
+          <p className="text-sm text-muted-foreground font-medium hidden md:block">{engagementName} — Process Improvement Report</p>
+          {/* Refresh button — always available */}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={loadReport}
+            disabled={!!regenerating || loading}
+            className="gap-1.5"
+          >
+            <RefreshCw className={cn("h-4 w-4", loading ? "animate-spin" : "")} />
+            Refresh
+          </Button>
+          {/* Consultant-only regeneration controls */}
+          {isConsultant && (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => handleRegenerate("market")}
+                disabled={!!regenerating}
+                className="gap-1.5 text-blue-700 border-blue-300 hover:bg-blue-50"
+                title="Regenerate market intelligence section using AI"
+              >
+                {regenerating === "market" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Globe className="h-3.5 w-3.5" />}
+                Regen Market
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => handleRegenerate("change")}
+                disabled={!!regenerating}
+                className="gap-1.5 text-violet-700 border-violet-300 hover:bg-violet-50"
+                title="Regenerate change impact analysis using AI"
+              >
+                {regenerating === "change" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <BarChart2 className="h-3.5 w-3.5" />}
+                Regen Change Impact
+              </Button>
+            </>
+          )}
           <Button onClick={() => window.print()} size="sm">
             <Printer className="h-4 w-4 mr-2" /> Print / Save PDF
           </Button>

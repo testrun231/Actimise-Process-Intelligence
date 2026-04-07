@@ -84,10 +84,35 @@ All engagement phase routes follow: `/console/engagement/:engId/<phase>`
 - **PhaseGuide component**: `artifacts/actimise/src/components/PhaseGuide.tsx` — collapsible phase guide added to ALL 8 portal phase pages
 - **MarkdownContent component**: `artifacts/actimise/src/components/MarkdownContent.tsx` — renders AI markdown in portal views
 
+- **Console Settings page**: `/console/settings` — platform name, AI model config, Slack/Telegram webhooks, security overview (admin-write, consultant-read)
+- **Console Issues page**: `/console/issues` — view/filter/resolve all client-raised issues across engagements (CRUD with status/priority/search)
+- **Portal Raise Issue**: "Raise Issue" button in portal engagement header → dialog (title, description, priority), calls `POST /api/engagements/:engId/issues`
+- **Engagement filters**: org, lead consultant, cancelled, not-started filters on console engagements page
+- **Report regeneration**: Refresh + "Regen Market" / "Regen Change Impact" buttons on portal report page (consultant-only regen buttons)
+
 ## DB Tables (added)
 
 - `process_maps` — stores AS-IS and TO-BE Mermaid diagrams per engagement
 - `capture_transcripts` — raw + processed video transcripts
 - `capture_procedures` — AI-generated work procedures per step
+- `client_issues` — issues raised by portal clients (title, description, priority, status, resolution)
+- `settings` — platform-level config (platformName, aiModel, Slack/Telegram webhooks, notifyOnNewIssue)
+
+## Schema Naming Notes
+
+- `lib/db/src/schema/implement.ts` exports `issuesTable` → `pgTable("issues", ...)` (implementation tracking, linked to roadmap items)
+- `lib/db/src/schema/issues.ts` exports `clientIssuesTable` → `pgTable("client_issues", ...)` (portal client-raised issues)
+- Never import `issuesTable` from `@workspace/db` — disambiguate by using explicit named imports
+
+## API Routes (issues & settings)
+
+- `GET /api/issues` — all client issues (consultant+)
+- `GET /api/engagements/:engId/issues` — issues for one engagement
+- `POST /api/engagements/:engId/issues` — raise an issue (client+)
+- `PATCH /api/issues/:id` — update/resolve (consultant+)
+- `DELETE /api/issues/:id` — delete (consultant+)
+- `GET /api/settings` — get platform settings (consultant+)
+- `PUT /api/settings` — update settings (admin only)
+- `POST /api/settings/test-slack` — test Slack webhook (admin only)
 
 See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and package details.

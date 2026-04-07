@@ -1,10 +1,14 @@
-import { pgTable, text, serial, timestamp } from "drizzle-orm/pg-core";
+import { pgTable, text, serial, boolean, timestamp } from "drizzle-orm/pg-core";
 
 export const settingsTable = pgTable("settings", {
   id: serial("id").primaryKey(),
   platformName: text("platform_name").notNull().default("Actimise Process Intelligence"),
   aiModelText: text("ai_model_text").notNull().default("gpt-5.2"),
   aiModelVision: text("ai_model_vision").notNull().default("gpt-5.2"),
+  slackWebhookUrl: text("slack_webhook_url"),
+  telegramBotToken: text("telegram_bot_token"),
+  telegramChatId: text("telegram_chat_id"),
+  notifyOnNewIssue: boolean("notify_on_new_issue").notNull().default(false),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });
 

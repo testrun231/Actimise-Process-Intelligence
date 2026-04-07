@@ -16,6 +16,8 @@ import EngagementsPage from "@/pages/console/engagements";
 import NewEngagementPage from "@/pages/console/new-engagement";
 import OrganisationsPage from "@/pages/console/organisations";
 import UsersPage from "@/pages/console/users";
+import SettingsPage from "@/pages/console/settings";
+import IssuesPage from "@/pages/console/issues";
 
 // Console phases
 import DiscoveryPage from "@/pages/console/phases/discovery";
@@ -73,6 +75,8 @@ function Router() {
       <ProtectedRoute path="/console/engagements/new" component={NewEngagementPage} allowedRoles={CONSULTANT_ROLES} />
       <ProtectedRoute path="/console/organisations" component={OrganisationsPage} allowedRoles={CONSULTANT_ROLES} />
       <ProtectedRoute path="/console/users" component={UsersPage} allowedRoles={CONSULTANT_ROLES} />
+      <ProtectedRoute path="/console/settings" component={SettingsPage} allowedRoles={CONSULTANT_ROLES} />
+      <ProtectedRoute path="/console/issues" component={IssuesPage} allowedRoles={CONSULTANT_ROLES} />
 
       {/* Console phase routes */}
       <ProtectedRoute path="/console/engagement/:engId/discovery" component={DiscoveryPage} allowedRoles={CONSULTANT_ROLES} />

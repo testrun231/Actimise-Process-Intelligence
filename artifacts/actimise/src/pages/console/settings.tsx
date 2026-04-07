@@ -1,0 +1,347 @@
+import { useState, useEffect } from "react";
+import { ConsoleLayout } from "@/components/ConsoleLayout";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import { Badge } from "@/components/ui/badge";
+import { Separator } from "@/components/ui/separator";
+import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/hooks/use-auth";
+import { apiFetch } from "@/lib/api";
+import {
+  Settings, Save, Loader2, Bot, Slack, Bell, ShieldCheck, AlertTriangle,
+  CheckCircle2, Info, Zap, Send
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+
+interface PlatformSettings {
+  id: number;
+  platformName: string;
+  aiModelText: string;
+  aiModelVision: string;
+  slackWebhookUrl: string | null;
+  telegramBotToken: string | null;
+  telegramChatId: string | null;
+  notifyOnNewIssue: boolean;
+}
+
+const AI_MODELS = [
+  { value: "gpt-4o", label: "GPT-4o (Recommended)" },
+  { value: "gpt-4o-mini", label: "GPT-4o Mini (Faster)" },
+  { value: "gpt-5.2", label: "GPT-5.2 (Latest)" },
+];
+
+export default function SettingsPage() {
+  const { token, user } = useAuth();
+  const { toast } = useToast();
+  const isAdmin = user?.role === "actimise_admin";
+
+  const [settings, setSettings] = useState<PlatformSettings | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [testingSlack, setTestingSlack] = useState(false);
+
+  // Form state
+  const [platformName, setPlatformName] = useState("");
+  const [aiModelText, setAiModelText] = useState("gpt-4o");
+  const [aiModelVision, setAiModelVision] = useState("gpt-4o");
+  const [slackWebhookUrl, setSlackWebhookUrl] = useState("");
+  const [telegramBotToken, setTelegramBotToken] = useState("");
+  const [telegramChatId, setTelegramChatId] = useState("");
+  const [notifyOnNewIssue, setNotifyOnNewIssue] = useState(false);
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const data = await apiFetch<PlatformSettings>("/settings", token);
+      setSettings(data);
+      setPlatformName(data.platformName);
+      setAiModelText(data.aiModelText);
+      setAiModelVision(data.aiModelVision);
+      setSlackWebhookUrl(data.slackWebhookUrl ?? "");
+      setTelegramBotToken(data.telegramBotToken ?? "");
+      setTelegramChatId(data.telegramChatId ?? "");
+      setNotifyOnNewIssue(data.notifyOnNewIssue);
+    } catch (err: any) {
+      toast({ title: "Failed to load settings", description: err.message, variant: "destructive" });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { load(); }, []);
+
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      const updated = await apiFetch<PlatformSettings>("/settings", token, {
+        method: "PATCH",
+        body: JSON.stringify({
+          platformName: platformName.trim() || "Actimise Process Intelligence",
+          aiModelText,
+          aiModelVision,
+          slackWebhookUrl: slackWebhookUrl.trim() || null,
+          telegramBotToken: telegramBotToken.trim() || null,
+          telegramChatId: telegramChatId.trim() || null,
+          notifyOnNewIssue,
+        }),
+      });
+      setSettings(updated);
+      toast({ title: "Settings saved", description: "Platform settings have been updated." });
+    } catch (err: any) {
+      toast({ title: "Failed to save", description: err.message, variant: "destructive" });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleTestSlack = async () => {
+    setTestingSlack(true);
+    try {
+      await apiFetch("/settings/test-slack", token, { method: "POST" });
+      toast({ title: "Slack test sent", description: "Check your Slack channel for the test message." });
+    } catch (err: any) {
+      toast({ title: "Slack test failed", description: err.message, variant: "destructive" });
+    } finally {
+      setTestingSlack(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <ConsoleLayout title="Settings">
+        <div className="flex items-center justify-center py-24">
+          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+        </div>
+      </ConsoleLayout>
+    );
+  }
+
+  return (
+    <ConsoleLayout title="Settings">
+      <div className="max-w-3xl space-y-6">
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-2xl font-bold">Platform Settings</h1>
+            <p className="text-sm text-muted-foreground mt-0.5">Configure the Actimise platform and integrations.</p>
+          </div>
+          <Button onClick={handleSave} disabled={saving} className="gap-2">
+            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+            {saving ? "Saving..." : "Save Changes"}
+          </Button>
+        </div>
+
+        {!isAdmin && (
+          <div className="flex items-center gap-2 p-3 border border-amber-200 bg-amber-50 rounded-lg text-sm text-amber-800">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            Only Actimise Admins can modify platform settings. You can view settings but cannot save changes.
+          </div>
+        )}
+
+        {/* ── Platform ────────────────────────────────────────────────────── */}
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Settings className="h-4 w-4 text-primary" />Platform
+            </CardTitle>
+            <CardDescription>General platform configuration and branding.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div>
+              <Label className="text-sm font-medium">Platform Name</Label>
+              <Input
+                value={platformName}
+                onChange={e => setPlatformName(e.target.value)}
+                placeholder="Actimise Process Intelligence"
+                className="mt-1.5"
+                disabled={!isAdmin}
+              />
+              <p className="text-xs text-muted-foreground mt-1">Shown in the portal header and client-facing pages.</p>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* ── AI Models ───────────────────────────────────────────────────── */}
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Bot className="h-4 w-4 text-primary" />AI Models
+            </CardTitle>
+            <CardDescription>Configure which OpenAI models are used for analysis and vision tasks.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <Label className="text-sm font-medium">Text / Analysis Model</Label>
+                <Select value={aiModelText} onValueChange={setAiModelText} disabled={!isAdmin}>
+                  <SelectTrigger className="mt-1.5">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {AI_MODELS.map(m => <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground mt-1">Used for all AI generation across phases.</p>
+              </div>
+              <div>
+                <Label className="text-sm font-medium">Vision Model</Label>
+                <Select value={aiModelVision} onValueChange={setAiModelVision} disabled={!isAdmin}>
+                  <SelectTrigger className="mt-1.5">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {AI_MODELS.map(m => <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground mt-1">Used for process map and image analysis.</p>
+              </div>
+            </div>
+            <div className="flex items-start gap-2 p-3 bg-blue-50 border border-blue-200 rounded-lg text-xs text-blue-800">
+              <Info className="h-4 w-4 shrink-0 mt-0.5" />
+              <span>Model changes apply to all new AI generation requests. Existing generated content is not affected.</span>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* ── Notifications ───────────────────────────────────────────────── */}
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Bell className="h-4 w-4 text-primary" />Notifications
+            </CardTitle>
+            <CardDescription>Configure Slack notifications when clients raise issues.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-5">
+            {/* Notify toggle */}
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-medium">Notify on new issues</p>
+                <p className="text-xs text-muted-foreground">Send a Slack message whenever a client raises a new issue.</p>
+              </div>
+              <Switch
+                checked={notifyOnNewIssue}
+                onCheckedChange={setNotifyOnNewIssue}
+                disabled={!isAdmin}
+              />
+            </div>
+            <Separator />
+            {/* Slack */}
+            <div>
+              <div className="flex items-center gap-2 mb-2">
+                <Slack className="h-4 w-4 text-[#4A154B]" />
+                <Label className="text-sm font-medium">Slack Webhook URL</Label>
+                {settings?.slackWebhookUrl && (
+                  <Badge className="text-xs bg-green-100 text-green-700 border-0 gap-1">
+                    <CheckCircle2 className="h-3 w-3" />Configured
+                  </Badge>
+                )}
+              </div>
+              <div className="flex gap-2">
+                <Input
+                  value={slackWebhookUrl}
+                  onChange={e => setSlackWebhookUrl(e.target.value)}
+                  placeholder="https://hooks.slack.com/services/..."
+                  className="flex-1 font-mono text-xs"
+                  disabled={!isAdmin}
+                />
+                {settings?.slackWebhookUrl && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleTestSlack}
+                    disabled={testingSlack || !isAdmin}
+                    className="gap-1.5 shrink-0"
+                  >
+                    {testingSlack ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                    Test
+                  </Button>
+                )}
+              </div>
+              <p className="text-xs text-muted-foreground mt-1">
+                Create an incoming webhook in your Slack workspace and paste the URL here.
+              </p>
+            </div>
+            <Separator />
+            {/* Telegram */}
+            <div>
+              <div className="flex items-center gap-2 mb-2">
+                <Zap className="h-4 w-4 text-[#2AABEE]" />
+                <Label className="text-sm font-medium">Telegram (optional)</Label>
+                {settings?.telegramBotToken && (
+                  <Badge className="text-xs bg-green-100 text-green-700 border-0 gap-1">
+                    <CheckCircle2 className="h-3 w-3" />Configured
+                  </Badge>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <Label className="text-xs text-muted-foreground">Bot Token</Label>
+                  <Input
+                    value={telegramBotToken}
+                    onChange={e => setTelegramBotToken(e.target.value)}
+                    placeholder="123456789:ABC..."
+                    className="mt-1 font-mono text-xs"
+                    type="password"
+                    disabled={!isAdmin}
+                  />
+                </div>
+                <div>
+                  <Label className="text-xs text-muted-foreground">Chat ID</Label>
+                  <Input
+                    value={telegramChatId}
+                    onChange={e => setTelegramChatId(e.target.value)}
+                    placeholder="-100123456789"
+                    className="mt-1 font-mono text-xs"
+                    disabled={!isAdmin}
+                  />
+                </div>
+              </div>
+              <p className="text-xs text-muted-foreground mt-1">
+                Create a bot via @BotFather and add it to your group or channel to receive notifications.
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* ── Security ────────────────────────────────────────────────────── */}
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="flex items-center gap-2 text-base">
+              <ShieldCheck className="h-4 w-4 w-4 text-primary" />Security
+            </CardTitle>
+            <CardDescription>Platform security information and compliance status.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {[
+              { label: "Data Encryption", detail: "AES-256-GCM at rest for all client data", status: "active" },
+              { label: "Authentication", detail: "JWT with 7-day expiry, bcrypt password hashing", status: "active" },
+              { label: "Transport Security", detail: "TLS enforced on all connections", status: "active" },
+              { label: "Access Control", detail: "Role-based access (Admin / Consultant / Client Owner / Viewer)", status: "active" },
+            ].map(item => (
+              <div key={item.label} className="flex items-center justify-between p-3 border rounded-lg">
+                <div>
+                  <p className="text-sm font-medium">{item.label}</p>
+                  <p className="text-xs text-muted-foreground">{item.detail}</p>
+                </div>
+                <Badge className={cn("text-xs border-0 gap-1", item.status === "active" ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700")}>
+                  <CheckCircle2 className="h-3 w-3" />Active
+                </Badge>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+
+        <div className="flex justify-end">
+          <Button onClick={handleSave} disabled={saving || !isAdmin} className="gap-2">
+            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+            {saving ? "Saving..." : "Save Changes"}
+          </Button>
+        </div>
+      </div>
+    </ConsoleLayout>
+  );
+}

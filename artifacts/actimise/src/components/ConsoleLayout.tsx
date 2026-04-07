@@ -19,6 +19,7 @@ import {
   Menu,
   X,
   Briefcase,
+  AlertTriangle,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -32,6 +33,7 @@ const NAV_ITEMS = [
   { label: "Engagements", path: "/console/engagements", icon: Briefcase },
   { label: "Organisations", path: "/console/organisations", icon: Building2 },
   { label: "Users", path: "/console/users", icon: Users },
+  { label: "Issues", path: "/console/issues", icon: AlertTriangle },
 ];
 
 export function ConsoleLayout({ children, title }: ConsoleLayoutProps) {

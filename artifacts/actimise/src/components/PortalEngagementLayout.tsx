@@ -4,14 +4,20 @@ import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   LogOut, ChevronLeft, CheckCircle2, Circle, Lock, Bot,
   ChevronRight, Shield, AlertTriangle, X, History,
-  Users, Clock, UserCircle2, ArrowRightLeft, FileText
+  Users, Clock, UserCircle2, ArrowRightLeft, FileText, Flag, Loader2
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { GlobalChat } from "@/components/GlobalChat";
 import { Glossary, GlossarySidebarTrigger } from "@/components/Glossary";
+import { useToast } from "@/hooks/use-toast";
 
 const PHASES = [
   { key: "discovery",  label: "Discovery",  num: 1, desc: "Understand your process",  nextHint: "Make sure you've completed the discovery questionnaire and the AI has generated your problem statement." },
@@ -81,6 +87,7 @@ interface ActivityEvent {
 export function PortalEngagementLayout({ engagementId, phaseKey, children }: PortalEngagementLayoutProps) {
   const [, setLocation] = useLocation();
   const { user, token, logout } = useAuth();
+  const { toast } = useToast();
   const [engagement, setEngagement] = useState<Engagement | null>(null);
   const [advancing, setAdvancing] = useState(false);
   const [showAdvanceConfirm, setShowAdvanceConfirm] = useState(false);
@@ -91,6 +98,13 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
   const [showLockWarning, setShowLockWarning] = useState(false);
   const [lockDismissed, setLockDismissed] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
+
+  // Raise issue state
+  const [showIssueDialog, setShowIssueDialog] = useState(false);
+  const [issueTitle, setIssueTitle] = useState("");
+  const [issueDescription, setIssueDescription] = useState("");
+  const [issuePriority, setIssuePriority] = useState("medium");
+  const [submittingIssue, setSubmittingIssue] = useState(false);
 
   const heartbeatRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -162,6 +176,24 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
 
   const handleLogout = () => { logout(); setLocation("/portal/login"); };
 
+  const handleSubmitIssue = async () => {
+    if (!issueTitle.trim() || !issueDescription.trim()) return;
+    setSubmittingIssue(true);
+    try {
+      await apiFetch(`/engagements/${engagementId}/issues`, token, {
+        method: "POST",
+        body: JSON.stringify({ title: issueTitle.trim(), description: issueDescription.trim(), priority: issuePriority }),
+      });
+      toast({ title: "Issue raised", description: "Your issue has been submitted and our team will be in touch." });
+      setShowIssueDialog(false);
+      setIssueTitle(""); setIssueDescription(""); setIssuePriority("medium");
+    } catch (err: any) {
+      toast({ title: "Failed to raise issue", description: err.message, variant: "destructive" });
+    } finally {
+      setSubmittingIssue(false);
+    }
+  };
+
   const currentPhase = engagement?.currentPhase ?? 1;
   const activePhaseIdx = PHASES.findIndex(p => p.key === phaseKey);
   const activePhaseNum = activePhaseIdx + 1;
@@ -230,6 +262,19 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
               <Progress value={progressPct} className="h-1.5 w-24" />
               <span className="text-xs">{progressPct}%</span>
             </div>
+            {/* Raise Issue button */}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setShowIssueDialog(true)}
+              className="gap-1.5 text-amber-700 border-amber-300 hover:bg-amber-50 hidden sm:flex"
+            >
+              <Flag className="h-3.5 w-3.5" />
+              Raise Issue
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => setShowIssueDialog(true)} className="sm:hidden" title="Raise Issue">
+              <Flag className="h-4 w-4 text-amber-600" />
+            </Button>
             {/* History button */}
             <Button variant="ghost" size="sm" onClick={() => setShowHistory(true)} title="View activity history">
               <History className="h-4 w-4" />
@@ -548,6 +593,69 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
 
       <GlobalChat engagementId={engagementId} />
       <Glossary />
+
+      {/* ── Raise Issue Dialog ──────────────────────────────────────────────── */}
+      <Dialog open={showIssueDialog} onOpenChange={open => { if (!open) setShowIssueDialog(false); }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Flag className="h-5 w-5 text-amber-600" />Raise an Issue
+            </DialogTitle>
+            <DialogDescription>
+              Flag a concern, blocker, or question about this engagement. Our consulting team will respond promptly.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div>
+              <Label className="text-sm font-medium">Issue Title *</Label>
+              <Input
+                value={issueTitle}
+                onChange={e => setIssueTitle(e.target.value)}
+                placeholder="Brief description of the issue..."
+                className="mt-1.5"
+                autoFocus
+              />
+            </div>
+            <div>
+              <Label className="text-sm font-medium">Description *</Label>
+              <Textarea
+                value={issueDescription}
+                onChange={e => setIssueDescription(e.target.value)}
+                placeholder="Please describe the issue in detail — what happened, when it occurred, and how it's affecting you..."
+                rows={4}
+                className="mt-1.5 resize-none text-sm"
+              />
+            </div>
+            <div>
+              <Label className="text-sm font-medium">Priority</Label>
+              <Select value={issuePriority} onValueChange={setIssuePriority}>
+                <SelectTrigger className="mt-1.5">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="low">Low — Minor concern or question</SelectItem>
+                  <SelectItem value="medium">Medium — Needs attention soon</SelectItem>
+                  <SelectItem value="high">High — Blocking progress</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-xs text-amber-800">
+              <strong>Note:</strong> Your issue will be reviewed by your Actimise consulting team and we will contact you to resolve it as quickly as possible.
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setShowIssueDialog(false)}>Cancel</Button>
+            <Button
+              onClick={handleSubmitIssue}
+              disabled={submittingIssue || !issueTitle.trim() || !issueDescription.trim()}
+              className="gap-2 bg-amber-600 hover:bg-amber-700 text-white"
+            >
+              {submittingIssue ? <Loader2 className="h-4 w-4 animate-spin" /> : <Flag className="h-4 w-4" />}
+              {submittingIssue ? "Submitting..." : "Submit Issue"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

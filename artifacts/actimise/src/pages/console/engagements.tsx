@@ -64,6 +64,8 @@ export default function EngagementsPage() {
   const { toast } = useToast();
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [orgFilter, setOrgFilter] = useState("all");
+  const [leadFilter, setLeadFilter] = useState("all");
   const [viewMode, setViewMode] = useState<"all" | "parent">("all");
 
   const [engagements, setEngagements] = useState<EngagementListItem[]>([]);
@@ -176,9 +178,16 @@ export default function EngagementsPage() {
 
   const filtered = displayList.filter(e => {
     const matchSearch = !search || e.title.toLowerCase().includes(search.toLowerCase()) || (e.organisationName ?? "").toLowerCase().includes(search.toLowerCase());
-    const matchStatus = statusFilter === "all" || e.status === statusFilter;
-    return matchSearch && matchStatus;
+    const matchStatus = statusFilter === "all"
+      || e.status === statusFilter
+      || (statusFilter === "not_started" && e.currentPhase <= 1 && e.status === "active");
+    const matchOrg = orgFilter === "all" || (e.organisationName ?? "") === orgFilter;
+    const matchLead = leadFilter === "all" || (e.leadConsultantName ?? "None") === leadFilter;
+    return matchSearch && matchStatus && matchOrg && matchLead;
   });
+
+  const uniqueOrgs = Array.from(new Set(engagements.map(e => e.organisationName ?? "").filter(Boolean))).sort();
+  const uniqueLeads = Array.from(new Set(engagements.map(e => e.leadConsultantName ?? "None"))).sort();
 
   const usersNotYetAdded = allUsers.filter(u => !accessUsers.find(a => a.id === u.id));
   const totalActive = engagements.filter(e => e.status === "active").length;
@@ -199,8 +208,8 @@ export default function EngagementsPage() {
           </Button>
         </div>
 
-        <div className="flex flex-col sm:flex-row gap-3">
-          <div className="relative flex-1">
+        <div className="flex flex-col sm:flex-row gap-3 flex-wrap">
+          <div className="relative flex-1 min-w-48">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search by title or organisation..." className="pl-9" />
           </div>
@@ -208,11 +217,36 @@ export default function EngagementsPage() {
             <SelectTrigger className="w-full sm:w-36"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All Statuses</SelectItem>
+              <SelectItem value="not_started">Not Started</SelectItem>
               <SelectItem value="active">Active</SelectItem>
               <SelectItem value="paused">Paused</SelectItem>
               <SelectItem value="complete">Complete</SelectItem>
+              <SelectItem value="cancelled">Cancelled</SelectItem>
             </SelectContent>
           </Select>
+          {uniqueOrgs.length > 1 && (
+            <Select value={orgFilter} onValueChange={setOrgFilter}>
+              <SelectTrigger className="w-full sm:w-44">
+                <Building2 className="h-3.5 w-3.5 mr-1.5 text-muted-foreground" />
+                <SelectValue placeholder="All Orgs" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Organisations</SelectItem>
+                {uniqueOrgs.map(org => <SelectItem key={org} value={org}>{org}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          )}
+          {uniqueLeads.length > 1 && (
+            <Select value={leadFilter} onValueChange={setLeadFilter}>
+              <SelectTrigger className="w-full sm:w-44">
+                <SelectValue placeholder="All Leads" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Lead Consultants</SelectItem>
+                {uniqueLeads.map(lead => <SelectItem key={lead} value={lead}>{lead}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          )}
           <div className="flex gap-1 border rounded-lg p-1 bg-muted/20 shrink-0">
             <button type="button" onClick={() => setViewMode("all")} className={cn("px-3 py-1 text-xs rounded-md font-medium transition-colors", viewMode === "all" ? "bg-white shadow-sm" : "text-muted-foreground")}>
               All ({engagements.length})

@@ -1,0 +1,131 @@
+import { Router } from "express";
+import { db } from "@workspace/db";
+import { clientIssuesTable, engagementsTable, usersTable, settingsTable } from "@workspace/db";
+import { eq, desc } from "drizzle-orm";
+import { requireAuth, requireConsultant } from "../lib/auth";
+
+const router = Router();
+
+// List all issues (admin/consultant)
+router.get("/issues", requireConsultant, async (_req, res): Promise<void> => {
+  try {
+    const issues = await db
+      .select({
+        id: clientIssuesTable.id,
+        engagementId: clientIssuesTable.engagementId,
+        engagementTitle: engagementsTable.title,
+        raisedByUserId: clientIssuesTable.raisedByUserId,
+        raisedByName: clientIssuesTable.raisedByName,
+        title: clientIssuesTable.title,
+        description: clientIssuesTable.description,
+        priority: clientIssuesTable.priority,
+        status: clientIssuesTable.status,
+        resolution: clientIssuesTable.resolution,
+        resolvedByName: clientIssuesTable.resolvedByName,
+        resolvedAt: clientIssuesTable.resolvedAt,
+        createdAt: clientIssuesTable.createdAt,
+        updatedAt: clientIssuesTable.updatedAt,
+      })
+      .from(clientIssuesTable)
+      .leftJoin(engagementsTable, eq(clientIssuesTable.engagementId, engagementsTable.id))
+      .orderBy(desc(clientIssuesTable.createdAt));
+    res.json(issues);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Get issues for a specific engagement (any authenticated user with access)
+router.get("/engagements/:engId/issues", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  try {
+    const issues = await db
+      .select()
+      .from(clientIssuesTable)
+      .where(eq(clientIssuesTable.engagementId, engId))
+      .orderBy(desc(clientIssuesTable.createdAt));
+    res.json(issues);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Raise a new issue (any authenticated user)
+router.post("/engagements/:engId/issues", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const authUser = (req as any).user;
+  const { title, description, priority = "medium" } = req.body as { title: string; description: string; priority?: string };
+
+  if (!title?.trim() || !description?.trim()) {
+    res.status(400).json({ error: "Title and description are required" });
+    return;
+  }
+
+  try {
+    const [user] = await db.select({ name: usersTable.name }).from(usersTable).where(eq(usersTable.id, authUser.id));
+    const [issue] = await db.insert(clientIssuesTable).values({
+      engagementId: engId,
+      raisedByUserId: authUser.id,
+      raisedByName: user?.name ?? authUser.email,
+      title: title.trim(),
+      description: description.trim(),
+      priority,
+    }).returning();
+
+    // Fire-and-forget Slack notification
+    try {
+      const [settings] = await db.select().from(settingsTable);
+      if (settings?.notifyOnNewIssue && settings?.slackWebhookUrl) {
+        const payload = {
+          text: `🚨 *New Issue Raised* — ${title}\n*Raised by:* ${user?.name ?? authUser.email}\n*Priority:* ${priority}\n*Description:* ${description}`,
+        };
+        fetch(settings.slackWebhookUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        }).catch(() => {});
+      }
+    } catch {}
+
+    res.status(201).json(issue);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Update issue status/resolution (consultant)
+router.patch("/issues/:issueId", requireConsultant, async (req, res): Promise<void> => {
+  const issueId = parseInt(Array.isArray(req.params.issueId) ? req.params.issueId[0] : req.params.issueId, 10);
+  const authUser = (req as any).user;
+  const { status, resolution, priority } = req.body as { status?: string; resolution?: string; priority?: string };
+
+  try {
+    const updates: Record<string, unknown> = {};
+    if (status) updates.status = status;
+    if (priority) updates.priority = priority;
+    if (resolution !== undefined) updates.resolution = resolution;
+    if (status === "resolved") {
+      const [user] = await db.select({ name: usersTable.name }).from(usersTable).where(eq(usersTable.id, authUser.id));
+      updates.resolvedByName = user?.name ?? authUser.email;
+      updates.resolvedAt = new Date();
+    }
+    const [updated] = await db.update(clientIssuesTable).set(updates as any).where(eq(clientIssuesTable.id, issueId)).returning();
+    if (!updated) { res.status(404).json({ error: "Issue not found" }); return; }
+    res.json(updated);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Delete issue (admin)
+router.delete("/issues/:issueId", requireConsultant, async (req, res): Promise<void> => {
+  const issueId = parseInt(Array.isArray(req.params.issueId) ? req.params.issueId[0] : req.params.issueId, 10);
+  try {
+    await db.delete(clientIssuesTable).where(eq(clientIssuesTable.id, issueId));
+    res.status(204).send();
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+export default router;
