@@ -1,7 +1,28 @@
-import { pgTable, text, serial, timestamp, integer, boolean, real } from "drizzle-orm/pg-core";
+import { pgTable, text, serial, timestamp, integer, boolean, real, jsonb } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { engagementsTable } from "./engagements";
+
+export const captureDataSourcesTable = pgTable("capture_data_sources", {
+  id: serial("id").primaryKey(),
+  engagementId: integer("engagement_id").notNull().references(() => engagementsTable.id),
+  sessionId: integer("session_id"), // optional link to a capture session
+  fileName: text("file_name").notNull(),
+  fileType: text("file_type").notNull().default("csv"), // csv | json | xlsx | txt | other
+  sourceType: text("source_type"), // event_log | metrics | survey | reference | document | other
+  rowCount: integer("row_count"),
+  dateRange: text("date_range"),
+  description: text("description"), // AI-generated description of what this data shows
+  aiSummary: text("ai_summary"),
+  keyInsights: text("key_insights"),
+  warnings: text("warnings"),
+  columnsDetected: jsonb("columns_detected"),
+  stats: jsonb("stats"),
+  status: text("status").notNull().default("ready"), // processing | ready | error
+  stepsExtracted: integer("steps_extracted").notNull().default(0),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
 
 export const captureSessionsTable = pgTable("capture_sessions", {
   id: serial("id").primaryKey(),
@@ -47,6 +68,7 @@ export const processStepsTable = pgTable("process_steps", {
   linkedStepId: integer("linked_step_id"), // cross-area link: this step triggers/connects to another step
   confidenceScore: real("confidence_score"), // AI confidence in this step (0-1)
   aiGenerated: boolean("ai_generated").notNull().default(false),
+  dataSourceId: integer("data_source_id"), // which data source this step was extracted from (nullable)
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });

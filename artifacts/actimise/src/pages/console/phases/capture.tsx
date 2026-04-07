@@ -29,7 +29,8 @@ import {
   Video, Mic, Square, ChevronRight, Monitor, GitMerge, BookOpen, BarChart2,
   Cpu, AlertTriangle, CheckCircle2, Loader2, RefreshCw, GripVertical,
   Pencil, Scissors, Sparkles, User, Plus, Trash2, ChevronDown, ChevronUp,
-  Users, FolderOpen, Eye, EyeOff, LayoutList, Settings2, Upload, ImagePlus, X
+  Users, FolderOpen, Eye, EyeOff, LayoutList, Settings2, Upload, ImagePlus, X,
+  Database, FileText, Link2, FileSpreadsheet, TrendingUp, ClipboardList, Info
 } from "lucide-react";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
@@ -51,8 +52,29 @@ interface Step {
   isBottleneck: boolean; isRework: boolean; isValueAdd: boolean; isAutomationCandidate: boolean;
   painPoints?: string | null; inputs?: string | null; outputs?: string | null;
   handleTimeMinutes?: number | null; sortOrder: number; captureSessionId?: number | null;
-  aiGenerated?: boolean;
+  dataSourceId?: number | null; aiGenerated?: boolean;
 }
+
+interface DataSource {
+  id: number; engagementId: number; sessionId?: number | null;
+  fileName: string; fileType: string; sourceType?: string | null;
+  rowCount?: number | null; dateRange?: string | null;
+  description?: string | null; aiSummary?: string | null;
+  keyInsights?: string | null; warnings?: string | null;
+  columnsDetected?: Record<string, string | null> | null;
+  stats?: Record<string, unknown> | null;
+  status: string; stepsExtracted: number; sortOrder: number;
+  createdAt: string;
+}
+
+const SOURCE_TYPE_META: Record<string, { label: string; icon: React.ReactNode; color: string }> = {
+  event_log:  { label: "Event Log",   icon: <ClipboardList className="h-3.5 w-3.5" />, color: "text-blue-700 bg-blue-50 border-blue-200" },
+  metrics:    { label: "Metrics/KPIs", icon: <TrendingUp className="h-3.5 w-3.5" />,   color: "text-green-700 bg-green-50 border-green-200" },
+  survey:     { label: "Survey",       icon: <Users className="h-3.5 w-3.5" />,         color: "text-purple-700 bg-purple-50 border-purple-200" },
+  reference:  { label: "Reference",    icon: <Database className="h-3.5 w-3.5" />,      color: "text-amber-700 bg-amber-50 border-amber-200" },
+  document:   { label: "Document",     icon: <FileText className="h-3.5 w-3.5" />,      color: "text-orange-700 bg-orange-50 border-orange-200" },
+  other:      { label: "Other",        icon: <FileSpreadsheet className="h-3.5 w-3.5" />, color: "text-gray-700 bg-gray-50 border-gray-200" },
+};
 
 // ── Recorder Hook ────────────────────────────────────────────────────────────
 
@@ -494,6 +516,16 @@ export default function CapturePage({ params }: Props) {
   const [uploadDragOver, setUploadDragOver] = useState(false);
   const uploadFileInputRef = useRef<HTMLInputElement>(null);
 
+  // Data sources state
+  const [dataSources, setDataSources] = useState<DataSource[]>([]);
+  const [dsImporting, setDsImporting] = useState<string[]>([]); // file names currently being processed
+  const [dsDragOver, setDsDragOver] = useState(false);
+  const [correlating, setCorrelating] = useState(false);
+  const [correlationResult, setCorrelationResult] = useState<Record<string, string> | null>(null);
+  const [filterDataSource, setFilterDataSource] = useState<number | null>(null);
+  const [expandedDs, setExpandedDs] = useState<Set<number>>(new Set());
+  const dsFileInputRef = useRef<HTMLInputElement>(null);
+
   const [asIsMap, setAsIsMap] = useState<{ mermaidSyntax: string } | null>(null);
   const [marketResearch, setMarketResearch] = useState<any>(null);
   const [procedures, setProcedures] = useState<any[]>([]);
@@ -523,6 +555,8 @@ export default function CapturePage({ params }: Props) {
   useEffect(() => {
     apiFetch<any>(`/capture/${engId}/asis-map`, token).then(m => { if (m) setAsIsMap(m); }).catch(() => {});
     apiFetch<any[]>(`/capture/${engId}/procedures`, token).then(p => setProcedures(p ?? [])).catch(() => {});
+    apiFetch<{ dataSources: DataSource[] }>(`/capture/${engId}/data-sources`, token)
+      .then(r => setDataSources(r?.dataSources ?? [])).catch(() => {});
   }, [engId, token]);
 
   const asiSteps = steps.filter(s => filterSession === null || s.captureSessionId === filterSession);
@@ -685,6 +719,75 @@ export default function CapturePage({ params }: Props) {
     } catch (err: any) {
       toast({ title: "Image analysis failed", description: err.message, variant: "destructive" });
     } finally { setUploadingImages(false); }
+  };
+
+  // ── Data Source handlers ──────────────────────────────────────────────────
+
+  const handleDataFiles = (files: FileList | null) => {
+    if (!files) return;
+    Array.from(files).forEach(file => {
+      if (!file.name.match(/\.(csv|txt|json|tsv)$/i)) {
+        toast({ title: `${file.name}: only CSV, TSV, JSON, and TXT files are supported`, variant: "destructive" });
+        return;
+      }
+      if (file.size > 50 * 1024 * 1024) {
+        toast({ title: `${file.name} is too large (max 50MB)`, variant: "destructive" });
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = async e => {
+        const text = e.target?.result as string;
+        if (!text?.trim()) return;
+        setDsImporting(prev => [...prev, file.name]);
+        try {
+          const result = await apiFetch<{ dataSource: DataSource; steps: Step[] }>(
+            `/capture/${engId}/data-sources/import`, token,
+            {
+              method: "POST",
+              body: JSON.stringify({ csvText: text, fileName: file.name, sessionId: activeSessionId }),
+            }
+          );
+          setDataSources(prev => [...prev, result.dataSource]);
+          setSteps(prev => [...prev, ...result.steps]);
+          setExpandedDs(prev => new Set([...prev, result.dataSource.id]));
+          toast({
+            title: `"${file.name}" processed`,
+            description: `Detected as ${SOURCE_TYPE_META[result.dataSource.sourceType ?? "other"]?.label ?? result.dataSource.sourceType}. ${result.steps.length} steps extracted.`,
+          });
+        } catch (err: any) {
+          toast({ title: `Failed to process ${file.name}`, description: err.message, variant: "destructive" });
+        } finally {
+          setDsImporting(prev => prev.filter(n => n !== file.name));
+        }
+      };
+      reader.readAsText(file);
+    });
+  };
+
+  const deleteDataSource = async (dsId: number) => {
+    try {
+      await apiFetch(`/capture/${engId}/data-sources/${dsId}`, token, { method: "DELETE" });
+      setDataSources(prev => prev.filter(d => d.id !== dsId));
+      setSteps(prev => prev.filter(s => s.dataSourceId !== dsId));
+      if (filterDataSource === dsId) setFilterDataSource(null);
+      toast({ title: "Data source removed" });
+    } catch (err: any) {
+      toast({ title: "Failed to remove data source", description: err.message, variant: "destructive" });
+    }
+  };
+
+  const correlateDataSources = async () => {
+    if (dataSources.length < 2) return;
+    setCorrelating(true); setCorrelationResult(null);
+    try {
+      const result = await apiFetch<Record<string, string>>(
+        `/capture/${engId}/data-sources/correlate`, token,
+        { method: "POST", body: JSON.stringify({ sourceIds: dataSources.map(d => d.id) }) }
+      );
+      setCorrelationResult(result);
+    } catch (err: any) {
+      toast({ title: "Correlation analysis failed", description: err.message, variant: "destructive" });
+    } finally { setCorrelating(false); }
   };
 
   // ── Step actions ──────────────────────────────────────────────────────────
@@ -899,6 +1002,10 @@ export default function CapturePage({ params }: Props) {
             <TabsList>
               <TabsTrigger value="sessions" className="gap-1.5"><FolderOpen className="h-3.5 w-3.5" />Sessions</TabsTrigger>
               <TabsTrigger value="record" className="gap-1.5"><Video className="h-3.5 w-3.5" />Record</TabsTrigger>
+              <TabsTrigger value="data" className="gap-1.5">
+                <Database className="h-3.5 w-3.5" />Data
+                {dataSources.length > 0 && <Badge variant="secondary" className="ml-1 px-1.5 py-0 text-xs">{dataSources.length}</Badge>}
+              </TabsTrigger>
               <TabsTrigger value="steps" className="gap-1.5">
                 <LayoutList className="h-3.5 w-3.5" />Steps
                 {totalSteps > 0 && <Badge variant="secondary" className="ml-1 px-1.5 py-0 text-xs">{totalSteps}</Badge>}
@@ -911,6 +1018,277 @@ export default function CapturePage({ params }: Props) {
               </TabsTrigger>
             </TabsList>
           </div>
+
+          {/* ── DATA SOURCES ─────────────────────────────────────────────── */}
+          <TabsContent value="data" className="mt-4 space-y-4">
+            {/* Upload zone */}
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <Database className="h-5 w-5 text-primary" />Data Sources Library
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  Upload CSV, TSV, or JSON files — event logs, metrics dashboards, survey exports. Each file is analysed and segmented separately. The AI detects what type of data it is, extracts process steps, and you can then see how they relate.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <div
+                  className={cn(
+                    "border-2 border-dashed rounded-lg p-6 text-center cursor-pointer transition-colors",
+                    dsDragOver ? "border-primary bg-primary/5" : "hover:border-primary/50 hover:bg-muted/20"
+                  )}
+                  onClick={() => dsFileInputRef.current?.click()}
+                  onDragOver={e => { e.preventDefault(); setDsDragOver(true); }}
+                  onDragLeave={() => setDsDragOver(false)}
+                  onDrop={e => { e.preventDefault(); setDsDragOver(false); handleDataFiles(e.dataTransfer.files); }}
+                >
+                  <FileSpreadsheet className="h-8 w-8 mx-auto mb-2 text-muted-foreground" />
+                  <p className="text-sm font-medium">Drop data files here or click to browse</p>
+                  <p className="text-xs text-muted-foreground mt-1">CSV · TSV · JSON · TXT · Up to 50MB each · Multiple files supported</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">Each file is processed and kept separate — no mixing</p>
+                  <input
+                    ref={dsFileInputRef}
+                    type="file"
+                    accept=".csv,.tsv,.json,.txt"
+                    multiple
+                    className="hidden"
+                    onChange={e => { handleDataFiles(e.target.files); e.target.value = ""; }}
+                  />
+                </div>
+
+                {dsImporting.length > 0 && (
+                  <div className="space-y-1">
+                    {dsImporting.map(name => (
+                      <div key={name} className="flex items-center gap-2 text-xs text-muted-foreground p-2 bg-muted/30 rounded border animate-pulse">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                        <span>Analysing <strong>{name}</strong> with AI...</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {activeSessionId && (
+                  <p className="text-xs text-muted-foreground">Uploads will be linked to session: <strong>{sessions.find(s => s.id === activeSessionId)?.name}</strong></p>
+                )}
+              </CardContent>
+            </Card>
+
+            {/* Data sources list */}
+            {dataSources.length === 0 && dsImporting.length === 0 && (
+              <div className="text-center py-10 text-muted-foreground text-sm border-2 border-dashed rounded-xl">
+                <Database className="h-8 w-8 mx-auto mb-2 opacity-30" />
+                <p>No data files uploaded yet</p>
+                <p className="text-xs mt-1">Drop CSV or JSON files above to start — each file stays separate and labelled</p>
+              </div>
+            )}
+
+            {dataSources.length > 0 && (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-medium text-sm flex items-center gap-2">
+                    <FileSpreadsheet className="h-4 w-4 text-primary" />
+                    {dataSources.length} data source{dataSources.length !== 1 ? "s" : ""} loaded
+                  </h3>
+                  {dataSources.length >= 2 && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={correlateDataSources}
+                      disabled={correlating}
+                      className="gap-1.5 text-xs"
+                    >
+                      {correlating ? <><Loader2 className="h-3.5 w-3.5 animate-spin" />Correlating...</> : <><Link2 className="h-3.5 w-3.5" />Correlate Sources</>}
+                    </Button>
+                  )}
+                </div>
+
+                {dataSources.map(ds => {
+                  const meta = SOURCE_TYPE_META[ds.sourceType ?? "other"] ?? SOURCE_TYPE_META.other;
+                  const isExpanded = expandedDs.has(ds.id);
+                  const dsSteps = steps.filter(s => s.dataSourceId === ds.id);
+                  return (
+                    <Card key={ds.id} className="overflow-hidden">
+                      <CardHeader className="py-3 px-4">
+                        <div className="flex items-start gap-3">
+                          <div className="shrink-0 mt-0.5 p-1.5 rounded bg-muted">
+                            <FileSpreadsheet className="h-4 w-4 text-muted-foreground" />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-medium text-sm truncate max-w-xs">{ds.fileName}</span>
+                              <span className={cn("inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full border font-medium", meta.color)}>
+                                {meta.icon}{meta.label}
+                              </span>
+                              {ds.rowCount && (
+                                <span className="text-xs text-muted-foreground">{ds.rowCount.toLocaleString()} rows</span>
+                              )}
+                              {dsSteps.length > 0 && (
+                                <Badge variant="secondary" className="text-xs">{dsSteps.length} steps</Badge>
+                              )}
+                            </div>
+                            {ds.dateRange && (
+                              <p className="text-xs text-muted-foreground mt-0.5">{ds.dateRange}</p>
+                            )}
+                            {ds.description && (
+                              <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{ds.description}</p>
+                            )}
+                          </div>
+                          <div className="shrink-0 flex items-center gap-1">
+                            <Button
+                              size="sm" variant="ghost"
+                              className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
+                              onClick={() => setExpandedDs(prev => {
+                                const n = new Set(prev);
+                                n.has(ds.id) ? n.delete(ds.id) : n.add(ds.id);
+                                return n;
+                              })}
+                            >
+                              {isExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                            </Button>
+                            <Button
+                              size="sm" variant="ghost"
+                              className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
+                              onClick={() => deleteDataSource(ds.id)}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
+                        </div>
+                      </CardHeader>
+
+                      {isExpanded && (
+                        <CardContent className="px-4 pb-4 space-y-3 border-t pt-3">
+                          {ds.aiSummary && (
+                            <div>
+                              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1">AI Summary</p>
+                              <p className="text-sm">{ds.aiSummary}</p>
+                            </div>
+                          )}
+                          {ds.keyInsights && (
+                            <div>
+                              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1">Key Insights</p>
+                              <p className="text-sm whitespace-pre-line">{ds.keyInsights}</p>
+                            </div>
+                          )}
+                          {ds.warnings && (
+                            <div className="bg-amber-50 border border-amber-200 rounded p-3">
+                              <p className="text-xs font-medium text-amber-800 mb-1 flex items-center gap-1">
+                                <AlertTriangle className="h-3 w-3" />Data Quality Warnings
+                              </p>
+                              <p className="text-xs text-amber-700 whitespace-pre-line">{ds.warnings}</p>
+                            </div>
+                          )}
+                          {ds.columnsDetected && Object.values(ds.columnsDetected).some(Boolean) && (
+                            <div>
+                              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1">Columns Detected</p>
+                              <div className="flex flex-wrap gap-1.5">
+                                {Object.entries(ds.columnsDetected).filter(([, v]) => v).map(([k, v]) => (
+                                  <span key={k} className="text-xs bg-muted px-2 py-0.5 rounded">
+                                    <span className="text-muted-foreground">{k}:</span> {v}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                          {dsSteps.length > 0 && (
+                            <div>
+                              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-2">
+                                Process Steps Extracted ({dsSteps.length})
+                              </p>
+                              <div className="space-y-1">
+                                {dsSteps.slice(0, 8).map(s => (
+                                  <div key={s.id} className="flex items-center gap-2 text-xs p-2 bg-muted/30 rounded">
+                                    <span className={cn(
+                                      "shrink-0 w-1.5 h-1.5 rounded-full mt-0.5",
+                                      s.isBottleneck ? "bg-red-500" : s.isRework ? "bg-amber-500" : "bg-green-500"
+                                    )} />
+                                    <span className="font-medium">{s.stepName}</span>
+                                    {s.ownerRole && <span className="text-muted-foreground">· {s.ownerRole}</span>}
+                                    {s.isBottleneck && <Badge variant="destructive" className="text-xs py-0 px-1 h-4">bottleneck</Badge>}
+                                    {s.isRework && <Badge variant="outline" className="text-xs py-0 px-1 h-4 text-amber-700 border-amber-300">rework</Badge>}
+                                  </div>
+                                ))}
+                                {dsSteps.length > 8 && (
+                                  <button
+                                    type="button"
+                                    className="text-xs text-primary underline"
+                                    onClick={() => { setFilterDataSource(ds.id); setTab("steps"); }}
+                                  >
+                                    View all {dsSteps.length} steps →
+                                  </button>
+                                )}
+                              </div>
+                              <Button
+                                size="sm" variant="outline"
+                                className="mt-2 text-xs h-7 gap-1"
+                                onClick={() => { setFilterDataSource(ds.id); setTab("steps"); }}
+                              >
+                                <Eye className="h-3 w-3" />View in Steps tab
+                              </Button>
+                            </div>
+                          )}
+                        </CardContent>
+                      )}
+                    </Card>
+                  );
+                })}
+
+                {/* Cross-source correlation result */}
+                {correlationResult && (
+                  <Card className="border-violet-200 bg-violet-50">
+                    <CardHeader className="pb-2">
+                      <CardTitle className="text-sm flex items-center gap-2 text-violet-800">
+                        <Link2 className="h-4 w-4" />Cross-Source Correlation Analysis
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-3 text-sm">
+                      {correlationResult.relationship && (
+                        <div>
+                          <p className="text-xs font-medium text-violet-700 uppercase tracking-wide mb-1">How These Sources Relate</p>
+                          <p className="text-violet-900">{correlationResult.relationship}</p>
+                        </div>
+                      )}
+                      {correlationResult.combinedInsights && (
+                        <div>
+                          <p className="text-xs font-medium text-violet-700 uppercase tracking-wide mb-1">Combined Insights</p>
+                          <p className="text-violet-900">{correlationResult.combinedInsights}</p>
+                        </div>
+                      )}
+                      {correlationResult.conflicts && (
+                        <div className="bg-amber-50 border border-amber-200 rounded p-2">
+                          <p className="text-xs font-medium text-amber-700 mb-1">Conflicts / Inconsistencies</p>
+                          <p className="text-xs text-amber-800">{correlationResult.conflicts}</p>
+                        </div>
+                      )}
+                      {correlationResult.recommended_merge_approach && (
+                        <div>
+                          <p className="text-xs font-medium text-violet-700 uppercase tracking-wide mb-1">Recommended Merge Approach</p>
+                          <p className="text-violet-900">{correlationResult.recommended_merge_approach}</p>
+                        </div>
+                      )}
+                      {correlationResult.gaps && (
+                        <div>
+                          <p className="text-xs font-medium text-violet-700 uppercase tracking-wide mb-1">Data Gaps</p>
+                          <p className="text-violet-900">{correlationResult.gaps}</p>
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+                )}
+
+                {/* Quick action: view all steps filtered by source */}
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <Button
+                    size="sm" variant="outline"
+                    className="text-xs h-7 gap-1"
+                    onClick={() => { setFilterDataSource(null); setTab("steps"); }}
+                  >
+                    <LayoutList className="h-3 w-3" />View all steps (merged)
+                  </Button>
+                </div>
+              </div>
+            )}
+          </TabsContent>
 
           {/* ── SESSIONS ─────────────────────────────────────────────────── */}
           <TabsContent value="sessions" className="mt-4 space-y-4">

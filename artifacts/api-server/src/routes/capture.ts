@@ -2,6 +2,7 @@ import { Router } from "express";
 import { db } from "@workspace/db";
 import {
   captureSessionsTable,
+  captureDataSourcesTable,
   processStepsTable,
   processMapsTable,
   captureTranscriptsTable,
@@ -33,6 +34,7 @@ const router = Router();
 
 const STEP_FIELDS = ["stepName","description","painPoints","inputs","outputs"] as const;
 const SESSION_FIELDS = ["name","processAreaFocus","recordedByName","notes"] as const;
+const DS_FIELDS = ["description","aiSummary","keyInsights","warnings","fileName"] as const;
 const TRANSCRIPT_FIELDS = ["rawTranscript","processedStepsJson"] as const;
 const PROC_FIELDS = ["processStep","procedure"] as const;
 const MAP_FIELDS = ["mermaidSyntax","description"] as const;
@@ -1136,6 +1138,260 @@ Order steps by typical process sequence (not frequency). Mark steps as isRework=
     totalRowsInFile: dataLines.length,
     rowsAnalysed: sampledLines.length,
   });
+});
+
+// ── Data Sources: per-file import with type detection ────────────────────────
+
+router.get("/capture/:engId/data-sources", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const rawSources = await db.select().from(captureDataSourcesTable)
+    .where(eq(captureDataSourcesTable.engagementId, engId))
+    .orderBy(asc(captureDataSourcesTable.sortOrder), asc(captureDataSourcesTable.createdAt));
+  res.json({ dataSources: rawSources.map(ds => decryptFields(ds, DS_FIELDS)) });
+});
+
+router.delete("/capture/:engId/data-sources/:dsId", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const dsId = parseInt(Array.isArray(req.params.dsId) ? req.params.dsId[0] : req.params.dsId, 10);
+  // Delete all process steps linked to this data source
+  await db.delete(processStepsTable).where(and(
+    eq(processStepsTable.engagementId, engId),
+    eq(processStepsTable.dataSourceId as any, dsId),
+  ));
+  await db.delete(captureDataSourcesTable).where(and(
+    eq(captureDataSourcesTable.id, dsId),
+    eq(captureDataSourcesTable.engagementId, engId),
+  ));
+  res.json({ ok: true });
+});
+
+router.post("/capture/:engId/data-sources/import", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const { csvText, fileName, sessionId } = req.body as {
+    csvText: string;
+    fileName: string;
+    sessionId?: number;
+  };
+
+  if (!csvText?.trim()) { res.status(400).json({ error: "File content required" }); return; }
+
+  const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
+  const contextStr = context
+    ? `Target process: ${context.targetProcess ?? "N/A"}\nSector: ${context.sector ?? "N/A"}\nProblem: ${context.problemStatement ?? "N/A"}\nSystems in use: ${context.systemsInUse ?? "N/A"}`
+    : "";
+
+  const lines = csvText.split("\n").filter(l => l.trim());
+  const header = lines[0] ?? "";
+  const dataLines = lines.slice(1);
+  const MAX_ROWS = 2000;
+  const truncated = dataLines.length > MAX_ROWS;
+  const sampledLines = truncated
+    ? dataLines.filter((_, i) => i % Math.floor(dataLines.length / MAX_ROWS) === 0).slice(0, MAX_ROWS)
+    : dataLines;
+  const csvSample = [header, ...sampledLines].join("\n");
+  const rowStats = `Total rows: ${dataLines.length.toLocaleString()} | Sent for analysis: ${sampledLines.length}${truncated ? " (sampled)" : ""}`;
+
+  const prompt = `You are a Process Intelligence expert. A consultant has uploaded a data file called "${fileName}" for process analysis.
+
+${contextStr ? `ENGAGEMENT CONTEXT:\n${contextStr}\n\n` : ""}FILENAME: ${fileName}
+${rowStats}
+
+STEP 1 — CLASSIFY the data type. Examine the headers and values:
+- "event_log": rows represent individual events/transactions with case IDs, activity names, timestamps (process mining style)
+- "metrics": aggregate/summary data with date and KPI columns (conversion rates, counts, percentages)
+- "survey": responses/ratings/feedback from individuals
+- "reference": lookup/master data (e.g. product lists, user roles, config)
+- "document": unstructured or semi-structured text/notes
+- "other": anything else
+
+STEP 2 — UNDERSTAND the data. What business process does it reveal? What are the key entities, timeframes, volumes?
+
+STEP 3 — EXTRACT PROCESS STEPS. Based on the data type:
+- For event_log: map unique activities to BPMN steps, note frequency, rework, bottlenecks
+- For metrics: identify process stages implied by the metrics (e.g. ad_clicks → landing_page_visits → form_starts → completions is a funnel)
+- For other types: infer any process steps or workflow stages visible in the data
+
+STEP 4 — DATA QUALITY. Note: missing values, duplicates, inconsistent formats, suspicious patterns.
+
+DATA:
+${csvSample}
+
+Return valid JSON ONLY (no markdown):
+{
+  "sourceType": "event_log|metrics|survey|reference|document|other",
+  "processName": "Short name for what process this data covers",
+  "description": "2-3 sentence plain-English description of what this file contains and what business process it reveals",
+  "aiSummary": "Detailed summary: key patterns, volumes, timeframes, what this tells us about the process",
+  "keyInsights": "Bullet-point key findings — patterns, outliers, quality issues, what to investigate further",
+  "warnings": "Any data quality issues: duplicates, missing values, inconsistent formats, suspicious values",
+  "dateRange": "YYYY-MM-DD to YYYY-MM-DD or null",
+  "rowCount": ${dataLines.length},
+  "columnsDetected": {
+    "caseId": "column or null",
+    "activity": "column or null",
+    "timestamp": "column or null",
+    "resource": "column or null"
+  },
+  "stats": {
+    "totalCases": 0,
+    "totalEvents": 0,
+    "uniqueActivities": 0
+  },
+  "steps": [
+    {
+      "stepName": "Step name",
+      "description": "What this step represents",
+      "ownerRole": "Role/resource performing this step or null",
+      "systemTool": "System implied or null",
+      "stepClass": "manual|automated|decision|review",
+      "stepType": "task|decision|start|end|subprocess",
+      "bpmnElementType": "userTask|serviceTask|businessRuleTask|gatewayExclusive|startEvent|endEvent",
+      "isBottleneck": false,
+      "isRework": false,
+      "isValueAdd": true,
+      "isAutomationCandidate": false,
+      "painPoints": "Issues visible in the data for this step or null",
+      "swimlane": "Role or department lane",
+      "frequencyCount": 0,
+      "avgDurationMinutes": null
+    }
+  ]
+}
+
+Order steps by typical process sequence. Mark isRework=true for retry/reject/fix activities. For metrics files, derive the funnel/pipeline stages as steps.`;
+
+  const raw = await generateText(
+    "You are a process intelligence expert. Classify data files and extract process insights. Return only valid JSON.",
+    prompt,
+    8192
+  );
+
+  let extracted: {
+    sourceType: string;
+    processName: string;
+    description: string;
+    aiSummary: string;
+    keyInsights: string;
+    warnings: string;
+    dateRange?: string | null;
+    rowCount?: number;
+    columnsDetected?: Record<string, string | null>;
+    stats?: Record<string, unknown>;
+    steps: Record<string, unknown>[];
+  } = { sourceType: "other", processName: fileName, description: "", aiSummary: "", keyInsights: "", warnings: "", steps: [] };
+
+  try {
+    const jsonMatch = raw.match(/\{[\s\S]*\}/);
+    if (jsonMatch) extracted = JSON.parse(jsonMatch[0]);
+  } catch {
+    req.log.warn("Failed to parse data source import JSON");
+    res.status(500).json({ error: "Failed to parse AI response" }); return;
+  }
+
+  // Count existing data sources for sort order
+  const existingDs = await db.select().from(captureDataSourcesTable).where(eq(captureDataSourcesTable.engagementId, engId));
+
+  // Insert the data source record
+  const [dsRecord] = await db.insert(captureDataSourcesTable).values(encryptFields({
+    engagementId: engId,
+    sessionId: sessionId ?? null,
+    fileName,
+    fileType: "csv",
+    sourceType: extracted.sourceType ?? "other",
+    rowCount: dataLines.length,
+    dateRange: extracted.dateRange ?? null,
+    description: extracted.description ?? null,
+    aiSummary: extracted.aiSummary ?? null,
+    keyInsights: extracted.keyInsights ?? null,
+    warnings: extracted.warnings ?? null,
+    columnsDetected: (extracted.columnsDetected ?? {}) as any,
+    stats: (extracted.stats ?? {}) as any,
+    status: "ready",
+    stepsExtracted: 0,
+    sortOrder: existingDs.length,
+  } as any, DS_FIELDS)).returning();
+
+  // Extract steps and link to this data source
+  const existingSteps = await db.select().from(processStepsTable)
+    .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis")));
+  let sortOrder = existingSteps.length;
+  const inserted = [];
+
+  for (const step of extracted.steps ?? []) {
+    const [s] = await db.insert(processStepsTable).values({
+      ...buildStepInsertValues(step, engId, sessionId, sortOrder++, "asis"),
+      aiGenerated: true,
+      confidenceScore: 0.85,
+      dataSourceId: dsRecord.id,
+    }).returning();
+    inserted.push(decryptFields(s, STEP_FIELDS));
+  }
+
+  // Update stepsExtracted count
+  await db.update(captureDataSourcesTable)
+    .set({ stepsExtracted: inserted.length })
+    .where(eq(captureDataSourcesTable.id, dsRecord.id));
+
+  res.json({
+    dataSource: { ...decryptFields(dsRecord, DS_FIELDS), stepsExtracted: inserted.length },
+    steps: inserted,
+    truncated,
+    rowStats,
+  });
+});
+
+router.post("/capture/:engId/data-sources/correlate", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const { sourceIds } = req.body as { sourceIds?: number[] };
+
+  const rawSources = await db.select().from(captureDataSourcesTable)
+    .where(eq(captureDataSourcesTable.engagementId, engId));
+  const sources = rawSources
+    .filter(s => !sourceIds?.length || sourceIds.includes(s.id))
+    .map(s => decryptFields(s, DS_FIELDS));
+
+  if (sources.length < 2) {
+    res.status(400).json({ error: "At least two data sources required for correlation" });
+    return;
+  }
+
+  const sourceSummaries = sources.map((s, i) =>
+    `SOURCE ${i + 1}: "${s.fileName}" (type: ${s.sourceType ?? "unknown"}, rows: ${s.rowCount ?? "?"})\nDescription: ${s.description ?? "N/A"}\nKey insights: ${s.keyInsights ?? "N/A"}\nWarnings: ${s.warnings ?? "none"}`
+  ).join("\n\n---\n\n");
+
+  const prompt = `You are a senior Process Intelligence consultant. A client has uploaded ${sources.length} data files for a process analysis engagement.
+
+DATA SOURCES:
+${sourceSummaries}
+
+Your job is to analyse how these data sources relate to each other and what they collectively reveal.
+
+Return valid JSON ONLY:
+{
+  "relationship": "How these data sources relate to each other — are they measuring the same process at different granularities? Different stages? Complementary perspectives?",
+  "combinedInsights": "What can we learn by looking at ALL these sources together that we couldn't see from any one alone?",
+  "conflicts": "Any contradictions, inconsistencies, or suspicious differences between the sources",
+  "recommended_merge_approach": "If these sources should be merged into a single process view, how should they be combined?",
+  "gaps": "What important process information is missing that these sources don't cover?",
+  "confidence": "high|medium|low — overall confidence in the cross-source analysis"
+}`;
+
+  const raw = await generateText(
+    "You are a process mining expert. Analyse relationships between multiple data sources. Return only valid JSON.",
+    prompt,
+    4096
+  );
+
+  let result: Record<string, unknown> = {};
+  try {
+    const m = raw.match(/\{[\s\S]*\}/);
+    if (m) result = JSON.parse(m[0]);
+  } catch {
+    res.status(500).json({ error: "Failed to parse correlation response" }); return;
+  }
+
+  res.json(result);
 });
 
 // ── TO-BE map: generate, iterate, version history ────────────────────────────
