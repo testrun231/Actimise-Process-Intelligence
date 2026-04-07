@@ -14,23 +14,33 @@ import {
 } from "@workspace/db";
 import { eq, and, asc } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
+import { decryptFields, decryptMany } from "../lib/crypto";
 
 const router = Router();
+
+const STEP_FIELDS = ["stepName","description","painPoints","inputs","outputs"] as const;
+const CTX_FIELDS = ["businessDescription","sector","companySize","geography","targetProcess","problemStatement","systemsInUse","previousAttempts","constraints","successCriteria","painPoints"] as const;
+const RESEARCH_FIELDS = ["sectorBenchmarks","bestPractices","regulatoryContext","technologyLandscape"] as const;
+const ANALYSIS_FIELDS = ["inefficiencyExplanation","keyObservations","automationOpportunities","businessCaseEstimate","benchmarkComparison","dataQualityWarning","technicalDetail"] as const;
+const REC_FIELDS = ["title","description","expectedBenefit","affectedSteps"] as const;
+const TECH_FIELDS = ["productName","problemSolved","integrationConsiderations","alternatives"] as const;
+const RC_FIELDS = ["title","description","whyChain","linkedSteps"] as const;
+const CI_FIELDS = ["area","description","affectedRoles","mitigationActions"] as const;
 
 router.get("/report/:engId", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
   const [
     [engagement],
-    [context],
-    [marketResearch],
-    [analysis],
-    asiSteps,
-    tobeSteps,
-    recommendations,
-    techRecommendations,
-    rootCauses,
-    changeImpacts,
+    [rawContext],
+    [rawMarketResearch],
+    [rawAnalysis],
+    rawAsiSteps,
+    rawTobeSteps,
+    rawRecommendations,
+    rawTechRecommendations,
+    rawRootCauses,
+    rawChangeImpacts,
     tobeIterations,
   ] = await Promise.all([
     db.select().from(engagementsTable).where(eq(engagementsTable.id, engId)),
@@ -59,7 +69,16 @@ router.get("/report/:engId", requireAuth, async (req, res): Promise<void> => {
 
   if (!engagement) { res.status(404).json({ error: "Engagement not found" }); return; }
 
-  // Derive stats
+  const context = rawContext ? decryptFields(rawContext, CTX_FIELDS) : null;
+  const marketResearch = rawMarketResearch ? decryptFields(rawMarketResearch, RESEARCH_FIELDS) : null;
+  const analysis = rawAnalysis ? decryptFields(rawAnalysis, ANALYSIS_FIELDS) : null;
+  const asiSteps = decryptMany(rawAsiSteps, STEP_FIELDS);
+  const tobeSteps = decryptMany(rawTobeSteps, STEP_FIELDS);
+  const recommendations = decryptMany(rawRecommendations, REC_FIELDS);
+  const techRecommendations = decryptMany(rawTechRecommendations, TECH_FIELDS);
+  const rootCauses = decryptMany(rawRootCauses, RC_FIELDS);
+  const changeImpacts = decryptMany(rawChangeImpacts, CI_FIELDS);
+
   const bottlenecks = asiSteps.filter(s => s.isBottleneck);
   const reworkSteps = asiSteps.filter(s => s.isRework);
   const automationCandidates = asiSteps.filter(s => s.isAutomationCandidate);

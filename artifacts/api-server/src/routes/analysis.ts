@@ -15,33 +15,52 @@ import { eq, asc } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
 import { generateText } from "../lib/ai";
 import { CreateRootCauseBody, UpdateRootCauseBody } from "@workspace/api-zod";
+import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
 
 const router = Router();
+
+const ANALYSIS_FIELDS = ["inefficiencyExplanation","keyObservations","automationOpportunities","businessCaseEstimate","benchmarkComparison","dataQualityWarning","technicalDetail"] as const;
+const RC_FIELDS = ["title","description","whyChain","linkedSteps"] as const;
+const CTX_FIELDS = ["businessDescription","sector","companySize","geography","targetProcess","problemStatement","systemsInUse","previousAttempts","constraints","successCriteria","painPoints"] as const;
+const MSG_FIELDS = ["content"] as const;
+const METRIC_FIELDS = ["metricName","currentValue","notes"] as const;
+const RESEARCH_FIELDS = ["sectorBenchmarks","bestPractices","regulatoryContext","technologyLandscape"] as const;
+const STEP_FIELDS = ["stepName","description","painPoints","inputs","outputs"] as const;
 
 router.get("/analysis/:engId", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
   const [result] = await db.select().from(analysisResultsTable).where(eq(analysisResultsTable.engagementId, engId));
   const rootCauses = await db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId)).orderBy(asc(rootCausesTable.createdAt));
-  res.json({ result: result ?? null, rootCauses });
+  res.json({
+    result: result ? decryptFields(result, ANALYSIS_FIELDS) : null,
+    rootCauses: decryptMany(rootCauses, RC_FIELDS),
+  });
 });
 
 router.post("/analysis/:engId/run", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
-  // Gather all upstream data
-  const steps = await db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId));
+  const rawSteps = await db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId));
+  const steps = decryptMany(rawSteps, STEP_FIELDS);
   const asisSteps = steps.filter(s => s.layer === "asis");
-  const [context] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
-  const metrics = await db.select().from(baselineMetricsTable).where(eq(baselineMetricsTable.engagementId, engId));
+
+  const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
+
+  const rawMetrics = await db.select().from(baselineMetricsTable).where(eq(baselineMetricsTable.engagementId, engId));
+  const metrics = decryptMany(rawMetrics, METRIC_FIELDS);
+
   const [session] = await db.select().from(discoverySessionsTable).where(eq(discoverySessionsTable.engagementId, engId));
   let transcript = "";
   if (session) {
-    const messages = await db.select().from(discoveryMessagesTable).where(eq(discoveryMessagesTable.sessionId, session.id)).orderBy(asc(discoveryMessagesTable.createdAt));
+    const rawMessages = await db.select().from(discoveryMessagesTable).where(eq(discoveryMessagesTable.sessionId, session.id)).orderBy(asc(discoveryMessagesTable.createdAt));
+    const messages = decryptMany(rawMessages, MSG_FIELDS);
     transcript = messages.map(m => `${m.role.toUpperCase()}: ${m.content}`).join("\n\n");
   }
-  const [research] = await db.select().from(marketResearchTable).where(eq(marketResearchTable.engagementId, engId));
 
-  // Compute hard metrics
+  const rawResearch = await db.select().from(marketResearchTable).where(eq(marketResearchTable.engagementId, engId));
+  const research = rawResearch[0] ? decryptFields(rawResearch[0], RESEARCH_FIELDS) : null;
+
   let totalCycleTime = 0;
   let totalHandleTime = 0;
   let totalWaitTime = 0;
@@ -63,7 +82,6 @@ router.post("/analysis/:engId/run", requireAuth, async (req, res): Promise<void>
   const valueAddRatio = asisSteps.length > 0 ? valueAddCount / asisSteps.length : null;
   const manualStepRatio = asisSteps.length > 0 ? manualCount / asisSteps.length : null;
 
-  // Build data quality warning
   const warnings: string[] = [];
   if (!context) warnings.push("No discovery context extracted");
   if (asisSteps.length === 0) warnings.push("No As-Is process steps captured");
@@ -196,7 +214,6 @@ Return valid JSON with this exact structure. All text must be clean British busi
     analysisData = { keyObservations: raw };
   }
 
-  // Serialize list fields — arrays stored as JSON strings so the schema stays unchanged
   const rawObservations = analysisData.keyObservations;
   const keyObservationsStr = Array.isArray(rawObservations)
     ? JSON.stringify(rawObservations)
@@ -207,11 +224,10 @@ Return valid JSON with this exact structure. All text must be clean British busi
     ? JSON.stringify(rawAuto)
     : typeof rawAuto === "string" ? rawAuto : null;
 
-  // Extract and store technical detail blob
   const technicalDetailObj = analysisData.technicalDetail ?? null;
   const technicalDetailStr = technicalDetailObj ? JSON.stringify(technicalDetailObj) : null;
 
-  const resultValues = {
+  const plainValues = {
     engagementId: engId,
     inefficiencyScore: typeof analysisData.inefficiencyScore === "number" ? analysisData.inefficiencyScore : null,
     inefficiencyExplanation: (analysisData.inefficiencyExplanation as string) ?? null,
@@ -231,6 +247,8 @@ Return valid JSON with this exact structure. All text must be clean British busi
     isDraft: true,
   };
 
+  const resultValues = encryptFields(plainValues as any, ANALYSIS_FIELDS);
+
   const existing = await db.select().from(analysisResultsTable).where(eq(analysisResultsTable.engagementId, engId));
   let result;
   if (existing[0]) {
@@ -239,43 +257,42 @@ Return valid JSON with this exact structure. All text must be clean British busi
     [result] = await db.insert(analysisResultsTable).values(resultValues).returning();
   }
 
-  // Upsert root causes
   await db.delete(rootCausesTable).where(eq(rootCausesTable.engagementId, engId));
   for (const rc of rootCauses) {
-    await db.insert(rootCausesTable).values({
+    await db.insert(rootCausesTable).values(encryptFields({
       engagementId: engId,
       title: rc.title ?? "Root Cause",
       description: rc.description ?? "",
       whyChain: rc.whyChain ?? null,
       linkedSteps: rc.linkedSteps ?? null,
       category: rc.category ?? null,
-    });
+    }, RC_FIELDS));
   }
 
-  res.json(result);
+  res.json(decryptFields(result, ANALYSIS_FIELDS));
 });
 
 router.get("/analysis/:engId/root-causes", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
   const rcs = await db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId)).orderBy(asc(rootCausesTable.createdAt));
-  res.json(rcs);
+  res.json(decryptMany(rcs, RC_FIELDS));
 });
 
 router.post("/analysis/:engId/root-causes", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
   const parsed = CreateRootCauseBody.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
-  const [rc] = await db.insert(rootCausesTable).values({ engagementId: engId, ...parsed.data }).returning();
-  res.status(201).json(rc);
+  const [rc] = await db.insert(rootCausesTable).values(encryptFields({ engagementId: engId, ...parsed.data }, RC_FIELDS)).returning();
+  res.status(201).json(decryptFields(rc, RC_FIELDS));
 });
 
 router.patch("/analysis/:engId/root-causes/:id", requireAuth, async (req, res): Promise<void> => {
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
   const parsed = UpdateRootCauseBody.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
-  const [rc] = await db.update(rootCausesTable).set(parsed.data).where(eq(rootCausesTable.id, id)).returning();
+  const [rc] = await db.update(rootCausesTable).set(encryptFields(parsed.data as any, RC_FIELDS)).where(eq(rootCausesTable.id, id)).returning();
   if (!rc) { res.status(404).json({ error: "Not found" }); return; }
-  res.json(rc);
+  res.json(decryptFields(rc, RC_FIELDS));
 });
 
 router.delete("/analysis/:engId/root-causes/:id", requireAuth, async (req, res): Promise<void> => {

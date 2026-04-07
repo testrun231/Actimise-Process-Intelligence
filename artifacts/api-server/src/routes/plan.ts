@@ -14,8 +14,17 @@ import { eq, asc } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
 import { generateText } from "../lib/ai";
 import { CreateRiskBody, UpdateRiskBody, CreateDecisionBody, CreateSuccessMetricBody } from "@workspace/api-zod";
+import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
 
 const router = Router();
+
+const ROADMAP_FIELDS = ["description","owner","timeline","dependencies"] as const;
+const RISK_FIELDS = ["title","description","mitigationAction","owner","linkedChange"] as const;
+const DECISION_FIELDS = ["title","description","rationale","outcome"] as const;
+const METRIC_FIELDS = ["metricName","target","unit","notes"] as const;
+const REC_FIELDS = ["title","description","expectedBenefit","affectedSteps"] as const;
+const ANALYSIS_FIELDS = ["inefficiencyExplanation","keyObservations","automationOpportunities","businessCaseEstimate","benchmarkComparison","dataQualityWarning","technicalDetail"] as const;
+const CTX_FIELDS = ["businessDescription","sector","companySize","geography","targetProcess","problemStatement","systemsInUse","previousAttempts","constraints","successCriteria","painPoints"] as const;
 
 router.get("/plan/:engId", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
@@ -23,15 +32,23 @@ router.get("/plan/:engId", requireAuth, async (req, res): Promise<void> => {
   const risks = await db.select().from(risksTable).where(eq(risksTable.engagementId, engId)).orderBy(asc(risksTable.riskScore));
   const decisions = await db.select().from(decisionsTable).where(eq(decisionsTable.engagementId, engId)).orderBy(asc(decisionsTable.createdAt));
   const successMetrics = await db.select().from(successMetricsTable).where(eq(successMetricsTable.engagementId, engId));
-  res.json({ roadmap, risks, decisions, successMetrics });
+  res.json({
+    roadmap: decryptMany(roadmap, ROADMAP_FIELDS),
+    risks: decryptMany(risks, RISK_FIELDS),
+    decisions: decryptMany(decisions, DECISION_FIELDS),
+    successMetrics: decryptMany(successMetrics, METRIC_FIELDS),
+  });
 });
 
 router.post("/plan/:engId/roadmap/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
-  const recommendations = await db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId));
-  const [analysis] = await db.select().from(analysisResultsTable).where(eq(analysisResultsTable.engagementId, engId));
-  const [context] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const rawRecs = await db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId));
+  const recommendations = decryptMany(rawRecs, REC_FIELDS);
+  const rawAnalysis = await db.select().from(analysisResultsTable).where(eq(analysisResultsTable.engagementId, engId));
+  const analysis = rawAnalysis[0] ? decryptFields(rawAnalysis[0], ANALYSIS_FIELDS) : null;
+  const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
 
   const prompt = `Generate an implementation roadmap with three phases: Quick Wins (0-30 days), Medium Term (1-3 months), Long Term (3-6 months).
 
@@ -77,7 +94,7 @@ Generate 12-18 specific items. Each must:
   const inserted = [];
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
-    const [entry] = await db.insert(roadmapItemsTable).values({
+    const plainItem = {
       engagementId: engId,
       description: (item.description as string) ?? "Task",
       phase: (item.phase as string) ?? "quick_wins",
@@ -88,8 +105,9 @@ Generate 12-18 specific items. Each must:
       dependencies: (item.dependencies as string) ?? null,
       status: "planned",
       sortOrder: i,
-    }).returning();
-    inserted.push(entry);
+    };
+    const [entry] = await db.insert(roadmapItemsTable).values(encryptFields(plainItem as any, ROADMAP_FIELDS)).returning();
+    inserted.push(decryptFields(entry, ROADMAP_FIELDS));
   }
   res.json(inserted);
 });
@@ -106,9 +124,9 @@ router.patch("/plan/:engId/roadmap/:id", requireAuth, async (req, res): Promise<
   if (effortLevel !== undefined) updates.effortLevel = effortLevel;
   if (dependencies !== undefined) updates.dependencies = dependencies;
   if (status !== undefined) updates.status = status;
-  const [item] = await db.update(roadmapItemsTable).set(updates).where(eq(roadmapItemsTable.id, id)).returning();
+  const [item] = await db.update(roadmapItemsTable).set(encryptFields(updates as any, ROADMAP_FIELDS)).where(eq(roadmapItemsTable.id, id)).returning();
   if (!item) { res.status(404).json({ error: "Not found" }); return; }
-  res.json(item);
+  res.json(decryptFields(item, ROADMAP_FIELDS));
 });
 
 router.delete("/plan/:engId/roadmap/:id", requireAuth, async (req, res): Promise<void> => {
@@ -117,14 +135,17 @@ router.delete("/plan/:engId/roadmap/:id", requireAuth, async (req, res): Promise
   res.sendStatus(204);
 });
 
-// Auto-generate risks from recommendations and roadmap
 router.post("/plan/:engId/risks/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
-  const recommendations = await db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId));
-  const roadmap = await db.select().from(roadmapItemsTable).where(eq(roadmapItemsTable.engagementId, engId));
-  const [analysis] = await db.select().from(analysisResultsTable).where(eq(analysisResultsTable.engagementId, engId));
-  const [context] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const rawRecs = await db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId));
+  const recommendations = decryptMany(rawRecs, REC_FIELDS);
+  const rawRoadmap = await db.select().from(roadmapItemsTable).where(eq(roadmapItemsTable.engagementId, engId));
+  const roadmap = decryptMany(rawRoadmap, ROADMAP_FIELDS);
+  const rawAnalysis = await db.select().from(analysisResultsTable).where(eq(analysisResultsTable.engagementId, engId));
+  const analysis = rawAnalysis[0] ? decryptFields(rawAnalysis[0], ANALYSIS_FIELDS) : null;
+  const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
 
   if (recommendations.length === 0 && roadmap.length === 0) {
     res.status(400).json({ error: "Generate a roadmap first before auto-generating risks." });
@@ -184,7 +205,7 @@ Ensure a spread of risk types — do not cluster all risks around one theme.`;
   for (const item of items) {
     const likelihood = Math.min(5, Math.max(1, (item.likelihood as number) ?? 3));
     const impact = Math.min(5, Math.max(1, (item.impact as number) ?? 3));
-    const [entry] = await db.insert(risksTable).values({
+    const plainRisk = {
       engagementId: engId,
       title: (item.title as string) ?? "Risk",
       description: (item.description as string) ?? "",
@@ -194,22 +215,23 @@ Ensure a spread of risk types — do not cluster all risks around one theme.`;
       riskScore: likelihood * impact,
       mitigationAction: (item.mitigationAction as string) ?? null,
       owner: (item.owner as string) ?? null,
+      linkedChange: (item.linkedChange as string) ?? null,
       status: "open",
-    }).returning();
-    inserted.push(entry);
+    };
+    const [entry] = await db.insert(risksTable).values(encryptFields(plainRisk as any, RISK_FIELDS)).returning();
+    inserted.push(decryptFields(entry, RISK_FIELDS));
   }
   res.json(inserted);
 });
 
-// Risks
 router.post("/plan/:engId/risks", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
   const parsed = CreateRiskBody.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
   const data = parsed.data;
   const riskScore = (data.likelihood ?? 3) * (data.impact ?? 3);
-  const [risk] = await db.insert(risksTable).values({ engagementId: engId, ...data, riskScore }).returning();
-  res.status(201).json(risk);
+  const [risk] = await db.insert(risksTable).values(encryptFields({ engagementId: engId, ...data, riskScore } as any, RISK_FIELDS)).returning();
+  res.status(201).json(decryptFields(risk, RISK_FIELDS));
 });
 
 router.patch("/plan/:engId/risks/:id", requireAuth, async (req, res): Promise<void> => {
@@ -224,9 +246,9 @@ router.patch("/plan/:engId/risks/:id", requireAuth, async (req, res): Promise<vo
     const i = data.impact ?? existing[0]?.impact ?? 3;
     updates.riskScore = l * i;
   }
-  const [risk] = await db.update(risksTable).set(updates).where(eq(risksTable.id, id)).returning();
+  const [risk] = await db.update(risksTable).set(encryptFields(updates as any, RISK_FIELDS)).where(eq(risksTable.id, id)).returning();
   if (!risk) { res.status(404).json({ error: "Not found" }); return; }
-  res.json(risk);
+  res.json(decryptFields(risk, RISK_FIELDS));
 });
 
 router.delete("/plan/:engId/risks/:id", requireAuth, async (req, res): Promise<void> => {
@@ -235,22 +257,20 @@ router.delete("/plan/:engId/risks/:id", requireAuth, async (req, res): Promise<v
   res.sendStatus(204);
 });
 
-// Decisions
 router.post("/plan/:engId/decisions", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
   const parsed = CreateDecisionBody.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
-  const [d] = await db.insert(decisionsTable).values({ engagementId: engId, ...parsed.data }).returning();
-  res.status(201).json(d);
+  const [d] = await db.insert(decisionsTable).values(encryptFields({ engagementId: engId, ...parsed.data } as any, DECISION_FIELDS)).returning();
+  res.status(201).json(decryptFields(d, DECISION_FIELDS));
 });
 
-// Success Metrics
 router.post("/plan/:engId/success-metrics", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
   const parsed = CreateSuccessMetricBody.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
-  const [m] = await db.insert(successMetricsTable).values({ engagementId: engId, ...parsed.data }).returning();
-  res.status(201).json(m);
+  const [m] = await db.insert(successMetricsTable).values(encryptFields({ engagementId: engId, ...parsed.data } as any, METRIC_FIELDS)).returning();
+  res.status(201).json(decryptFields(m, METRIC_FIELDS));
 });
 
 export default router;

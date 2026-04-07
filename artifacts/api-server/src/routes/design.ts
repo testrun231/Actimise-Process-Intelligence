@@ -22,27 +22,47 @@ import {
   CreateTechRecommendationBody,
   UpdateTechRecommendationBody,
 } from "@workspace/api-zod";
+import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
 
 const router = Router();
 
+const REC_FIELDS = ["title","description","expectedBenefit","affectedSteps"] as const;
+const TECH_FIELDS = ["productName","problemSolved","integrationConsiderations","alternatives"] as const;
+const RACI_FIELDS = ["processStep","responsible","accountable","consulted","informed"] as const;
+const CI_FIELDS = ["area","description","affectedRoles","mitigationActions"] as const;
+const MI_FIELDS = ["industryContext","benchmarks","competitorPractices","bestPractices","gaps"] as const;
+const RC_FIELDS = ["title","description","whyChain","linkedSteps"] as const;
+const CTX_FIELDS = ["businessDescription","sector","companySize","geography","targetProcess","problemStatement","systemsInUse","previousAttempts","constraints","successCriteria","painPoints"] as const;
+const STEP_FIELDS = ["stepName","description","painPoints","inputs","outputs"] as const;
+const ANALYSIS_FIELDS = ["inefficiencyExplanation","keyObservations","automationOpportunities","businessCaseEstimate","benchmarkComparison","dataQualityWarning","technicalDetail"] as const;
+
 router.get("/design/:engId", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
-  const recommendations = await db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId)).orderBy(asc(recommendationsTable.createdAt));
-  const techRecommendations = await db.select().from(techRecommendationsTable).where(eq(techRecommendationsTable.engagementId, engId)).orderBy(asc(techRecommendationsTable.createdAt));
-  const raciMatrix = await db.select().from(raciMatrixTable).where(eq(raciMatrixTable.engagementId, engId));
-  const changeImpacts = await db.select().from(changeImpactsTable).where(eq(changeImpactsTable.engagementId, engId));
-  const [marketIntelligence] = await db.select().from(marketIntelligenceTable).where(eq(marketIntelligenceTable.engagementId, engId));
-  res.json({ recommendations, techRecommendations, raciMatrix, changeImpacts, marketIntelligence: marketIntelligence ?? null });
+  const rawRecs = await db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId)).orderBy(asc(recommendationsTable.createdAt));
+  const rawTechRecs = await db.select().from(techRecommendationsTable).where(eq(techRecommendationsTable.engagementId, engId)).orderBy(asc(techRecommendationsTable.createdAt));
+  const rawRaci = await db.select().from(raciMatrixTable).where(eq(raciMatrixTable.engagementId, engId));
+  const rawCI = await db.select().from(changeImpactsTable).where(eq(changeImpactsTable.engagementId, engId));
+  const [rawMI] = await db.select().from(marketIntelligenceTable).where(eq(marketIntelligenceTable.engagementId, engId));
+  res.json({
+    recommendations: decryptMany(rawRecs, REC_FIELDS),
+    techRecommendations: decryptMany(rawTechRecs, TECH_FIELDS),
+    raciMatrix: decryptMany(rawRaci, RACI_FIELDS),
+    changeImpacts: decryptMany(rawCI, CI_FIELDS),
+    marketIntelligence: rawMI ? decryptFields(rawMI, MI_FIELDS) : null,
+  });
 });
 
 router.post("/design/:engId/recommendations/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
-  const rootCauses = await db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId));
-  const [analysis] = await db.select().from(analysisResultsTable).where(eq(analysisResultsTable.engagementId, engId));
-  const [context] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
-
-  const steps = await db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId));
+  const rawRootCauses = await db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId));
+  const rootCauses = decryptMany(rawRootCauses, RC_FIELDS);
+  const rawAnalysis = await db.select().from(analysisResultsTable).where(eq(analysisResultsTable.engagementId, engId));
+  const analysis = rawAnalysis[0] ? decryptFields(rawAnalysis[0], ANALYSIS_FIELDS) : null;
+  const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
+  const rawSteps = await db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId));
+  const steps = decryptMany(rawSteps, STEP_FIELDS);
   const asiSteps = steps.filter(s => s.layer === "asis");
   const bottleneckCount = asiSteps.filter(s => s.isBottleneck).length;
   const reworkCount = asiSteps.filter(s => s.isRework).length;
@@ -52,7 +72,7 @@ router.post("/design/:engId/recommendations/generate", requireAuth, async (req, 
 Generate specific, ranked process improvement recommendations for this engagement.
 
 ROOT CAUSES IDENTIFIED:
-${JSON.stringify(rootCauses.map(r => ({ id: r.id, title: (r as any).title ?? (r as any).description ?? String(r) })))}
+${JSON.stringify(rootCauses.map(r => ({ id: r.id, title: r.title ?? r.description ?? String(r) })))}
 
 ANALYSIS SUMMARY:
 ${JSON.stringify(analysis)}
@@ -102,7 +122,7 @@ Rules:
   await db.delete(recommendationsTable).where(eq(recommendationsTable.engagementId, engId));
   const inserted = [];
   for (const r of recs) {
-    const [rec] = await db.insert(recommendationsTable).values({
+    const plainRec = {
       engagementId: engId,
       title: (r.title as string) ?? "Recommendation",
       description: (r.description as string) ?? "",
@@ -114,8 +134,9 @@ Rules:
       expectedBenefit: (r.expectedBenefit as string) ?? null,
       affectedSteps: (r.affectedSteps as string) ?? null,
       isDraft: true,
-    }).returning();
-    inserted.push(rec);
+    };
+    const [rec] = await db.insert(recommendationsTable).values(encryptFields(plainRec as any, REC_FIELDS)).returning();
+    inserted.push(decryptFields(rec, REC_FIELDS));
   }
   res.json(inserted);
 });
@@ -124,17 +145,17 @@ router.post("/design/:engId/recommendations", requireAuth, async (req, res): Pro
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
   const parsed = CreateRecommendationBody.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
-  const [rec] = await db.insert(recommendationsTable).values({ engagementId: engId, ...parsed.data }).returning();
-  res.status(201).json(rec);
+  const [rec] = await db.insert(recommendationsTable).values(encryptFields({ engagementId: engId, ...parsed.data } as any, REC_FIELDS)).returning();
+  res.status(201).json(decryptFields(rec, REC_FIELDS));
 });
 
 router.patch("/design/:engId/recommendations/:id", requireAuth, async (req, res): Promise<void> => {
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
   const parsed = UpdateRecommendationBody.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
-  const [rec] = await db.update(recommendationsTable).set(parsed.data).where(eq(recommendationsTable.id, id)).returning();
+  const [rec] = await db.update(recommendationsTable).set(encryptFields(parsed.data as any, REC_FIELDS)).where(eq(recommendationsTable.id, id)).returning();
   if (!rec) { res.status(404).json({ error: "Not found" }); return; }
-  res.json(rec);
+  res.json(decryptFields(rec, REC_FIELDS));
 });
 
 router.delete("/design/:engId/recommendations/:id", requireAuth, async (req, res): Promise<void> => {
@@ -147,12 +168,16 @@ router.delete("/design/:engId/recommendations/:id", requireAuth, async (req, res
 router.post("/design/:engId/tech-recommendations/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
-  const rootCauses = await db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId));
-  const recommendations = await db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId));
-  const [context] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
-  const steps = await db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId));
-
+  const rawRootCauses = await db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId));
+  const rootCauses = decryptMany(rawRootCauses, RC_FIELDS);
+  const rawRecs = await db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId));
+  const recommendations = decryptMany(rawRecs, REC_FIELDS);
+  const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
+  const rawSteps = await db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId));
+  const steps = decryptMany(rawSteps, STEP_FIELDS);
   const automationCandidates = steps.filter(s => s.isAutomationCandidate);
+
   const prompt = `You are a senior technology consultant with 30 years' experience recommending specific software tools to business clients. Use British English throughout.
 
 CLIENT CONTEXT:
@@ -165,7 +190,7 @@ PROCESS IMPROVEMENT RECOMMENDATIONS:
 ${recommendations.map(r => `${r.title}: ${r.description} (category: ${r.category})`).join("\n")}
 
 AUTOMATION CANDIDATE STEPS:
-${automationCandidates.map(s => `${s.name}: ${s.description}`).join("\n") || "None identified"}
+${automationCandidates.map(s => `${s.stepName}: ${s.description}`).join("\n") || "None identified"}
 
 Generate 4-7 precise technology recommendations. Each must:
 - Name a REAL, commercially available product with vendor (e.g. "Microsoft Power Automate", "UiPath", "Salesforce Service Cloud", "ServiceNow", "Zapier", "Celonis", "ABBYY FlexiCapture")
@@ -203,7 +228,7 @@ Return valid JSON array only:
   await db.delete(techRecommendationsTable).where(eq(techRecommendationsTable.engagementId, engId));
   const inserted = [];
   for (const t of techs) {
-    const [rec] = await db.insert(techRecommendationsTable).values({
+    const plainTech = {
       engagementId: engId,
       productName: (t.productName as string) ?? "Technology",
       problemSolved: (t.problemSolved as string) ?? "",
@@ -213,8 +238,9 @@ Return valid JSON array only:
       integrationConsiderations: (t.integrationConsiderations as string) ?? null,
       alternatives: (t.alternatives as string) ?? null,
       isDraft: true,
-    }).returning();
-    inserted.push(rec);
+    };
+    const [rec] = await db.insert(techRecommendationsTable).values(encryptFields(plainTech as any, TECH_FIELDS)).returning();
+    inserted.push(decryptFields(rec, TECH_FIELDS));
   }
   res.json(inserted);
 });
@@ -223,17 +249,17 @@ router.post("/design/:engId/tech-recommendations", requireAuth, async (req, res)
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
   const parsed = CreateTechRecommendationBody.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
-  const [rec] = await db.insert(techRecommendationsTable).values({ engagementId: engId, ...parsed.data }).returning();
-  res.status(201).json(rec);
+  const [rec] = await db.insert(techRecommendationsTable).values(encryptFields({ engagementId: engId, ...parsed.data } as any, TECH_FIELDS)).returning();
+  res.status(201).json(decryptFields(rec, TECH_FIELDS));
 });
 
 router.patch("/design/:engId/tech-recommendations/:id", requireAuth, async (req, res): Promise<void> => {
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
   const parsed = UpdateTechRecommendationBody.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
-  const [rec] = await db.update(techRecommendationsTable).set(parsed.data).where(eq(techRecommendationsTable.id, id)).returning();
+  const [rec] = await db.update(techRecommendationsTable).set(encryptFields(parsed.data as any, TECH_FIELDS)).where(eq(techRecommendationsTable.id, id)).returning();
   if (!rec) { res.status(404).json({ error: "Not found" }); return; }
-  res.json(rec);
+  res.json(decryptFields(rec, TECH_FIELDS));
 });
 
 router.delete("/design/:engId/tech-recommendations/:id", requireAuth, async (req, res): Promise<void> => {
@@ -246,8 +272,10 @@ router.delete("/design/:engId/tech-recommendations/:id", requireAuth, async (req
 router.post("/design/:engId/raci/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
-  const steps = await db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId));
-  const [context] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const rawSteps = await db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId));
+  const steps = decryptMany(rawSteps, STEP_FIELDS);
+  const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
 
   const prompt = `Generate a RACI matrix for the redesigned process.
 
@@ -282,15 +310,16 @@ Return valid JSON array:
   await db.delete(raciMatrixTable).where(eq(raciMatrixTable.engagementId, engId));
   const inserted = [];
   for (const r of raci) {
-    const [entry] = await db.insert(raciMatrixTable).values({
+    const plainRaci = {
       engagementId: engId,
       processStep: r.processStep ?? "Step",
       responsible: r.responsible ?? null,
       accountable: r.accountable ?? null,
       consulted: r.consulted ?? null,
       informed: r.informed ?? null,
-    }).returning();
-    inserted.push(entry);
+    };
+    const [entry] = await db.insert(raciMatrixTable).values(encryptFields(plainRaci as any, RACI_FIELDS)).returning();
+    inserted.push(decryptFields(entry, RACI_FIELDS));
   }
   res.json(inserted);
 });
@@ -299,8 +328,10 @@ Return valid JSON array:
 router.post("/design/:engId/change-impact/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
-  const recommendations = await db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId));
-  const [context] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const rawRecs = await db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId));
+  const recommendations = decryptMany(rawRecs, REC_FIELDS);
+  const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
 
   const prompt = `Analyse the change impacts from the recommendations.
 
@@ -335,15 +366,16 @@ Return valid JSON array:
   await db.delete(changeImpactsTable).where(eq(changeImpactsTable.engagementId, engId));
   const inserted = [];
   for (const ci of impacts) {
-    const [entry] = await db.insert(changeImpactsTable).values({
+    const plainCI = {
       engagementId: engId,
       area: ci.area ?? "People",
       description: ci.description ?? "",
       impactLevel: ci.impactLevel ?? "medium",
       affectedRoles: ci.affectedRoles ?? null,
       mitigationActions: ci.mitigationActions ?? null,
-    }).returning();
-    inserted.push(entry);
+    };
+    const [entry] = await db.insert(changeImpactsTable).values(encryptFields(plainCI as any, CI_FIELDS)).returning();
+    inserted.push(decryptFields(entry, CI_FIELDS));
   }
   res.json(inserted);
 });
@@ -352,9 +384,12 @@ Return valid JSON array:
 router.post("/design/:engId/market-intelligence/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
-  const [context] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
-  const rootCauses = await db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId));
-  const recommendations = await db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId));
+  const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
+  const rawRootCauses = await db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId));
+  const rootCauses = decryptMany(rawRootCauses, RC_FIELDS);
+  const rawRecs = await db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId));
+  const recommendations = decryptMany(rawRecs, REC_FIELDS);
 
   const prompt = `You are a senior management consultant producing a market intelligence and competitor benchmarking report. Use British English throughout.
 
@@ -394,30 +429,24 @@ Return a JSON object with these exact keys:
     return;
   }
 
+  const plainMI = {
+    industryContext: parsed.industryContext ?? null,
+    benchmarks: parsed.benchmarks ?? null,
+    competitorPractices: parsed.competitorPractices ?? null,
+    bestPractices: parsed.bestPractices ?? null,
+    gaps: parsed.gaps ?? null,
+    isDraft: false,
+  };
+
   const existing = await db.select().from(marketIntelligenceTable).where(eq(marketIntelligenceTable.engagementId, engId));
   let result;
   if (existing.length > 0) {
-    [result] = await db.update(marketIntelligenceTable).set({
-      industryContext: parsed.industryContext ?? null,
-      benchmarks: parsed.benchmarks ?? null,
-      competitorPractices: parsed.competitorPractices ?? null,
-      bestPractices: parsed.bestPractices ?? null,
-      gaps: parsed.gaps ?? null,
-      isDraft: false,
-    }).where(eq(marketIntelligenceTable.engagementId, engId)).returning();
+    [result] = await db.update(marketIntelligenceTable).set(encryptFields(plainMI as any, MI_FIELDS)).where(eq(marketIntelligenceTable.engagementId, engId)).returning();
   } else {
-    [result] = await db.insert(marketIntelligenceTable).values({
-      engagementId: engId,
-      industryContext: parsed.industryContext ?? null,
-      benchmarks: parsed.benchmarks ?? null,
-      competitorPractices: parsed.competitorPractices ?? null,
-      bestPractices: parsed.bestPractices ?? null,
-      gaps: parsed.gaps ?? null,
-      isDraft: false,
-    }).returning();
+    [result] = await db.insert(marketIntelligenceTable).values(encryptFields({ engagementId: engId, ...plainMI } as any, MI_FIELDS)).returning();
   }
 
-  res.json(result);
+  res.json(decryptFields(result, MI_FIELDS));
 });
 
 // ── SOP Documents ─────────────────────────────────────────────────────────────
@@ -431,10 +460,11 @@ router.get("/design/:engId/sop", requireAuth, async (req, res): Promise<void> =>
 router.post("/design/:engId/sop/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
-  // Load engagement, context, and TO-BE steps
   const [engagement] = await db.select().from(engagementsTable).where(eq(engagementsTable.id, engId));
-  const [context] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
-  const allSteps = await db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId));
+  const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
+  const rawAllSteps = await db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId));
+  const allSteps = decryptMany(rawAllSteps, STEP_FIELDS);
   const tobeSteps = allSteps.filter(s => s.layer === "tobe");
 
   if (tobeSteps.length === 0) {
@@ -442,7 +472,6 @@ router.post("/design/:engId/sop/generate", requireAuth, async (req, res): Promis
     return;
   }
 
-  // Filter out start/end for SOP body; keep them for context
   const contentSteps = tobeSteps.filter(s => s.stepType !== "start" && s.stepType !== "end");
 
   const stepsText = contentSteps.map((s, i) => {
@@ -515,35 +544,34 @@ ${sopSchema}`;
   const jsonMatch = raw.match(/\{[\s\S]*\}/);
   if (!jsonMatch) { res.status(500).json({ error: "AI did not return a valid SOP" }); return; }
 
-  let parsed: any;
-  try { parsed = JSON.parse(jsonMatch[0]); }
+  let parsedSop: any;
+  try { parsedSop = JSON.parse(jsonMatch[0]); }
   catch { res.status(500).json({ error: "Failed to parse AI SOP response" }); return; }
 
-  // Upsert the SOP (one per engagement)
   const [existing] = await db.select().from(sopDocumentsTable).where(eq(sopDocumentsTable.engagementId, engId));
   let sop;
   if (existing) {
     [sop] = await db.update(sopDocumentsTable).set({
-      processName: parsed.processName ?? (context?.targetProcess ?? "Process"),
-      department: parsed.department ?? null,
+      processName: parsedSop.processName ?? (context?.targetProcess ?? "Process"),
+      department: parsedSop.department ?? null,
       approvedDate: today,
       version: String((parseFloat(existing.version ?? "1.0") + 0.1).toFixed(1)),
-      sopGoal: parsed.sopGoal ?? null,
-      steps: parsed.steps ?? [],
-      notes: parsed.notes ?? null,
+      sopGoal: parsedSop.sopGoal ?? null,
+      steps: parsedSop.steps ?? [],
+      notes: parsedSop.notes ?? null,
       isDraft: false,
     }).where(eq(sopDocumentsTable.engagementId, engId)).returning();
   } else {
     [sop] = await db.insert(sopDocumentsTable).values({
       engagementId: engId,
-      processName: parsed.processName ?? (context?.targetProcess ?? "Process"),
+      processName: parsedSop.processName ?? (context?.targetProcess ?? "Process"),
       author: null,
-      department: parsed.department ?? null,
+      department: parsedSop.department ?? null,
       approvedDate: today,
       version: "1.0",
-      sopGoal: parsed.sopGoal ?? null,
-      steps: parsed.steps ?? [],
-      notes: parsed.notes ?? null,
+      sopGoal: parsedSop.sopGoal ?? null,
+      steps: parsedSop.steps ?? [],
+      notes: parsedSop.notes ?? null,
       isDraft: false,
     }).returning();
   }

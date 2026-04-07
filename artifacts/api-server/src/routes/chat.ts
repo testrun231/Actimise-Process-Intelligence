@@ -11,20 +11,30 @@ import {
 import { eq, asc } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
 import { streamText } from "../lib/ai";
+import { decryptFields, decryptMany } from "../lib/crypto";
 
 const router = Router();
 
+const CTX_FIELDS = ["businessDescription","sector","companySize","geography","targetProcess","problemStatement","systemsInUse","previousAttempts","constraints","successCriteria","painPoints"] as const;
+const RESEARCH_FIELDS = ["sectorBenchmarks","bestPractices","regulatoryContext","technologyLandscape"] as const;
+const STEP_FIELDS = ["stepName","description","painPoints","inputs","outputs"] as const;
+const MSG_FIELDS = ["content"] as const;
+
 async function buildEngagementContext(engId: number): Promise<string> {
   const [eng] = await db.select().from(engagementsTable).where(eq(engagementsTable.id, engId));
-  const [context] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
-  const [marketResearch] = await db.select().from(marketResearchTable).where(eq(marketResearchTable.engagementId, engId));
-  const steps = await db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId));
+  const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
+  const rawResearch = await db.select().from(marketResearchTable).where(eq(marketResearchTable.engagementId, engId));
+  const marketResearch = rawResearch[0] ? decryptFields(rawResearch[0], RESEARCH_FIELDS) : null;
+  const rawSteps = await db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId));
+  const steps = decryptMany(rawSteps, STEP_FIELDS);
   const asiSteps = steps.filter(s => s.layer === "asis").sort((a, b) => a.sortOrder - b.sortOrder);
 
   const [discoverySession] = await db.select().from(discoverySessionsTable).where(eq(discoverySessionsTable.engagementId, engId));
   let discoveryTranscript = "";
   if (discoverySession) {
-    const msgs = await db.select().from(discoveryMessagesTable).where(eq(discoveryMessagesTable.sessionId, discoverySession.id)).orderBy(asc(discoveryMessagesTable.createdAt));
+    const rawMsgs = await db.select().from(discoveryMessagesTable).where(eq(discoveryMessagesTable.sessionId, discoverySession.id)).orderBy(asc(discoveryMessagesTable.createdAt));
+    const msgs = decryptMany(rawMsgs, MSG_FIELDS);
     discoveryTranscript = msgs.slice(-20).map(m => `${m.role.toUpperCase()}: ${m.content}`).join("\n");
   }
 

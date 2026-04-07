@@ -11,8 +11,15 @@ import {
 import { eq } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
 import { openai } from "@workspace/integrations-openai-ai-server";
+import { decryptFields, decryptMany } from "../lib/crypto";
 
 const router = Router();
+
+const CTX_FIELDS = ["businessDescription","sector","companySize","geography","targetProcess","problemStatement","systemsInUse","previousAttempts","constraints","successCriteria","painPoints"] as const;
+const RC_FIELDS = ["title","description","whyChain","linkedSteps"] as const;
+const REC_FIELDS = ["title","description","expectedBenefit","affectedSteps"] as const;
+const TECH_FIELDS = ["productName","problemSolved","integrationConsiderations","alternatives"] as const;
+const ROADMAP_FIELDS = ["description","owner","timeline","dependencies"] as const;
 
 router.post("/assist/:engId", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
@@ -25,12 +32,17 @@ router.post("/assist/:engId", requireAuth, async (req, res): Promise<void> => {
 
   if (!message?.trim()) { res.status(400).json({ error: "Message required" }); return; }
 
-  const [context] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
   const [engagement] = await db.select().from(engagementsTable).where(eq(engagementsTable.id, engId));
-  const rootCauses = await db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId));
-  const recommendations = await db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId));
-  const techRecs = await db.select().from(techRecommendationsTable).where(eq(techRecommendationsTable.engagementId, engId));
-  const roadmap = await db.select().from(roadmapItemsTable).where(eq(roadmapItemsTable.engagementId, engId));
+  const rawRootCauses = await db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId));
+  const rootCauses = decryptMany(rawRootCauses, RC_FIELDS);
+  const rawRecs = await db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId));
+  const recommendations = decryptMany(rawRecs, REC_FIELDS);
+  const rawTechRecs = await db.select().from(techRecommendationsTable).where(eq(techRecommendationsTable.engagementId, engId));
+  const techRecs = decryptMany(rawTechRecs, TECH_FIELDS);
+  const rawRoadmap = await db.select().from(roadmapItemsTable).where(eq(roadmapItemsTable.engagementId, engId));
+  const roadmap = decryptMany(rawRoadmap, ROADMAP_FIELDS);
 
   const systemPrompt = `You are Actimise AI — a friendly, expert process improvement and implementation consultant with 30 years of experience. You help clients implement process changes safely, practically, and confidently. Use British English.
 

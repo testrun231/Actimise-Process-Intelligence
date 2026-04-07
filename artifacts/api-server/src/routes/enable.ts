@@ -12,30 +12,45 @@ import {
 import { eq, asc } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
 import { generateText } from "../lib/ai";
+import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
 
 const router = Router();
+
+const SOP_FIELDS = ["stepName","purpose","scope","rolesAndResponsibilities","trigger","requiredInputs","procedure","decisionRules","qualityChecks","approvalRules","exceptionHandling","escalationPath"] as const;
+const GOV_FIELDS = ["processOwner","reviewCadence","kpis","governanceStructure","escalationRoutes","day30Checkpoints","day60Checkpoints","day90Checkpoints"] as const;
+const TRAINING_FIELDS = ["role","title","content"] as const;
+const STEP_FIELDS = ["stepName","description","painPoints","inputs","outputs"] as const;
+const CTX_FIELDS = ["businessDescription","sector","companySize","geography","targetProcess","problemStatement","systemsInUse","previousAttempts","constraints","successCriteria","painPoints"] as const;
+const REC_FIELDS = ["title","description","expectedBenefit","affectedSteps"] as const;
+const ROADMAP_FIELDS = ["description","owner","timeline","dependencies"] as const;
 
 router.get("/enable/:engId", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
   const sops = await db.select().from(sopEntriesTable).where(eq(sopEntriesTable.engagementId, engId)).orderBy(asc(sopEntriesTable.id));
   const [governance] = await db.select().from(governanceModelTable).where(eq(governanceModelTable.engagementId, engId));
   const trainingMaterials = await db.select().from(trainingMaterialsTable).where(eq(trainingMaterialsTable.engagementId, engId)).orderBy(asc(trainingMaterialsTable.id));
-  res.json({ sops, governance: governance ?? null, trainingMaterials });
+  res.json({
+    sops: decryptMany(sops, SOP_FIELDS),
+    governance: governance ? decryptFields(governance, GOV_FIELDS) : null,
+    trainingMaterials: decryptMany(trainingMaterials, TRAINING_FIELDS),
+  });
 });
 
-// Bulk generate all three (used by portal)
 router.post("/enable/:engId/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
-  const steps = await db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId));
+  const rawSteps = await db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId));
+  const steps = decryptMany(rawSteps, STEP_FIELDS);
   const tobe = steps.filter(s => s.layer === "tobe");
   const asis = steps.filter(s => s.layer === "asis");
   const targetSteps = tobe.length > 0 ? tobe : asis;
-  const [context] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
-  const recommendations = await db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId));
-  const roadmap = await db.select().from(roadmapItemsTable).where(eq(roadmapItemsTable.engagementId, engId));
+  const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
+  const rawRecs = await db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId));
+  const recommendations = decryptMany(rawRecs, REC_FIELDS);
+  const rawRoadmap = await db.select().from(roadmapItemsTable).where(eq(roadmapItemsTable.engagementId, engId));
+  const roadmap = decryptMany(rawRoadmap, ROADMAP_FIELDS);
 
-  // Generate SOPs — use process steps if available, otherwise derive from recommendations
   const hasSteps = targetSteps.length > 0;
   const sopContext = hasSteps
     ? `PROCESS STEPS TO CREATE SOPs FOR:\n${JSON.stringify(targetSteps)}`
@@ -77,7 +92,7 @@ Return a JSON array. Each SOP must be highly specific, role-named, and actionabl
   await db.delete(sopEntriesTable).where(eq(sopEntriesTable.engagementId, engId));
   const insertedSops = [];
   for (const sop of sops) {
-    const [entry] = await db.insert(sopEntriesTable).values({
+    const plainSop = {
       engagementId: engId,
       processStepId: (sop.processStepId as number | null) ?? null,
       stepName: (sop.stepName as string) ?? "Step",
@@ -93,11 +108,11 @@ Return a JSON array. Each SOP must be highly specific, role-named, and actionabl
       exceptionHandling: (sop.exceptionHandling as string) ?? null,
       escalationPath: (sop.escalationPath as string) ?? null,
       isDraft: true,
-    }).returning();
-    insertedSops.push(entry);
+    };
+    const [entry] = await db.insert(sopEntriesTable).values(encryptFields(plainSop as any, SOP_FIELDS)).returning();
+    insertedSops.push(decryptFields(entry, SOP_FIELDS));
   }
 
-  // Generate Governance
   const govPrompt = `Generate a structured governance framework for sustainable process ownership. Use British English throughout.
 
 CLIENT CONTEXT:
@@ -128,15 +143,14 @@ Return valid JSON (not an array). Be specific, structured, and use named roles f
     if (m) gov = JSON.parse(m[0]);
   } catch { gov = { governanceStructure: govRaw }; }
 
-  const existing = await db.select().from(governanceModelTable).where(eq(governanceModelTable.engagementId, engId));
-  if (existing[0]) {
-    await db.update(governanceModelTable).set({ ...gov, isDraft: true }).where(eq(governanceModelTable.engagementId, engId));
+  const existingGov = await db.select().from(governanceModelTable).where(eq(governanceModelTable.engagementId, engId));
+  if (existingGov[0]) {
+    await db.update(governanceModelTable).set(encryptFields({ ...gov, isDraft: true } as any, GOV_FIELDS)).where(eq(governanceModelTable.engagementId, engId));
   } else {
-    await db.insert(governanceModelTable).values({ engagementId: engId, ...gov, isDraft: true });
+    await db.insert(governanceModelTable).values(encryptFields({ engagementId: engId, ...gov, isDraft: true } as any, GOV_FIELDS));
   }
 
-  // Generate Training
-  const trainingPrompt = `Generate structured, professional training materials based on the SOPs and client context. Use British English throughout. 
+  const trainingPrompt = `Generate structured, professional training materials based on the SOPs and client context. Use British English throughout.
 Produce TWO types of materials for each key role:
 1. A CLIENT-FACING quick reference guide (clear, jargon-free, practical steps)
 2. A CONSULTANT/FACILITATOR guide (deeper context, facilitation notes, Q&A prep, change management tips)
@@ -170,30 +184,36 @@ Include at minimum: a quick_reference for each process role (audience: client), 
   await db.delete(trainingMaterialsTable).where(eq(trainingMaterialsTable.engagementId, engId));
   const insertedTraining = [];
   for (const mat of materials) {
-    const [entry] = await db.insert(trainingMaterialsTable).values({
+    const plainMat = {
       engagementId: engId,
       role: (mat.role as string) ?? "All Staff",
       type: (mat.type as string) ?? "quick_reference",
       title: (mat.title as string) ?? "Training Material",
       content: (mat.content as string) ?? null,
       isDraft: true,
-    }).returning();
-    insertedTraining.push(entry);
+    };
+    const [entry] = await db.insert(trainingMaterialsTable).values(encryptFields(plainMat as any, TRAINING_FIELDS)).returning();
+    insertedTraining.push(decryptFields(entry, TRAINING_FIELDS));
   }
 
   const [finalGov] = await db.select().from(governanceModelTable).where(eq(governanceModelTable.engagementId, engId));
-  res.json({ sops: insertedSops, governance: finalGov ?? null, trainingMaterials: insertedTraining });
+  res.json({
+    sops: insertedSops,
+    governance: finalGov ? decryptFields(finalGov, GOV_FIELDS) : null,
+    trainingMaterials: insertedTraining,
+  });
 });
 
 router.post("/enable/:engId/sops/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
-  const steps = await db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId));
+  const rawSteps = await db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId));
+  const steps = decryptMany(rawSteps, STEP_FIELDS);
   const tobe = steps.filter(s => s.layer === "tobe");
   const asis = steps.filter(s => s.layer === "asis");
   const targetSteps = tobe.length > 0 ? tobe : asis;
-
-  const [context] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
 
   const prompt = `You are a process documentation expert. Generate detailed SOPs for each process step.
 
@@ -238,7 +258,7 @@ Be highly specific. Use exact role names from the context. Number all procedure 
   await db.delete(sopEntriesTable).where(eq(sopEntriesTable.engagementId, engId));
   const inserted = [];
   for (const sop of sops) {
-    const [entry] = await db.insert(sopEntriesTable).values({
+    const plainSop = {
       engagementId: engId,
       processStepId: (sop.processStepId as number | null) ?? null,
       stepName: (sop.stepName as string) ?? "Step",
@@ -254,25 +274,29 @@ Be highly specific. Use exact role names from the context. Number all procedure 
       exceptionHandling: (sop.exceptionHandling as string) ?? null,
       escalationPath: (sop.escalationPath as string) ?? null,
       isDraft: true,
-    }).returning();
-    inserted.push(entry);
+    };
+    const [entry] = await db.insert(sopEntriesTable).values(encryptFields(plainSop as any, SOP_FIELDS)).returning();
+    inserted.push(decryptFields(entry, SOP_FIELDS));
   }
   res.json(inserted);
 });
 
 router.patch("/enable/:engId/sops/:id", requireAuth, async (req, res): Promise<void> => {
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
-  const [sop] = await db.update(sopEntriesTable).set(req.body).where(eq(sopEntriesTable.id, id)).returning();
+  const [sop] = await db.update(sopEntriesTable).set(encryptFields(req.body as any, SOP_FIELDS)).where(eq(sopEntriesTable.id, id)).returning();
   if (!sop) { res.status(404).json({ error: "Not found" }); return; }
-  res.json(sop);
+  res.json(decryptFields(sop, SOP_FIELDS));
 });
 
 router.post("/enable/:engId/governance/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
-  const [context] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
-  const recommendations = await db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId));
-  const roadmap = await db.select().from(roadmapItemsTable).where(eq(roadmapItemsTable.engagementId, engId));
+  const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
+  const rawRecs = await db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId));
+  const recommendations = decryptMany(rawRecs, REC_FIELDS);
+  const rawRoadmap = await db.select().from(roadmapItemsTable).where(eq(roadmapItemsTable.engagementId, engId));
+  const roadmap = decryptMany(rawRoadmap, ROADMAP_FIELDS);
 
   const prompt = `Generate a governance model for sustainable process management.
 
@@ -310,11 +334,11 @@ Return valid JSON (not an array):
   const existing = await db.select().from(governanceModelTable).where(eq(governanceModelTable.engagementId, engId));
   let result;
   if (existing[0]) {
-    [result] = await db.update(governanceModelTable).set({ ...gov, isDraft: true }).where(eq(governanceModelTable.engagementId, engId)).returning();
+    [result] = await db.update(governanceModelTable).set(encryptFields({ ...gov, isDraft: true } as any, GOV_FIELDS)).where(eq(governanceModelTable.engagementId, engId)).returning();
   } else {
-    [result] = await db.insert(governanceModelTable).values({ engagementId: engId, ...gov, isDraft: true }).returning();
+    [result] = await db.insert(governanceModelTable).values(encryptFields({ engagementId: engId, ...gov, isDraft: true } as any, GOV_FIELDS)).returning();
   }
-  res.json(result);
+  res.json(decryptFields(result, GOV_FIELDS));
 });
 
 router.patch("/enable/:engId/governance", requireAuth, async (req, res): Promise<void> => {
@@ -322,18 +346,20 @@ router.patch("/enable/:engId/governance", requireAuth, async (req, res): Promise
   const existing = await db.select().from(governanceModelTable).where(eq(governanceModelTable.engagementId, engId));
   let result;
   if (existing[0]) {
-    [result] = await db.update(governanceModelTable).set(req.body).where(eq(governanceModelTable.engagementId, engId)).returning();
+    [result] = await db.update(governanceModelTable).set(encryptFields(req.body as any, GOV_FIELDS)).where(eq(governanceModelTable.engagementId, engId)).returning();
   } else {
-    [result] = await db.insert(governanceModelTable).values({ engagementId: engId, ...req.body }).returning();
+    [result] = await db.insert(governanceModelTable).values(encryptFields({ engagementId: engId, ...req.body } as any, GOV_FIELDS)).returning();
   }
-  res.json(result);
+  res.json(decryptFields(result!, GOV_FIELDS));
 });
 
 router.post("/enable/:engId/training/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
-  const sops = await db.select().from(sopEntriesTable).where(eq(sopEntriesTable.engagementId, engId));
-  const [context] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const rawSops = await db.select().from(sopEntriesTable).where(eq(sopEntriesTable.engagementId, engId));
+  const sops = decryptMany(rawSops, SOP_FIELDS);
+  const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
 
   const prompt = `Generate training materials based on the SOPs and client context.
 
@@ -369,24 +395,25 @@ Include at minimum: a quick reference guide for each role, and a facilitator gui
   await db.delete(trainingMaterialsTable).where(eq(trainingMaterialsTable.engagementId, engId));
   const inserted = [];
   for (const m of materials) {
-    const [entry] = await db.insert(trainingMaterialsTable).values({
+    const plainMat = {
       engagementId: engId,
       role: (m.role as string) ?? "All Staff",
       type: (m.type as string) ?? "quick_reference",
       title: (m.title as string) ?? "Training Material",
       content: (m.content as string) ?? null,
       isDraft: true,
-    }).returning();
-    inserted.push(entry);
+    };
+    const [entry] = await db.insert(trainingMaterialsTable).values(encryptFields(plainMat as any, TRAINING_FIELDS)).returning();
+    inserted.push(decryptFields(entry, TRAINING_FIELDS));
   }
   res.json(inserted);
 });
 
 router.patch("/enable/:engId/training/:id", requireAuth, async (req, res): Promise<void> => {
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
-  const [m] = await db.update(trainingMaterialsTable).set(req.body).where(eq(trainingMaterialsTable.id, id)).returning();
+  const [m] = await db.update(trainingMaterialsTable).set(encryptFields(req.body as any, TRAINING_FIELDS)).where(eq(trainingMaterialsTable.id, id)).returning();
   if (!m) { res.status(404).json({ error: "Not found" }); return; }
-  res.json(m);
+  res.json(decryptFields(m, TRAINING_FIELDS));
 });
 
 export default router;

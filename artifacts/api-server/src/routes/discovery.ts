@@ -19,8 +19,15 @@ import {
   UpdateBaselineMetricBody,
   SendDiscoveryMessageBody,
 } from "@workspace/api-zod";
+import { encrypt, decrypt, encryptFields, decryptFields, decryptMany } from "../lib/crypto";
 
 const router = Router();
+
+const MSG_FIELDS = ["content"] as const;
+const CTX_FIELDS = ["businessDescription","sector","companySize","geography","targetProcess","problemStatement","systemsInUse","previousAttempts","constraints","successCriteria","painPoints"] as const;
+const STAKEHOLDER_FIELDS = ["name","role","engagementApproach"] as const;
+const METRIC_FIELDS = ["metricName","currentValue","notes"] as const;
+const RESEARCH_FIELDS = ["sectorBenchmarks","bestPractices","regulatoryContext","technologyLandscape"] as const;
 
 const DISCOVERY_SYSTEM_PROMPT = `You are an experienced management consultant running a structured discovery interview. Your sole purpose is to listen, ask clarifying questions, and gather information. You are NOT here to advise, plan, or recommend — that happens in later phases.
 
@@ -40,7 +47,7 @@ router.get("/discovery/:engId", requireAuth, async (req, res): Promise<void> => 
   let sessionWithMessages = null;
   if (session) {
     const messages = await db.select().from(discoveryMessagesTable).where(eq(discoveryMessagesTable.sessionId, session.id)).orderBy(asc(discoveryMessagesTable.createdAt));
-    sessionWithMessages = { ...session, messages };
+    sessionWithMessages = { ...session, messages: decryptMany(messages, MSG_FIELDS) };
   }
 
   const [clientContext] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
@@ -48,7 +55,13 @@ router.get("/discovery/:engId", requireAuth, async (req, res): Promise<void> => 
   const baselineMetrics = await db.select().from(baselineMetricsTable).where(eq(baselineMetricsTable.engagementId, engId));
   const [marketResearch] = await db.select().from(marketResearchTable).where(eq(marketResearchTable.engagementId, engId));
 
-  res.json({ session: sessionWithMessages, clientContext: clientContext ?? null, stakeholders, baselineMetrics, marketResearch: marketResearch ?? null });
+  res.json({
+    session: sessionWithMessages,
+    clientContext: clientContext ? decryptFields(clientContext, CTX_FIELDS) : null,
+    stakeholders: decryptMany(stakeholders, STAKEHOLDER_FIELDS),
+    baselineMetrics: decryptMany(baselineMetrics, METRIC_FIELDS),
+    marketResearch: marketResearch ? decryptFields(marketResearch, RESEARCH_FIELDS) : null,
+  });
 });
 
 router.post("/discovery/:engId/session/start", requireAuth, async (req, res): Promise<void> => {
@@ -57,17 +70,17 @@ router.post("/discovery/:engId/session/start", requireAuth, async (req, res): Pr
   const existing = await db.select().from(discoverySessionsTable).where(eq(discoverySessionsTable.engagementId, engId));
   if (existing[0]) {
     const messages = await db.select().from(discoveryMessagesTable).where(eq(discoveryMessagesTable.sessionId, existing[0].id)).orderBy(asc(discoveryMessagesTable.createdAt));
-    res.status(201).json({ ...existing[0], messages });
+    res.status(201).json({ ...existing[0], messages: decryptMany(messages, MSG_FIELDS) });
     return;
   }
 
   const [session] = await db.insert(discoverySessionsTable).values({ engagementId: engId, status: "active" }).returning();
 
   const openingMessage = "Welcome. I'm here to help document and understand your current business process as part of this engagement. To get started, could you give me a brief overview of your organisation — what you do, the sector you operate in, and roughly how large the team is?";
-  await db.insert(discoveryMessagesTable).values({ sessionId: session.id, role: "assistant", content: openingMessage });
+  await db.insert(discoveryMessagesTable).values({ sessionId: session.id, role: "assistant", content: encrypt(openingMessage)! });
 
   const messages = await db.select().from(discoveryMessagesTable).where(eq(discoveryMessagesTable.sessionId, session.id));
-  res.status(201).json({ ...session, messages });
+  res.status(201).json({ ...session, messages: decryptMany(messages, MSG_FIELDS) });
 });
 
 router.post("/discovery/:engId/session/:sessionId/message", requireAuth, async (req, res): Promise<void> => {
@@ -77,10 +90,10 @@ router.post("/discovery/:engId/session/:sessionId/message", requireAuth, async (
   const parsed = SendDiscoveryMessageBody.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
 
-  await db.insert(discoveryMessagesTable).values({ sessionId, role: "user", content: parsed.data.content });
+  await db.insert(discoveryMessagesTable).values({ sessionId, role: "user", content: encrypt(parsed.data.content)! });
 
   const allMessages = await db.select().from(discoveryMessagesTable).where(eq(discoveryMessagesTable.sessionId, sessionId)).orderBy(asc(discoveryMessagesTable.createdAt));
-  const chatMessages = allMessages.map(m => ({ role: m.role as "user" | "assistant", content: m.content }));
+  const chatMessages = decryptMany(allMessages, MSG_FIELDS).map(m => ({ role: m.role as "user" | "assistant", content: m.content }));
 
   res.setHeader("Content-Type", "text/event-stream");
   res.setHeader("Cache-Control", "no-cache");
@@ -90,7 +103,7 @@ router.post("/discovery/:engId/session/:sessionId/message", requireAuth, async (
     res.write(`data: ${JSON.stringify({ content: chunk })}\n\n`);
   });
 
-  await db.insert(discoveryMessagesTable).values({ sessionId, role: "assistant", content: fullResponse });
+  await db.insert(discoveryMessagesTable).values({ sessionId, role: "assistant", content: encrypt(fullResponse)! });
   res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
   res.end();
 });
@@ -152,7 +165,8 @@ router.post("/discovery/:engId/extract-stakeholders", requireAuth, async (req, r
   const messages = await db.select().from(discoveryMessagesTable)
     .where(eq(discoveryMessagesTable.sessionId, session.id))
     .orderBy(asc(discoveryMessagesTable.createdAt));
-  const transcript = messages.map(m => `${m.role.toUpperCase()}: ${m.content}`).join("\n\n");
+  const decryptedMessages = decryptMany(messages, MSG_FIELDS);
+  const transcript = decryptedMessages.map(m => `${m.role.toUpperCase()}: ${m.content}`).join("\n\n");
 
   const raw = await generateText(
     "You are a data extraction assistant. Extract people mentioned in this transcript. Return only valid JSON.",
@@ -171,19 +185,20 @@ ${transcript}`
   } catch { extracted = []; }
 
   const existing = await db.select().from(stakeholdersTable).where(eq(stakeholdersTable.engagementId, engId));
-  const existingNames = new Set(existing.map(s => s.name.toLowerCase()));
+  const existingDecrypted = decryptMany(existing, STAKEHOLDER_FIELDS);
+  const existingNames = new Set(existingDecrypted.map(s => s.name.toLowerCase()));
 
   let added = 0;
   for (const person of extracted) {
     if (!person.name || existingNames.has(person.name.toLowerCase())) continue;
-    await db.insert(stakeholdersTable).values({
+    await db.insert(stakeholdersTable).values(encryptFields({
       engagementId: engId,
       name: person.name,
       role: person.role ?? "Unknown",
       influenceLevel: ["high","medium","low"].includes(person.influenceLevel) ? person.influenceLevel : "medium",
       interestLevel: ["high","medium","low"].includes(person.interestLevel) ? person.interestLevel : "medium",
       stance: ["champion","supporter","neutral","sceptic","blocker"].includes(person.stance) ? person.stance : "neutral",
-    });
+    }, STAKEHOLDER_FIELDS));
     added++;
   }
   res.json({ extracted: extracted.length, added });
@@ -198,7 +213,8 @@ router.post("/discovery/:engId/extract-context", requireAuth, async (req, res): 
   const messages = await db.select().from(discoveryMessagesTable)
     .where(eq(discoveryMessagesTable.sessionId, session.id))
     .orderBy(asc(discoveryMessagesTable.createdAt));
-  const transcript = messages.map(m => `${m.role.toUpperCase()}: ${m.content}`).join("\n\n");
+  const decryptedMessages = decryptMany(messages, MSG_FIELDS);
+  const transcript = decryptedMessages.map(m => `${m.role.toUpperCase()}: ${m.content}`).join("\n\n");
 
   const prompt = `Extract structured information from this discovery interview transcript. Return valid JSON only.
 
@@ -252,8 +268,7 @@ ${transcript}`;
     req.log.warn("Failed to parse extracted context JSON");
   }
 
-  // Explicit column mapping — avoids Drizzle camelCase→snake_case inference issues
-  const updateValues = {
+  const plainValues = {
     businessDescription: extracted.businessDescription ?? null,
     sector: extracted.sector ?? null,
     companySize: extracted.companySize ?? null,
@@ -267,25 +282,28 @@ ${transcript}`;
     painPoints: extracted.painPoints ?? null,
   };
 
+  const encryptedValues = encryptFields(plainValues, CTX_FIELDS);
+
   const existing = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
   let context;
   if (existing[0]) {
     [context] = await db.update(clientContextTable)
-      .set(updateValues)
+      .set(encryptedValues)
       .where(eq(clientContextTable.engagementId, engId))
       .returning();
   } else {
     [context] = await db.insert(clientContextTable)
-      .values({ engagementId: engId, ...updateValues })
+      .values({ engagementId: engId, ...encryptedValues })
       .returning();
   }
-  res.json(context);
+  res.json(decryptFields(context, CTX_FIELDS));
 });
 
 router.post("/discovery/:engId/research", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
-  const [context] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const [rawContext] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const context = rawContext ? decryptFields(rawContext, CTX_FIELDS) : null;
   const contextStr = context ? JSON.stringify(context) : "No client context available";
 
   const prompt = `Based on the following client context, generate market research for their sector and target process.
@@ -313,38 +331,40 @@ Be specific and grounded. State clearly where data is estimated or unavailable.`
     research = { sectorBenchmarks: raw, bestPractices: null, regulatoryContext: null, technologyLandscape: null };
   }
 
+  const encryptedResearch = encryptFields(research as any, RESEARCH_FIELDS);
+
   const existing = await db.select().from(marketResearchTable).where(eq(marketResearchTable.engagementId, engId));
   let result;
   if (existing[0]) {
-    [result] = await db.update(marketResearchTable).set(research).where(eq(marketResearchTable.engagementId, engId)).returning();
+    [result] = await db.update(marketResearchTable).set(encryptedResearch).where(eq(marketResearchTable.engagementId, engId)).returning();
   } else {
-    [result] = await db.insert(marketResearchTable).values({ engagementId: engId, ...research }).returning();
+    [result] = await db.insert(marketResearchTable).values({ engagementId: engId, ...encryptedResearch }).returning();
   }
-  res.json(result);
+  res.json(decryptFields(result, RESEARCH_FIELDS));
 });
 
 // Stakeholders
 router.get("/discovery/:engId/stakeholders", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
   const stakeholders = await db.select().from(stakeholdersTable).where(eq(stakeholdersTable.engagementId, engId));
-  res.json(stakeholders);
+  res.json(decryptMany(stakeholders, STAKEHOLDER_FIELDS));
 });
 
 router.post("/discovery/:engId/stakeholders", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
   const parsed = CreateStakeholderBody.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
-  const [s] = await db.insert(stakeholdersTable).values({ engagementId: engId, ...parsed.data }).returning();
-  res.status(201).json(s);
+  const [s] = await db.insert(stakeholdersTable).values(encryptFields({ engagementId: engId, ...parsed.data }, STAKEHOLDER_FIELDS)).returning();
+  res.status(201).json(decryptFields(s, STAKEHOLDER_FIELDS));
 });
 
 router.patch("/discovery/:engId/stakeholders/:id", requireAuth, async (req, res): Promise<void> => {
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
   const parsed = UpdateStakeholderBody.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
-  const [s] = await db.update(stakeholdersTable).set(parsed.data).where(eq(stakeholdersTable.id, id)).returning();
+  const [s] = await db.update(stakeholdersTable).set(encryptFields(parsed.data as any, STAKEHOLDER_FIELDS)).where(eq(stakeholdersTable.id, id)).returning();
   if (!s) { res.status(404).json({ error: "Not found" }); return; }
-  res.json(s);
+  res.json(decryptFields(s, STAKEHOLDER_FIELDS));
 });
 
 router.delete("/discovery/:engId/stakeholders/:id", requireAuth, async (req, res): Promise<void> => {
@@ -357,24 +377,24 @@ router.delete("/discovery/:engId/stakeholders/:id", requireAuth, async (req, res
 router.get("/discovery/:engId/baseline-metrics", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
   const metrics = await db.select().from(baselineMetricsTable).where(eq(baselineMetricsTable.engagementId, engId));
-  res.json(metrics);
+  res.json(decryptMany(metrics, METRIC_FIELDS));
 });
 
 router.post("/discovery/:engId/baseline-metrics", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
   const parsed = CreateBaselineMetricBody.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
-  const [m] = await db.insert(baselineMetricsTable).values({ engagementId: engId, ...parsed.data }).returning();
-  res.status(201).json(m);
+  const [m] = await db.insert(baselineMetricsTable).values(encryptFields({ engagementId: engId, ...parsed.data }, METRIC_FIELDS)).returning();
+  res.status(201).json(decryptFields(m, METRIC_FIELDS));
 });
 
 router.patch("/discovery/:engId/baseline-metrics/:id", requireAuth, async (req, res): Promise<void> => {
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
   const parsed = UpdateBaselineMetricBody.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
-  const [m] = await db.update(baselineMetricsTable).set(parsed.data).where(eq(baselineMetricsTable.id, id)).returning();
+  const [m] = await db.update(baselineMetricsTable).set(encryptFields(parsed.data as any, METRIC_FIELDS)).where(eq(baselineMetricsTable.id, id)).returning();
   if (!m) { res.status(404).json({ error: "Not found" }); return; }
-  res.json(m);
+  res.json(decryptFields(m, METRIC_FIELDS));
 });
 
 router.delete("/discovery/:engId/baseline-metrics/:id", requireAuth, async (req, res): Promise<void> => {

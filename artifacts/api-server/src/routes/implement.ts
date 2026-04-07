@@ -4,13 +4,19 @@ import { issuesTable, roadmapItemsTable } from "@workspace/db";
 import { eq, asc, desc } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
 import { CreateIssueBody } from "@workspace/api-zod";
+import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
 
 const router = Router();
 
+const ISSUE_FIELDS = ["title","description","owner"] as const;
+const ROADMAP_FIELDS = ["description","owner","timeline","dependencies"] as const;
+
 router.get("/implement/:engId", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
-  const roadmap = await db.select().from(roadmapItemsTable).where(eq(roadmapItemsTable.engagementId, engId)).orderBy(asc(roadmapItemsTable.sortOrder));
-  const issues = await db.select().from(issuesTable).where(eq(issuesTable.engagementId, engId)).orderBy(desc(issuesTable.createdAt));
+  const rawRoadmap = await db.select().from(roadmapItemsTable).where(eq(roadmapItemsTable.engagementId, engId)).orderBy(asc(roadmapItemsTable.sortOrder));
+  const roadmap = decryptMany(rawRoadmap, ROADMAP_FIELDS);
+  const rawIssues = await db.select().from(issuesTable).where(eq(issuesTable.engagementId, engId)).orderBy(desc(issuesTable.createdAt));
+  const issues = decryptMany(rawIssues, ISSUE_FIELDS);
   const byStatus: Record<string, number> = {};
   roadmap.forEach(r => { byStatus[r.status] = (byStatus[r.status] || 0) + 1; });
   const total = roadmap.length;
@@ -26,21 +32,21 @@ router.patch("/implement/:engId/roadmap/:id/status", requireAuth, async (req, re
   const { status } = req.body;
   const [item] = await db.update(roadmapItemsTable).set({ status }).where(eq(roadmapItemsTable.id, id)).returning();
   if (!item) { res.status(404).json({ error: "Not found" }); return; }
-  res.json(item);
+  res.json(decryptFields(item, ROADMAP_FIELDS));
 });
 
 router.get("/implement/:engId/issues", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
   const issues = await db.select().from(issuesTable).where(eq(issuesTable.engagementId, engId)).orderBy(desc(issuesTable.createdAt));
-  res.json(issues);
+  res.json(decryptMany(issues, ISSUE_FIELDS));
 });
 
 router.post("/implement/:engId/issues", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
   const parsed = CreateIssueBody.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
-  const [issue] = await db.insert(issuesTable).values({ engagementId: engId, ...parsed.data }).returning();
-  res.status(201).json(issue);
+  const [issue] = await db.insert(issuesTable).values(encryptFields({ engagementId: engId, ...parsed.data } as any, ISSUE_FIELDS)).returning();
+  res.status(201).json(decryptFields(issue, ISSUE_FIELDS));
 });
 
 router.patch("/implement/:engId/issues/:id", requireAuth, async (req, res): Promise<void> => {
@@ -52,9 +58,9 @@ router.patch("/implement/:engId/issues/:id", requireAuth, async (req, res): Prom
   if (status !== undefined) updates.status = status;
   if (owner !== undefined) updates.owner = owner;
   if (linkedRoadmapItemId !== undefined) updates.linkedRoadmapItemId = linkedRoadmapItemId;
-  const [issue] = await db.update(issuesTable).set(updates).where(eq(issuesTable.id, id)).returning();
+  const [issue] = await db.update(issuesTable).set(encryptFields(updates as any, ISSUE_FIELDS)).where(eq(issuesTable.id, id)).returning();
   if (!issue) { res.status(404).json({ error: "Not found" }); return; }
-  res.json(issue);
+  res.json(decryptFields(issue, ISSUE_FIELDS));
 });
 
 router.delete("/implement/:engId/issues/:id", requireAuth, async (req, res): Promise<void> => {

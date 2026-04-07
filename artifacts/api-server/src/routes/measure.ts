@@ -13,40 +13,59 @@ import { eq, asc, desc } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
 import { generateText } from "../lib/ai";
 import { CreatePostImplReviewBody } from "@workspace/api-zod";
+import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
 
 const router = Router();
+
+const REVIEW_FIELDS = ["actualMetrics","whatIsWorking","whatIsNotWorking","adjustmentsRequired","implementationFeedback"] as const;
+const ROI_FIELDS = ["actualImprovementAchieved","roiNarrative"] as const;
+const REPORT_FIELDS = ["content"] as const;
+const METRIC_FIELDS = ["metricName","currentValue","notes"] as const;
+const ROADMAP_FIELDS = ["description","owner","timeline","dependencies"] as const;
+const REC_FIELDS = ["title","description","expectedBenefit","affectedSteps"] as const;
+const CTX_FIELDS = ["businessDescription","sector","companySize","geography","targetProcess","problemStatement","systemsInUse","previousAttempts","constraints","successCriteria","painPoints"] as const;
 
 router.get("/measure/:engId", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
   const reviews = await db.select().from(postImplReviewsTable).where(eq(postImplReviewsTable.engagementId, engId)).orderBy(asc(postImplReviewsTable.reviewDate));
   const [roiSummary] = await db.select().from(roiSummaryTable).where(eq(roiSummaryTable.engagementId, engId));
   const reports = await db.select().from(measureReportsTable).where(eq(measureReportsTable.engagementId, engId)).orderBy(desc(measureReportsTable.generatedAt));
-  res.json({ reviews, roiSummary: roiSummary ?? null, reports });
+  res.json({
+    reviews: decryptMany(reviews, REVIEW_FIELDS),
+    roiSummary: roiSummary ? decryptFields(roiSummary, ROI_FIELDS) : null,
+    reports: decryptMany(reports, REPORT_FIELDS),
+  });
 });
 
 router.post("/measure/:engId/reviews", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
   const parsed = CreatePostImplReviewBody.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
-  const [review] = await db.insert(postImplReviewsTable).values({ engagementId: engId, ...parsed.data }).returning();
-  res.status(201).json(review);
+  const [review] = await db.insert(postImplReviewsTable).values(encryptFields({ engagementId: engId, ...parsed.data } as any, REVIEW_FIELDS)).returning();
+  res.status(201).json(decryptFields(review, REVIEW_FIELDS));
 });
 
 router.patch("/measure/:engId/reviews/:id", requireAuth, async (req, res): Promise<void> => {
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
-  const [review] = await db.update(postImplReviewsTable).set(req.body).where(eq(postImplReviewsTable.id, id)).returning();
+  const [review] = await db.update(postImplReviewsTable).set(encryptFields(req.body as any, REVIEW_FIELDS)).where(eq(postImplReviewsTable.id, id)).returning();
   if (!review) { res.status(404).json({ error: "Not found" }); return; }
-  res.json(review);
+  res.json(decryptFields(review, REVIEW_FIELDS));
 });
 
 router.post("/measure/:engId/roi/calculate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
-  const reviews = await db.select().from(postImplReviewsTable).where(eq(postImplReviewsTable.engagementId, engId)).orderBy(asc(postImplReviewsTable.reviewDate));
-  const baseline = await db.select().from(baselineMetricsTable).where(eq(baselineMetricsTable.engagementId, engId));
-  const roadmap = await db.select().from(roadmapItemsTable).where(eq(roadmapItemsTable.engagementId, engId));
-  const recommendations = await db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId));
-  const [context] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const rawReviews = await db.select().from(postImplReviewsTable).where(eq(postImplReviewsTable.engagementId, engId)).orderBy(asc(postImplReviewsTable.reviewDate));
+  const reviews = decryptMany(rawReviews, REVIEW_FIELDS);
+  const rawMetrics = await db.select().from(baselineMetricsTable).where(eq(baselineMetricsTable.engagementId, engId));
+  const baseline = decryptMany(rawMetrics, METRIC_FIELDS);
+  const rawRoadmap = await db.select().from(roadmapItemsTable).where(eq(roadmapItemsTable.engagementId, engId));
+  const roadmap = decryptMany(rawRoadmap, ROADMAP_FIELDS);
+  const rawRecs = await db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId));
+  const recommendations = decryptMany(rawRecs, REC_FIELDS);
+  const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
+
   const { implementationCost, engagementCost } = req.body as { implementationCost?: number; engagementCost?: number };
 
   const prompt = `Calculate ROI and business outcomes for this process improvement engagement.
@@ -91,33 +110,35 @@ Show your working. If costs are not provided, make reasonable assumptions and st
     roi = { roiNarrative: raw };
   }
 
+  const plainRoi = {
+    ...roi,
+    implementationCost: implementationCost ?? null,
+    engagementCost: engagementCost ?? null,
+  };
+
   const existing = await db.select().from(roiSummaryTable).where(eq(roiSummaryTable.engagementId, engId));
   let result;
   if (existing[0]) {
-    [result] = await db.update(roiSummaryTable).set({
-      ...roi,
-      implementationCost: implementationCost ?? null,
-      engagementCost: engagementCost ?? null,
-    }).where(eq(roiSummaryTable.engagementId, engId)).returning();
+    [result] = await db.update(roiSummaryTable).set(encryptFields(plainRoi as any, ROI_FIELDS)).where(eq(roiSummaryTable.engagementId, engId)).returning();
   } else {
-    [result] = await db.insert(roiSummaryTable).values({
-      engagementId: engId,
-      ...roi,
-      implementationCost: implementationCost ?? null,
-      engagementCost: engagementCost ?? null,
-    }).returning();
+    [result] = await db.insert(roiSummaryTable).values(encryptFields({ engagementId: engId, ...plainRoi } as any, ROI_FIELDS)).returning();
   }
-  res.json(result);
+  res.json(decryptFields(result, ROI_FIELDS));
 });
 
 router.post("/measure/:engId/report/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
-  const reviews = await db.select().from(postImplReviewsTable).where(eq(postImplReviewsTable.engagementId, engId));
-  const [roiSummary] = await db.select().from(roiSummaryTable).where(eq(roiSummaryTable.engagementId, engId));
-  const [context] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
-  const recommendations = await db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId));
-  const roadmap = await db.select().from(roadmapItemsTable).where(eq(roadmapItemsTable.engagementId, engId));
+  const rawReviews = await db.select().from(postImplReviewsTable).where(eq(postImplReviewsTable.engagementId, engId));
+  const reviews = decryptMany(rawReviews, REVIEW_FIELDS);
+  const rawRoi = await db.select().from(roiSummaryTable).where(eq(roiSummaryTable.engagementId, engId));
+  const roiSummary = rawRoi[0] ? decryptFields(rawRoi[0], ROI_FIELDS) : null;
+  const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
+  const rawRecs = await db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId));
+  const recommendations = decryptMany(rawRecs, REC_FIELDS);
+  const rawRoadmap = await db.select().from(roadmapItemsTable).where(eq(roadmapItemsTable.engagementId, engId));
+  const roadmap = decryptMany(rawRoadmap, ROADMAP_FIELDS);
 
   const prompt = `Generate an executive-level implementation outcomes report.
 
@@ -148,12 +169,12 @@ Format as clear prose with section headings. Be specific about results achieved.
 
   const content = await generateText("You are a senior management consultant writing a client-facing report.", prompt);
 
-  const [report] = await db.insert(measureReportsTable).values({
+  const [report] = await db.insert(measureReportsTable).values(encryptFields({
     engagementId: engId,
     content,
     isDraft: true,
-  }).returning();
-  res.json(report);
+  } as any, REPORT_FIELDS)).returning();
+  res.json(decryptFields(report, REPORT_FIELDS));
 });
 
 export default router;

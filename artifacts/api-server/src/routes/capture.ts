@@ -18,6 +18,7 @@ import { CreateProcessStepBody, UpdateProcessStepBody } from "@workspace/api-zod
 import { sql } from "drizzle-orm";
 import { generateText } from "../lib/ai";
 import { z } from "zod";
+import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
 
 const CreateSessionBody = z.object({
   name: z.string().min(1),
@@ -30,20 +31,24 @@ const CreateSessionBody = z.object({
 
 const router = Router();
 
+const STEP_FIELDS = ["stepName","description","painPoints","inputs","outputs"] as const;
+const SESSION_FIELDS = ["name","processAreaFocus","recordedByName","notes"] as const;
+const TRANSCRIPT_FIELDS = ["rawTranscript","processedStepsJson"] as const;
+const PROC_FIELDS = ["processStep","procedure"] as const;
+const MAP_FIELDS = ["mermaidSyntax","description"] as const;
+const CTX_FIELDS = ["businessDescription","sector","companySize","geography","targetProcess","problemStatement","systemsInUse","previousAttempts","constraints","successCriteria","painPoints"] as const;
+const RESEARCH_FIELDS = ["sectorBenchmarks","bestPractices","regulatoryContext","technologyLandscape"] as const;
+
 // ── Mermaid sanitizer — fixes common AI-generated syntax errors ───────────────
 function sanitizeMermaid(raw: string): string {
-  // Remove markdown fences first
   let syntax = raw.replace(/^```(?:mermaid)?\n?/gm, "").replace(/```$/gm, "").trim();
-
   const lines = syntax.split("\n");
   const fixed = lines.map(line => {
     const trimmed = line.trim();
-    // Skip non-node lines
     if (!trimmed || trimmed.startsWith("%%") || /^(flowchart|graph|subgraph|end|style|classDef|class|linkStyle|direction)\b/.test(trimmed)) {
       return line;
     }
     let out = line;
-    // Fix unquoted [] labels with parens: id[Label (thing)] → id["Label thing"]
     out = out.replace(/(\w[\w]*)\[([^"\[\]\n]+)\]/g, (_m, id, label) => {
       if (/[(){}%#<>]/.test(label)) {
         const clean = label.replace(/[(){}%#<>]/g, " ").replace(/\s+/g, " ").trim();
@@ -51,7 +56,6 @@ function sanitizeMermaid(raw: string): string {
       }
       return _m;
     });
-    // Fix unquoted {} labels with parens: id{Label (thing)} → id{"Label thing"}
     out = out.replace(/(\w[\w]*)\{([^"{\}\n]+)\}/g, (_m, id, label) => {
       if (/[()%#<>]/.test(label)) {
         const clean = label.replace(/[()%#<>]/g, " ").replace(/\s+/g, " ").trim();
@@ -59,7 +63,6 @@ function sanitizeMermaid(raw: string): string {
       }
       return _m;
     });
-    // Fix arrow labels: -->|Label (thing)| → -->|Label thing|
     out = out.replace(/\|([^|\n]+)\|/g, (_m, label) => {
       if (/[(){}%#<>]/.test(label)) {
         const clean = label.replace(/[(){}%#<>]/g, " ").replace(/\s+/g, " ").trim();
@@ -72,10 +75,36 @@ function sanitizeMermaid(raw: string): string {
   return fixed.join("\n");
 }
 
+// Helper: build a plain-text insert value for processStepsTable from an AI step object
+function buildStepInsertValues(step: Record<string, unknown>, engId: number, sessionId?: number | null, sortOrder?: number, layer: string = "asis") {
+  return encryptFields({
+    engagementId: engId,
+    captureSessionId: (sessionId && sessionId > 0) ? sessionId : null,
+    layer,
+    stepName: String(step.stepName ?? "Unnamed step"),
+    description: step.description ? String(step.description) : null,
+    ownerRole: step.ownerRole ? String(step.ownerRole) : null,
+    systemTool: step.systemTool ? String(step.systemTool) : null,
+    stepClass: String(step.stepClass ?? "manual"),
+    stepType: String(step.stepType ?? "task"),
+    bpmnElementType: step.bpmnElementType ? String(step.bpmnElementType) : null,
+    swimlane: step.swimlane ? String(step.swimlane) : null,
+    isBottleneck: Boolean(step.isBottleneck),
+    isRework: Boolean(step.isRework),
+    isValueAdd: step.isValueAdd !== false,
+    isAutomationCandidate: Boolean(step.isAutomationCandidate),
+    painPoints: step.painPoints ? String(step.painPoints) : null,
+    inputs: step.inputs ? String(step.inputs) : null,
+    outputs: step.outputs ? String(step.outputs) : null,
+    sortOrder: sortOrder ?? 0,
+  } as any, STEP_FIELDS);
+}
+
 router.get("/capture/:engId", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
-  const sessions = await db.select().from(captureSessionsTable).where(eq(captureSessionsTable.engagementId, engId)).orderBy(asc(captureSessionsTable.sortOrder));
+  const rawSessions = await db.select().from(captureSessionsTable).where(eq(captureSessionsTable.engagementId, engId)).orderBy(asc(captureSessionsTable.sortOrder));
+  const sessions = decryptMany(rawSessions, SESSION_FIELDS);
 
   const sessionIds = sessions.map(s => s.id);
   let stepCounts: Record<number, number> = {};
@@ -89,7 +118,8 @@ router.get("/capture/:engId", requireAuth, async (req, res): Promise<void> => {
   }
 
   const sessionsWithCounts = sessions.map(s => ({ ...s, stepCount: stepCounts[s.id] ?? 0 }));
-  const steps = await db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId)).orderBy(asc(processStepsTable.sortOrder));
+  const rawSteps = await db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId)).orderBy(asc(processStepsTable.sortOrder));
+  const steps = decryptMany(rawSteps, STEP_FIELDS);
   res.json({ sessions: sessionsWithCounts, steps });
 });
 
@@ -101,8 +131,18 @@ router.post("/capture/:engId/sessions", requireAuth, async (req, res): Promise<v
   const existing = await db.select().from(captureSessionsTable).where(eq(captureSessionsTable.engagementId, engId));
   const sortOrder = existing.length;
 
-  const [session] = await db.insert(captureSessionsTable).values({ engagementId: engId, name: parsed.data.name, type: parsed.data.type, processAreaFocus: parsed.data.processAreaFocus ?? null, recordedByUserId: parsed.data.recordedByUserId ?? null, recordedByName: parsed.data.recordedByName ?? null, notes: parsed.data.notes ?? null, status: "complete", sortOrder }).returning();
-  res.status(201).json({ ...session, stepCount: 0 });
+  const [session] = await db.insert(captureSessionsTable).values(encryptFields({
+    engagementId: engId,
+    name: parsed.data.name,
+    type: parsed.data.type,
+    processAreaFocus: parsed.data.processAreaFocus ?? null,
+    recordedByUserId: parsed.data.recordedByUserId ?? null,
+    recordedByName: parsed.data.recordedByName ?? null,
+    notes: parsed.data.notes ?? null,
+    status: "complete",
+    sortOrder,
+  } as any, SESSION_FIELDS)).returning();
+  res.status(201).json({ ...decryptFields(session, SESSION_FIELDS), stepCount: 0 });
 });
 
 router.put("/capture/:engId/sessions/reorder", requireAuth, async (req, res): Promise<void> => {
@@ -123,15 +163,15 @@ router.get("/capture/:engId/steps", requireAuth, async (req, res): Promise<void>
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
   const layer = req.query.layer as string | undefined;
 
-  let steps;
+  let rawSteps;
   if (layer) {
-    steps = await db.select().from(processStepsTable)
+    rawSteps = await db.select().from(processStepsTable)
       .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, layer)))
       .orderBy(asc(processStepsTable.sortOrder));
   } else {
-    steps = await db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId)).orderBy(asc(processStepsTable.sortOrder));
+    rawSteps = await db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId)).orderBy(asc(processStepsTable.sortOrder));
   }
-  res.json(steps);
+  res.json(decryptMany(rawSteps, STEP_FIELDS));
 });
 
 router.post("/capture/:engId/steps", requireAuth, async (req, res): Promise<void> => {
@@ -143,11 +183,11 @@ router.post("/capture/:engId/steps", requireAuth, async (req, res): Promise<void
     .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, parsed.data.layer ?? "asis")));
   const sortOrder = parsed.data.sortOrder ?? existing.length;
 
-  const [step] = await db.insert(processStepsTable).values({ engagementId: engId, ...parsed.data, sortOrder }).returning();
-  res.status(201).json(step);
+  const [step] = await db.insert(processStepsTable).values(encryptFields({ engagementId: engId, ...parsed.data, sortOrder } as any, STEP_FIELDS)).returning();
+  res.status(201).json(decryptFields(step, STEP_FIELDS));
 });
 
-// ── Step: Reorder (swap sortOrder between two steps) ─────────────────────────
+// ── Step: Reorder ─────────────────────────────────────────────────────────────
 
 router.patch("/capture/:engId/steps/reorder", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
@@ -160,19 +200,19 @@ router.patch("/capture/:engId/steps/reorder", requireAuth, async (req, res): Pro
       .set({ sortOrder: i })
       .where(and(eq(processStepsTable.id, orderedIds[i]), eq(processStepsTable.engagementId, engId)));
   }
-  const steps = await db.select().from(processStepsTable)
+  const rawSteps = await db.select().from(processStepsTable)
     .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis")))
     .orderBy(asc(processStepsTable.sortOrder));
-  res.json({ steps });
+  res.json({ steps: decryptMany(rawSteps, STEP_FIELDS) });
 });
 
 router.patch("/capture/:engId/steps/:id", requireAuth, async (req, res): Promise<void> => {
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
   const parsed = UpdateProcessStepBody.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
-  const [step] = await db.update(processStepsTable).set(parsed.data).where(eq(processStepsTable.id, id)).returning();
+  const [step] = await db.update(processStepsTable).set(encryptFields(parsed.data as any, STEP_FIELDS)).where(eq(processStepsTable.id, id)).returning();
   if (!step) { res.status(404).json({ error: "Not found" }); return; }
-  res.json(step);
+  res.json(decryptFields(step, STEP_FIELDS));
 });
 
 router.delete("/capture/:engId/steps/:id", requireAuth, async (req, res): Promise<void> => {
@@ -194,9 +234,14 @@ router.put("/capture/:engId/steps/reorder", requireAuth, async (req, res): Promi
 router.put("/capture/:engId/sessions/:sessionId", requireAuth, async (req, res): Promise<void> => {
   const sessionId = parseInt(Array.isArray(req.params.sessionId) ? req.params.sessionId[0] : req.params.sessionId, 10);
   const { name, type, status, processAreaFocus, recordedByUserId, recordedByName, notes } = req.body as Record<string, any>;
-  const [session] = await db.update(captureSessionsTable).set({ name, type, status, processAreaFocus, recordedByUserId: recordedByUserId ?? null, recordedByName: recordedByName ?? null, notes: notes ?? null }).where(eq(captureSessionsTable.id, sessionId)).returning();
+  const [session] = await db.update(captureSessionsTable).set(encryptFields({
+    name, type, status, processAreaFocus,
+    recordedByUserId: recordedByUserId ?? null,
+    recordedByName: recordedByName ?? null,
+    notes: notes ?? null,
+  } as any, SESSION_FIELDS)).where(eq(captureSessionsTable.id, sessionId)).returning();
   if (!session) { res.status(404).json({ error: "Not found" }); return; }
-  res.json(session);
+  res.json(decryptFields(session, SESSION_FIELDS));
 });
 
 // ── Step: inline update (full body) ─────────────────────────────────────────
@@ -204,9 +249,22 @@ router.put("/capture/:engId/sessions/:sessionId", requireAuth, async (req, res):
 router.put("/capture/:engId/steps/:stepId", requireAuth, async (req, res): Promise<void> => {
   const stepId = parseInt(Array.isArray(req.params.stepId) ? req.params.stepId[0] : req.params.stepId, 10);
   const { stepName, description, ownerRole, assignedUserId, assignedUserName, systemTool, stepClass, stepType, swimlane, bpmnElementType, handleTimeMinutes, waitTimeMinutes, isBottleneck, isRework, isValueAdd, isAutomationCandidate, painPoints, inputs, outputs, stage, captureSessionId } = req.body as Record<string, any>;
-  const [step] = await db.update(processStepsTable).set({ stepName, description, ownerRole, assignedUserId: assignedUserId ?? null, assignedUserName: assignedUserName ?? null, systemTool, stepClass, stepType, swimlane, bpmnElementType, handleTimeMinutes: handleTimeMinutes ?? null, waitTimeMinutes: waitTimeMinutes ?? null, isBottleneck: Boolean(isBottleneck), isRework: Boolean(isRework), isValueAdd: isValueAdd !== false, isAutomationCandidate: Boolean(isAutomationCandidate), painPoints, inputs, outputs, stage, captureSessionId: captureSessionId ?? null }).where(eq(processStepsTable.id, stepId)).returning();
+  const [step] = await db.update(processStepsTable).set(encryptFields({
+    stepName, description, ownerRole,
+    assignedUserId: assignedUserId ?? null,
+    assignedUserName: assignedUserName ?? null,
+    systemTool, stepClass, stepType, swimlane, bpmnElementType,
+    handleTimeMinutes: handleTimeMinutes ?? null,
+    waitTimeMinutes: waitTimeMinutes ?? null,
+    isBottleneck: Boolean(isBottleneck),
+    isRework: Boolean(isRework),
+    isValueAdd: isValueAdd !== false,
+    isAutomationCandidate: Boolean(isAutomationCandidate),
+    painPoints, inputs, outputs, stage,
+    captureSessionId: captureSessionId ?? null,
+  } as any, STEP_FIELDS)).where(eq(processStepsTable.id, stepId)).returning();
   if (!step) { res.status(404).json({ error: "Not found" }); return; }
-  res.json(step);
+  res.json(decryptFields(step, STEP_FIELDS));
 });
 
 // ── Step: split into multiple ────────────────────────────────────────────────
@@ -218,19 +276,14 @@ router.post("/capture/:engId/steps/:stepId/split", requireAuth, async (req, res)
 
   if (!newSteps?.length) { res.status(400).json({ error: "newSteps required" }); return; }
 
-  const [original] = await db.select().from(processStepsTable).where(eq(processStepsTable.id, stepId));
-  if (!original) { res.status(404).json({ error: "Step not found" }); return; }
+  const rawOriginal = await db.select().from(processStepsTable).where(eq(processStepsTable.id, stepId));
+  if (!rawOriginal[0]) { res.status(404).json({ error: "Step not found" }); return; }
+  const original = decryptFields(rawOriginal[0], STEP_FIELDS);
 
-  // Get all steps after the original to shift their sortOrder
-  const afterSteps = await db.select().from(processStepsTable)
-    .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, original.layer)))
-    .orderBy(asc(processStepsTable.sortOrder));
-
-  // Insert new steps at original position
   const originalIdx = original.sortOrder;
   const inserted = [];
   for (let i = 0; i < newSteps.length; i++) {
-    const [newStep] = await db.insert(processStepsTable).values({
+    const [newStep] = await db.insert(processStepsTable).values(encryptFields({
       engagementId: engId,
       captureSessionId: original.captureSessionId,
       layer: original.layer,
@@ -244,14 +297,12 @@ router.post("/capture/:engId/steps/:stepId/split", requireAuth, async (req, res)
       swimlane: original.swimlane,
       sortOrder: originalIdx + i,
       aiGenerated: true,
-    }).returning();
-    inserted.push(newStep);
+    } as any, STEP_FIELDS)).returning();
+    inserted.push(decryptFields(newStep, STEP_FIELDS));
   }
 
-  // Delete original
   await db.delete(processStepsTable).where(eq(processStepsTable.id, stepId));
 
-  // Renumber all steps
   const allSteps = await db.select().from(processStepsTable)
     .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, original.layer)))
     .orderBy(asc(processStepsTable.sortOrder));
@@ -268,8 +319,9 @@ router.post("/capture/:engId/steps/:stepId/refine", requireAuth, async (req, res
   const stepId = parseInt(Array.isArray(req.params.stepId) ? req.params.stepId[0] : req.params.stepId, 10);
   const { instruction } = req.body as { instruction?: string };
 
-  const [step] = await db.select().from(processStepsTable).where(eq(processStepsTable.id, stepId));
-  if (!step) { res.status(404).json({ error: "Step not found" }); return; }
+  const rawStep = await db.select().from(processStepsTable).where(eq(processStepsTable.id, stepId));
+  if (!rawStep[0]) { res.status(404).json({ error: "Step not found" }); return; }
+  const step = decryptFields(rawStep[0], STEP_FIELDS);
 
   const prompt = `You are an expert BA/Management Consultant. Improve this process step definition.
 
@@ -321,8 +373,7 @@ Return valid JSON:
   const suggestion = refined.suggestion as string | undefined;
   delete refined.suggestion;
 
-  // Apply improvements to DB
-  const [updated] = await db.update(processStepsTable).set({
+  const [updated] = await db.update(processStepsTable).set(encryptFields({
     stepName: refined.stepName ? String(refined.stepName) : step.stepName,
     description: refined.description ? String(refined.description) : step.description,
     ownerRole: refined.ownerRole ? String(refined.ownerRole) : step.ownerRole,
@@ -338,9 +389,9 @@ Return valid JSON:
     isValueAdd: refined.isValueAdd !== false,
     isAutomationCandidate: Boolean(refined.isAutomationCandidate),
     aiGenerated: true,
-  }).where(eq(processStepsTable.id, stepId)).returning();
+  } as any, STEP_FIELDS)).where(eq(processStepsTable.id, stepId)).returning();
 
-  res.json({ step: updated, suggestion });
+  res.json({ step: decryptFields(updated, STEP_FIELDS), suggestion });
 });
 
 // ── AI: Screen capture analysis ──────────────────────────────────────────────
@@ -348,7 +399,7 @@ Return valid JSON:
 router.post("/capture/:engId/analyse-screenshots", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
   const { screenshots, transcript, sessionId, processContext } = req.body as {
-    screenshots: string[]; // base64 data URLs
+    screenshots: string[];
     transcript?: string;
     sessionId?: number;
     processContext?: string;
@@ -359,9 +410,9 @@ router.post("/capture/:engId/analyse-screenshots", requireAuth, async (req, res)
     return;
   }
 
-  const [context] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
 
-  // Build vision message content
   const content: any[] = [
     {
       type: "text",
@@ -410,7 +461,6 @@ Return valid JSON:
     }
   ];
 
-  // Add screenshot images (limit to 10 most evenly spaced to avoid token limits)
   const screenshotSample = screenshots.length <= 10
     ? screenshots
     : screenshots.filter((_, i) => i % Math.floor(screenshots.length / 10) === 0).slice(0, 10);
@@ -440,46 +490,26 @@ Return valid JSON:
     req.log.warn("Failed to parse screen analysis JSON");
   }
 
-  // Insert steps
   const existingSteps = await db.select().from(processStepsTable).where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis")));
   let sortOrder = existingSteps.length;
   const inserted = [];
 
   for (const step of extracted.steps ?? []) {
     const [s] = await db.insert(processStepsTable).values({
-      engagementId: engId,
-      captureSessionId: (sessionId && sessionId > 0) ? sessionId : null,
-      layer: "asis",
-      stepName: String(step.stepName ?? "Unnamed step"),
-      description: step.description ? String(step.description) : null,
-      ownerRole: step.ownerRole ? String(step.ownerRole) : null,
-      systemTool: step.systemTool ? String(step.systemTool) : null,
-      stepClass: String(step.stepClass ?? "manual"),
-      stepType: String(step.stepType ?? "task"),
-      bpmnElementType: step.bpmnElementType ? String(step.bpmnElementType) : null,
-      swimlane: step.swimlane ? String(step.swimlane) : null,
-      isBottleneck: Boolean(step.isBottleneck),
-      isRework: Boolean(step.isRework),
-      isValueAdd: step.isValueAdd !== false,
-      isAutomationCandidate: Boolean(step.isAutomationCandidate),
-      painPoints: step.painPoints ? String(step.painPoints) : null,
-      inputs: step.inputs ? String(step.inputs) : null,
-      outputs: step.outputs ? String(step.outputs) : null,
-      sortOrder: sortOrder++,
+      ...buildStepInsertValues(step, engId, sessionId, sortOrder++, "asis"),
       aiGenerated: true,
       confidenceScore: 0.85,
     }).returning();
-    inserted.push(s);
+    inserted.push(decryptFields(s, STEP_FIELDS));
   }
 
-  // Store transcript if provided
   if (transcript) {
-    await db.insert(captureTranscriptsTable).values({
+    await db.insert(captureTranscriptsTable).values(encryptFields({
       engagementId: engId,
       captureSessionId: (sessionId && sessionId > 0) ? sessionId : null,
       rawTranscript: transcript,
       processedStepsJson: JSON.stringify(extracted),
-    });
+    } as any, TRANSCRIPT_FIELDS));
   }
 
   res.json({
@@ -497,15 +527,16 @@ Return valid JSON:
 router.post("/capture/:engId/upload-images", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
   const { images, description, sessionId } = req.body as {
-    images: string[];          // base64 data URLs (jpeg/png/webp/gif)
-    description?: string;      // optional context from the user
+    images: string[];
+    description?: string;
     sessionId?: number;
   };
 
   if (!images?.length) { res.status(400).json({ error: "At least one image required" }); return; }
   if (images.length > 20) { res.status(400).json({ error: "Maximum 20 images per upload" }); return; }
 
-  const [context] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
 
   const content: any[] = [
     {
@@ -555,7 +586,6 @@ Return ONLY valid JSON (no markdown, no prose):
     }
   ];
 
-  // Attach images — detect mime type from data URL
   for (const image of images) {
     const mimeMatch = image.match(/^data:(image\/[^;]+);base64,/);
     const mimeType = mimeMatch?.[1] ?? "image/jpeg";
@@ -597,29 +627,11 @@ Return ONLY valid JSON (no markdown, no prose):
 
   for (const step of extracted.steps ?? []) {
     const [s] = await db.insert(processStepsTable).values({
-      engagementId: engId,
-      captureSessionId: (sessionId && sessionId > 0) ? sessionId : null,
-      layer: "asis",
-      stepName: String(step.stepName ?? "Unnamed step"),
-      description: step.description ? String(step.description) : null,
-      ownerRole: step.ownerRole ? String(step.ownerRole) : null,
-      systemTool: step.systemTool ? String(step.systemTool) : null,
-      stepClass: String(step.stepClass ?? "manual"),
-      stepType: String(step.stepType ?? "task"),
-      bpmnElementType: step.bpmnElementType ? String(step.bpmnElementType) : null,
-      swimlane: step.swimlane ? String(step.swimlane) : null,
-      isBottleneck: Boolean(step.isBottleneck),
-      isRework: Boolean(step.isRework),
-      isValueAdd: step.isValueAdd !== false,
-      isAutomationCandidate: Boolean(step.isAutomationCandidate),
-      painPoints: step.painPoints ? String(step.painPoints) : null,
-      inputs: step.inputs ? String(step.inputs) : null,
-      outputs: step.outputs ? String(step.outputs) : null,
-      sortOrder: sortOrder++,
+      ...buildStepInsertValues(step, engId, sessionId, sortOrder++, "asis"),
       aiGenerated: true,
       confidenceScore: 0.80,
     }).returning();
-    inserted.push(s);
+    inserted.push(decryptFields(s, STEP_FIELDS));
   }
 
   res.json({
@@ -641,15 +653,14 @@ router.post("/capture/:engId/process-from-transcript", requireAuth, async (req, 
 
   if (!transcript) { res.status(400).json({ error: "Transcript required" }); return; }
 
-  // Store the raw transcript
-  const [transcriptRecord] = await db.insert(captureTranscriptsTable).values({
+  const [transcriptRecord] = await db.insert(captureTranscriptsTable).values(encryptFields({
     engagementId: engId,
     captureSessionId: sessionId ?? null,
     rawTranscript: transcript,
-  }).returning();
+  } as any, TRANSCRIPT_FIELDS)).returning();
 
-  // Get discovery context to enrich the extraction
-  const [context] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
   const contextStr = context ? `Target process: ${context.targetProcess ?? "N/A"}\nSector: ${context.sector ?? "N/A"}\nProblem: ${context.problemStatement ?? "N/A"}` : "";
 
   const prompt = `You are analysing a video recording transcript of a business process walkthrough. Extract structured process steps with timestamps.
@@ -699,39 +710,18 @@ Extract ALL steps mentioned. Be thorough. Assign realistic step types. Mark any 
     req.log.warn("Failed to parse extracted steps JSON");
   }
 
-  // Update transcript with processed steps
-  await db.update(captureTranscriptsTable).set({ processedStepsJson: JSON.stringify(extracted) }).where(eq(captureTranscriptsTable.id, transcriptRecord.id));
+  await db.update(captureTranscriptsTable).set(encryptFields({ processedStepsJson: JSON.stringify(extracted) } as any, TRANSCRIPT_FIELDS)).where(eq(captureTranscriptsTable.id, transcriptRecord.id));
 
-  // Auto-insert steps into processStepsTable
   const insertedSteps = [];
   const existingSteps = await db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId));
   let sortOrder = existingSteps.filter(s => s.layer === "asis").length;
 
   for (const step of extracted.steps ?? []) {
-    const [inserted] = await db.insert(processStepsTable).values({
-      engagementId: engId,
-      captureSessionId: (sessionId && sessionId > 0) ? sessionId : null,
-      layer: "asis",
-      stepName: String(step.stepName ?? "Unnamed step"),
-      description: step.description ? String(step.description) : null,
-      ownerRole: step.ownerRole ? String(step.ownerRole) : null,
-      systemTool: step.systemTool ? String(step.systemTool) : null,
-      stepClass: String(step.stepClass ?? "manual"),
-      stepType: String(step.stepType ?? "task"),
-      isBottleneck: Boolean(step.isBottleneck),
-      isRework: Boolean(step.isRework),
-      isValueAdd: step.isValueAdd !== false,
-      isAutomationCandidate: Boolean(step.isAutomationCandidate),
-      painPoints: step.painPoints ? String(step.painPoints) : null,
-      inputs: step.inputs ? String(step.inputs) : null,
-      outputs: step.outputs ? String(step.outputs) : null,
-      swimlane: step.swimlane ? String(step.swimlane) : null,
-      sortOrder: sortOrder++,
-    }).returning();
-    insertedSteps.push(inserted);
+    const [inserted] = await db.insert(processStepsTable).values(buildStepInsertValues(step, engId, sessionId, sortOrder++, "asis")).returning();
+    insertedSteps.push(decryptFields(inserted, STEP_FIELDS));
   }
 
-  res.json({ transcript: transcriptRecord, steps: insertedSteps, summary: extracted.summary, processName: extracted.processName });
+  res.json({ transcript: decryptFields(transcriptRecord, TRANSCRIPT_FIELDS), steps: insertedSteps, summary: extracted.summary, processName: extracted.processName });
 });
 
 // ── AI: Generate AS-IS process map ──────────────────────────────────────────
@@ -739,9 +729,10 @@ Extract ALL steps mentioned. Be thorough. Assign realistic step types. Mark any 
 router.post("/capture/:engId/asis-map/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
-  const steps = await db.select().from(processStepsTable)
+  const rawSteps = await db.select().from(processStepsTable)
     .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis")))
     .orderBy(asc(processStepsTable.sortOrder));
+  const steps = decryptMany(rawSteps, STEP_FIELDS);
 
   if (steps.length === 0) { res.status(400).json({ error: "No AS-IS steps captured yet" }); return; }
 
@@ -792,22 +783,26 @@ flowchart TD
 
   const mermaidSyntax = sanitizeMermaid(raw);
 
-  // Store the map
   const existing = await db.select().from(processMapsTable).where(and(eq(processMapsTable.engagementId, engId), eq(processMapsTable.layer, "asis")));
   let map;
   if (existing[0]) {
-    [map] = await db.update(processMapsTable).set({ mermaidSyntax, updatedAt: new Date() }).where(and(eq(processMapsTable.engagementId, engId), eq(processMapsTable.layer, "asis"))).returning();
+    [map] = await db.update(processMapsTable).set(encryptFields({ mermaidSyntax, updatedAt: new Date() } as any, MAP_FIELDS)).where(and(eq(processMapsTable.engagementId, engId), eq(processMapsTable.layer, "asis"))).returning();
   } else {
-    [map] = await db.insert(processMapsTable).values({ engagementId: engId, layer: "asis", mermaidSyntax, description: `AS-IS Process Map for engagement ${engId}` }).returning();
+    [map] = await db.insert(processMapsTable).values(encryptFields({
+      engagementId: engId,
+      layer: "asis",
+      mermaidSyntax,
+      description: `AS-IS Process Map for engagement ${engId}`,
+    } as any, MAP_FIELDS)).returning();
   }
 
-  res.json(map);
+  res.json(decryptFields(map, MAP_FIELDS));
 });
 
 router.get("/capture/:engId/asis-map", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
-  const [map] = await db.select().from(processMapsTable).where(and(eq(processMapsTable.engagementId, engId), eq(processMapsTable.layer, "asis")));
-  res.json(map ?? null);
+  const rawMap = await db.select().from(processMapsTable).where(and(eq(processMapsTable.engagementId, engId), eq(processMapsTable.layer, "asis")));
+  res.json(rawMap[0] ? decryptFields(rawMap[0], MAP_FIELDS) : null);
 });
 
 // ── AI: Generate market research enhanced with capture data ──────────────────
@@ -815,8 +810,10 @@ router.get("/capture/:engId/asis-map", requireAuth, async (req, res): Promise<vo
 router.post("/capture/:engId/market-research/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
-  const [context] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
-  const steps = await db.select().from(processStepsTable).where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis"))).orderBy(asc(processStepsTable.sortOrder));
+  const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
+  const rawSteps = await db.select().from(processStepsTable).where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis"))).orderBy(asc(processStepsTable.sortOrder));
+  const steps = decryptMany(rawSteps, STEP_FIELDS);
 
   const sector = context?.sector ?? "general business";
   const process = context?.targetProcess ?? "business process";
@@ -828,7 +825,6 @@ router.post("/capture/:engId/market-research/generate", requireAuth, async (req,
   const automationCandidates = steps.filter(s => s.isAutomationCandidate).map(s => s.stepName).join(", ");
   const systemsFound = [...new Set(steps.filter(s => s.systemTool).map(s => s.systemTool))].join(", ");
 
-  // Use OpenAI Responses API with web_search_preview tool for live data
   const { openai } = await import("@workspace/integrations-openai-ai-server");
   let webResearchText = "";
 
@@ -868,8 +864,7 @@ ${painPoints || "• Not yet captured"}
 - Automation candidates: ${automationCandidates || "None identified yet"}
 - Systems visible in recordings: ${systemsFound || "Not identified yet"}
 
-${webResearchText ? `LIVE MARKET RESEARCH (from web):
-${webResearchText}` : ""}
+${webResearchText ? `LIVE MARKET RESEARCH (from web):\n${webResearchText}` : ""}
 
 Using ALL of the above context, produce highly specific, accurate, and actionable research. Cite real vendors, real regulations, real benchmarks with numbers. Do NOT generate generic content — everything must be specific to "${process}" in "${sector}".
 
@@ -898,14 +893,15 @@ Return valid JSON only:
     research = { sectorBenchmarks: raw, bestPractices: null, regulatoryContext: null, technologyLandscape: null };
   }
 
-  const existing = await db.select().from(marketResearchTable).where(eq(marketResearchTable.engagementId, engId));
+  const encryptedResearch = encryptFields(research as any, RESEARCH_FIELDS);
+  const existingResearch = await db.select().from(marketResearchTable).where(eq(marketResearchTable.engagementId, engId));
   let result;
-  if (existing[0]) {
-    [result] = await db.update(marketResearchTable).set(research).where(eq(marketResearchTable.engagementId, engId)).returning();
+  if (existingResearch[0]) {
+    [result] = await db.update(marketResearchTable).set(encryptedResearch).where(eq(marketResearchTable.engagementId, engId)).returning();
   } else {
-    [result] = await db.insert(marketResearchTable).values({ engagementId: engId, ...research }).returning();
+    [result] = await db.insert(marketResearchTable).values({ engagementId: engId, ...encryptedResearch }).returning();
   }
-  res.json(result);
+  res.json(decryptFields(result, RESEARCH_FIELDS));
 });
 
 // ── AI: Generate procedures from process steps ───────────────────────────────
@@ -913,9 +909,10 @@ Return valid JSON only:
 router.post("/capture/:engId/procedures/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
-  const steps = await db.select().from(processStepsTable)
+  const rawSteps = await db.select().from(processStepsTable)
     .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis")))
     .orderBy(asc(processStepsTable.sortOrder));
+  const steps = decryptMany(rawSteps, STEP_FIELDS);
 
   if (steps.length === 0) { res.status(400).json({ error: "No process steps to generate procedures from" }); return; }
 
@@ -956,11 +953,10 @@ Be practical and specific. Include decision criteria, common errors to avoid, an
     req.log.warn("Failed to parse procedures JSON");
   }
 
-  // Clear existing and re-insert
   await db.delete(captureProceduresTable).where(eq(captureProceduresTable.engagementId, engId));
   const inserted = [];
   for (const p of procedures) {
-    const [proc] = await db.insert(captureProceduresTable).values({
+    const [proc] = await db.insert(captureProceduresTable).values(encryptFields({
       engagementId: engId,
       processStep: p.processStep ?? "Unknown",
       procedure: p.procedure ?? "",
@@ -968,8 +964,8 @@ Be practical and specific. Include decision criteria, common errors to avoid, an
       tools: p.tools ?? null,
       inputs: p.inputs ?? null,
       outputs: p.outputs ?? null,
-    }).returning();
-    inserted.push(proc);
+    } as any, PROC_FIELDS)).returning();
+    inserted.push(decryptFields(proc, PROC_FIELDS));
   }
 
   res.json(inserted);
@@ -977,8 +973,8 @@ Be practical and specific. Include decision criteria, common errors to avoid, an
 
 router.get("/capture/:engId/procedures", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
-  const procedures = await db.select().from(captureProceduresTable).where(eq(captureProceduresTable.engagementId, engId));
-  res.json(procedures);
+  const rawProcs = await db.select().from(captureProceduresTable).where(eq(captureProceduresTable.engagementId, engId));
+  res.json(decryptMany(rawProcs, PROC_FIELDS));
 });
 
 // ── AI: Import event log CSV ─────────────────────────────────────────────────
@@ -994,13 +990,13 @@ router.post("/capture/:engId/import-event-log", requireAuth, async (req, res): P
 
   if (!csvText?.trim()) { res.status(400).json({ error: "Event log data required" }); return; }
 
-  const [context] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
   const contextStr = context
     ? `Target process: ${context.targetProcess ?? "N/A"}\nSector: ${context.sector ?? "N/A"}\nProblem: ${context.problemStatement ?? "N/A"}\nSystems in use: ${context.systemsInUse ?? "N/A"}`
     : "";
   const sourceSystemStr = sourceSystem ? `\nSource system for this data: ${sourceSystem}` : "";
 
-  // Smart sampling for large CSVs — preserve header + evenly-spaced rows
   const lines = csvText.split("\n").filter(l => l.trim());
   const header = lines[0] ?? "";
   const dataLines = lines.slice(1);
@@ -1120,29 +1116,11 @@ Order steps by typical process sequence (not frequency). Mark steps as isRework=
 
   for (const step of extracted.steps ?? []) {
     const [s] = await db.insert(processStepsTable).values({
-      engagementId: engId,
-      captureSessionId: (sessionId && sessionId > 0) ? sessionId : null,
-      layer: "asis",
-      stepName: String(step.stepName ?? "Unnamed step"),
-      description: step.description ? String(step.description) : null,
-      ownerRole: step.ownerRole ? String(step.ownerRole) : null,
-      systemTool: step.systemTool ? String(step.systemTool) : null,
-      stepClass: String(step.stepClass ?? "manual"),
-      stepType: String(step.stepType ?? "task"),
-      bpmnElementType: step.bpmnElementType ? String(step.bpmnElementType) : null,
-      swimlane: step.swimlane ? String(step.swimlane) : null,
-      isBottleneck: Boolean(step.isBottleneck),
-      isRework: Boolean(step.isRework),
-      isValueAdd: step.isValueAdd !== false,
-      isAutomationCandidate: Boolean(step.isAutomationCandidate),
-      painPoints: step.painPoints ? String(step.painPoints) : null,
-      inputs: step.inputs ? String(step.inputs) : null,
-      outputs: step.outputs ? String(step.outputs) : null,
-      sortOrder: sortOrder++,
+      ...buildStepInsertValues(step, engId, sessionId, sortOrder++, "asis"),
       aiGenerated: true,
       confidenceScore: 0.9,
     }).returning();
-    inserted.push(s);
+    inserted.push(decryptFields(s, STEP_FIELDS));
   }
 
   res.json({
@@ -1168,7 +1146,7 @@ async function upsertTobeSteps(engId: number, tobeStepDefs: any[]) {
   await db.delete(processStepsTable)
     .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "tobe")));
   return db.insert(processStepsTable).values(
-    tobeStepDefs.map((s: any, i: number) => ({
+    tobeStepDefs.map((s: any, i: number) => encryptFields({
       engagementId: engId,
       layer: "tobe" as const,
       stepName: String(s.stepName ?? "Step").slice(0, 120),
@@ -1182,28 +1160,30 @@ async function upsertTobeSteps(engId: number, tobeStepDefs: any[]) {
       isRework: Boolean(s.isRework),
       isAutomationCandidate: Boolean(s.isAutomationCandidate),
       isValueAdd: s.isValueAdd !== false,
-      // painPoints repurposed in TO-BE context to store the improvement note
       painPoints: s.improvementNote ?? null,
-      // inputs repurposed to store whether systemTool is existing or new
       inputs: s.isExistingSystem === false ? "suggested" : s.systemTool ? "existing" : null,
       sortOrder: i,
-    }))
+    } as any, STEP_FIELDS))
   ).returning();
 }
 
 async function saveIteration(engId: number, steps: any[], label: string, notes: string, prompt?: string) {
+  // Decrypt steps before storing in JSONB so iterations contain plaintext
+  const plainSteps = steps.map((s: any) => {
+    try { return decryptFields(s, STEP_FIELDS); } catch { return s; }
+  });
   const existing = await db.select().from(tobeIterationsTable)
     .where(eq(tobeIterationsTable.engagementId, engId));
   const versionNumber = existing.length + 1;
-  const autoCount = steps.filter((s: any) => s.isAutomationCandidate).length;
+  const autoCount = plainSteps.filter((s: any) => s.isAutomationCandidate).length;
   const [iter] = await db.insert(tobeIterationsTable).values({
     engagementId: engId,
     versionNumber,
     label,
     notes,
     prompt: prompt ?? null,
-    steps: steps as any,
-    statsSummary: { stepsTotal: steps.length, autoCount, bottlenecks: steps.filter((s: any) => s.isBottleneck).length } as any,
+    steps: plainSteps as any,
+    statsSummary: { stepsTotal: plainSteps.length, autoCount, bottlenecks: plainSteps.filter((s: any) => s.isBottleneck).length } as any,
   }).returning();
   return iter;
 }
@@ -1229,7 +1209,7 @@ const TOBE_STEP_SCHEMA = `[
 
 router.get("/design/:engId/tobe-map", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
-  const [steps, iterations] = await Promise.all([
+  const [rawSteps, iterations] = await Promise.all([
     db.select().from(processStepsTable)
       .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "tobe")))
       .orderBy(asc(processStepsTable.sortOrder)),
@@ -1237,7 +1217,7 @@ router.get("/design/:engId/tobe-map", requireAuth, async (req, res): Promise<voi
       .where(eq(tobeIterationsTable.engagementId, engId))
       .orderBy(asc(tobeIterationsTable.versionNumber)),
   ]);
-  res.json({ steps, iterations });
+  res.json({ steps: decryptMany(rawSteps, STEP_FIELDS), iterations });
 });
 
 // ── POST generate initial TO-BE from AS-IS ─────────────────────────────────────
@@ -1245,21 +1225,23 @@ router.get("/design/:engId/tobe-map", requireAuth, async (req, res): Promise<voi
 router.post("/design/:engId/tobe-map/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
-  const asiSteps = await db.select().from(processStepsTable)
+  const rawAsis = await db.select().from(processStepsTable)
     .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis")))
     .orderBy(asc(processStepsTable.sortOrder));
+  const asiSteps = decryptMany(rawAsis, STEP_FIELDS);
 
   if (asiSteps.length === 0) { res.status(400).json({ error: "No AS-IS steps captured yet" }); return; }
 
-  // Save current tobe as iteration before overwriting (if exists)
   const currentTobe = await db.select().from(processStepsTable)
     .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "tobe")));
   if (currentTobe.length > 0) {
     await saveIteration(engId, currentTobe, "Auto-saved before regeneration", "Previous TO-BE saved automatically");
   }
 
-  const [context] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
-  const [marketResearch] = await db.select().from(marketResearchTable).where(eq(marketResearchTable.engagementId, engId));
+  const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
+  const rawResearch = await db.select().from(marketResearchTable).where(eq(marketResearchTable.engagementId, engId));
+  const marketResearch = rawResearch[0] ? decryptFields(rawResearch[0], RESEARCH_FIELDS) : null;
 
   const stepsText = asiSteps.map((s, i) =>
     `${i + 1}. role="${s.swimlane ?? s.ownerRole ?? "Process"}" name="${s.stepName}" type="${s.stepType}" system="${s.systemTool ?? "none"}" bottleneck=${s.isBottleneck} rework=${s.isRework} autoCandidate=${s.isAutomationCandidate}`
@@ -1323,7 +1305,6 @@ Rules: Start with "start" step, end with "end" step, 6–20 steps total. Return 
 
   const newSteps = await upsertTobeSteps(engId, tobeStepDefs);
 
-  // Save this first generation as v1 iteration
   const iterations = await db.select().from(tobeIterationsTable).where(eq(tobeIterationsTable.engagementId, engId));
   const versionNumber = iterations.length + 1;
   await saveIteration(engId, newSteps, `v${versionNumber} — Initial AI generation`, `Generated from ${asiSteps.length} AS-IS steps`);
@@ -1332,7 +1313,7 @@ Rules: Start with "start" step, end with "end" step, 6–20 steps total. Return 
     .where(eq(tobeIterationsTable.engagementId, engId))
     .orderBy(asc(tobeIterationsTable.versionNumber));
 
-  res.json({ steps: newSteps, iterations: allIterations });
+  res.json({ steps: decryptMany(newSteps, STEP_FIELDS), iterations: allIterations });
 });
 
 // ── POST iterate — refine TO-BE with AI based on user instruction ─────────────
@@ -1342,14 +1323,15 @@ router.post("/design/:engId/tobe-map/iterate", requireAuth, async (req, res): Pr
   const { instruction } = req.body as { instruction: string };
   if (!instruction?.trim()) { res.status(400).json({ error: "instruction is required" }); return; }
 
-  // Get current tobe steps
-  const currentSteps = await db.select().from(processStepsTable)
+  const rawCurrentSteps = await db.select().from(processStepsTable)
     .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "tobe")))
     .orderBy(asc(processStepsTable.sortOrder));
 
-  if (currentSteps.length === 0) { res.status(400).json({ error: "No TO-BE map exists yet — generate one first" }); return; }
+  if (rawCurrentSteps.length === 0) { res.status(400).json({ error: "No TO-BE map exists yet — generate one first" }); return; }
+  const currentSteps = decryptMany(rawCurrentSteps, STEP_FIELDS);
 
-  const [context] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
 
   const currentText = currentSteps.map((s, i) =>
     `${i + 1}. [${s.swimlane ?? s.ownerRole ?? "Process"}] ${s.stepName} (${s.stepType})${s.isAutomationCandidate ? " ⚡" : ""}${s.systemTool ? " via " + s.systemTool : ""}`
@@ -1379,12 +1361,10 @@ Rules: Keep "start" and "end" steps, 6–20 steps total. Return JSON only.`;
   try { tobeStepDefs = JSON.parse(jsonMatch[0]); }
   catch { res.status(500).json({ error: "Failed to parse AI response" }); return; }
 
-  // Save current as iteration before overwriting
-  await saveIteration(engId, currentSteps, `Saved before refinement`, `Prior to: "${instruction.slice(0, 80)}"`, instruction);
+  await saveIteration(engId, rawCurrentSteps, `Saved before refinement`, `Prior to: "${instruction.slice(0, 80)}"`, instruction);
 
   const newSteps = await upsertTobeSteps(engId, tobeStepDefs);
 
-  // Save the new version as an iteration too
   const allIter = await db.select().from(tobeIterationsTable).where(eq(tobeIterationsTable.engagementId, engId));
   await saveIteration(engId, newSteps, `v${allIter.length + 1} — AI refined`, `"${instruction.slice(0, 100)}"`, instruction);
 
@@ -1392,11 +1372,10 @@ Rules: Keep "start" and "end" steps, 6–20 steps total. Return JSON only.`;
     .where(eq(tobeIterationsTable.engagementId, engId))
     .orderBy(asc(tobeIterationsTable.versionNumber));
 
-  res.json({ steps: newSteps, iterations: allIterations });
+  res.json({ steps: decryptMany(newSteps, STEP_FIELDS), iterations: allIterations });
 });
 
 // ── GET iterations list ───────────────────────────────────────────────────────
-
 router.get("/design/:engId/tobe-map/iterations", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
   const iterations = await db.select().from(tobeIterationsTable)
@@ -1406,7 +1385,6 @@ router.get("/design/:engId/tobe-map/iterations", requireAuth, async (req, res): 
 });
 
 // ── POST restore an iteration ─────────────────────────────────────────────────
-
 router.post("/design/:engId/tobe-map/iterations/:iterId/restore", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
   const iterId = parseInt(Array.isArray(req.params.iterId) ? req.params.iterId[0] : req.params.iterId, 10);
@@ -1415,13 +1393,13 @@ router.post("/design/:engId/tobe-map/iterations/:iterId/restore", requireAuth, a
     .where(and(eq(tobeIterationsTable.id, iterId), eq(tobeIterationsTable.engagementId, engId)));
   if (!iteration) { res.status(404).json({ error: "Iteration not found" }); return; }
 
-  // Save current as an iteration first
   const currentSteps = await db.select().from(processStepsTable)
     .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "tobe")));
   if (currentSteps.length > 0) {
     await saveIteration(engId, currentSteps, "Auto-saved before restore", `Saved before restoring ${iteration.label}`);
   }
 
+  // Iteration steps are stored as plaintext (decrypted), pass directly to upsertTobeSteps
   const stepsToRestore = iteration.steps as any[];
   const newSteps = await upsertTobeSteps(engId, stepsToRestore);
 
@@ -1429,7 +1407,7 @@ router.post("/design/:engId/tobe-map/iterations/:iterId/restore", requireAuth, a
     .where(eq(tobeIterationsTable.engagementId, engId))
     .orderBy(asc(tobeIterationsTable.versionNumber));
 
-  res.json({ steps: newSteps, iterations: allIterations });
+  res.json({ steps: decryptMany(newSteps, STEP_FIELDS), iterations: allIterations });
 });
 
 export default router;
