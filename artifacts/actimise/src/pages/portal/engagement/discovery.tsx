@@ -182,6 +182,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
 
   const chatEndRef = useRef<HTMLDivElement>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioBlobUrlRef = useRef<string | null>(null);
   const accumulatedRef = useRef("");
 
   const handleSpeechTranscript = useCallback((text: string, isFinal: boolean) => {
@@ -221,8 +222,24 @@ export default function PortalDiscoveryPage({ params }: Props) {
 
   // ── TTS ───────────────────────────────────────────────────────────────────
 
+  const stopSpeaking = useCallback(() => {
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.onended = null;
+      audioRef.current.onerror = null;
+      audioRef.current = null;
+    }
+    if (audioBlobUrlRef.current) {
+      URL.revokeObjectURL(audioBlobUrlRef.current);
+      audioBlobUrlRef.current = null;
+    }
+    setIsSpeaking(false);
+  }, []);
+
   const playTTS = useCallback(async (text: string) => {
     if (!voiceEnabled || !text.trim()) return;
+    // Always stop any currently-playing audio before starting a new one
+    stopSpeaking();
     setIsSpeaking(true);
     try {
       const res = await fetch(apiUrl(`/discovery/${engId}/tts`), {
@@ -230,18 +247,24 @@ export default function PortalDiscoveryPage({ params }: Props) {
         headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
         body: JSON.stringify({ text: text.slice(0, 600), voice: "nova" }),
       });
-      if (!res.ok) return;
+      if (!res.ok) { setIsSpeaking(false); return; }
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
+      audioBlobUrlRef.current = url;
       const audio = new Audio(url);
       audioRef.current = audio;
-      audio.onended = () => { setIsSpeaking(false); URL.revokeObjectURL(url); };
-      audio.onerror = () => setIsSpeaking(false);
+      audio.onended = () => {
+        audioRef.current = null;
+        if (audioBlobUrlRef.current === url) {
+          URL.revokeObjectURL(url);
+          audioBlobUrlRef.current = null;
+        }
+        setIsSpeaking(false);
+      };
+      audio.onerror = () => { stopSpeaking(); };
       await audio.play();
     } catch { setIsSpeaking(false); }
-  }, [voiceEnabled, engId, token]);
-
-  const stopSpeaking = () => { audioRef.current?.pause(); setIsSpeaking(false); };
+  }, [voiceEnabled, engId, token, stopSpeaking]);
 
   // ── Voice recording ───────────────────────────────────────────────────────
 
@@ -250,6 +273,8 @@ export default function PortalDiscoveryPage({ params }: Props) {
       stopRecording();
       setInterimTranscript("");
     } else {
+      // Stop any TTS before starting a new recording
+      stopSpeaking();
       accumulatedRef.current = "";
       setMessage("");
       setInterimTranscript("");
@@ -262,6 +287,8 @@ export default function PortalDiscoveryPage({ params }: Props) {
 
   const sendMessageText = async (text: string) => {
     if (!text.trim() || !session) return;
+    // Stop any TTS audio immediately when the user sends a new message
+    stopSpeaking();
     setChatMessages(prev => [...prev, { role: "user", content: text }]);
     setSending(true);
     setStreamedResponse("");
