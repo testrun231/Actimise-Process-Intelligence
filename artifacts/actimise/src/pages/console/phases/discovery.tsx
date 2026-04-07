@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import { useGetDiscovery, useGetEngagement } from "@workspace/api-client-react";
 import { EngagementLayout } from "@/components/EngagementLayout";
+import { SmartNextStep } from "@/components/SmartNextStep";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -188,6 +189,50 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
   return (
     <EngagementLayout engagementId={engId} phaseName="Phase 1: Discovery" phaseKey="discovery">
       <div className="space-y-4">
+        <SmartNextStep
+          phaseKey="discovery"
+          steps={[
+            {
+              id: "no-session",
+              condition: !session,
+              emoji: "💬",
+              priority: "urgent",
+              title: "Start your discovery interview",
+              description: "The first thing to do is start the AI-guided discovery interview. This is a friendly conversation where you answer questions about your organisation and the process you want to improve. There are no wrong answers — just be honest about how things work today.",
+              tip: "The interview usually takes 15–20 minutes. The AI will ask the questions — you just need to answer them as fully as you can.",
+            },
+            {
+              id: "few-messages",
+              condition: !!session && chatMessages.length < 6,
+              emoji: "🗣️",
+              priority: "urgent",
+              title: "Keep the conversation going",
+              description: "Your interview has started — great! Keep answering the AI's questions. The more detail you give, the better the analysis will be later. Try to give full sentences rather than one-word answers.",
+              tip: "Think of it like briefing a consultant on your first day. What would they need to know to understand your business and this process?",
+            },
+            {
+              id: "extract-context",
+              condition: !!session && chatMessages.length >= 6 && !context,
+              emoji: "📋",
+              title: "Extract the key facts from your interview",
+              description: "You've had a good conversation! Scroll down and click 'Extract Context from Interview' — this automatically pulls out the key facts so they're saved and ready for the next phases.",
+            },
+            {
+              id: "add-stakeholders",
+              condition: !!context && stakeholders.length === 0,
+              emoji: "👥",
+              title: "Add your key stakeholders",
+              description: "Context saved — well done! Now switch to the Stakeholders tab and add the people involved in this process. A stakeholder is anyone who does a step, approves something, or is affected by the outcome.",
+            },
+            {
+              id: "all-done",
+              condition: !!context && stakeholders.length > 0,
+              emoji: "✅",
+              title: "Discovery is looking great!",
+              description: `You have context captured and ${stakeholders.length} stakeholder${stakeholders.length === 1 ? "" : "s"} added. When you're ready, advance to the Capture phase.`,
+            },
+          ]}
+        />
         <Tabs defaultValue="interview">
           <TabsList>
             <TabsTrigger value="interview" className="gap-2"><MessageSquare className="h-4 w-4" />Interview</TabsTrigger>

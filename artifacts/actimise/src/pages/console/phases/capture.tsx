@@ -1,6 +1,7 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 import { useGetCapture, useGetEngagement } from "@workspace/api-client-react";
 import { EngagementLayout } from "@/components/EngagementLayout";
+import { SmartNextStep } from "@/components/SmartNextStep";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
 import { ProcessMapDiagram } from "@/components/ProcessMapDiagram";
 import {
@@ -997,6 +998,51 @@ export default function CapturePage({ params }: Props) {
           </DialogContent>
         </Dialog>
 
+        <SmartNextStep
+          phaseKey="capture"
+          steps={[
+            {
+              id: "no-sessions",
+              condition: sessions.length === 0 && steps.length === 0,
+              emoji: "📁",
+              priority: "urgent",
+              title: "Create your first session to get started",
+              description: "A session is like a folder for one part of your process. Before you can record anything, you need to create one — give it a name like 'Sales Order Process' or 'Customer Onboarding', then hit Create.",
+              tip: "Don't overthink the name — you can change it later. Just describe which part of your process you're about to document.",
+              actionLabel: "Go to Sessions tab",
+              onAction: () => setTab("sessions"),
+            },
+            {
+              id: "session-no-steps",
+              condition: sessions.length > 0 && steps.length === 0,
+              emoji: "🎙️",
+              priority: "urgent",
+              title: "Now describe the steps in your process",
+              description: "You have a session — well done! Next, capture what actually happens in your process. The easiest way: click 'Record', then just talk through each step out loud, as if explaining it to someone new. No jargon needed.",
+              tip: "You can also add steps manually one by one, or upload a data file (like a spreadsheet or export from your systems) if you already have records of your process.",
+              actionLabel: "Go to Record tab",
+              onAction: () => setTab("record"),
+            },
+            {
+              id: "steps-no-map",
+              condition: steps.length > 0 && !asIsMap,
+              emoji: "🗺️",
+              title: "Generate your AS-IS process map",
+              description: `You have ${steps.length} process step${steps.length === 1 ? "" : "s"} captured — great progress! The next step is to generate a visual map. This turns your steps into a flow diagram that everyone on the team can understand at a glance.`,
+              actionLabel: "View Map tab",
+              onAction: () => setTab("map"),
+            },
+            {
+              id: "all-done",
+              condition: steps.length > 0 && !!asIsMap,
+              emoji: "✅",
+              title: "Capture is looking great!",
+              description: `You have ${steps.length} step${steps.length === 1 ? "" : "s"} and a process map. Review the map to make sure it looks right, then advance to the Diagnose phase when you're ready.`,
+            },
+          ]}
+          className="mb-1"
+        />
+
         <Tabs value={tab} onValueChange={setTab}>
           <div className="overflow-x-auto">
             <TabsList>
@@ -1032,6 +1078,30 @@ export default function CapturePage({ params }: Props) {
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
+                {/* Plain-English explainer for non-technical users */}
+                <div className="rounded-lg bg-blue-50 border border-blue-200 p-3 space-y-2">
+                  <p className="text-xs font-semibold text-blue-800 flex items-center gap-1.5">
+                    <Info className="h-3.5 w-3.5" />What kind of files can I upload here?
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {[
+                      { icon: "📊", label: "Spreadsheet export", plain: "Any spreadsheet saved as CSV (e.g. from Excel or Google Sheets). Perfect if you have a log of orders, tickets, tasks, or any list of activities." },
+                      { icon: "📋", label: "System data export", plain: "An export from your CRM, ERP, helpdesk, or any other system. Go to your system, find the 'Export' button, save as CSV, and upload it here." },
+                      { icon: "📈", label: "Report or dashboard", plain: "A downloaded report showing volumes, timings, or KPIs — for example, how many orders were processed each day, or how long each step took." },
+                      { icon: "📝", label: "Survey results", plain: "Responses from a staff or customer survey — useful for understanding pain points from the people actually doing the work." },
+                    ].map((item, i) => (
+                      <div key={i} className="flex items-start gap-2 bg-white rounded p-2 border border-blue-100">
+                        <span className="text-base shrink-0">{item.icon}</span>
+                        <div>
+                          <p className="text-xs font-medium text-blue-900">{item.label}</p>
+                          <p className="text-xs text-blue-700 mt-0.5 leading-snug">{item.plain}</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <p className="text-xs text-blue-600">Not sure if your file will work? Just try uploading it — the AI will tell you what it found.</p>
+                </div>
+
                 <div
                   className={cn(
                     "border-2 border-dashed rounded-lg p-6 text-center cursor-pointer transition-colors",

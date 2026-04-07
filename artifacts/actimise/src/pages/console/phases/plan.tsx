@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useGetPlan, useGetEngagement } from "@workspace/api-client-react";
 import { EngagementLayout } from "@/components/EngagementLayout";
+import { SmartNextStep } from "@/components/SmartNextStep";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -125,6 +126,34 @@ export default function PlanPage({ params }: Props) {
   return (
     <EngagementLayout engagementId={engId} phaseName="Phase 5: Plan" phaseKey="plan">
       <div className="space-y-4">
+        <SmartNextStep
+          phaseKey="plan"
+          steps={[
+            {
+              id: "no-roadmap",
+              condition: roadmap.length === 0,
+              emoji: "🗓️",
+              priority: "urgent",
+              title: "Generate your implementation roadmap",
+              description: "The plan phase turns your recommendations into a timed action list. Click 'Generate Roadmap' and the AI will create a prioritised list of changes — split into quick wins (this month), medium term (1–3 months), and longer-term improvements.",
+              tip: "Quick wins are things that can be done immediately with little cost. These are a great way to show early progress to your team.",
+            },
+            {
+              id: "no-risks",
+              condition: roadmap.length > 0 && risks.length === 0,
+              emoji: "⚠️",
+              title: "Identify your risks",
+              description: `You have ${roadmap.length} roadmap item${roadmap.length === 1 ? "" : "s"}. Now switch to the Risks tab and generate your risk register — this lists the things that could get in the way of the plan, and what you'll do about each one.`,
+            },
+            {
+              id: "all-done",
+              condition: roadmap.length > 0 && risks.length > 0,
+              emoji: "✅",
+              title: "Plan is ready!",
+              description: `You have a roadmap and ${risks.length} risk${risks.length === 1 ? "" : "s"} identified. Review everything, then advance to the Enable phase.`,
+            },
+          ]}
+        />
         <Tabs defaultValue="roadmap">
           <TabsList>
             <TabsTrigger value="roadmap" className="gap-1"><Map className="h-4 w-4" />Roadmap</TabsTrigger>

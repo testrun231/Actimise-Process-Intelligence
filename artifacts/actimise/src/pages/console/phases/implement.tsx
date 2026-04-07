@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { SmartNextStep } from "@/components/SmartNextStep";
 import { useGetImplement, useGetEngagement } from "@workspace/api-client-react";
 import { EngagementLayout } from "@/components/EngagementLayout";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -125,6 +126,42 @@ export default function ImplementPage({ params }: Props) {
   return (
     <EngagementLayout engagementId={engId} phaseName="Phase 7: Implement" phaseKey="implement">
       <div className="space-y-4">
+        <SmartNextStep
+          phaseKey="implement"
+          steps={[
+            {
+              id: "no-roadmap",
+              condition: roadmap.length === 0,
+              emoji: "📋",
+              priority: "urgent",
+              title: "Your roadmap hasn't been generated yet",
+              description: "There are no tasks to track yet — this usually means the Plan phase hasn't been completed. Go back to Phase 5 (Plan) and generate your roadmap first, then return here to start tracking progress.",
+            },
+            {
+              id: "all-planned",
+              condition: roadmap.length > 0 && summary.inProgress === 0 && summary.complete === 0,
+              emoji: "🚀",
+              priority: "urgent",
+              title: "Time to start implementing!",
+              description: `You have ${roadmap.length} task${roadmap.length === 1 ? "" : "s"} ready to go. Start with the Quick Wins — these are the easiest changes with immediate impact. Update each task's status as you work through them.`,
+              tip: "Click on any task to update its status. Move it to 'In Progress' when you start working on it, and 'Complete' when it's done.",
+            },
+            {
+              id: "in-progress",
+              condition: roadmap.length > 0 && summary.inProgress > 0 && summary.progress < 100,
+              emoji: "⚡",
+              title: "Implementation underway!",
+              description: `${summary.inProgress} task${summary.inProgress === 1 ? " is" : "s are"} in progress and ${summary.complete} completed. If anything is blocking progress, use the Issues tab to flag it — your consultant will be notified.`,
+            },
+            {
+              id: "all-done",
+              condition: summary.progress === 100,
+              emoji: "🎉",
+              title: "All tasks complete!",
+              description: "Excellent work — all implementation tasks are done. Advance to the Measure phase to prove the improvements are working.",
+            },
+          ]}
+        />
         {/* Progress summary */}
         <Card>
           <CardContent className="pt-4">

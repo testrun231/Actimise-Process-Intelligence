@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { SmartNextStep } from "@/components/SmartNextStep";
 import { useGetEnable, useGetEngagement } from "@workspace/api-client-react";
 import { EngagementLayout } from "@/components/EngagementLayout";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
@@ -386,6 +387,41 @@ export default function EnablePage({ params }: Props) {
   return (
     <EngagementLayout engagementId={engId} phaseName="Phase 6: Enable" phaseKey="enable">
       <div className="space-y-4">
+        <SmartNextStep
+          phaseKey="enable"
+          steps={[
+            {
+              id: "no-sops",
+              condition: sops.length === 0,
+              emoji: "📄",
+              priority: "urgent",
+              title: "Create your Standard Operating Procedures",
+              description: "Before any changes go live, your team needs clear step-by-step guides for the new way of working. Click 'Generate SOPs' — the AI will write a procedure document for each step in your improved process. Think of these as instruction manuals for your team.",
+              tip: "An SOP (Standard Operating Procedure) is simply a written guide that explains exactly how to do something correctly, every time.",
+            },
+            {
+              id: "no-governance",
+              condition: sops.length > 0 && !governance,
+              emoji: "🏛️",
+              title: "Set up your governance framework",
+              description: `You have ${sops.length} SOP${sops.length === 1 ? "" : "s"} — great! Now switch to the Governance tab to create the review structure that will keep the new process on track after go-live.`,
+            },
+            {
+              id: "no-training",
+              condition: sops.length > 0 && !!governance && clientTraining.length === 0,
+              emoji: "🎓",
+              title: "Create training materials",
+              description: "SOPs and governance are in place. The final step is training — switch to the Training tab to generate learning materials for your team so everyone knows what to do under the new process.",
+            },
+            {
+              id: "all-done",
+              condition: sops.length > 0 && !!governance && clientTraining.length > 0,
+              emoji: "✅",
+              title: "Enable phase complete!",
+              description: "Your team has SOPs, governance, and training. When everyone is ready, advance to the Implement phase to start making changes.",
+            },
+          ]}
+        />
         <Tabs defaultValue="sops">
           <TabsList>
             <TabsTrigger value="sops" className="gap-1.5">

@@ -260,3 +260,18 @@
     inset: -1px;
   }
 }
+
+@keyframes guide-pulse-amber {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.5), 0 0 0 0 rgba(245, 158, 11, 0.3); }
+  50% { box-shadow: 0 0 0 5px rgba(245, 158, 11, 0), 0 0 0 10px rgba(245, 158, 11, 0); }
+}
+@keyframes guide-pulse-primary {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(99, 102, 241, 0.5), 0 0 0 0 rgba(99, 102, 241, 0.3); }
+  50% { box-shadow: 0 0 0 5px rgba(99, 102, 241, 0), 0 0 0 10px rgba(99, 102, 241, 0); }
+}
+.guide-pulse {
+  animation: guide-pulse-amber 2.2s ease-in-out infinite;
+}
+.guide-pulse:not(.bg-amber-500) {
+  animation: guide-pulse-primary 2.2s ease-in-out infinite;
+}

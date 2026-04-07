@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { EngagementLayout } from "@/components/EngagementLayout";
+import { SmartNextStep } from "@/components/SmartNextStep";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
 import { MarkdownContent } from "@/components/MarkdownContent";
 import { ProcessMapDiagram } from "@/components/ProcessMapDiagram";
@@ -190,6 +191,34 @@ export default function DesignPage({ params }: Props) {
   return (
     <EngagementLayout engagementId={engId} phaseName="Phase 4: Design" phaseKey="design">
       <div className="space-y-4">
+        <SmartNextStep
+          phaseKey="design"
+          steps={[
+            {
+              id: "no-recommendations",
+              condition: recommendations.length === 0,
+              emoji: "💡",
+              priority: "urgent",
+              title: "Generate your improvement recommendations",
+              description: "This phase designs the improved version of your process. Start by clicking 'Generate Recommendations' — the AI will produce a set of specific, practical improvements based on everything captured and diagnosed so far.",
+              tip: "Recommendations are grouped into categories like process, technology, people, and governance. You can edit or remove any of them.",
+            },
+            {
+              id: "no-tobe-map",
+              condition: recommendations.length > 0 && tobeSteps.length === 0,
+              emoji: "🗺️",
+              title: "Build your TO-BE process map",
+              description: `You have ${recommendations.length} recommendation${recommendations.length === 1 ? "" : "s"} — great! Now switch to the TO-BE Map tab to design what your improved process will look like as a step-by-step flow.`,
+            },
+            {
+              id: "all-done",
+              condition: recommendations.length > 0 && tobeSteps.length > 0,
+              emoji: "✅",
+              title: "Design phase looking great!",
+              description: `You have ${recommendations.length} recommendation${recommendations.length === 1 ? "" : "s"} and a TO-BE process map. Review them, then advance to the Plan phase.`,
+            },
+          ]}
+        />
         <Tabs defaultValue="recommendations">
           <TabsList>
             <TabsTrigger value="recommendations">

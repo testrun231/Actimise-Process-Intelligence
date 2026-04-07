@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { PortalEngagementLayout } from "@/components/PortalEngagementLayout";
 import { PhaseGuide } from "@/components/PhaseGuide";
+import { SmartNextStep } from "@/components/SmartNextStep";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -474,6 +475,43 @@ export default function PortalDiscoveryPage({ params }: Props) {
 
       <div className="space-y-4">
         <PhaseGuide phaseKey="discovery" />
+        <SmartNextStep
+          phaseKey="portal-discovery"
+          steps={[
+            {
+              id: "no-session",
+              condition: !session,
+              emoji: "💬",
+              priority: "urgent",
+              title: "Start by having a conversation with Alex",
+              description: "Alex is our AI consultant — think of them as your guide. They'll ask you some questions about your organisation and the process you want to improve. There are no right or wrong answers — just be open and honest.",
+              tip: "Click 'Start Discovery Interview' on the Interview tab below. The whole conversation takes about 15–20 minutes and you can pick up where you left off any time.",
+            },
+            {
+              id: "few-messages",
+              condition: !!session && chatMessages.length < 6,
+              emoji: "🗣️",
+              priority: "urgent",
+              title: "Keep chatting with Alex",
+              description: "The conversation has started — great! Keep answering Alex's questions as fully as you can. The more you share, the better the AI can understand your situation and help you improve.",
+              tip: "Imagine briefing a new colleague who knows nothing about your business. What would they need to understand to help you?",
+            },
+            {
+              id: "add-stakeholders",
+              condition: !!session && chatMessages.length >= 6 && stakeholders.length === 0,
+              emoji: "👥",
+              title: "Add the key people involved",
+              description: "Good progress! Now switch to the People tab and add the colleagues who are involved in this process. Include anyone who does a step, approves something, or is affected by how it works.",
+            },
+            {
+              id: "all-done",
+              condition: !!context && stakeholders.length > 0,
+              emoji: "✅",
+              title: "Discovery is looking great!",
+              description: "You've completed the discovery phase. Your consultant will review your answers and get started on the analysis. You can advance to the next phase when prompted.",
+            },
+          ]}
+        />
         <div>
           <h1 className="text-2xl font-bold">Phase 1: Discovery</h1>
           <p className="text-muted-foreground mt-1">

@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import * as XLSX from "xlsx";
 import { PortalEngagementLayout } from "@/components/PortalEngagementLayout";
 import { PhaseGuide } from "@/components/PhaseGuide";
+import { SmartNextStep } from "@/components/SmartNextStep";
 import { ProcessMapDiagram } from "@/components/ProcessMapDiagram";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -582,6 +583,35 @@ export default function PortalCapturePage({ params }: Props) {
     <PortalEngagementLayout engagementId={engId} phaseKey="capture">
       <div className="space-y-5">
         <PhaseGuide phaseKey="capture" />
+        <SmartNextStep
+          phaseKey="portal-capture"
+          steps={[
+            {
+              id: "no-steps",
+              condition: allSteps.length === 0,
+              emoji: "📹",
+              priority: "urgent",
+              title: "Record or describe your process",
+              description: "This phase is about mapping out how your process actually works today — step by step. The easiest way to start is to click Record and walk through your process on screen while talking out loud, just as you'd explain it to a new team member.",
+              tip: "Don't have time to record? You can also import a spreadsheet or data file from your systems, or type each step in manually. All three options work — use whichever is easiest for you.",
+            },
+            {
+              id: "few-steps",
+              condition: allSteps.length > 0 && allSteps.length < 5,
+              emoji: "✍️",
+              title: "Keep going — add more steps",
+              description: `You've captured ${allSteps.length} step${allSteps.length === 1 ? "" : "s"} so far. Try to capture every step in the process, even the small ones — the more complete the picture, the better the recommendations will be.`,
+              tip: "Include steps that seem obvious or simple. Things like 'receive email', 'check spreadsheet', or 'get manager approval' are all important.",
+            },
+            {
+              id: "has-steps",
+              condition: allSteps.length >= 5,
+              emoji: "✅",
+              title: "Great process capture!",
+              description: `You have ${allSteps.length} steps documented. Switch to the Map tab to see your process as a visual flow diagram. When you're happy with it, your consultant will move you on to the next phase.`,
+            },
+          ]}
+        />
         <div>
           <h1 className="text-2xl font-bold">Phase 2: Process Capture</h1>
           <p className="text-muted-foreground mt-1">

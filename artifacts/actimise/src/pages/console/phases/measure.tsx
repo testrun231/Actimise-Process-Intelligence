@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { SmartNextStep } from "@/components/SmartNextStep";
 import { useGetMeasure, useGetEngagement } from "@workspace/api-client-react";
 import { EngagementLayout } from "@/components/EngagementLayout";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
@@ -92,6 +93,41 @@ export default function MeasurePage({ params }: Props) {
   return (
     <EngagementLayout engagementId={engId} phaseName="Phase 8: Measure" phaseKey="measure">
       <div className="space-y-4">
+        <SmartNextStep
+          phaseKey="measure"
+          steps={[
+            {
+              id: "no-reviews",
+              condition: reviews.length === 0,
+              emoji: "📊",
+              priority: "urgent",
+              title: "Log your first post-implementation review",
+              description: "Now that changes have been made, it's time to measure whether they worked. Click 'Add Review' to record your 30-day check-in — compare how things are working now versus how they were before.",
+              tip: "A review is just a snapshot of how the process is performing. Record what's improved, what's still a problem, and any new issues that have come up.",
+            },
+            {
+              id: "no-roi",
+              condition: reviews.length > 0 && !roiSummary,
+              emoji: "💰",
+              title: "Calculate your return on investment",
+              description: `You have ${reviews.length} review${reviews.length === 1 ? "" : "s"} logged. Now switch to the ROI tab to calculate the financial value of the improvements — this shows the business case was justified.`,
+            },
+            {
+              id: "no-report",
+              condition: reviews.length > 0 && !!roiSummary && reports.length === 0,
+              emoji: "📝",
+              title: "Generate your final programme report",
+              description: "Nearly done! Switch to the Report tab and generate your final summary — this documents everything achieved during the programme, ready to share with stakeholders.",
+            },
+            {
+              id: "all-done",
+              condition: reports.length > 0,
+              emoji: "🏆",
+              title: "Programme complete!",
+              description: "Congratulations — you have reviews, ROI, and a final report. The improvement programme is complete. Download the report to share with your team and stakeholders.",
+            },
+          ]}
+        />
         <Tabs defaultValue="reviews">
           <TabsList>
             <TabsTrigger value="reviews">Reviews</TabsTrigger>

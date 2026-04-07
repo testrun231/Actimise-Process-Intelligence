@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useGetAnalysis, useGetEngagement } from "@workspace/api-client-react";
 import { EngagementLayout } from "@/components/EngagementLayout";
+import { SmartNextStep } from "@/components/SmartNextStep";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -70,6 +71,36 @@ export default function AnalysisPage({ params }: Props) {
   return (
     <EngagementLayout engagementId={engId} phaseName="Phase 3: Diagnose" phaseKey="analysis">
       <div className="space-y-4">
+        <SmartNextStep
+          phaseKey="analysis"
+          steps={[
+            {
+              id: "run-analysis",
+              condition: !result,
+              emoji: "🔍",
+              priority: "urgent",
+              title: "Run the AI analysis to find what's wrong",
+              description: "This phase automatically diagnoses your process — it finds where work slows down, where errors creep in, and what's really causing them. Click 'Run Analysis' and the AI will review all the steps you've captured.",
+              tip: "Make sure you've completed Phase 2 (Capture) first — the analysis works best when you have at least 5 process steps recorded.",
+              actionLabel: "Run Analysis",
+              onAction: runAnalysis,
+            },
+            {
+              id: "review-results",
+              condition: !!result && rootCauses.length === 0,
+              emoji: "🧐",
+              title: "Analysis complete — review your findings",
+              description: "Your process has been analysed. Read through the findings below — they explain where your process is losing time, money, or quality, and why. When you're satisfied, advance to the Design phase.",
+            },
+            {
+              id: "all-done",
+              condition: !!result && rootCauses.length > 0,
+              emoji: "✅",
+              title: "Analysis complete",
+              description: `Found ${rootCauses.length} root cause${rootCauses.length === 1 ? "" : "s"} behind your process issues. Review the findings, then advance to the Design phase when ready.`,
+            },
+          ]}
+        />
         <div className="flex items-center justify-between">
           <p className="text-muted-foreground text-sm">AI-powered analysis of captured process data</p>
           <Button onClick={runAnalysis} disabled={running}>
