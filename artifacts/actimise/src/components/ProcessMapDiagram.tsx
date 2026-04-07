@@ -17,7 +17,9 @@ export interface ProcessStep {
   isValueAdd: boolean;
   painPoints?: string | null;
   sortOrder: number;
-  linkedStepId?: number | null;  // cross-area connection
+  linkedStepId?: number | null;
+  waitTimeMinutes?: number | null;
+  handleTimeMinutes?: number | null;
 }
 
 interface ProcessMapDiagramProps {
@@ -28,43 +30,42 @@ interface ProcessMapDiagramProps {
 
 // ── Layout constants ──────────────────────────────────────────────────────────
 
-const HEADER_W = 136;    // Swimlane label column width
-const STEP_W   = 154;    // Task node width
-const STEP_H   = 60;     // Task node height
-const DEC_R    = 40;     // Decision diamond half-size
-const EVT_R    = 26;     // Start/end event radius
-const COL_W    = STEP_W + 52; // Column pitch (step + gap)
-const LANE_H   = 120;    // Height of each swim lane
-const TOP_BAR  = 44;     // Title bar height
+const HEADER_W = 140;
+const STEP_W   = 154;
+const STEP_H   = 64;
+const DEC_R    = 38;       // Gateway diamond half-size
+const EVT_R    = 26;       // Start/end event radius
+const COL_W    = STEP_W + 54;
+const LANE_H   = 128;
+const TOP_BAR  = 44;
+const LEGEND_H = 22;
 const FONT_SM  = 10;
 const FONT_MD  = 11.5;
 
 // ── Color palette ─────────────────────────────────────────────────────────────
 
 const C = {
-  // Step type colours
   task:       { bg: "#EFF6FF", border: "#3B82F6", text: "#1E3A8A", header: "#3B82F6" },
   decision:   { bg: "#FFFBEB", border: "#F59E0B", text: "#78350F", header: "#F59E0B" },
-  start:      { bg: "#D1FAE5", border: "#10B981", text: "#064E3B", header: "#10B981" },
-  end:        { bg: "#FEE2E2", border: "#EF4444", text: "#7F1D1D", header: "#EF4444" },
+  parallel:   { bg: "#EEF2FF", border: "#6366F1", text: "#312E81", header: "#6366F1" },
+  start:      { bg: "#ECFDF5", border: "#10B981", text: "#064E3B", header: "#10B981" },
+  end:        { bg: "#FEF2F2", border: "#EF4444", text: "#7F1D1D", header: "#EF4444" },
   subprocess: { bg: "#F5F3FF", border: "#8B5CF6", text: "#4C1D95", header: "#8B5CF6" },
-  // Lanes
-  laneEven:     "#F8FAFD",
-  laneOdd:      "#FFFFFF",
-  laneHeader:   "#1E3A5F",
-  laneBorder:   "#D1D5DB",
-  titleBar:     "#1E3A5F",
-  // Indicators
-  bottleneck:   "#EF4444",
-  rework:       "#F97316",
-  automation:   "#8B5CF6",
-  noValue:      "#9CA3AF",
-  // Canvas
-  bg:           "#F1F5F9",
+  message:    { bg: "#EFF6FF", border: "#0EA5E9", text: "#0C4A6E", header: "#0EA5E9" },
+  timer:      { bg: "#FFF7ED", border: "#F97316", text: "#7C2D12", header: "#F97316" },
+  laneEven:   "#F0F4FA",
+  laneOdd:    "#FFFFFF",
+  laneHeader: "#1E3A5F",
+  laneBorder: "#D1D5DB",
+  titleBar:   "#1E3A5F",
+  bottleneck: "#EF4444",
+  rework:     "#F97316",
+  automation: "#8B5CF6",
   arrowDefault: "#6B7280",
+  bg:         "#F1F5F9",
 };
 
-// ── Helper: wrap text ─────────────────────────────────────────────────────────
+// ── Helpers ───────────────────────────────────────────────────────────────────
 
 function wrapText(text: string, maxChars = 18): string[] {
   if (text.length <= maxChars) return [text];
@@ -84,7 +85,27 @@ function wrapText(text: string, maxChars = 18): string[] {
   return lines.slice(0, 2);
 }
 
-// ── Sub-components ────────────────────────────────────────────────────────────
+// Infer visual BPMN type from step data (used for TO-BE enrichment)
+function inferVisualType(step: ProcessStep, layer: "asis" | "tobe"): string {
+  if (step.stepType === "start") return "start";
+  if (step.stepType === "end") return "end";
+  if (step.stepType === "subprocess") return "subprocess";
+  if (step.stepType === "decision") {
+    // Check for parallel gateway hint
+    const txt = ((step.stepName ?? "") + " " + (step.description ?? "")).toLowerCase();
+    if (layer === "tobe" && /\b(parallel|concurrent|simultaneous|fork|split|join|and gateway)\b/.test(txt)) return "parallel";
+    return "decision";
+  }
+  // Task — for TO-BE check for specialised event types
+  if (layer === "tobe") {
+    const txt = ((step.stepName ?? "") + " " + (step.description ?? "") + " " + (step.systemTool ?? "")).toLowerCase();
+    if (/\b(email|notification|message|notify|send|receive|alert|webhook)\b/.test(txt)) return "message";
+    if (/\b(wait|timer|scheduled|schedule|delay|timeout|every \d|daily|weekly|monthly|interval|trigger at)\b/.test(txt)) return "timer";
+  }
+  return "task";
+}
+
+// ── Arrow marker ──────────────────────────────────────────────────────────────
 
 function ArrowMarker({ id, color }: { id: string; color: string }) {
   return (
@@ -94,123 +115,240 @@ function ArrowMarker({ id, color }: { id: string; color: string }) {
   );
 }
 
-function TaskNode({ x, y, step, idx }: { x: number; y: number; step: ProcessStep; idx: number }) {
-  const type = step.stepType as keyof typeof C;
-  const col = C[type] ?? C.task;
+// ── BPMN: Start Event ─────────────────────────────────────────────────────────
+// Plain thin circle — BPMN 2.0 none-start event
+
+function StartEventNode({ x, y }: { x: number; y: number }) {
+  const r = EVT_R;
+  return (
+    <g>
+      <circle cx={x + 1} cy={y + 2} r={r} fill="rgba(0,0,0,0.07)" />
+      <circle cx={x} cy={y} r={r} fill={C.start.bg} stroke={C.start.border} strokeWidth="2" />
+      {/* BPMN start: empty circle with thin border — optionally a small filled circle inside */}
+      <circle cx={x} cy={y} r="5" fill={C.start.border} />
+      <text x={x} y={y + r + 13} textAnchor="middle" fontSize="9" fill={C.laneHeader}
+        fontFamily="Inter,system-ui,sans-serif" fontWeight="600">Start</text>
+    </g>
+  );
+}
+
+// ── BPMN: End Event ───────────────────────────────────────────────────────────
+// Thick-bordered circle with inner filled circle — BPMN 2.0 none-end event
+
+function EndEventNode({ x, y }: { x: number; y: number }) {
+  const r = EVT_R;
+  return (
+    <g>
+      <circle cx={x + 1} cy={y + 2} r={r} fill="rgba(0,0,0,0.07)" />
+      <circle cx={x} cy={y} r={r} fill={C.end.bg} stroke={C.end.border} strokeWidth="3.5" />
+      <circle cx={x} cy={y} r={r - 7} fill={C.end.border} />
+      <text x={x} y={y + r + 13} textAnchor="middle" fontSize="9" fill={C.laneHeader}
+        fontFamily="Inter,system-ui,sans-serif" fontWeight="600">End</text>
+    </g>
+  );
+}
+
+// ── BPMN: Intermediate Event (Message) ────────────────────────────────────────
+// Double circle with envelope icon inside
+
+function MessageEventNode({ x, y, step, idx }: { x: number; y: number; step: ProcessStep; idx: number }) {
+  const r = EVT_R;
+  const col = C.message;
   const lines = wrapText(step.stepName);
-  const hasWarn = step.isBottleneck;
-  const hasPurple = step.isAutomationCandidate;
-  const strokeW = hasWarn ? 2.5 : 1.5;
-  const stroke = hasWarn ? C.bottleneck : col.border;
+  return (
+    <g>
+      <circle cx={x + 1} cy={y + 2} r={r} fill="rgba(0,0,0,0.07)" />
+      {/* Outer ring */}
+      <circle cx={x} cy={y} r={r} fill={col.bg} stroke={col.border} strokeWidth="1.5" />
+      {/* Inner ring — double-circle = intermediate event */}
+      <circle cx={x} cy={y} r={r - 4} fill="none" stroke={col.border} strokeWidth="1.5" />
+      {/* Envelope icon */}
+      <rect x={x - 10} y={y - 7} width="20" height="13" rx="1.5" fill="none" stroke={col.border} strokeWidth="1.3" />
+      <polyline points={`${x - 10},${y - 7} ${x},${y - 1} ${x + 10},${y - 7}`} fill="none" stroke={col.border} strokeWidth="1.3" />
+      {/* Step number + label */}
+      <text x={x} y={y + r + 13} textAnchor="middle" fontSize="9" fill={col.header}
+        fontFamily="Inter,system-ui,sans-serif" fontWeight="600">{idx + 1}. {lines[0]}</text>
+    </g>
+  );
+}
+
+// ── BPMN: Intermediate Event (Timer) ─────────────────────────────────────────
+// Double circle with clock face
+
+function TimerEventNode({ x, y, step, idx }: { x: number; y: number; step: ProcessStep; idx: number }) {
+  const r = EVT_R;
+  const col = C.timer;
+  const lines = wrapText(step.stepName);
+  return (
+    <g>
+      <circle cx={x + 1} cy={y + 2} r={r} fill="rgba(0,0,0,0.07)" />
+      <circle cx={x} cy={y} r={r} fill={col.bg} stroke={col.border} strokeWidth="1.5" />
+      <circle cx={x} cy={y} r={r - 4} fill="none" stroke={col.border} strokeWidth="1.5" />
+      {/* Clock ticks */}
+      {[0, 90, 180, 270].map(deg => {
+        const rad = (deg * Math.PI) / 180;
+        const inner = r - 9;
+        const outer = r - 6;
+        return (
+          <line key={deg}
+            x1={x + inner * Math.sin(rad)} y1={y - inner * Math.cos(rad)}
+            x2={x + outer * Math.sin(rad)} y2={y - outer * Math.cos(rad)}
+            stroke={col.border} strokeWidth="1.5" />
+        );
+      })}
+      {/* Clock hands */}
+      <line x1={x} y1={y} x2={x} y2={y - (r - 11)} stroke={col.border} strokeWidth="1.5" />
+      <line x1={x} y1={y} x2={x + (r - 13)} y2={y} stroke={col.border} strokeWidth="1.5" />
+      <text x={x} y={y + r + 13} textAnchor="middle" fontSize="9" fill={col.header}
+        fontFamily="Inter,system-ui,sans-serif" fontWeight="600">{idx + 1}. {lines[0]}</text>
+    </g>
+  );
+}
+
+// ── BPMN: Exclusive Gateway (XOR) ─────────────────────────────────────────────
+// Diamond with × inside
+
+function ExclusiveGatewayNode({ x, y, step, idx }: { x: number; y: number; step: ProcessStep; idx: number }) {
+  const col = C.decision;
+  const r = DEC_R;
+  const pts = `${x},${y - r} ${x + r * 1.3},${y} ${x},${y + r} ${x - r * 1.3},${y}`;
+  const ofs = 9;
+  return (
+    <g>
+      <polygon points={pts.replace(/(\d+\.?\d*),(\d+\.?\d*)/g, (_, px, py) => `${+px + 1},${+py + 2}`)} fill="rgba(0,0,0,0.07)" />
+      <polygon points={pts} fill={col.bg} stroke={step.isBottleneck ? C.bottleneck : col.border}
+        strokeWidth={step.isBottleneck ? 2.5 : 1.5} />
+      {/* X marker */}
+      <line x1={x - ofs} y1={y - ofs} x2={x + ofs} y2={y + ofs} stroke={col.border} strokeWidth="2.2" />
+      <line x1={x + ofs} y1={y - ofs} x2={x - ofs} y2={y + ofs} stroke={col.border} strokeWidth="2.2" />
+      <text x={x} y={y + r + 14} textAnchor="middle" fontSize="9" fill={col.header}
+        fontFamily="Inter,system-ui,sans-serif" fontWeight="600">{idx + 1}</text>
+    </g>
+  );
+}
+
+// ── BPMN: Parallel Gateway (AND) ──────────────────────────────────────────────
+// Diamond with + inside
+
+function ParallelGatewayNode({ x, y, step, idx }: { x: number; y: number; step: ProcessStep; idx: number }) {
+  const col = C.parallel;
+  const r = DEC_R;
+  const pts = `${x},${y - r} ${x + r * 1.3},${y} ${x},${y + r} ${x - r * 1.3},${y}`;
+  const arm = 10;
+  return (
+    <g>
+      <polygon points={pts.replace(/(\d+\.?\d*),(\d+\.?\d*)/g, (_, px, py) => `${+px + 1},${+py + 2}`)} fill="rgba(0,0,0,0.07)" />
+      <polygon points={pts} fill={col.bg} stroke={col.border} strokeWidth="1.5" />
+      {/* + marker */}
+      <line x1={x - arm} y1={y} x2={x + arm} y2={y} stroke={col.border} strokeWidth="2.5" />
+      <line x1={x} y1={y - arm} x2={x} y2={y + arm} stroke={col.border} strokeWidth="2.5" />
+      <text x={x} y={y + r + 14} textAnchor="middle" fontSize="9" fill={col.header}
+        fontFamily="Inter,system-ui,sans-serif" fontWeight="600">{idx + 1}</text>
+    </g>
+  );
+}
+
+// ── BPMN: Task ────────────────────────────────────────────────────────────────
+
+function TaskNode({ x, y, step, idx }: { x: number; y: number; step: ProcessStep; idx: number }) {
+  const col = C.task;
+  const lines = wrapText(step.stepName);
+  const strokeColor = step.isBottleneck ? C.bottleneck : col.border;
+  const strokeW = step.isBottleneck ? 2.5 : 1.5;
 
   return (
     <g transform={`translate(${x - STEP_W / 2}, ${y - STEP_H / 2})`}>
       {/* Drop shadow */}
       <rect x="2" y="3" width={STEP_W} height={STEP_H} rx="7" fill="rgba(0,0,0,0.07)" />
       {/* Body */}
-      <rect width={STEP_W} height={STEP_H} rx="7" fill={col.bg} stroke={stroke} strokeWidth={strokeW} />
+      <rect width={STEP_W} height={STEP_H} rx="7" fill={col.bg} stroke={strokeColor} strokeWidth={strokeW} />
       {/* Top colour band */}
       <rect width={STEP_W} height="5" rx="5" fill={col.header} />
       <rect y="3" width={STEP_W} height="2" fill={col.header} />
       {/* Step number */}
-      <text x="8" y="21" fontSize="9" fill={col.header} fontWeight="700" fontFamily="Inter,system-ui,sans-serif">{idx + 1}</text>
+      <text x="9" y="22" fontSize="9" fill={col.header} fontWeight="700" fontFamily="Inter,system-ui,sans-serif">{idx + 1}</text>
       {/* Step name */}
       {lines.map((ln, i) => (
-        <text key={i} x={STEP_W / 2} y={lines.length === 1 ? STEP_H / 2 + 4 : 28 + i * 14}
+        <text key={i} x={STEP_W / 2} y={lines.length === 1 ? STEP_H / 2 + 5 : 29 + i * 14}
           textAnchor="middle" fontSize={FONT_MD} fontWeight="600"
           fill={col.text} fontFamily="Inter,system-ui,sans-serif">{ln}</text>
       ))}
       {/* System tool label */}
       {step.systemTool && (
-        <text x={STEP_W / 2} y={STEP_H - 6} textAnchor="middle" fontSize={FONT_SM - 1} fill={col.border}
+        <text x={STEP_W / 2} y={STEP_H - 7} textAnchor="middle" fontSize={FONT_SM - 1} fill={col.border}
           fontFamily="Inter,system-ui,sans-serif" opacity="0.85">{step.systemTool}</text>
       )}
       {/* Bottleneck badge */}
       {step.isBottleneck && (
         <g transform={`translate(${STEP_W - 14}, 9)`}>
-          <circle r="7" fill={C.bottleneck} />
-          <text x="0" y="4" textAnchor="middle" fontSize="9" fill="white" fontWeight="700">!</text>
+          <circle r="7" fill={C.bottleneck} /><text x="0" y="4" textAnchor="middle" fontSize="9" fill="white" fontWeight="700">!</text>
         </g>
       )}
       {/* Automation badge */}
       {step.isAutomationCandidate && !step.isBottleneck && (
         <g transform={`translate(${STEP_W - 14}, 9)`}>
-          <circle r="7" fill={C.automation} />
-          <text x="0" y="4" textAnchor="middle" fontSize="9" fill="white">⚡</text>
+          <circle r="7" fill={C.automation} /><text x="0" y="4" textAnchor="middle" fontSize="9" fill="white">⚡</text>
         </g>
       )}
       {/* Rework badge */}
       {step.isRework && (
         <g transform={`translate(${step.isBottleneck || step.isAutomationCandidate ? STEP_W - 28 : STEP_W - 14}, 9)`}>
-          <circle r="7" fill={C.rework} />
-          <text x="0" y="4" textAnchor="middle" fontSize="9" fill="white">↺</text>
+          <circle r="7" fill={C.rework} /><text x="0" y="4" textAnchor="middle" fontSize="9" fill="white">↺</text>
         </g>
       )}
     </g>
   );
 }
 
-function DecisionNode({ x, y, step, idx }: { x: number; y: number; step: ProcessStep; idx: number }) {
-  const col = C.decision;
-  const lines = wrapText(step.stepName, 14);
-  const r = DEC_R;
-  const pts = `${x},${y - r} ${x + r * 1.35},${y} ${x},${y + r} ${x - r * 1.35},${y}`;
+// ── BPMN: Sub-process ────────────────────────────────────────────────────────
+// Like a task but with thick border and [+] marker at bottom centre
+
+function SubprocessNode({ x, y, step, idx }: { x: number; y: number; step: ProcessStep; idx: number }) {
+  const col = C.subprocess;
+  const lines = wrapText(step.stepName);
+  const bw = 16; const bh = 10;
+
   return (
-    <g>
-      <polygon points={pts.replace(/(\d+),(\d+)/g, (_, px, py) => `${+px + 1},${+py + 2}`)} fill="rgba(0,0,0,0.07)" />
-      <polygon points={pts} fill={col.bg} stroke={step.isBottleneck ? C.bottleneck : col.border} strokeWidth={step.isBottleneck ? 2.5 : 1.5} />
+    <g transform={`translate(${x - STEP_W / 2}, ${y - STEP_H / 2})`}>
+      <rect x="2" y="3" width={STEP_W} height={STEP_H} rx="7" fill="rgba(0,0,0,0.07)" />
+      <rect width={STEP_W} height={STEP_H} rx="7" fill={col.bg} stroke={col.border} strokeWidth="2" />
+      <rect width={STEP_W} height="5" rx="5" fill={col.header} />
+      <rect y="3" width={STEP_W} height="2" fill={col.header} />
+      <text x="9" y="22" fontSize="9" fill={col.header} fontWeight="700" fontFamily="Inter,system-ui,sans-serif">{idx + 1}</text>
       {lines.map((ln, i) => (
-        <text key={i} x={x} y={y + (lines.length === 1 ? 4 : -5 + i * 13)}
-          textAnchor="middle" fontSize={FONT_SM} fontWeight="700"
+        <text key={i} x={STEP_W / 2} y={lines.length === 1 ? STEP_H / 2 + 2 : 27 + i * 13}
+          textAnchor="middle" fontSize={FONT_MD} fontWeight="600"
           fill={col.text} fontFamily="Inter,system-ui,sans-serif">{ln}</text>
       ))}
-      <text x={x} y={y + r + 14} textAnchor="middle" fontSize="9" fill={col.header} fontFamily="Inter,system-ui,sans-serif" fontWeight="600">{idx + 1}</text>
+      {/* [+] marker at bottom centre */}
+      <rect x={STEP_W / 2 - bw / 2} y={STEP_H - bh - 2} width={bw} height={bh} rx="2"
+        fill="white" stroke={col.border} strokeWidth="1.2" />
+      <line x1={STEP_W / 2} y1={STEP_H - bh - 2 + 2} x2={STEP_W / 2} y2={STEP_H - 4} stroke={col.border} strokeWidth="1.2" />
+      <line x1={STEP_W / 2 - bw / 2 + 3} y1={STEP_H - bh / 2 - 2} x2={STEP_W / 2 + bw / 2 - 3} y2={STEP_H - bh / 2 - 2} stroke={col.border} strokeWidth="1.2" />
     </g>
   );
 }
 
-function EventNode({ x, y, step, isStart }: { x: number; y: number; step: ProcessStep; isStart: boolean }) {
-  const col = isStart ? C.start : C.end;
-  const r = EVT_R;
-  return (
-    <g>
-      <circle cx={x + 1} cy={y + 2} r={r} fill="rgba(0,0,0,0.08)" />
-      <circle cx={x} cy={y} r={r} fill={col.bg} stroke={col.border} strokeWidth="2" />
-      {!isStart && <circle cx={x} cy={y} r={r - 5} fill="none" stroke={col.border} strokeWidth="1.5" />}
-      <text x={x} y={y + 4} textAnchor="middle" fontSize="14" fill={col.text}>{isStart ? "▶" : "■"}</text>
-    </g>
-  );
+// ── Arrow path ────────────────────────────────────────────────────────────────
+
+function arrowPath(sx: number, sy: number, tx: number, ty: number, srcType: string, tgtType: string): string {
+  const srcX = srcType === "decision" || srcType === "parallel" ? sx + DEC_R * 1.3
+    : (srcType === "start" || srcType === "message" || srcType === "timer") ? sx + EVT_R : sx + STEP_W / 2;
+  const tgtX = tgtType === "decision" || tgtType === "parallel" ? tx - DEC_R * 1.3
+    : (tgtType === "end" || tgtType === "message" || tgtType === "timer") ? tx - EVT_R : tx - STEP_W / 2;
+
+  if (Math.abs(sy - ty) < 4) return `M ${srcX} ${sy} L ${tgtX} ${ty}`;
+  const mid = (srcX + tgtX) / 2;
+  return `M ${srcX} ${sy} C ${mid} ${sy} ${mid} ${ty} ${tgtX} ${ty}`;
 }
 
-// ── Arrow path calculator ─────────────────────────────────────────────────────
-
-function arrowPath(
-  srcX: number, srcY: number,
-  tgtX: number, tgtY: number,
-  srcType: string, tgtType: string
-): string {
-  // Source exit point — right side of shape
-  const sx = srcType === "decision" ? srcX + DEC_R * 1.35 : srcType === "start" ? srcX + EVT_R : srcX + STEP_W / 2;
-  const sy = srcY;
-  // Target entry point — left side of shape
-  const tx = tgtType === "decision" ? tgtX - DEC_R * 1.35 : tgtType === "end" ? tgtX - EVT_R : tgtX - STEP_W / 2;
-  const ty = tgtY;
-
-  // Same-lane: straight horizontal line
-  if (Math.abs(sy - ty) < 4) {
-    return `M ${sx} ${sy} L ${tx} ${ty}`;
-  }
-
-  // Cross-lane: cubic bezier
-  const mid = (sx + tx) / 2;
-  return `M ${sx} ${sy} C ${mid} ${sy} ${mid} ${ty} ${tx} ${ty}`;
-}
-
-// ── Main diagram component ────────────────────────────────────────────────────
+// ── Main ──────────────────────────────────────────────────────────────────────
 
 export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis" }: ProcessMapDiagramProps) {
-  const sorted = useMemo(() =>
-    [...steps].sort((a, b) => a.sortOrder - b.sortOrder), [steps]);
+  const sorted = useMemo(() => [...steps].sort((a, b) => a.sortOrder - b.sortOrder), [steps]);
+
+  const visualTypes = useMemo(() =>
+    sorted.map(s => inferVisualType(s, layer)), [sorted, layer]);
 
   const lanes = useMemo(() => {
     const names: string[] = [];
@@ -223,33 +361,47 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
 
   const laneOf = (s: ProcessStep) => s.swimlane || s.ownerRole || "General";
 
-  const colOf = (s: ProcessStep) => sorted.findIndex(x => x.id === s.id);
-
   const xOf = (col: number) => HEADER_W + col * COL_W + COL_W / 2;
-  const yOf = (laneIdx: number) => TOP_BAR + laneIdx * LANE_H + LANE_H / 2;
+  const yOf = (li: number) => TOP_BAR + li * LANE_H + LANE_H / 2;
 
   const totalW = HEADER_W + sorted.length * COL_W + 40;
-  const totalH = TOP_BAR + lanes.length * LANE_H + 16;
+  const totalH = TOP_BAR + lanes.length * LANE_H + LEGEND_H + 12;
 
-  const laneColors = ["#EEF4FC", "#F6F9FE", "#EEF4FC", "#F6F9FE", "#EEF4FC"];
+  const laneColors = ["#EEF4FC", "#F6F9FE", "#EEF4FC", "#F6F9FE", "#EEF4FC", "#EEF4FC"];
 
-  const isLabelNarrow = HEADER_W < 90;
+  // Legend items
+  const legendItems = useMemo(() => {
+    const base = [
+      { color: C.task.border, label: "Task" },
+      { color: C.decision.border, label: "XOR Gateway" },
+      { color: C.start.border, label: "Start" },
+      { color: C.end.border, label: "End" },
+      { color: C.bottleneck, label: "Bottleneck !" },
+      { color: C.automation, label: "Auto ⚡" },
+    ];
+    if (layer === "tobe") {
+      if (visualTypes.includes("parallel")) base.push({ color: C.parallel.border, label: "Parallel +" });
+      if (visualTypes.includes("message")) base.push({ color: C.message.border, label: "Message ✉" });
+      if (visualTypes.includes("timer")) base.push({ color: C.timer.border, label: "Timer ⏱" });
+      if (visualTypes.includes("subprocess")) base.push({ color: C.subprocess.border, label: "Sub-process" });
+    }
+    return base;
+  }, [layer, visualTypes]);
+
+  const hasSpecialEvents = layer === "tobe" &&
+    (visualTypes.includes("message") || visualTypes.includes("timer") || visualTypes.includes("parallel"));
 
   return (
     <div className="overflow-auto rounded-lg border bg-white shadow-sm">
-      <svg
-        width={totalW}
-        height={totalH}
-        style={{ display: "block", background: "#F1F5F9", minWidth: 480 }}
-        fontFamily="Inter, system-ui, sans-serif"
-      >
+      <svg width={totalW} height={totalH}
+        style={{ display: "block", background: C.bg, minWidth: 480 }}
+        fontFamily="Inter, system-ui, sans-serif">
         <defs>
           <ArrowMarker id="arrow-default" color={C.arrowDefault} />
           <ArrowMarker id="arrow-bottleneck" color={C.bottleneck} />
           <ArrowMarker id="arrow-crosslink" color="#3B82F6" />
-          <filter id="dropshadow" x="-10%" y="-10%" width="120%" height="130%">
-            <feDropShadow dx="0" dy="1" stdDeviation="2" floodColor="rgba(0,0,0,0.12)" />
-          </filter>
+          <ArrowMarker id="arrow-message" color={C.message.border} />
+          <ArrowMarker id="arrow-parallel" color={C.parallel.border} />
         </defs>
 
         {/* Title bar */}
@@ -264,129 +416,121 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
           {layer === "tobe" ? "TO-BE" : "AS-IS"}
         </text>
 
+        {/* Pool outline (BPMN pool = the whole diagram area) */}
+        <rect x="0" y={TOP_BAR} width={totalW} height={lanes.length * LANE_H}
+          fill="none" stroke={C.laneBorder} strokeWidth="1.5" />
+
         {/* Swim lanes */}
         {lanes.map((lane, li) => {
           const laneY = TOP_BAR + li * LANE_H;
           return (
             <g key={lane}>
-              {/* Lane background */}
-              <rect x={0} y={laneY} width={totalW} height={LANE_H}
-                fill={laneColors[li % laneColors.length]} />
-              {/* Lane header */}
+              <rect x={0} y={laneY} width={totalW} height={LANE_H} fill={laneColors[li % laneColors.length]} />
+              {/* Lane header column */}
               <rect x={0} y={laneY} width={HEADER_W} height={LANE_H} fill={C.laneHeader} />
-              {/* Lane name — rotated text for narrow headers */}
-              <text
-                x={HEADER_W / 2}
-                y={laneY + LANE_H / 2}
-                textAnchor="middle"
-                dominantBaseline="middle"
-                fontSize="11.5"
-                fontWeight="700"
-                fill="white"
-                transform={lane.length > 14 ? `rotate(-30, ${HEADER_W / 2}, ${laneY + LANE_H / 2})` : undefined}
-              >
+              <text x={HEADER_W / 2} y={laneY + LANE_H / 2}
+                textAnchor="middle" dominantBaseline="middle"
+                fontSize="11.5" fontWeight="700" fill="white"
+                transform={lane.length > 14 ? `rotate(-30, ${HEADER_W / 2}, ${laneY + LANE_H / 2})` : undefined}>
                 {lane.length > 20 ? lane.slice(0, 18) + "…" : lane}
               </text>
-              {/* Lane border bottom */}
               <line x1={0} y1={laneY + LANE_H} x2={totalW} y2={laneY + LANE_H}
                 stroke={C.laneBorder} strokeWidth="1" />
-              {/* Header border right */}
               <line x1={HEADER_W} y1={laneY} x2={HEADER_W} y2={laneY + LANE_H}
                 stroke="rgba(255,255,255,0.25)" strokeWidth="1" />
             </g>
           );
         })}
 
-        {/* Outer border */}
-        <rect x="0" y={TOP_BAR} width={totalW} height={totalH - TOP_BAR}
-          fill="none" stroke={C.laneBorder} strokeWidth="1.5" />
-        {/* Header border right (full height) */}
-        <rect x="0" y={TOP_BAR} width={HEADER_W} height={totalH - TOP_BAR}
-          fill="none" stroke="rgba(255,255,255,0.15)" strokeWidth="1" />
-
         {/* Column grid lines */}
         {sorted.map((_, ci) => (
           <line key={ci} x1={HEADER_W + ci * COL_W} y1={TOP_BAR}
-            x2={HEADER_W + ci * COL_W} y2={totalH}
-            stroke={C.laneBorder} strokeWidth="0.5" strokeDasharray="4 6" opacity="0.4" />
+            x2={HEADER_W + ci * COL_W} y2={TOP_BAR + lanes.length * LANE_H}
+            stroke={C.laneBorder} strokeWidth="0.5" strokeDasharray="4 6" opacity="0.35" />
         ))}
 
-        {/* Arrows (draw behind nodes) */}
+        {/* Sequence flow arrows (behind nodes) */}
         {sorted.map((step, si) => {
           if (si >= sorted.length - 1) return null;
           const next = sorted[si + 1];
-          const srcType = step.stepType;
-          const tgtType = next.stepType;
+          const vt = visualTypes[si];
+          const vtNext = visualTypes[si + 1];
           const srcLi = lanes.indexOf(laneOf(step));
           const tgtLi = lanes.indexOf(laneOf(next));
           const sx = xOf(si);
           const sy = yOf(srcLi);
           const tx = xOf(si + 1);
           const ty = yOf(tgtLi);
-          const path = arrowPath(sx, sy, tx, ty, srcType, tgtType);
-          const markerId = step.isBottleneck ? "url(#arrow-bottleneck)" : "url(#arrow-default)";
-          const strokeColor = step.isBottleneck ? C.bottleneck : C.arrowDefault;
+          const path = arrowPath(sx, sy, tx, ty, vt, vtNext);
+          const isMsg = vt === "message";
+          const markerId = step.isBottleneck ? "url(#arrow-bottleneck)" : isMsg ? "url(#arrow-message)" : "url(#arrow-default)";
+          const strokeColor = step.isBottleneck ? C.bottleneck : isMsg ? C.message.border : C.arrowDefault;
           return (
             <path key={step.id} d={path} fill="none" stroke={strokeColor}
               strokeWidth={step.isBottleneck ? 2 : 1.5}
-              strokeDasharray={step.isBottleneck ? "5 3" : undefined}
+              strokeDasharray={step.isBottleneck ? "5 3" : isMsg ? "6 3" : undefined}
               markerEnd={markerId} />
           );
         })}
 
         {/* Cross-area link arrows (dashed blue) */}
-        {sorted.map((step) => {
+        {sorted.map((step, si) => {
           if (!step.linkedStepId) return null;
-          const target = sorted.find(s => s.id === step.linkedStepId);
-          if (!target) return null;
-          const si = sorted.indexOf(step);
-          const ti = sorted.indexOf(target);
+          const ti = sorted.findIndex(s => s.id === step.linkedStepId);
+          if (ti === -1) return null;
           const srcLi = lanes.indexOf(laneOf(step));
-          const tgtLi = lanes.indexOf(laneOf(target));
-          const sx = xOf(si);
-          const sy = yOf(srcLi);
-          const tx = xOf(ti);
-          const ty = yOf(tgtLi);
-          // Draw from bottom of source to top of target
+          const tgtLi = lanes.indexOf(laneOf(sorted[ti]));
+          const sx = xOf(si); const sy = yOf(srcLi);
+          const tx = xOf(ti); const ty = yOf(tgtLi);
           const srcExit = sy + STEP_H / 2 + 4;
           const tgtEntry = ty - STEP_H / 2 - 4;
           const midY = (srcExit + tgtEntry) / 2;
-          const d = `M ${sx} ${srcExit} C ${sx} ${midY} ${tx} ${midY} ${tx} ${tgtEntry}`;
           return (
-            <path key={`cross-${step.id}-${target.id}`}
-              d={d} fill="none" stroke="#3B82F6" strokeWidth="1.5"
-              strokeDasharray="6 4" markerEnd="url(#arrow-crosslink)" opacity="0.8" />
+            <path key={`cross-${step.id}`}
+              d={`M ${sx} ${srcExit} C ${sx} ${midY} ${tx} ${midY} ${tx} ${tgtEntry}`}
+              fill="none" stroke="#3B82F6" strokeWidth="1.5" strokeDasharray="6 4"
+              markerEnd="url(#arrow-crosslink)" opacity="0.8" />
           );
         })}
 
-        {/* Step nodes (draw on top of arrows) */}
+        {/* Step nodes */}
         {sorted.map((step, si) => {
-          const laneIdx = lanes.indexOf(laneOf(step));
+          const li = lanes.indexOf(laneOf(step));
           const x = xOf(si);
-          const y = yOf(laneIdx);
-          const type = step.stepType;
+          const y = yOf(li);
+          const vt = visualTypes[si];
 
-          if (type === "start") return <EventNode key={step.id} x={x} y={y} step={step} isStart={true} />;
-          if (type === "end") return <EventNode key={step.id} x={x} y={y} step={step} isStart={false} />;
-          if (type === "decision") return <DecisionNode key={step.id} x={x} y={y} step={step} idx={si} />;
+          if (vt === "start") return <StartEventNode key={step.id} x={x} y={y} />;
+          if (vt === "end") return <EndEventNode key={step.id} x={x} y={y} />;
+          if (vt === "decision") return <ExclusiveGatewayNode key={step.id} x={x} y={y} step={step} idx={si} />;
+          if (vt === "parallel") return <ParallelGatewayNode key={step.id} x={x} y={y} step={step} idx={si} />;
+          if (vt === "subprocess") return <SubprocessNode key={step.id} x={x} y={y} step={step} idx={si} />;
+          if (vt === "message") return <MessageEventNode key={step.id} x={x} y={y} step={step} idx={si} />;
+          if (vt === "timer") return <TimerEventNode key={step.id} x={x} y={y} step={step} idx={si} />;
           return <TaskNode key={step.id} x={x} y={y} step={step} idx={si} />;
         })}
 
         {/* Legend */}
-        <g transform={`translate(${HEADER_W + 8}, ${totalH - 2})`}>
-          {[
-            { color: C.task.border, label: "Task" },
-            { color: C.decision.border, label: "Decision" },
-            { color: C.start.border, label: "Start/End" },
-            { color: C.bottleneck, label: "Bottleneck !" },
-            { color: C.automation, label: "Can Automate ⚡" },
-          ].map(({ color, label }, i) => (
-            <g key={label} transform={`translate(${i * 130}, 0)`}>
-              <rect width="10" height="10" y="-8" rx="2" fill={color} opacity="0.85" />
-              <text x="14" y="1" fontSize="9" fill="#6B7280">{label}</text>
+        <rect x="0" y={TOP_BAR + lanes.length * LANE_H} width={totalW} height={LEGEND_H + 12}
+          fill="#F8FAFC" />
+        <line x1="0" y1={TOP_BAR + lanes.length * LANE_H} x2={totalW} y2={TOP_BAR + lanes.length * LANE_H}
+          stroke={C.laneBorder} strokeWidth="1" />
+        <g transform={`translate(${HEADER_W + 8}, ${TOP_BAR + lanes.length * LANE_H + 6})`}>
+          {legendItems.map(({ color, label }, i) => (
+            <g key={label} transform={`translate(${i * 118}, 0)`}>
+              <rect width="10" height="10" rx="2" fill={color} opacity="0.85" />
+              <text x="14" y="9" fontSize="9" fill="#6B7280" fontFamily="Inter,system-ui,sans-serif">{label}</text>
             </g>
           ))}
         </g>
+
+        {/* BPMN note for special events on TO-BE */}
+        {hasSpecialEvents && (
+          <text x={totalW - 8} y={TOP_BAR + lanes.length * LANE_H + 12}
+            textAnchor="end" fontSize="8.5" fill="#9CA3AF" fontFamily="Inter,system-ui,sans-serif">
+            BPMN 2.0 notation
+          </text>
+        )}
       </svg>
     </div>
   );

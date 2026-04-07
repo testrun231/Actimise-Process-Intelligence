@@ -21,7 +21,8 @@ import {
   Plus, Trash2, Pencil, AlertTriangle, Cpu, LayoutList,
   Monitor, Mic, Square, RefreshCw, Upload, GitMerge,
   ArrowRight, FileSpreadsheet, Info, CheckCircle2, Sparkles,
-  ChevronUp, ChevronDown, Link2, X, Loader2, User, Server, FileText
+  ChevronUp, ChevronDown, Link2, X, Loader2, User, Server, FileText,
+  GripVertical, ListFilter, Check
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -164,23 +165,33 @@ const STEP_CLASS_LABELS: Record<string, string> = {
 };
 
 function StepCard({
-  step, idx, total, onEdit, onDelete, onMoveUp, onMoveDown, linkedStepName
+  step, idx, onEdit, onDelete, linkedStepName,
+  isDragging, onDragStart, onHoverDuringDrag, onDrop, onDragEnd
 }: {
-  step: any; idx: number; total: number;
+  step: any; idx: number;
   onEdit: () => void; onDelete: () => void;
-  onMoveUp: () => void; onMoveDown: () => void;
   linkedStepName?: string;
+  isDragging: boolean;
+  onDragStart: () => void;
+  onHoverDuringDrag: () => void;
+  onDrop: () => void;
+  onDragEnd: () => void;
 }) {
   return (
-    <div className="flex gap-2 items-start p-3 border rounded-lg bg-card hover:shadow-sm transition-shadow group">
-      {/* Reorder controls */}
-      <div className="flex flex-col gap-0.5 shrink-0 mt-0.5 opacity-40 group-hover:opacity-100 transition-opacity">
-        <Button variant="ghost" size="icon" className="h-5 w-5" disabled={idx === 0} onClick={onMoveUp}>
-          <ChevronUp className="h-3 w-3" />
-        </Button>
-        <Button variant="ghost" size="icon" className="h-5 w-5" disabled={idx === total - 1} onClick={onMoveDown}>
-          <ChevronDown className="h-3 w-3" />
-        </Button>
+    <div
+      draggable
+      onDragStart={onDragStart}
+      onDragOver={e => { e.preventDefault(); onHoverDuringDrag(); }}
+      onDrop={onDrop}
+      onDragEnd={onDragEnd}
+      className={cn(
+        "flex gap-2 items-start p-3 border rounded-lg bg-card transition-all",
+        isDragging ? "opacity-40 scale-[0.98] border-dashed border-primary" : "hover:shadow-sm",
+      )}
+    >
+      {/* Drag handle */}
+      <div className="shrink-0 mt-1 cursor-grab active:cursor-grabbing opacity-30 hover:opacity-70 transition-opacity touch-none">
+        <GripVertical className="h-4 w-4 text-muted-foreground" />
       </div>
       <div className="shrink-0 w-6 h-6 rounded-full bg-muted flex items-center justify-center text-xs font-bold text-muted-foreground mt-0.5">{idx + 1}</div>
       <div className="flex-1 min-w-0">
@@ -246,6 +257,14 @@ export default function PortalCapturePage({ params }: Props) {
 
   // AS-IS breakdown toggle
   const [showAsIsBreakdown, setShowAsIsBreakdown] = useState(true);
+
+  // Drag-to-reorder
+  const [draggedStepId, setDraggedStepId] = useState<number | null>(null);
+  const [dragOverStepId, setDragOverStepId] = useState<number | null>(null);
+
+  // Custom process area view
+  const [customSelectedIds, setCustomSelectedIds] = useState<Set<number>>(new Set());
+  const [showCustomPicker, setShowCustomPicker] = useState(false);
 
   const [stepForm, setStepForm] = useState({
     stepName: "", description: "", ownerRole: "", systemTool: "", swimlane: "",
@@ -338,6 +357,37 @@ export default function PortalCapturePage({ params }: Props) {
     [reordered[idx], reordered[newIdx]] = [reordered[newIdx], reordered[idx]];
 
     // Optimistic update
+    const newAll = allSteps.map(s => {
+      const pos = reordered.findIndex(r => r.id === s.id);
+      return pos !== -1 ? { ...s, sortOrder: pos } : s;
+    }).sort((a, b) => a.sortOrder - b.sortOrder);
+    setAllSteps(newAll);
+
+    try {
+      await apiFetch(`/capture/${engId}/steps/reorder`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ orderedIds: reordered.map(s => s.id) }),
+      });
+    } catch { await load(); }
+  };
+
+  // ── Drag-drop reorder ──────────────────────────────────────────────────────
+
+  const handleDragDrop = async (targetId: number) => {
+    if (!draggedStepId || draggedStepId === targetId) return;
+    const showing = activeSessionId === null ? allSteps
+      : activeSessionId === -1 ? allSteps.filter(s => !s.captureSessionId)
+      : activeSessionId === -2 ? allSteps.filter(s => customSelectedIds.has(s.id))
+      : allSteps.filter(s => s.captureSessionId === activeSessionId);
+
+    const srcIdx = showing.findIndex(s => s.id === draggedStepId);
+    const tgtIdx = showing.findIndex(s => s.id === targetId);
+    if (srcIdx === -1 || tgtIdx === -1) return;
+
+    const reordered = [...showing];
+    const [moved] = reordered.splice(srcIdx, 1);
+    reordered.splice(tgtIdx, 0, moved);
+
     const newAll = allSteps.map(s => {
       const pos = reordered.findIndex(r => r.id === s.id);
       return pos !== -1 ? { ...s, sortOrder: pos } : s;
@@ -608,6 +658,38 @@ export default function PortalCapturePage({ params }: Props) {
                     </p>
                   </button>
                 )}
+
+                {/* Custom view */}
+                {allSteps.length > 0 && (
+                  <div className={cn("w-full rounded-lg border text-sm transition-colors overflow-hidden",
+                    activeSessionId === -2 ? "border-primary" : "border-dashed hover:bg-muted"
+                  )}>
+                    <button onClick={() => setActiveSessionId(-2)}
+                      className={cn("w-full text-left p-3",
+                        activeSessionId === -2 ? "bg-primary text-primary-foreground" : ""
+                      )}>
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <p className="font-medium flex items-center gap-1.5">
+                            <ListFilter className="h-3.5 w-3.5 shrink-0" /> Custom View
+                          </p>
+                          <p className={cn("text-xs mt-0.5", activeSessionId === -2 ? "text-primary-foreground/70" : "text-muted-foreground")}>
+                            {customSelectedIds.size} selected
+                          </p>
+                        </div>
+                      </div>
+                    </button>
+                    <button
+                      onClick={() => setShowCustomPicker(true)}
+                      className={cn("w-full text-center text-xs py-1.5 border-t transition-colors",
+                        activeSessionId === -2
+                          ? "border-primary/30 text-primary-foreground/70 bg-primary/80 hover:bg-primary/90"
+                          : "text-muted-foreground hover:text-foreground hover:bg-muted"
+                      )}>
+                      Pick steps…
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Steps list */}
@@ -615,9 +697,26 @@ export default function PortalCapturePage({ params }: Props) {
                 {(() => {
                   const showing = activeSessionId === -1
                     ? allSteps.filter(s => !s.captureSessionId)
-                    : activeSessionId === null
-                      ? allSteps
-                      : allSteps.filter(s => s.captureSessionId === activeSessionId);
+                    : activeSessionId === -2
+                      ? allSteps.filter(s => customSelectedIds.has(s.id))
+                      : activeSessionId === null
+                        ? allSteps
+                        : allSteps.filter(s => s.captureSessionId === activeSessionId);
+
+                  if (activeSessionId === -2 && customSelectedIds.size === 0) return (
+                    <Card>
+                      <CardContent className="py-10 text-center">
+                        <ListFilter className="h-8 w-8 mx-auto mb-2 opacity-40" />
+                        <p className="font-medium mb-1">No steps selected yet</p>
+                        <p className="text-sm text-muted-foreground mb-4">
+                          Click "Pick steps…" to choose individual steps from any process area.
+                        </p>
+                        <Button variant="outline" onClick={() => setShowCustomPicker(true)}>
+                          <ListFilter className="h-4 w-4 mr-2" />Pick Steps
+                        </Button>
+                      </CardContent>
+                    </Card>
+                  );
 
                   if (showing.length === 0) return (
                     <Card>
@@ -636,22 +735,36 @@ export default function PortalCapturePage({ params }: Props) {
 
                   return (
                     <>
+                      {activeSessionId === -2 && (
+                        <div className="flex items-center justify-between px-1">
+                          <p className="text-xs text-muted-foreground">
+                            Showing {showing.length} selected step{showing.length !== 1 ? "s" : ""} — drag to reorder within this view
+                          </p>
+                          <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => setShowCustomPicker(true)}>
+                            <ListFilter className="h-3.5 w-3.5 mr-1" />Edit selection
+                          </Button>
+                        </div>
+                      )}
                       {showing.map((step: any, idx: number) => (
                         <StepCard
                           key={step.id}
                           step={step}
                           idx={idx}
-                          total={showing.length}
                           onEdit={() => openEditStep(step)}
                           onDelete={() => deleteStep(step.id)}
-                          onMoveUp={() => moveStep(step.id, "up")}
-                          onMoveDown={() => moveStep(step.id, "down")}
+                          isDragging={draggedStepId === step.id}
+                          onDragStart={() => setDraggedStepId(step.id)}
+                          onHoverDuringDrag={() => setDragOverStepId(step.id)}
+                          onDrop={() => { handleDragDrop(step.id); setDraggedStepId(null); setDragOverStepId(null); }}
+                          onDragEnd={() => { setDraggedStepId(null); setDragOverStepId(null); }}
                           linkedStepName={step.linkedStepId ? allSteps.find(s => s.id === step.linkedStepId)?.stepName : undefined}
                         />
                       ))}
-                      <Button variant="outline" size="sm" onClick={() => { resetStepForm(); setShowAddStep(true); }}>
-                        <Plus className="h-4 w-4 mr-2" />Add Step
-                      </Button>
+                      {activeSessionId !== -2 && (
+                        <Button variant="outline" size="sm" onClick={() => { resetStepForm(); setShowAddStep(true); }}>
+                          <Plus className="h-4 w-4 mr-2" />Add Step
+                        </Button>
+                      )}
                     </>
                   );
                 })()}
@@ -1115,6 +1228,107 @@ export default function PortalCapturePage({ params }: Props) {
             </Card>
           </TabsContent>
         </Tabs>
+
+        {/* Custom View Picker Dialog */}
+        <Dialog open={showCustomPicker} onOpenChange={setShowCustomPicker}>
+          <DialogContent className="max-w-lg max-h-[80vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2"><ListFilter className="h-4 w-4" /> Custom View — Pick Steps</DialogTitle>
+            </DialogHeader>
+            <p className="text-sm text-muted-foreground -mt-1">
+              Select individual steps from any process area to build a custom view. Useful when a process spans multiple areas or when steps were captured under the wrong area.
+            </p>
+            <div className="space-y-3 mt-2">
+              {/* Group by area */}
+              {[
+                { label: "All Steps (unfiltered)", steps: allSteps },
+              ].flatMap(() => {
+                // Build area groups
+                const groups: { name: string; steps: any[] }[] = [];
+                const areaMap = new Map<string, any[]>();
+                for (const s of allSteps) {
+                  const areaName = sessions.find((se: any) => se.id === s.captureSessionId)?.name ?? "Imported / Unassigned";
+                  if (!areaMap.has(areaName)) areaMap.set(areaName, []);
+                  areaMap.get(areaName)!.push(s);
+                }
+                areaMap.forEach((steps, name) => groups.push({ name, steps }));
+                return groups;
+              }).map(group => (
+                <div key={group.name}>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">{group.name}</p>
+                    <div className="flex gap-2">
+                      <button className="text-xs text-primary hover:underline" onClick={() => {
+                        setCustomSelectedIds(prev => {
+                          const next = new Set(prev);
+                          group.steps.forEach(s => next.add(s.id));
+                          return next;
+                        });
+                      }}>All</button>
+                      <button className="text-xs text-muted-foreground hover:underline" onClick={() => {
+                        setCustomSelectedIds(prev => {
+                          const next = new Set(prev);
+                          group.steps.forEach(s => next.delete(s.id));
+                          return next;
+                        });
+                      }}>None</button>
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    {group.steps.map((step: any) => {
+                      const selected = customSelectedIds.has(step.id);
+                      return (
+                        <button
+                          key={step.id}
+                          onClick={() => setCustomSelectedIds(prev => {
+                            const next = new Set(prev);
+                            selected ? next.delete(step.id) : next.add(step.id);
+                            return next;
+                          })}
+                          className={cn(
+                            "w-full flex items-center gap-2.5 p-2.5 rounded-lg border text-left text-sm transition-colors",
+                            selected ? "bg-primary/5 border-primary text-foreground" : "hover:bg-muted border-transparent"
+                          )}
+                        >
+                          <div className={cn(
+                            "shrink-0 w-5 h-5 rounded border-2 flex items-center justify-center transition-colors",
+                            selected ? "bg-primary border-primary" : "border-muted-foreground/40"
+                          )}>
+                            {selected && <Check className="h-3 w-3 text-primary-foreground" />}
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <p className="font-medium truncate">{step.stepName}</p>
+                            {(step.ownerRole || step.swimlane) && (
+                              <p className="text-xs text-muted-foreground">{step.swimlane || step.ownerRole}</p>
+                            )}
+                          </div>
+                          {step.isBottleneck && <AlertTriangle className="h-3.5 w-3.5 text-amber-500 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <DialogFooter className="mt-2">
+              <div className="flex items-center justify-between w-full gap-3">
+                <Button variant="ghost" size="sm" className="text-xs text-muted-foreground"
+                  onClick={() => setCustomSelectedIds(new Set())}>
+                  Clear all
+                </Button>
+                <div className="flex gap-2">
+                  <Button variant="outline" onClick={() => setShowCustomPicker(false)}>Cancel</Button>
+                  <Button onClick={() => {
+                    setShowCustomPicker(false);
+                    if (customSelectedIds.size > 0) setActiveSessionId(-2);
+                  }}>
+                    Apply ({customSelectedIds.size} selected)
+                  </Button>
+                </div>
+              </div>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
 
         {/* New Session Dialog */}
         <Dialog open={showNewSession} onOpenChange={setShowNewSession}>
