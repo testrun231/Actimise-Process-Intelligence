@@ -278,171 +278,370 @@ function parseCheckpointItems(raw: string): string[] {
   return items.length > 1 ? items : [raw];
 }
 
-function GovernanceSummary({ governance }: { governance: any }) {
-  const freqColors: Record<string, string> = {
-    Daily: "bg-blue-100 text-blue-700 border-blue-200",
-    Weekly: "bg-violet-100 text-violet-700 border-violet-200",
-    Monthly: "bg-amber-100 text-amber-700 border-amber-200",
-    Quarterly: "bg-emerald-100 text-emerald-700 border-emerald-200",
-  };
-
-  const escalationLevelColors = [
-    "border-l-blue-400 bg-blue-50",
-    "border-l-amber-400 bg-amber-50",
-    "border-l-orange-400 bg-orange-50",
-    "border-l-red-400 bg-red-50",
-  ];
-
+// ─── Shared expandable info card ────────────────────────────────────────────
+function InfoCard({
+  icon, iconBg, title, summary, isOpen, onClick, children,
+}: {
+  icon: React.ReactNode; iconBg: string;
+  title: string; summary: string;
+  isOpen: boolean; onClick: () => void;
+  children: React.ReactNode;
+}) {
   return (
-    <div className="space-y-6">
-      {governance.processOwner && (
-        <div className="flex items-center gap-4 p-4 bg-slate-900 text-white rounded-xl">
-          <div className="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center flex-shrink-0">
-            <Shield className="h-5 w-5" />
+    <div>
+      <button
+        onClick={onClick}
+        className={cn(
+          "w-full text-left rounded-xl border p-4 transition-all hover:shadow-md bg-white",
+          isOpen ? "ring-2 ring-primary/25 border-primary/30 shadow-md" : "hover:border-slate-300"
+        )}
+      >
+        <div className="flex items-start gap-3">
+          <div className={cn("w-10 h-10 rounded-lg flex items-center justify-center shrink-0", iconBg)}>
+            {icon}
           </div>
-          <div>
-            <p className="text-xs text-slate-400 uppercase tracking-wider mb-0.5">Process Owner</p>
-            <p className="font-semibold">{governance.processOwner}</p>
+          <div className="flex-1 min-w-0">
+            <p className="font-semibold text-sm mb-0.5">{title}</p>
+            <p className="text-xs text-muted-foreground leading-relaxed line-clamp-2">{summary}</p>
           </div>
+          <ChevronDown className={cn("h-4 w-4 text-muted-foreground mt-1 shrink-0 transition-transform duration-200", isOpen && "rotate-180")} />
         </div>
-      )}
-
-      {governance.reviewCadence && (
-        <div>
-          <div className="flex items-center gap-2 mb-3">
-            <Calendar className="h-4 w-4 text-slate-500" />
-            <p className="text-sm font-semibold text-slate-700">Review Schedule</p>
-          </div>
-          <div className="space-y-2">
-            {governance.reviewCadence.split(/\.\s+(?=[A-Z])/).map((line: string, i: number) => {
-              const colonIdx = line.indexOf(":");
-              const freq = colonIdx > -1 ? line.substring(0, colonIdx).trim() : "";
-              const detail = colonIdx > -1 ? line.substring(colonIdx + 1).trim() : line;
-              const colorClass = freqColors[freq] ?? "bg-slate-100 text-slate-700 border-slate-200";
-              return (
-                <div key={i} className="flex items-start gap-3 p-3.5 border rounded-lg bg-white shadow-sm">
-                  {freq && (
-                    <span className={cn("text-xs font-semibold px-2.5 py-1 rounded-full border flex-shrink-0 mt-0.5", colorClass)}>
-                      {freq}
-                    </span>
-                  )}
-                  <p className="text-sm text-slate-600 leading-relaxed">{detail}</p>
-                </div>
-              );
-            })}
-          </div>
+        <div className={cn("mt-3 text-xs font-semibold flex items-center gap-1 transition-colors",
+          isOpen ? "text-primary" : "text-muted-foreground")}>
+          <ChevronDown className={cn("h-3.5 w-3.5 transition-transform duration-200", isOpen && "rotate-180")} />
+          {isOpen ? "Collapse" : "View details"}
         </div>
-      )}
-
-      {governance.kpis && (
-        <div>
-          <div className="flex items-center gap-2 mb-3">
-            <Target className="h-4 w-4 text-slate-500" />
-            <p className="text-sm font-semibold text-slate-700">KPIs to Track</p>
-          </div>
-          <div className="space-y-2">
-            {parseKpis(governance.kpis).map((kpi, i) => (
-              <div key={i} className="flex items-start gap-3 p-3 bg-white border rounded-lg shadow-sm">
-                <div className="w-5 h-5 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0 mt-0.5">
-                  <CheckCircle2 className="h-3 w-3 text-primary" />
-                </div>
-                <p className="text-sm text-slate-700 leading-relaxed">{kpi}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {governance.escalationRoutes && (
-        <div>
-          <div className="flex items-center gap-2 mb-3">
-            <ArrowUp className="h-4 w-4 text-slate-500" />
-            <p className="text-sm font-semibold text-slate-700">If Something Goes Wrong</p>
-          </div>
-          <div className="space-y-2">
-            {parseEscalationLevels(governance.escalationRoutes).map(({ level, detail }, i) => (
-              <div key={i} className={cn("flex items-start gap-3 p-3.5 border-l-4 rounded-r-lg", escalationLevelColors[i] ?? "border-l-slate-400 bg-slate-50")}>
-                <div className="flex-shrink-0">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">{level}</span>
-                </div>
-                <p className="text-sm text-slate-700 leading-relaxed">{detail}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {(governance.day30Checkpoints || governance.day60Checkpoints || governance.day90Checkpoints) && (
-        <div>
-          <div className="flex items-center gap-2 mb-3">
-            <Clock className="h-4 w-4 text-slate-500" />
-            <p className="text-sm font-semibold text-slate-700">Review Milestones</p>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            {[
-              { label: "30 Days", value: governance.day30Checkpoints, accent: "border-t-blue-400", badge: "bg-blue-100 text-blue-700" },
-              { label: "60 Days", value: governance.day60Checkpoints, accent: "border-t-violet-400", badge: "bg-violet-100 text-violet-700" },
-              { label: "90 Days", value: governance.day90Checkpoints, accent: "border-t-emerald-400", badge: "bg-emerald-100 text-emerald-700" },
-            ].map(({ label, value, accent, badge }) => (
-              <Card key={label} className={cn("border-t-4 shadow-sm", accent)}>
-                <CardHeader className="pb-2 pt-3 px-4">
-                  <span className={cn("text-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded-full w-fit", badge)}>{label}</span>
-                </CardHeader>
-                <CardContent className="px-4 pb-4">
-                  {value ? (
-                    <ul className="space-y-2">
-                      {parseCheckpointItems(value).map((item, j) => (
-                        <li key={j} className="flex items-start gap-2 text-sm text-slate-600">
-                          <span className="flex-shrink-0 w-4 h-4 rounded-full bg-slate-200 text-slate-600 text-xs flex items-center justify-center mt-0.5 font-semibold">{j + 1}</span>
-                          <span className="leading-relaxed">{item}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="text-sm text-muted-foreground italic">Not yet defined</p>
-                  )}
-                </CardContent>
-              </Card>
-            ))}
-          </div>
+      </button>
+      {isOpen && (
+        <div className="mt-2 rounded-xl border bg-white shadow-sm overflow-hidden animate-in fade-in slide-in-from-top-2 duration-150">
+          {children}
         </div>
       )}
     </div>
   );
 }
 
-function TrainingItem({ material }: { material: any }) {
-  const [expanded, setExpanded] = useState(false);
-  const typeLabel: Record<string, string> = {
-    quick_reference: "Quick Reference",
-    facilitator_guide: "Facilitator Guide",
-    e_learning: "E-Learning",
-    "e-learning": "E-Learning",
-  };
+// ─── Governance section ──────────────────────────────────────────────────────
+const FREQ_STYLES: Record<string, { pill: string; dot: string }> = {
+  Daily:     { pill: "bg-blue-100 text-blue-700 border-blue-200",   dot: "bg-blue-500"   },
+  Weekly:    { pill: "bg-violet-100 text-violet-700 border-violet-200", dot: "bg-violet-500" },
+  Monthly:   { pill: "bg-amber-100 text-amber-700 border-amber-200",   dot: "bg-amber-500"  },
+  Quarterly: { pill: "bg-emerald-100 text-emerald-700 border-emerald-200", dot: "bg-emerald-500" },
+};
+
+const ESCALATION_STYLES = [
+  { border: "border-l-blue-400",   bg: "bg-blue-50",   badge: "bg-blue-100 text-blue-700"   },
+  { border: "border-l-amber-400",  bg: "bg-amber-50",  badge: "bg-amber-100 text-amber-700"  },
+  { border: "border-l-orange-400", bg: "bg-orange-50", badge: "bg-orange-100 text-orange-700" },
+  { border: "border-l-red-400",    bg: "bg-red-50",    badge: "bg-red-100 text-red-700"     },
+];
+
+function ReviewSchedulePanel({ raw }: { raw: string }) {
+  const entries = raw.split(/\.\s+(?=[A-Z])/).filter(Boolean).map(line => {
+    const colonIdx = line.indexOf(":");
+    const freq = colonIdx > -1 ? line.substring(0, colonIdx).trim() : "";
+    const detail = colonIdx > -1 ? line.substring(colonIdx + 1).trim() : line;
+    return { freq, detail };
+  });
   return (
-    <div className="border rounded-lg overflow-hidden">
-      <button
-        className="w-full flex items-start justify-between gap-3 p-4 text-left hover:bg-slate-50 transition-colors"
-        onClick={() => setExpanded(!expanded)}
-      >
-        <div className="flex items-start gap-3">
-          <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center flex-shrink-0 mt-0.5">
-            <BookOpen className="h-4 w-4 text-primary" />
+    <div className="p-5 space-y-3">
+      {entries.map(({ freq, detail }, i) => {
+        const s = FREQ_STYLES[freq];
+        return (
+          <div key={i} className="flex items-start gap-3 p-3.5 border rounded-lg bg-slate-50">
+            {freq && s ? (
+              <span className={cn("text-xs font-semibold px-2.5 py-1 rounded-full border shrink-0 mt-0.5", s.pill)}>{freq}</span>
+            ) : (
+              <span className="w-2 h-2 rounded-full bg-slate-400 mt-2 shrink-0" />
+            )}
+            <p className="text-sm text-slate-700 leading-relaxed">{detail}</p>
           </div>
-          <div>
-            <p className="font-medium text-sm">{material.title}</p>
-            <div className="flex gap-1.5 mt-1 flex-wrap">
-              <Badge variant="outline" className="text-xs">{material.role}</Badge>
-              <Badge variant="outline" className="text-xs">{typeLabel[material.type] ?? material.type}</Badge>
+        );
+      })}
+    </div>
+  );
+}
+
+function KpiPanel({ raw }: { raw: string }) {
+  const kpis = parseKpis(raw);
+  return (
+    <div className="p-5 grid grid-cols-1 sm:grid-cols-2 gap-3">
+      {kpis.map((kpi, i) => (
+        <div key={i} className="flex items-start gap-2.5 p-3.5 bg-emerald-50 border border-emerald-100 rounded-lg">
+          <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
+          <p className="text-sm text-slate-700 leading-relaxed">{kpi}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function EscalationPanel({ raw }: { raw: string }) {
+  const levels = parseEscalationLevels(raw);
+  return (
+    <div className="p-5 space-y-2">
+      {levels.map(({ level, detail }, i) => {
+        const s = ESCALATION_STYLES[i] ?? { border: "border-l-slate-400", bg: "bg-slate-50", badge: "bg-slate-100 text-slate-700" };
+        return (
+          <div key={i} className={cn("flex items-start gap-3 pl-4 pr-4 py-3 border-l-4 rounded-r-lg", s.border, s.bg)}>
+            <span className={cn("text-xs font-bold px-2 py-0.5 rounded-full shrink-0 mt-0.5", s.badge)}>{level}</span>
+            <p className="text-sm text-slate-700 leading-relaxed">{detail}</p>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function MilestonesPanel({ governance }: { governance: any }) {
+  const tiers = [
+    { label: "30 Days", value: governance.day30Checkpoints, topBorder: "border-t-blue-400",   badge: "bg-blue-100 text-blue-700",    num: "bg-blue-200 text-blue-800"   },
+    { label: "60 Days", value: governance.day60Checkpoints, topBorder: "border-t-violet-400", badge: "bg-violet-100 text-violet-700", num: "bg-violet-200 text-violet-800" },
+    { label: "90 Days", value: governance.day90Checkpoints, topBorder: "border-t-emerald-400",badge: "bg-emerald-100 text-emerald-700",num: "bg-emerald-200 text-emerald-800"},
+  ];
+  return (
+    <div className="p-5">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        {tiers.map(({ label, value, topBorder, badge, num }) => (
+          <div key={label} className={cn("rounded-xl border-t-4 border border-b border-x shadow-sm overflow-hidden", topBorder)}>
+            <div className="px-4 pt-3 pb-2">
+              <span className={cn("text-xs font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full", badge)}>{label}</span>
+            </div>
+            <div className="px-4 pb-4">
+              {value ? (
+                <ul className="space-y-2 mt-1">
+                  {parseCheckpointItems(value).map((item, j) => (
+                    <li key={j} className="flex items-start gap-2 text-sm text-slate-600">
+                      <span className={cn("shrink-0 w-5 h-5 rounded-full text-xs flex items-center justify-center font-semibold mt-0.5", num)}>{j + 1}</span>
+                      <span className="leading-relaxed">{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-muted-foreground italic mt-2">Not yet defined</p>
+              )}
             </div>
           </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function GovernanceSummary({ governance }: { governance: any }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const toggle = (key: string) => setOpen(prev => prev === key ? null : key);
+
+  const hasMilestones = governance.day30Checkpoints || governance.day60Checkpoints || governance.day90Checkpoints;
+
+  // Build summary snippets for card previews
+  const cadenceCount = governance.reviewCadence
+    ? governance.reviewCadence.split(/\.\s+(?=[A-Z])/).filter(Boolean).length
+    : 0;
+  const kpiCount = governance.kpis ? parseKpis(governance.kpis).length : 0;
+  const escCount = governance.escalationRoutes ? parseEscalationLevels(governance.escalationRoutes).length : 0;
+
+  return (
+    <div className="space-y-5">
+      {/* Process Owner — always visible, prominent */}
+      {governance.processOwner && (
+        <div className="flex items-center gap-4 p-4 bg-slate-900 text-white rounded-xl shadow">
+          <div className="w-11 h-11 rounded-full bg-white/10 flex items-center justify-center shrink-0">
+            <Shield className="h-5 w-5" />
+          </div>
+          <div>
+            <p className="text-[11px] text-slate-400 uppercase tracking-widest font-semibold mb-0.5">Process Owner</p>
+            <p className="font-semibold text-sm leading-snug">{governance.processOwner}</p>
+          </div>
         </div>
-        <ChevronDown className={cn("h-4 w-4 text-muted-foreground transition-transform flex-shrink-0 mt-1", expanded && "rotate-180")} />
-      </button>
-      {expanded && material.content && (
-        <div className="px-4 pb-5 border-t bg-slate-50/50 pt-4">
-          <MarkdownContent content={material.content} />
+      )}
+
+      {/* Governance Structure summary */}
+      {governance.governanceStructure && (
+        <InfoCard
+          icon={<Layers className="h-5 w-5" />}
+          iconBg="bg-indigo-100 text-indigo-600"
+          title="Governance Structure"
+          summary={governance.governanceStructure.length > 120
+            ? governance.governanceStructure.slice(0, 117) + "…"
+            : governance.governanceStructure}
+          isOpen={open === "structure"}
+          onClick={() => toggle("structure")}
+        >
+          <div className="p-5">
+            <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-line">{governance.governanceStructure}</p>
+          </div>
+        </InfoCard>
+      )}
+
+      {/* 3-col info card row */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        {governance.reviewCadence && (
+          <InfoCard
+            icon={<Calendar className="h-5 w-5" />}
+            iconBg="bg-blue-100 text-blue-600"
+            title="Review Schedule"
+            summary={`${cadenceCount} review cadence${cadenceCount !== 1 ? "s" : ""} — daily, weekly and monthly check-ins`}
+            isOpen={open === "cadence"}
+            onClick={() => toggle("cadence")}
+          >
+            <ReviewSchedulePanel raw={governance.reviewCadence} />
+          </InfoCard>
+        )}
+
+        {governance.kpis && (
+          <InfoCard
+            icon={<Target className="h-5 w-5" />}
+            iconBg="bg-emerald-100 text-emerald-600"
+            title="KPIs to Track"
+            summary={`${kpiCount} key performance indicator${kpiCount !== 1 ? "s" : ""} to measure process health`}
+            isOpen={open === "kpis"}
+            onClick={() => toggle("kpis")}
+          >
+            <KpiPanel raw={governance.kpis} />
+          </InfoCard>
+        )}
+
+        {governance.escalationRoutes && (
+          <InfoCard
+            icon={<ArrowUp className="h-5 w-5" />}
+            iconBg="bg-rose-100 text-rose-600"
+            title="Escalation Routes"
+            summary={`${escCount}-level escalation path — who to contact when issues arise`}
+            isOpen={open === "escalation"}
+            onClick={() => toggle("escalation")}
+          >
+            <EscalationPanel raw={governance.escalationRoutes} />
+          </InfoCard>
+        )}
+      </div>
+
+      {/* Review Milestones — full-width collapsible */}
+      {hasMilestones && (
+        <InfoCard
+          icon={<Clock className="h-5 w-5" />}
+          iconBg="bg-amber-100 text-amber-600"
+          title="Review Milestones"
+          summary="30-, 60- and 90-day checkpoints to measure adoption and embed the new process"
+          isOpen={open === "milestones"}
+          onClick={() => toggle("milestones")}
+        >
+          <MilestonesPanel governance={governance} />
+        </InfoCard>
+      )}
+    </div>
+  );
+}
+
+// ─── Training card grid (mirrors SopGrid pattern) ────────────────────────────
+const TRAINING_ACCENTS = [
+  { ring: "ring-sky-400",    icon: "bg-sky-100 text-sky-600",       header: "bg-sky-700"     },
+  { ring: "ring-violet-400", icon: "bg-violet-100 text-violet-600", header: "bg-violet-700"  },
+  { ring: "ring-teal-400",   icon: "bg-teal-100 text-teal-600",     header: "bg-teal-700"    },
+  { ring: "ring-amber-400",  icon: "bg-amber-100 text-amber-600",   header: "bg-amber-600"   },
+  { ring: "ring-rose-400",   icon: "bg-rose-100 text-rose-600",     header: "bg-rose-600"    },
+  { ring: "ring-indigo-400", icon: "bg-indigo-100 text-indigo-600", header: "bg-indigo-700"  },
+];
+
+const TYPE_LABELS: Record<string, string> = {
+  quick_reference: "Quick Reference",
+  facilitator_guide: "Facilitator Guide",
+  e_learning: "E-Learning",
+  "e-learning": "E-Learning",
+};
+
+function TrainingDetailPanel({ material, idx, total, accent, onClose }: {
+  material: any; idx: number; total: number;
+  accent: typeof TRAINING_ACCENTS[number];
+  onClose: () => void;
+}) {
+  const typeLabel = TYPE_LABELS[material.type] ?? material.type;
+  return (
+    <div className="rounded-xl border shadow-md overflow-hidden animate-in fade-in slide-in-from-top-2 duration-200">
+      <div className={cn("text-white px-6 py-4 flex items-start justify-between gap-4", accent.header)}>
+        <div>
+          <div className="flex items-center gap-2 mb-1">
+            <span className="text-xs text-white/60 font-semibold uppercase tracking-widest">{typeLabel}</span>
+            {material.role && (
+              <span className="text-xs bg-white/15 px-2 py-0.5 rounded-full">{material.role}</span>
+            )}
+          </div>
+          <h3 className="text-base font-bold leading-snug">{material.title}</h3>
         </div>
+        <button onClick={onClose}
+          className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors shrink-0">
+          <span className="text-sm font-bold leading-none">×</span>
+        </button>
+      </div>
+      <div className="bg-white px-6 py-5">
+        {material.content
+          ? <MarkdownContent content={material.content} />
+          : <p className="text-sm text-muted-foreground italic">No content available.</p>
+        }
+      </div>
+    </div>
+  );
+}
+
+function TrainingGrid({ materials }: { materials: any[] }) {
+  const [selected, setSelected] = useState<number | null>(null);
+  const toggle = (i: number) => setSelected(prev => prev === i ? null : i);
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        {materials.map((m, i) => {
+          const accent = TRAINING_ACCENTS[i % TRAINING_ACCENTS.length];
+          const isSelected = selected === i;
+          const typeLabel = TYPE_LABELS[m.type] ?? m.type;
+          const preview = m.content
+            ? (m.content.length > 120 ? m.content.replace(/[#*`]/g, "").slice(0, 117) + "…" : m.content.replace(/[#*`]/g, ""))
+            : "";
+          return (
+            <button
+              key={m.id ?? i}
+              onClick={() => toggle(i)}
+              className={cn(
+                "text-left rounded-xl border p-4 transition-all hover:shadow-md group bg-white",
+                isSelected ? `ring-2 shadow-md ${accent.ring}` : "hover:border-slate-300"
+              )}
+            >
+              <div className="flex items-start justify-between mb-3">
+                <div className={cn("w-10 h-10 rounded-lg flex items-center justify-center shrink-0", accent.icon)}>
+                  <BookOpen className="h-5 w-5" />
+                </div>
+                <span className={cn(
+                  "text-[11px] font-bold px-2 py-0.5 rounded-full border",
+                  isSelected ? "bg-primary/10 text-primary border-primary/20" : "bg-muted text-muted-foreground border-transparent"
+                )}>
+                  {typeLabel}
+                </span>
+              </div>
+              <p className="font-semibold text-sm leading-snug mb-1.5 group-hover:text-primary transition-colors">{m.title}</p>
+              {m.role && (
+                <p className="text-[11px] text-muted-foreground font-medium mb-2">Role: {m.role}</p>
+              )}
+              {preview && (
+                <p className="text-xs text-muted-foreground leading-relaxed line-clamp-3">{preview}</p>
+              )}
+              <div className={cn("mt-3 flex items-center gap-1 text-xs font-semibold transition-colors",
+                isSelected ? "text-primary" : "text-muted-foreground")}>
+                <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", isSelected && "rotate-180")} />
+                {isSelected ? "Close" : "Open module"}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {selected !== null && (
+        <TrainingDetailPanel
+          material={materials[selected]}
+          idx={selected}
+          total={materials.length}
+          accent={TRAINING_ACCENTS[selected % TRAINING_ACCENTS.length]}
+          onClose={() => setSelected(null)}
+        />
       )}
     </div>
   );
@@ -556,7 +755,9 @@ export default function PortalEnablePage({ params }: Props) {
                   </div>
                   <div className="flex-1 h-px bg-border ml-2" />
                 </div>
-                <p className="text-sm text-muted-foreground mb-4">How the process will be owned, monitored and managed on an ongoing basis.</p>
+                <p className="text-sm text-muted-foreground mb-4 pl-10">
+                  How the process will be owned, monitored and managed. Click any card to expand the full detail.
+                </p>
                 <GovernanceSummary governance={governance} />
               </div>
             )}
@@ -572,12 +773,10 @@ export default function PortalEnablePage({ params }: Props) {
                   </div>
                   <div className="flex-1 h-px bg-border ml-2" />
                 </div>
-                <p className="text-sm text-muted-foreground mb-4">Role-specific guides to help your team learn the new process.</p>
-                <div className="space-y-2">
-                  {(clientTraining.length > 0 ? clientTraining : training).map((t: any) => (
-                    <TrainingItem key={t.id} material={t} />
-                  ))}
-                </div>
+                <p className="text-sm text-muted-foreground mb-4 pl-10">
+                  Each card shows the role and format. Click to open the full module inline.
+                </p>
+                <TrainingGrid materials={clientTraining.length > 0 ? clientTraining : training} />
               </div>
             )}
           </div>
