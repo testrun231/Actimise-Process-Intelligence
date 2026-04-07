@@ -1225,6 +1225,7 @@ router.get("/design/:engId/tobe-map", requireAuth, async (req, res): Promise<voi
 router.post("/design/:engId/tobe-map/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
+  try {
   const rawAsis = await db.select().from(processStepsTable)
     .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis")))
     .orderBy(asc(processStepsTable.sortOrder));
@@ -1314,6 +1315,10 @@ Rules: Start with "start" step, end with "end" step, 6–20 steps total. Return 
     .orderBy(asc(tobeIterationsTable.versionNumber));
 
   res.json({ steps: decryptMany(newSteps, STEP_FIELDS), iterations: allIterations });
+  } catch (err: any) {
+    console.error("TO-BE map generate error:", err);
+    res.status(500).json({ error: err?.message ?? "Failed to generate TO-BE map" });
+  }
 });
 
 // ── POST iterate — refine TO-BE with AI based on user instruction ─────────────

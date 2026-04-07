@@ -391,8 +391,31 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
   const hasSpecialEvents = layer === "tobe" &&
     (visualTypes.includes("message") || visualTypes.includes("timer") || visualTypes.includes("parallel"));
 
+  // Build legend entries for the HTML panel
+  const htmlLegend = useMemo(() => {
+    const entries: Array<{ shape: "circle" | "circle-thick" | "rect" | "diamond" | "event"; color: string; marker?: string; label: string; desc: string }> = [
+      { shape: "circle", color: C.start.border, label: "Start event", desc: "First step of the process — thin circle" },
+      { shape: "circle-thick", color: C.end.border, label: "End event", desc: "Final step — thick circle with filled centre" },
+      { shape: "rect", color: C.task.border, label: "Task", desc: "Standard process activity or manual step" },
+      { shape: "diamond", color: C.decision.border, marker: "×", label: "Exclusive Gateway (XOR)", desc: "Decision point — exactly one path is taken based on a condition (Yes/No, Approved/Rejected). The × is standard BPMN 2.0 notation." },
+    ];
+    if (layer === "tobe") {
+      if (visualTypes.includes("parallel"))   entries.push({ shape: "diamond", color: C.parallel.border, marker: "+", label: "Parallel Gateway (AND)", desc: "Multiple steps happen simultaneously" });
+      if (visualTypes.includes("message"))    entries.push({ shape: "event", color: C.message.border, label: "Message event", desc: "Communication between systems (email, webhook, notification)" });
+      if (visualTypes.includes("timer"))      entries.push({ shape: "event", color: C.timer.border,   label: "Timer event", desc: "Automated or scheduled trigger (wait, interval, date-based)" });
+      if (visualTypes.includes("subprocess")) entries.push({ shape: "rect", color: C.subprocess.border, label: "Sub-process", desc: "A complex activity that contains its own sub-steps" });
+    }
+    return entries;
+  }, [layer, visualTypes]);
+
+  const badgeLegend = [
+    { color: C.bottleneck, symbol: "!", label: "Bottleneck", desc: "Causes delays or queues in the current process" },
+    { color: C.automation, symbol: "⚡", label: "Automation", desc: "Can be or is automated in the future state" },
+  ];
+
   return (
-    <div className="overflow-auto rounded-lg border bg-white shadow-sm">
+    <div className="flex gap-3 items-start">
+    <div className="overflow-auto rounded-lg border bg-white shadow-sm flex-1 min-w-0">
       <svg width={totalW} height={totalH}
         style={{ display: "block", background: C.bg, minWidth: 480 }}
         fontFamily="Inter, system-ui, sans-serif">
@@ -532,6 +555,81 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
           </text>
         )}
       </svg>
+    </div>
+
+    {/* ── HTML legend panel ──────────────────────────────────────────────────── */}
+    <div className="shrink-0 w-52 rounded-lg border bg-white shadow-sm p-3 space-y-3 self-start sticky top-2 text-xs">
+      <p className="font-semibold text-[11px] uppercase tracking-wider text-muted-foreground pb-1 border-b">
+        {layer === "tobe" ? "BPMN 2.0 Notation" : "Map Symbols"}
+      </p>
+
+      <div className="space-y-2.5">
+        {htmlLegend.map((entry) => (
+          <div key={entry.label} className="flex items-start gap-2">
+            {/* Mini symbol */}
+            <div className="shrink-0 w-7 h-7 flex items-center justify-center">
+              <svg width="28" height="28">
+                {entry.shape === "circle" && (
+                  <g>
+                    <circle cx="14" cy="14" r="9" fill={entry.color + "22"} stroke={entry.color} strokeWidth="1.5" />
+                    <circle cx="14" cy="14" r="3" fill={entry.color} />
+                  </g>
+                )}
+                {entry.shape === "circle-thick" && (
+                  <g>
+                    <circle cx="14" cy="14" r="9" fill={entry.color + "22"} stroke={entry.color} strokeWidth="3" />
+                    <circle cx="14" cy="14" r="4.5" fill={entry.color} />
+                  </g>
+                )}
+                {entry.shape === "rect" && (
+                  <rect x="3" y="6" width="22" height="15" rx="3" fill={entry.color + "22"} stroke={entry.color} strokeWidth="1.5" />
+                )}
+                {entry.shape === "diamond" && (
+                  <g>
+                    <polygon points="14,3 25,14 14,25 3,14" fill={entry.color + "22"} stroke={entry.color} strokeWidth="1.5" />
+                    <text x="14" y="18" textAnchor="middle" fontSize="10" fill={entry.color} fontWeight="700">{entry.marker}</text>
+                  </g>
+                )}
+                {entry.shape === "event" && (
+                  <g>
+                    <circle cx="14" cy="14" r="9" fill={entry.color + "22"} stroke={entry.color} strokeWidth="1.5" />
+                    <circle cx="14" cy="14" r="6" fill="none" stroke={entry.color} strokeWidth="1.2" />
+                  </g>
+                )}
+              </svg>
+            </div>
+            <div className="flex-1 min-w-0 pt-0.5">
+              <p className="font-semibold text-foreground leading-tight">{entry.label}</p>
+              <p className="text-muted-foreground leading-snug mt-0.5">{entry.desc}</p>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Badge legend */}
+      <div className="border-t pt-2.5 space-y-2">
+        <p className="font-semibold text-[10px] uppercase tracking-wider text-muted-foreground">Step badges</p>
+        {badgeLegend.map((b) => (
+          <div key={b.label} className="flex items-start gap-2">
+            <div className="shrink-0 w-7 h-7 flex items-center justify-center">
+              <div className="w-5 h-5 rounded-full flex items-center justify-center text-[9px] font-bold text-white" style={{ background: b.color }}>
+                {b.symbol}
+              </div>
+            </div>
+            <div className="flex-1 min-w-0 pt-0.5">
+              <p className="font-semibold text-foreground">{b.label}</p>
+              <p className="text-muted-foreground leading-snug">{b.desc}</p>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {layer === "tobe" && (
+        <p className="text-[10px] text-muted-foreground border-t pt-2 leading-relaxed">
+          Symbols follow the BPMN 2.0 international standard for business process modelling.
+        </p>
+      )}
+    </div>
     </div>
   );
 }

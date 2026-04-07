@@ -8,9 +8,11 @@ import {
   recommendationsTable,
   analysisResultsTable,
   clientContextTable,
+  processStepsTable,
+  planReadinessTable,
 } from "@workspace/db";
 
-import { eq, asc } from "drizzle-orm";
+import { eq, asc, and } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
 import { generateText } from "../lib/ai";
 import { CreateRiskBody, UpdateRiskBody, CreateDecisionBody, CreateSuccessMetricBody } from "@workspace/api-zod";
@@ -25,7 +27,10 @@ const METRIC_FIELDS = ["metricName","target","unit","notes"] as const;
 const REC_FIELDS = ["title","description","expectedBenefit","affectedSteps"] as const;
 const ANALYSIS_FIELDS = ["inefficiencyExplanation","keyObservations","automationOpportunities","businessCaseEstimate","benchmarkComparison","dataQualityWarning","technicalDetail"] as const;
 const CTX_FIELDS = ["businessDescription","sector","companySize","geography","targetProcess","problemStatement","systemsInUse","previousAttempts","constraints","successCriteria","painPoints"] as const;
+const STEP_FIELDS = ["stepName","ownerRole","swimlane","description","systemTool","painPoints"] as const;
+const READINESS_FIELDS = ["readinessSummary"] as const;
 
+// ── GET plan (roadmap items for the Implement phase) ─────────────────────────
 router.get("/plan/:engId", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
   const roadmap = await db.select().from(roadmapItemsTable).where(eq(roadmapItemsTable.engagementId, engId)).orderBy(asc(roadmapItemsTable.sortOrder));
@@ -40,6 +45,185 @@ router.get("/plan/:engId", requireAuth, async (req, res): Promise<void> => {
   });
 });
 
+// ── GET readiness plan ────────────────────────────────────────────────────────
+router.get("/plan/:engId/readiness", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const rows = await db.select().from(planReadinessTable).where(eq(planReadinessTable.engagementId, engId));
+  if (!rows[0]) { res.json(null); return; }
+  const row = rows[0];
+  res.json({
+    ...row,
+    readinessSummary: row.readinessSummary
+      ? (row.readinessSummary.startsWith("enc:v1:") ? decryptFields({ readinessSummary: row.readinessSummary } as any, READINESS_FIELDS).readinessSummary : row.readinessSummary)
+      : null,
+  });
+});
+
+// ── POST generate readiness plan ─────────────────────────────────────────────
+router.post("/plan/:engId/readiness/generate", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+
+  try {
+    const [rawRecs, rawAnalysis, rawContext, rawSteps] = await Promise.all([
+      db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId)),
+      db.select().from(analysisResultsTable).where(eq(analysisResultsTable.engagementId, engId)),
+      db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId)),
+      db.select().from(processStepsTable)
+        .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "tobe")))
+        .orderBy(asc(processStepsTable.sortOrder)),
+    ]);
+
+    const recommendations = decryptMany(rawRecs, REC_FIELDS);
+    const analysis = rawAnalysis[0] ? decryptFields(rawAnalysis[0], ANALYSIS_FIELDS) : null;
+    const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
+    const tobeSteps = decryptMany(rawSteps, STEP_FIELDS);
+
+    const prompt = `You are a senior management consultant with 30 years' experience delivering process improvement programmes. Use British English throughout.
+
+CLIENT CONTEXT:
+${JSON.stringify(context ?? "Not available")}
+
+ANALYSIS RESULTS:
+${analysis ? JSON.stringify({ inefficiencyScore: analysis.inefficiencyScore, bottleneckCount: analysis.bottleneckCount, reworkCount: analysis.reworkCount, keyObservations: analysis.keyObservations }) : "Not available"}
+
+RECOMMENDATIONS TO IMPLEMENT:
+${recommendations.map(r => `- ${r.title}: ${r.description}`).join("\n") || "None generated yet"}
+
+TO-BE STEPS:
+${tobeSteps.length > 0 ? tobeSteps.slice(0, 10).map(s => `${s.stepName} (${s.swimlane ?? s.ownerRole ?? "General"})`).join(", ") : "Not yet designed"}
+
+Generate a detailed Change Readiness Plan. The readinessSummary must be 4-6 sentences — a frank, consultant-quality narrative about whether this organisation and process are ready for change, what the biggest risks are, and what the critical success factors are. Write for a business audience.
+
+Return ONLY a valid JSON object:
+{
+  "readinessSummary": "<4-6 sentence frank assessment of change readiness — opportunities, challenges, critical success factors>",
+  "readinessScore": <integer 0-100 representing overall readiness>,
+  "dimensions": [
+    {
+      "area": "People & Culture",
+      "score": <0-100>,
+      "status": "<ready|needs_work|at_risk>",
+      "narrative": "<2-3 sentences assessing readiness in this dimension>",
+      "actions": ["<specific action>", "<specific action>"]
+    },
+    {
+      "area": "Process Maturity",
+      "score": <0-100>,
+      "status": "<ready|needs_work|at_risk>",
+      "narrative": "<2-3 sentences>",
+      "actions": ["<specific action>"]
+    },
+    {
+      "area": "Technology & Systems",
+      "score": <0-100>,
+      "status": "<ready|needs_work|at_risk>",
+      "narrative": "<2-3 sentences>",
+      "actions": ["<specific action>"]
+    },
+    {
+      "area": "Leadership & Sponsorship",
+      "score": <0-100>,
+      "status": "<ready|needs_work|at_risk>",
+      "narrative": "<2-3 sentences>",
+      "actions": ["<specific action>"]
+    }
+  ],
+  "preconditions": [
+    {
+      "text": "<specific thing that must be in place before implementation starts>",
+      "category": "<people|process|technology|governance>",
+      "priority": "<critical|high|medium>",
+      "done": false
+    }
+  ],
+  "quickWins": [
+    {
+      "action": "<specific, concrete action that can be started in the next 1-2 weeks>",
+      "owner": "<role responsible>",
+      "timeframe": "<e.g. Week 1, Days 1-3>",
+      "benefit": "<what this achieves immediately>",
+      "effort": "<low|medium>"
+    }
+  ],
+  "stakeholderImpacts": [
+    {
+      "role": "<job title or department>",
+      "impactLevel": "<high|medium|low>",
+      "impactType": "<positive|negative|mixed>",
+      "description": "<what changes for them and why it matters>",
+      "engagementAction": "<what needs to happen to bring them on board>"
+    }
+  ]
+}
+
+Rules:
+- Produce exactly 4 dimensions (People & Culture, Process Maturity, Technology & Systems, Leadership & Sponsorship)
+- Produce 5-8 preconditions
+- Produce 4-6 quick wins (genuinely achievable in week 1-2, NOT the full implementation roadmap)
+- Produce 3-6 stakeholder impact entries
+- Be specific to this client and process — no generic text
+- Quick wins must be distinct from the full implementation roadmap`;
+
+    const raw = await generateText("You are a change readiness and programme planning expert. Return only valid JSON.", prompt, 4096);
+
+    const jsonMatch = raw.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) { res.status(500).json({ error: "AI did not return valid JSON" }); return; }
+
+    let parsed: any;
+    try { parsed = JSON.parse(jsonMatch[0]); }
+    catch { res.status(500).json({ error: "Failed to parse AI response" }); return; }
+
+    const plainRecord = {
+      engagementId: engId,
+      readinessSummary: (parsed.readinessSummary as string) ?? null,
+      readinessScore: typeof parsed.readinessScore === "number" ? Math.min(100, Math.max(0, parsed.readinessScore)) : null,
+      dimensions: (parsed.dimensions ?? []) as any,
+      preconditions: (parsed.preconditions ?? []) as any,
+      quickWins: (parsed.quickWins ?? []) as any,
+      stakeholderImpacts: (parsed.stakeholderImpacts ?? []) as any,
+    };
+
+    const encrypted = {
+      ...plainRecord,
+      readinessSummary: plainRecord.readinessSummary
+        ? encryptFields({ readinessSummary: plainRecord.readinessSummary } as any, READINESS_FIELDS).readinessSummary
+        : null,
+    };
+
+    await db.delete(planReadinessTable).where(eq(planReadinessTable.engagementId, engId));
+    const [row] = await db.insert(planReadinessTable).values(encrypted).returning();
+
+    res.json({
+      ...row,
+      readinessSummary: plainRecord.readinessSummary,
+    });
+  } catch (err: any) {
+    console.error("Plan readiness generate error:", err);
+    res.status(500).json({ error: err?.message ?? "Failed to generate readiness plan" });
+  }
+});
+
+// ── PATCH precondition done state ──────────────────────────────────────────────
+router.patch("/plan/:engId/readiness/precondition/:idx", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const idx = parseInt(Array.isArray(req.params.idx) ? req.params.idx[0] : req.params.idx, 10);
+  const { done } = req.body as { done: boolean };
+
+  const rows = await db.select().from(planReadinessTable).where(eq(planReadinessTable.engagementId, engId));
+  if (!rows[0]) { res.status(404).json({ error: "Readiness plan not found" }); return; }
+
+  const preconditions = (rows[0].preconditions as any[]) ?? [];
+  if (preconditions[idx]) preconditions[idx].done = Boolean(done);
+
+  const [updated] = await db.update(planReadinessTable)
+    .set({ preconditions: preconditions as any })
+    .where(eq(planReadinessTable.engagementId, engId))
+    .returning();
+
+  res.json(updated);
+});
+
+// ── Roadmap CRUD (used by Implement phase) ────────────────────────────────────
 router.post("/plan/:engId/roadmap/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
@@ -135,6 +319,7 @@ router.delete("/plan/:engId/roadmap/:id", requireAuth, async (req, res): Promise
   res.sendStatus(204);
 });
 
+// ── Risks CRUD ────────────────────────────────────────────────────────────────
 router.post("/plan/:engId/risks/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 

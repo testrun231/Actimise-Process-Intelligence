@@ -1,4 +1,4 @@
-import { pgTable, text, serial, timestamp, integer } from "drizzle-orm/pg-core";
+import { pgTable, text, serial, timestamp, integer, jsonb } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { engagementsTable } from "./engagements";
@@ -56,6 +56,21 @@ export const successMetricsTable = pgTable("success_metrics", {
   deadline: text("deadline"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const planReadinessTable = pgTable("plan_readiness", {
+  id: serial("id").primaryKey(),
+  engagementId: integer("engagement_id").notNull().references(() => engagementsTable.id),
+  readinessSummary: text("readiness_summary"),
+  readinessScore: integer("readiness_score"),
+  dimensions: jsonb("dimensions"),
+  preconditions: jsonb("preconditions"),
+  quickWins: jsonb("quick_wins"),
+  stakeholderImpacts: jsonb("stakeholder_impacts"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
+});
+
+export type PlanReadiness = typeof planReadinessTable.$inferSelect;
 
 export type RoadmapItem = typeof roadmapItemsTable.$inferSelect;
 export type Risk = typeof risksTable.$inferSelect;

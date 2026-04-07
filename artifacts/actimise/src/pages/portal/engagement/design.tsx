@@ -1,8 +1,9 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { PortalEngagementLayout } from "@/components/PortalEngagementLayout";
 import { PhaseGuide } from "@/components/PhaseGuide";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
 import { ProcessMapDiagram } from "@/components/ProcessMapDiagram";
+import { PageSectionNav } from "@/components/PageSectionNav";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -64,6 +65,7 @@ export default function PortalDesignPage({ params }: Props) {
   const [sop, setSop] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
+  const [generatingTechRecs, setGeneratingTechRecs] = useState(false);
   const [generatingMap, setGeneratingMap] = useState(false);
   const [generatingSop, setGeneratingSop] = useState(false);
   const [iterating, setIterating] = useState(false);
@@ -98,6 +100,17 @@ export default function PortalDesignPage({ params }: Props) {
     } catch (err: any) {
       toast({ title: "Generation failed", description: err.message, variant: "destructive" });
     } finally { setGenerating(false); }
+  };
+
+  const generateTechRecs = async () => {
+    setGeneratingTechRecs(true);
+    try {
+      await apiFetch(`/design/${engId}/tech-recommendations/generate`, token, { method: "POST" });
+      toast({ title: "Technology recommendations generated", description: "AI has matched tools to your process and sector." });
+      await load();
+    } catch (err: any) {
+      toast({ title: "Generation failed", description: err.message, variant: "destructive" });
+    } finally { setGeneratingTechRecs(false); }
   };
 
   const generateTobeMap = async () => {
@@ -234,8 +247,13 @@ export default function PortalDesignPage({ params }: Props) {
               <div className="space-y-4">
                 <AiDraftBanner clientFacing />
 
+                <PageSectionNav sections={[
+                  { id: "design-improvements", label: "Improvements" },
+                  { id: "design-tech-recs", label: "Technology" },
+                ]} />
+
                 {/* Summary stats */}
-                <div className="grid grid-cols-3 gap-3">
+                <div id="design-improvements" className="scroll-mt-4 grid grid-cols-3 gap-3">
                   <Card className="p-4 text-center">
                     <p className="text-2xl font-bold text-red-600">{highPriority}</p>
                     <p className="text-xs text-muted-foreground mt-1">High Priority</p>
@@ -311,29 +329,79 @@ export default function PortalDesignPage({ params }: Props) {
                   );
                 })}
 
-                {techRecommendations.length > 0 && (
+                {/* ── Technology Recommendations ─── */}
+                <div id="design-tech-recs" className="scroll-mt-4">
                   <Card>
                     <CardHeader>
-                      <CardTitle className="flex items-center gap-2 text-base"><Cpu className="h-4 w-4 text-blue-500" /> Technology Recommendations</CardTitle>
-                      <CardDescription>Tools matched to your process and sector</CardDescription>
-                    </CardHeader>
-                    <CardContent className="space-y-3">
-                      {techRecommendations.map((tech: any) => (
-                        <div key={tech.id} className="p-3 border rounded-lg">
-                          <div className="flex items-start justify-between gap-2">
-                            <div>
-                              <p className="font-medium">{tech.toolName}</p>
-                              {tech.purpose && <p className="text-sm text-muted-foreground mt-0.5">{tech.purpose}</p>}
-                              {tech.rationale && <p className="text-sm mt-1">{tech.rationale}</p>}
-                            </div>
-                            {tech.category && <Badge variant="outline" className="shrink-0 capitalize text-xs">{tech.category}</Badge>}
-                          </div>
-                          {tech.estimatedCost && <p className="text-xs text-muted-foreground mt-2">Est. cost: {tech.estimatedCost}</p>}
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <CardTitle className="flex items-center gap-2 text-base">
+                            <Server className="h-4 w-4 text-blue-500" /> Technology Recommendations
+                          </CardTitle>
+                          <CardDescription className="mt-0.5">
+                            Specific tools matched to your process, sector, and budget — AI-selected based on your diagnosis
+                          </CardDescription>
                         </div>
-                      ))}
+                        <Button variant="outline" size="sm" onClick={generateTechRecs} disabled={generatingTechRecs} className="shrink-0">
+                          <RefreshCw className={cn("h-3.5 w-3.5 mr-1.5", generatingTechRecs && "animate-spin")} />
+                          {generatingTechRecs ? "Generating..." : techRecommendations.length > 0 ? "Regenerate" : "Generate"}
+                        </Button>
+                      </div>
+                    </CardHeader>
+                    <CardContent>
+                      {techRecommendations.length === 0 ? (
+                        <div className="py-8 text-center text-muted-foreground">
+                          <Cpu className="h-8 w-8 mx-auto mb-3 opacity-30" />
+                          <p className="text-sm font-medium mb-1">No technology recommendations yet</p>
+                          <p className="text-xs max-w-sm mx-auto mb-4">
+                            AI will recommend specific, named software products based on your process steps, root causes, and sector context.
+                          </p>
+                          <Button size="sm" onClick={generateTechRecs} disabled={generatingTechRecs}>
+                            <RefreshCw className={cn("h-3.5 w-3.5 mr-1.5", generatingTechRecs && "animate-spin")} />
+                            {generatingTechRecs ? "Generating..." : "Generate Tech Recommendations"}
+                          </Button>
+                        </div>
+                      ) : (
+                        <div className="space-y-3">
+                          {techRecommendations.map((tech: any, idx: number) => (
+                            <div key={tech.id} className="p-4 border rounded-lg space-y-2 bg-blue-50/30 border-blue-100">
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                  <span className="shrink-0 w-6 h-6 rounded-full bg-blue-100 text-blue-700 text-xs font-bold flex items-center justify-center">
+                                    {idx + 1}
+                                  </span>
+                                  <p className="font-semibold text-sm">{tech.productName ?? tech.toolName}</p>
+                                </div>
+                                <div className="flex gap-1.5 shrink-0">
+                                  {tech.implementationComplexity && (
+                                    <Badge variant="outline" className="capitalize text-xs">{tech.implementationComplexity} complexity</Badge>
+                                  )}
+                                  {tech.priceTier && (
+                                    <Badge variant="outline" className="capitalize text-xs bg-slate-50">{tech.priceTier}</Badge>
+                                  )}
+                                </div>
+                              </div>
+                              {tech.problemSolved && (
+                                <p className="text-sm text-foreground/80 leading-relaxed pl-8">{tech.problemSolved}</p>
+                              )}
+                              {tech.integrationConsiderations && (
+                                <div className="pl-8 text-xs text-muted-foreground flex items-start gap-1.5">
+                                  <Database className="h-3 w-3 shrink-0 mt-0.5" />
+                                  <span><span className="font-medium text-foreground">Integration:</span> {tech.integrationConsiderations}</span>
+                                </div>
+                              )}
+                              {tech.alternatives && (
+                                <div className="pl-8 text-xs text-muted-foreground">
+                                  <span className="font-medium text-foreground">Alternatives:</span> {tech.alternatives}
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </CardContent>
                   </Card>
-                )}
+                </div>
               </div>
             )}
           </TabsContent>

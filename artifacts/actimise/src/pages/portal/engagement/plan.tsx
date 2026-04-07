@@ -1,208 +1,433 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { PortalEngagementLayout } from "@/components/PortalEngagementLayout";
 import { PhaseGuide } from "@/components/PhaseGuide";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
+import { PageSectionNav } from "@/components/PageSectionNav";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
-import { RefreshCw, Calendar, AlertTriangle, CheckCircle2, Clock } from "lucide-react";
+import {
+  RefreshCw, Users, Cpu, GitMerge, Shield,
+  CheckCircle2, Circle, Zap, AlertTriangle, Target,
+  UserCheck, TrendingUp, ClipboardList, MessageSquare
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface Props { params: { engId: string } }
 
-const STATUS_COLORS: Record<string, string> = {
-  planned: "bg-slate-100 text-slate-700",
-  in_progress: "bg-blue-100 text-blue-700",
-  complete: "bg-green-100 text-green-700",
-  blocked: "bg-red-100 text-red-700",
-  deferred: "bg-amber-100 text-amber-700",
+const DIM_CONFIG: Record<string, { icon: React.ReactNode; color: string; bg: string }> = {
+  "People & Culture":         { icon: <Users className="h-4 w-4" />,     color: "text-blue-600",   bg: "bg-blue-50 border-blue-100" },
+  "Process Maturity":         { icon: <GitMerge className="h-4 w-4" />,  color: "text-amber-600",  bg: "bg-amber-50 border-amber-100" },
+  "Technology & Systems":     { icon: <Cpu className="h-4 w-4" />,       color: "text-purple-600", bg: "bg-purple-50 border-purple-100" },
+  "Leadership & Sponsorship": { icon: <Shield className="h-4 w-4" />,    color: "text-green-600",  bg: "bg-green-50 border-green-100" },
 };
 
-const PRIORITY_COLORS: Record<string, string> = {
-  critical: "text-red-600",
-  high: "text-orange-600",
-  medium: "text-amber-600",
-  low: "text-slate-500",
+const STATUS_CONFIG = {
+  ready:      { label: "Ready",      bg: "bg-green-100 text-green-800",  dot: "bg-green-500" },
+  needs_work: { label: "Needs Work", bg: "bg-amber-100 text-amber-800",  dot: "bg-amber-400" },
+  at_risk:    { label: "At Risk",    bg: "bg-red-100 text-red-800",      dot: "bg-red-500" },
 };
+
+const IMPACT_CONFIG = {
+  high:   "bg-red-100 text-red-800 border-red-200",
+  medium: "bg-amber-100 text-amber-800 border-amber-200",
+  low:    "bg-green-100 text-green-800 border-green-200",
+};
+
+const IMPACT_TYPE_CONFIG = {
+  positive: "text-green-700",
+  negative: "text-red-600",
+  mixed:    "text-amber-700",
+};
+
+const PRIORITY_CONFIG = {
+  critical: "bg-red-100 text-red-800 border-red-200",
+  high:     "bg-orange-100 text-orange-800 border-orange-200",
+  medium:   "bg-amber-100 text-amber-700 border-amber-200",
+};
+
+const EFFORT_CONFIG = {
+  low:    "bg-green-50 text-green-700",
+  medium: "bg-amber-50 text-amber-700",
+};
+
+const NAV_SECTIONS = [
+  { id: "plan-overview",      label: "Overview",        icon: <Target className="h-3 w-3" /> },
+  { id: "plan-dimensions",    label: "Dimensions",      icon: <TrendingUp className="h-3 w-3" /> },
+  { id: "plan-preconditions", label: "Pre-conditions",  icon: <ClipboardList className="h-3 w-3" /> },
+  { id: "plan-quickwins",     label: "Quick Wins",      icon: <Zap className="h-3 w-3" /> },
+  { id: "plan-stakeholders",  label: "Stakeholders",    icon: <MessageSquare className="h-3 w-3" /> },
+];
+
+function ScoreArc({ score }: { score: number }) {
+  const r = 54;
+  const stroke = 9;
+  const circ = Math.PI * r;
+  const arc = (score / 100) * circ;
+  const color = score >= 70 ? "#10B981" : score >= 50 ? "#F59E0B" : "#EF4444";
+  return (
+    <svg width="140" height="80" viewBox="0 0 140 80">
+      <path d={`M 14 76 A ${r} ${r} 0 0 1 126 76`} fill="none" stroke="#E5E7EB" strokeWidth={stroke} strokeLinecap="round" />
+      <path d={`M 14 76 A ${r} ${r} 0 0 1 126 76`} fill="none" stroke={color} strokeWidth={stroke} strokeLinecap="round"
+        strokeDasharray={`${arc} ${circ}`} />
+      <text x="70" y="68" textAnchor="middle" fontSize="26" fontWeight="700" fill={color} fontFamily="Inter,sans-serif">{score}</text>
+      <text x="70" y="80" textAnchor="middle" fontSize="9" fill="#9CA3AF" fontFamily="Inter,sans-serif">out of 100</text>
+    </svg>
+  );
+}
 
 export default function PortalPlanPage({ params }: Props) {
   const engId = parseInt(params.engId, 10);
   const { token } = useAuth();
   const { toast } = useToast();
 
-  const [data, setData] = useState<any>(null);
+  const [readiness, setReadiness] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
+  const [togglingIdx, setTogglingIdx] = useState<number | null>(null);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     try {
-      const d = await apiFetch<any>(`/plan/${engId}`, token);
-      setData(d);
+      const d = await apiFetch<any>(`/plan/${engId}/readiness`, token);
+      setReadiness(d);
     } catch { } finally { setLoading(false); }
-  };
+  }, [engId, token]);
 
-  useEffect(() => { load(); }, [engId, token]);
+  useEffect(() => { load(); }, [load]);
 
-  const generatePlan = async () => {
+  const generate = async () => {
     setGenerating(true);
     try {
-      await apiFetch(`/plan/${engId}/generate`, token, { method: "POST" });
-      toast({ title: "Plan generated", description: "Your implementation roadmap is ready." });
-      await load();
+      const d = await apiFetch<any>(`/plan/${engId}/readiness/generate`, token, { method: "POST" });
+      setReadiness(d);
+      toast({ title: "Readiness plan generated", description: "Your change readiness assessment is ready." });
     } catch (err: any) {
       toast({ title: "Generation failed", description: err.message, variant: "destructive" });
     } finally { setGenerating(false); }
   };
 
-  const roadmap = data?.roadmap ?? [];
-  const risks = data?.risks ?? [];
-  const decisions = data?.decisions ?? [];
-  const successMetrics = data?.successMetrics ?? [];
-
-  const complete = roadmap.filter((r: any) => r.status === "complete").length;
-  const inProgress = roadmap.filter((r: any) => r.status === "in_progress").length;
-  const progress = roadmap.length > 0 ? Math.round((complete / roadmap.length) * 100) : 0;
+  const togglePrecondition = async (idx: number, currentDone: boolean) => {
+    if (togglingIdx !== null) return;
+    setTogglingIdx(idx);
+    try {
+      await apiFetch(`/plan/${engId}/readiness/precondition/${idx}`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ done: !currentDone }),
+      });
+      setReadiness((prev: any) => {
+        if (!prev) return prev;
+        const preconditions = [...(prev.preconditions ?? [])];
+        preconditions[idx] = { ...preconditions[idx], done: !currentDone };
+        return { ...prev, preconditions };
+      });
+    } catch {
+      toast({ title: "Could not update", variant: "destructive" });
+    } finally { setTogglingIdx(null); }
+  };
 
   if (loading) return (
     <PortalEngagementLayout engagementId={engId} phaseKey="plan">
-      <div className="space-y-4">{[1, 2].map(i => <Skeleton key={i} className="h-32 w-full" />)}</div>
+      <div className="space-y-4">{[1, 2, 3].map(i => <Skeleton key={i} className="h-32 w-full" />)}</div>
     </PortalEngagementLayout>
   );
+
+  const dimensions: any[] = readiness?.dimensions ?? [];
+  const preconditions: any[] = readiness?.preconditions ?? [];
+  const quickWins: any[] = readiness?.quickWins ?? [];
+  const stakeholders: any[] = readiness?.stakeholderImpacts ?? [];
+  const score = readiness?.readinessScore ?? null;
+  const doneCount = preconditions.filter(p => p.done).length;
 
   return (
     <PortalEngagementLayout engagementId={engId} phaseKey="plan">
       <div className="space-y-5">
         <PhaseGuide phaseKey="plan" />
+
         <div className="flex items-start justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold">Phase 5: Plan</h1>
             <p className="text-muted-foreground mt-1">
-              Your implementation roadmap — a prioritised list of actions to turn the design into reality.
+              Change readiness assessment — understand your starting position before implementation begins.
             </p>
           </div>
-          <Button onClick={generatePlan} disabled={generating} className="shrink-0">
+          <Button onClick={generate} disabled={generating} className="shrink-0">
             <RefreshCw className={cn("h-4 w-4 mr-2", generating && "animate-spin")} />
-            {generating ? "Planning..." : roadmap.length > 0 ? "Regenerate" : "Generate Plan"}
+            {generating ? "Assessing..." : readiness ? "Regenerate" : "Generate Readiness Plan"}
           </Button>
         </div>
 
-        {roadmap.length === 0 ? (
+        {!readiness ? (
           <Card>
             <CardContent className="py-16 text-center text-muted-foreground">
-              <Calendar className="h-12 w-12 mx-auto mb-4 opacity-30" />
-              <p className="font-semibold text-lg mb-2">No implementation plan yet</p>
+              <ClipboardList className="h-12 w-12 mx-auto mb-4 opacity-30" />
+              <p className="font-semibold text-lg mb-2">No readiness assessment yet</p>
               <p className="text-sm mb-6 max-w-md mx-auto">
-                Complete the Design phase first, then generate your implementation roadmap.
+                Complete the Design phase first, then generate your change readiness plan. This gives you a frank assessment of whether you're ready to implement — and what to address first.
               </p>
-              <Button size="lg" onClick={generatePlan} disabled={generating}>
-                {generating ? "Generating your plan..." : "Generate Implementation Plan"}
+              <Button size="lg" onClick={generate} disabled={generating}>
+                {generating ? "Generating your plan..." : "Generate Change Readiness Plan"}
               </Button>
             </CardContent>
           </Card>
         ) : (
-          <div className="space-y-4">
+          <div className="space-y-5">
             <AiDraftBanner clientFacing />
 
-            {/* Progress */}
-            <Card>
-              <CardContent className="pt-4">
-                <div className="flex justify-between text-sm mb-2">
-                  <span className="font-medium">{complete} of {roadmap.length} actions complete</span>
-                  <span className="text-muted-foreground">{inProgress} in progress</span>
+            <PageSectionNav sections={
+              [
+                { id: "plan-overview",      label: "Overview",        icon: <Target className="h-3 w-3" /> },
+                dimensions.length > 0 && { id: "plan-dimensions",    label: "Dimensions",      icon: <TrendingUp className="h-3 w-3" /> },
+                preconditions.length > 0 && { id: "plan-preconditions", label: "Pre-conditions",  icon: <ClipboardList className="h-3 w-3" /> },
+                quickWins.length > 0 && { id: "plan-quickwins",     label: "Quick Wins",      icon: <Zap className="h-3 w-3" /> },
+                stakeholders.length > 0 && { id: "plan-stakeholders",  label: "Stakeholders",    icon: <MessageSquare className="h-3 w-3" /> },
+              ].filter(Boolean) as any[]
+            } />
+
+            {/* ── Overview ──────────────────────────────────────────────────── */}
+            <div id="plan-overview" className="scroll-mt-4">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {/* Score card */}
+                <Card className="flex flex-col items-center justify-center py-4">
+                  <CardHeader className="pb-1 pt-4 text-center">
+                    <CardTitle className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
+                      Overall Readiness Score
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="pt-0 flex flex-col items-center gap-2">
+                    {score !== null ? (
+                      <>
+                        <ScoreArc score={score} />
+                        <p className={cn("text-sm font-semibold",
+                          score >= 70 ? "text-green-600" : score >= 50 ? "text-amber-600" : "text-red-600")}>
+                          {score >= 70 ? "Good to proceed" : score >= 50 ? "Proceed with caution" : "Significant preparation needed"}
+                        </p>
+                      </>
+                    ) : (
+                      <p className="text-muted-foreground text-sm">Not assessed</p>
+                    )}
+                    {preconditions.length > 0 && (
+                      <p className="text-xs text-muted-foreground mt-1">
+                        {doneCount}/{preconditions.length} pre-conditions met
+                      </p>
+                    )}
+                  </CardContent>
+                </Card>
+
+                {/* Summary */}
+                <Card className="md:col-span-2">
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-base">Readiness Summary</CardTitle>
+                    <CardDescription className="text-xs">Consultant assessment of your change position</CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <p className="text-sm leading-relaxed text-foreground/90">
+                      {readiness.readinessSummary ?? "No summary available."}
+                    </p>
+                  </CardContent>
+                </Card>
+              </div>
+            </div>
+
+            {/* ── Dimensions ────────────────────────────────────────────────── */}
+            {dimensions.length > 0 && (
+              <div id="plan-dimensions" className="scroll-mt-4">
+                <h2 className="text-base font-semibold mb-3 flex items-center gap-2">
+                  <TrendingUp className="h-4 w-4 text-primary" /> Readiness Dimensions
+                </h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {dimensions.map((dim: any) => {
+                    const cfg = DIM_CONFIG[dim.area] ?? { icon: <Target className="h-4 w-4" />, color: "text-slate-600", bg: "bg-slate-50 border-slate-100" };
+                    const st = STATUS_CONFIG[dim.status as keyof typeof STATUS_CONFIG] ?? STATUS_CONFIG.needs_work;
+                    const pct = Math.min(100, Math.max(0, dim.score ?? 0));
+                    return (
+                      <Card key={dim.area} className={cn("border", cfg.bg)}>
+                        <CardHeader className="pb-2 pt-4">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className={cn("flex items-center gap-2 font-semibold text-sm", cfg.color)}>
+                              {cfg.icon} {dim.area}
+                            </div>
+                            <span className={cn("text-xs px-2 py-0.5 rounded-full font-medium flex items-center gap-1", st.bg)}>
+                              <span className={cn("w-1.5 h-1.5 rounded-full shrink-0", st.dot)} />
+                              {st.label}
+                            </span>
+                          </div>
+                          <div className="mt-2">
+                            <div className="flex justify-between text-xs text-muted-foreground mb-1">
+                              <span>Score</span><span className="font-medium">{pct}/100</span>
+                            </div>
+                            <div className="h-1.5 bg-muted rounded-full overflow-hidden">
+                              <div className={cn("h-full rounded-full transition-all",
+                                pct >= 70 ? "bg-green-500" : pct >= 50 ? "bg-amber-400" : "bg-red-500"
+                              )} style={{ width: `${pct}%` }} />
+                            </div>
+                          </div>
+                        </CardHeader>
+                        <CardContent className="pt-0 space-y-2">
+                          <p className="text-sm text-foreground/80 leading-relaxed">{dim.narrative}</p>
+                          {dim.actions?.length > 0 && (
+                            <ul className="space-y-1">
+                              {dim.actions.map((a: string, i: number) => (
+                                <li key={i} className="text-xs text-muted-foreground flex items-start gap-1.5">
+                                  <span className={cn("shrink-0 mt-0.5", cfg.color)}>→</span>
+                                  <span>{a}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </CardContent>
+                      </Card>
+                    );
+                  })}
                 </div>
-                <Progress value={progress} className="h-2" />
-              </CardContent>
-            </Card>
-
-            {/* Roadmap */}
-            <Card>
-              <CardHeader>
-                <CardTitle>Implementation Roadmap</CardTitle>
-                <CardDescription>Your prioritised action list</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-2">
-                {roadmap.map((item: any, idx: number) => (
-                  <div key={item.id} className="flex gap-3 items-start p-3 border rounded-lg">
-                    <div className="shrink-0 mt-0.5">
-                      {item.status === "complete"
-                        ? <CheckCircle2 className="h-5 w-5 text-green-500" />
-                        : item.status === "in_progress"
-                        ? <Clock className="h-5 w-5 text-blue-500" />
-                        : <div className="h-5 w-5 rounded-full border-2 border-muted-foreground/30" />}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-start gap-2 flex-wrap">
-                        <p className={cn("font-medium", item.status === "complete" && "line-through text-muted-foreground")}>{item.title}</p>
-                        <span className={cn("text-xs px-2 py-0.5 rounded-full capitalize", STATUS_COLORS[item.status] ?? "bg-gray-100")}>
-                          {item.status?.replace("_", " ")}
-                        </span>
-                        {item.priority && (
-                          <span className={cn("text-xs font-medium capitalize", PRIORITY_COLORS[item.priority] ?? "")}>
-                            {item.priority}
-                          </span>
-                        )}
-                      </div>
-                      {item.description && <p className="text-sm text-muted-foreground mt-1">{item.description}</p>}
-                      <div className="flex gap-3 mt-1 text-xs text-muted-foreground flex-wrap">
-                        {item.owner && <span>Owner: {item.owner}</span>}
-                        {item.targetDate && <span>Target: {new Date(item.targetDate).toLocaleDateString()}</span>}
-                        {item.estimatedDuration && <span>Duration: {item.estimatedDuration}</span>}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </CardContent>
-            </Card>
-
-            {/* Risks */}
-            {risks.length > 0 && (
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2"><AlertTriangle className="h-5 w-5 text-amber-500" /> Risks to Manage</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-2">
-                  {risks.map((risk: any) => (
-                    <div key={risk.id} className="p-3 border rounded-lg">
-                      <div className="flex items-start justify-between gap-2">
-                        <p className="font-medium">{risk.description}</p>
-                        {risk.severity && <Badge variant="outline" className="shrink-0 capitalize text-xs">{risk.severity}</Badge>}
-                      </div>
-                      {risk.mitigationStrategy && <p className="text-sm text-muted-foreground mt-1">Mitigation: {risk.mitigationStrategy}</p>}
-                    </div>
-                  ))}
-                </CardContent>
-              </Card>
+              </div>
             )}
 
-            {/* Success metrics */}
-            {successMetrics.length > 0 && (
-              <Card>
-                <CardHeader>
-                  <CardTitle>Success Metrics</CardTitle>
-                  <CardDescription>How you'll know the plan is working</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-2">
-                  {successMetrics.map((m: any) => (
-                    <div key={m.id} className="flex items-center justify-between p-3 border rounded-lg">
-                      <div>
-                        <p className="font-medium">{m.metricName}</p>
-                        {m.targetValue && <p className="text-sm text-muted-foreground">Target: {m.targetValue} {m.unit}</p>}
-                      </div>
-                      {m.currentValue && (
-                        <div className="text-right">
-                          <p className="text-lg font-bold">{m.currentValue}</p>
-                          <p className="text-xs text-muted-foreground">{m.unit}</p>
+            {/* ── Pre-conditions ────────────────────────────────────────────── */}
+            {preconditions.length > 0 && (
+              <div id="plan-preconditions" className="scroll-mt-4">
+                <h2 className="text-base font-semibold mb-3 flex items-center gap-2">
+                  <ClipboardList className="h-4 w-4 text-primary" /> Pre-conditions Checklist
+                  <Badge variant="outline" className="ml-auto text-xs font-normal">
+                    {doneCount}/{preconditions.length} done
+                  </Badge>
+                </h2>
+                <Card>
+                  <CardDescription className="px-6 pt-4 pb-1 text-xs">
+                    These must be in place before implementation can start. Tick each off as you complete it.
+                  </CardDescription>
+                  <CardContent className="pt-3 space-y-2">
+                    {preconditions.map((pc: any, idx: number) => (
+                      <div
+                        key={idx}
+                        onClick={() => togglePrecondition(idx, pc.done)}
+                        className={cn(
+                          "flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-colors",
+                          pc.done
+                            ? "bg-green-50/50 border-green-100 opacity-70"
+                            : "bg-white hover:bg-muted/30"
+                        )}
+                      >
+                        <div className="shrink-0 mt-0.5">
+                          {pc.done
+                            ? <CheckCircle2 className="h-5 w-5 text-green-500" />
+                            : <Circle className={cn("h-5 w-5", togglingIdx === idx ? "animate-pulse text-muted-foreground" : "text-muted-foreground/50")} />
+                          }
                         </div>
-                      )}
-                    </div>
+                        <div className="flex-1 min-w-0">
+                          <p className={cn("text-sm font-medium", pc.done && "line-through text-muted-foreground")}>{pc.text}</p>
+                          <div className="flex items-center gap-2 mt-1 flex-wrap">
+                            {pc.priority && (
+                              <span className={cn("text-xs px-1.5 py-0.5 rounded border font-medium capitalize", PRIORITY_CONFIG[pc.priority as keyof typeof PRIORITY_CONFIG] ?? "bg-slate-100 text-slate-700")}>
+                                {pc.priority}
+                              </span>
+                            )}
+                            {pc.category && (
+                              <span className="text-xs text-muted-foreground capitalize">{pc.category}</span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </CardContent>
+                </Card>
+              </div>
+            )}
+
+            {/* ── Quick Wins ────────────────────────────────────────────────── */}
+            {quickWins.length > 0 && (
+              <div id="plan-quickwins" className="scroll-mt-4">
+                <h2 className="text-base font-semibold mb-3 flex items-center gap-2">
+                  <Zap className="h-4 w-4 text-amber-500" /> Quick Wins — Start Now
+                </h2>
+                <p className="text-sm text-muted-foreground mb-3">
+                  These are concrete actions you can start in the next 1–2 weeks, before the full implementation kicks off.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {quickWins.map((qw: any, idx: number) => (
+                    <Card key={idx} className="border-amber-100 bg-amber-50/30">
+                      <CardContent className="pt-4 space-y-2">
+                        <div className="flex items-start gap-2">
+                          <div className="shrink-0 w-6 h-6 rounded-full bg-amber-100 text-amber-700 text-xs font-bold flex items-center justify-center mt-0.5">
+                            {idx + 1}
+                          </div>
+                          <p className="font-semibold text-sm leading-snug">{qw.action}</p>
+                        </div>
+                        {qw.benefit && (
+                          <p className="text-xs text-muted-foreground pl-8">{qw.benefit}</p>
+                        )}
+                        <div className="flex items-center gap-2 pl-8 flex-wrap">
+                          {qw.timeframe && (
+                            <span className="text-xs bg-amber-100 text-amber-800 px-2 py-0.5 rounded">{qw.timeframe}</span>
+                          )}
+                          {qw.owner && (
+                            <span className="text-xs text-muted-foreground flex items-center gap-1">
+                              <UserCheck className="h-3 w-3" /> {qw.owner}
+                            </span>
+                          )}
+                          {qw.effort && (
+                            <span className={cn("text-xs px-1.5 py-0.5 rounded capitalize", EFFORT_CONFIG[qw.effort as keyof typeof EFFORT_CONFIG] ?? "bg-slate-100 text-slate-700")}>
+                              {qw.effort} effort
+                            </span>
+                          )}
+                        </div>
+                      </CardContent>
+                    </Card>
                   ))}
-                </CardContent>
-              </Card>
+                </div>
+              </div>
+            )}
+
+            {/* ── Stakeholders ──────────────────────────────────────────────── */}
+            {stakeholders.length > 0 && (
+              <div id="plan-stakeholders" className="scroll-mt-4">
+                <h2 className="text-base font-semibold mb-3 flex items-center gap-2">
+                  <Users className="h-4 w-4 text-primary" /> Stakeholder Impact Map
+                </h2>
+                <p className="text-sm text-muted-foreground mb-3">
+                  Who is affected by these changes, and what needs to happen to bring them on board.
+                </p>
+                <div className="space-y-3">
+                  {stakeholders.map((sh: any, idx: number) => (
+                    <Card key={idx}>
+                      <CardContent className="pt-4">
+                        <div className="flex items-start gap-3">
+                          <div className="shrink-0 w-8 h-8 rounded-full bg-primary/10 text-primary text-xs font-bold flex items-center justify-center">
+                            <Users className="h-4 w-4" />
+                          </div>
+                          <div className="flex-1 min-w-0 space-y-1.5">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <p className="font-semibold text-sm">{sh.role}</p>
+                              {sh.impactLevel && (
+                                <span className={cn("text-xs px-1.5 py-0.5 rounded border font-medium capitalize", IMPACT_CONFIG[sh.impactLevel as keyof typeof IMPACT_CONFIG] ?? "bg-slate-100")}>
+                                  {sh.impactLevel} impact
+                                </span>
+                              )}
+                              {sh.impactType && (
+                                <span className={cn("text-xs font-medium capitalize", IMPACT_TYPE_CONFIG[sh.impactType as keyof typeof IMPACT_TYPE_CONFIG] ?? "text-slate-600")}>
+                                  {sh.impactType}
+                                </span>
+                              )}
+                            </div>
+                            {sh.description && (
+                              <p className="text-sm text-foreground/80">{sh.description}</p>
+                            )}
+                            {sh.engagementAction && (
+                              <div className="flex items-start gap-1.5 text-xs text-muted-foreground bg-muted/40 rounded-md px-3 py-2 mt-2">
+                                <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-amber-500" />
+                                <span><span className="font-medium text-foreground">Action needed:</span> {sh.engagementAction}</span>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  ))}
+                </div>
+              </div>
             )}
           </div>
         )}
