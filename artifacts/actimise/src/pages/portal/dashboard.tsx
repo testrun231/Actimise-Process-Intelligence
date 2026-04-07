@@ -6,10 +6,16 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Progress } from "@/components/ui/progress";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { useToast } from "@/hooks/use-toast";
 import {
   LogOut, Briefcase, ArrowRight, CheckCircle2, ChevronDown,
   Search, FileText, BarChart2, Lightbulb, Map, BookOpen,
-  Rocket, TrendingUp, MessageCircle, Info, Lock, ShieldCheck, Eye
+  Rocket, TrendingUp, MessageCircle, Info, Lock, ShieldCheck, Eye,
+  Plus, Building2, Loader2, AlertCircle
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -21,6 +27,24 @@ const STATUS_COLORS: Record<string, string> = {
   complete: "bg-blue-100 text-blue-800",
   paused: "bg-amber-100 text-amber-800",
 };
+
+const SECTORS = [
+  "Accounting & Finance", "Agriculture", "Construction", "Education",
+  "Energy & Utilities", "Financial Services", "Government & Public Sector",
+  "Healthcare & Life Sciences", "Hospitality & Tourism", "Insurance",
+  "Legal", "Logistics & Supply Chain", "Manufacturing", "Media & Entertainment",
+  "Non-profit", "Professional Services", "Real Estate", "Retail",
+  "Technology", "Telecoms", "Transport", "Other",
+];
+
+const ORG_SIZES = [
+  { value: "1-10", label: "1–10 employees" },
+  { value: "11-50", label: "11–50 employees" },
+  { value: "51-200", label: "51–200 employees" },
+  { value: "201-500", label: "201–500 employees" },
+  { value: "501-1000", label: "501–1,000 employees" },
+  { value: "1000+", label: "1,000+ employees" },
+];
 
 const PHASES = [
   {
@@ -83,20 +107,34 @@ interface Engagement {
   leadConsultantName: string | null;
 }
 
+const MAX_ENGAGEMENTS = 10;
+
 export default function PortalDashboard() {
   const [, setLocation] = useLocation();
   const { user, token, logout } = useAuth();
+  const { toast } = useToast();
   const [engagements, setEngagements] = useState<Engagement[]>([]);
   const [loading, setLoading] = useState(true);
   const [showHowItWorks, setShowHowItWorks] = useState(false);
 
-  useEffect(() => {
+  // Create engagement dialog
+  const [showCreate, setShowCreate] = useState(false);
+  const [companyName, setCompanyName] = useState("");
+  const [sector, setSector] = useState("none");
+  const [orgSize, setOrgSize] = useState("none");
+  const [engTitle, setEngTitle] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+
+  const loadEngagements = () => {
     if (!token) return;
     apiFetch<Engagement[]>("/engagements", token)
       .then(setEngagements)
       .catch(() => setEngagements([]))
       .finally(() => setLoading(false));
-  }, [token]);
+  };
+
+  useEffect(() => { loadEngagements(); }, [token]);
 
   const handleLogout = () => {
     logout();
@@ -108,7 +146,45 @@ export default function PortalDashboard() {
     setLocation(`/portal/engagement/${eng.id}/${phaseKey}`);
   };
 
+  const openCreateDialog = () => {
+    setCompanyName("");
+    setSector("none");
+    setOrgSize("none");
+    setEngTitle("");
+    setCreateError(null);
+    setShowCreate(true);
+  };
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!companyName.trim()) { setCreateError("Please enter your company name."); return; }
+    setCreateError(null);
+    setCreating(true);
+    try {
+      const newEng = await apiFetch<Engagement>("/portal/engagements", token, {
+        method: "POST",
+        body: JSON.stringify({
+          companyName: companyName.trim(),
+          sector: sector !== "none" ? sector : null,
+          size: orgSize !== "none" ? orgSize : null,
+          title: engTitle.trim() || null,
+        }),
+      });
+      setEngagements(prev => [newEng, ...prev]);
+      setShowCreate(false);
+      toast({ title: "Engagement created", description: "Your programme workspace is ready." });
+      openEngagement(newEng);
+    } catch (err: any) {
+      setCreateError(err.message ?? "Something went wrong. Please try again.");
+    } finally {
+      setCreating(false);
+    }
+  };
+
   const firstName = user?.name?.split(" ")[0] ?? "there";
+  const isClient = user?.role === "client_owner" || user?.role === "client_viewer";
+  const atLimit = engagements.length >= MAX_ENGAGEMENTS;
+  const slotsRemaining = MAX_ENGAGEMENTS - engagements.length;
 
   return (
     <div className="min-h-screen bg-background">
@@ -214,9 +290,29 @@ export default function PortalDashboard() {
 
         {/* ── Engagements ── */}
         <div>
-          <div className="mb-4">
-            <h2 className="text-lg font-bold">Your Engagements</h2>
-            <p className="text-sm text-muted-foreground">Click an engagement to enter your programme workspace</p>
+          <div className="flex items-center justify-between mb-4 gap-4">
+            <div>
+              <h2 className="text-lg font-bold">Your Engagements</h2>
+              <p className="text-sm text-muted-foreground">Click an engagement to enter your programme workspace</p>
+            </div>
+            {isClient && !loading && (
+              <div className="flex items-center gap-3 shrink-0">
+                {!atLimit && (
+                  <span className="text-xs text-muted-foreground hidden sm:block">
+                    {slotsRemaining} of {MAX_ENGAGEMENTS} slots remaining
+                  </span>
+                )}
+                <Button
+                  size="sm"
+                  onClick={openCreateDialog}
+                  disabled={atLimit}
+                  className="gap-1.5"
+                >
+                  <Plus className="h-4 w-4" />
+                  New Engagement
+                </Button>
+              </div>
+            )}
           </div>
 
           {loading ? (
@@ -225,7 +321,16 @@ export default function PortalDashboard() {
             <div className="text-center py-16 text-muted-foreground border rounded-xl bg-white">
               <Briefcase className="h-10 w-10 mx-auto mb-3 opacity-40" />
               <p className="font-medium">No engagements yet</p>
-              <p className="text-sm">Your Actimise consultant will add you to an engagement shortly</p>
+              {isClient ? (
+                <div className="mt-3">
+                  <p className="text-sm mb-4">Get started by creating your first process improvement engagement.</p>
+                  <Button onClick={openCreateDialog} className="gap-2">
+                    <Plus className="h-4 w-4" /> Start your first engagement
+                  </Button>
+                </div>
+              ) : (
+                <p className="text-sm">Your Actimise consultant will add you to an engagement shortly.</p>
+              )}
             </div>
           ) : (
             <div className="grid gap-4">
@@ -249,7 +354,12 @@ export default function PortalDashboard() {
                             </span>
                           </div>
                           {eng.description && <p className="text-sm text-muted-foreground">{eng.description}</p>}
-                          {eng.organisationName && <p className="text-xs text-muted-foreground mt-0.5">{eng.organisationName}</p>}
+                          {eng.organisationName && (
+                            <div className="flex items-center gap-1.5 mt-1">
+                              <Building2 className="h-3.5 w-3.5 text-muted-foreground" />
+                              <p className="text-xs text-muted-foreground">{eng.organisationName}</p>
+                            </div>
+                          )}
                         </div>
                         <Button
                           size="sm"
@@ -307,9 +417,18 @@ export default function PortalDashboard() {
                   </Card>
                 );
               })}
+
+              {/* At limit notice */}
+              {isClient && atLimit && (
+                <div className="flex items-start gap-3 p-4 rounded-xl bg-amber-50 border border-amber-100 text-sm">
+                  <AlertCircle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                  <p className="text-amber-800">You've used all {MAX_ENGAGEMENTS} engagement slots. Contact your Actimise consultant to discuss additional programmes.</p>
+                </div>
+              )}
             </div>
           )}
         </div>
+
         {/* ── Security & Privacy trust bar ── */}
         <div className="rounded-xl border bg-slate-50 px-5 py-4">
           <p className="text-xs font-semibold text-slate-600 uppercase tracking-wide mb-3">Your data is safe with us</p>
@@ -345,6 +464,102 @@ export default function PortalDashboard() {
         </div>
 
       </main>
+
+      {/* ── Create Engagement Dialog ── */}
+      <Dialog open={showCreate} onOpenChange={setShowCreate}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Building2 className="h-5 w-5 text-primary" />
+              Start a New Engagement
+            </DialogTitle>
+            <DialogDescription>
+              Tell us about your organisation and we'll set up your process improvement programme workspace.
+              {!loading && (
+                <span className="block mt-1 text-xs font-medium text-muted-foreground">
+                  {slotsRemaining} of {MAX_ENGAGEMENTS} engagement slots remaining
+                </span>
+              )}
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={handleCreate} className="space-y-4 pt-2">
+            <div>
+              <Label htmlFor="companyName">Company name <span className="text-red-500">*</span></Label>
+              <Input
+                id="companyName"
+                placeholder="e.g. Acme Ltd"
+                value={companyName}
+                onChange={e => setCompanyName(e.target.value)}
+                required
+                className="mt-1"
+              />
+            </div>
+
+            <div>
+              <Label htmlFor="sector">Industry / Sector</Label>
+              <Select value={sector} onValueChange={setSector}>
+                <SelectTrigger className="mt-1">
+                  <SelectValue placeholder="Select your sector (optional)" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Not specified</SelectItem>
+                  {SECTORS.map(s => (
+                    <SelectItem key={s} value={s}>{s}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div>
+              <Label htmlFor="orgSize">Organisation size</Label>
+              <Select value={orgSize} onValueChange={setOrgSize}>
+                <SelectTrigger className="mt-1">
+                  <SelectValue placeholder="Select size (optional)" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Not specified</SelectItem>
+                  {ORG_SIZES.map(s => (
+                    <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div>
+              <Label htmlFor="engTitle">Engagement title <span className="text-muted-foreground text-xs font-normal">(optional)</span></Label>
+              <Input
+                id="engTitle"
+                placeholder={companyName.trim() ? `${companyName.trim()} — Process Improvement Programme` : "e.g. Sales Order Processing Improvement"}
+                value={engTitle}
+                onChange={e => setEngTitle(e.target.value)}
+                className="mt-1"
+              />
+              <p className="text-xs text-muted-foreground mt-1">Leave blank to use a default title based on your company name.</p>
+            </div>
+
+            {createError && (
+              <div className="flex items-start gap-2 p-3 bg-red-50 border border-red-100 rounded-lg text-sm text-red-700">
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                {createError}
+              </div>
+            )}
+
+            <DialogFooter className="pt-2">
+              <Button type="button" variant="outline" onClick={() => setShowCreate(false)} disabled={creating}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={creating || !companyName.trim()} className="gap-2">
+                {creating ? (
+                  <><Loader2 className="h-4 w-4 animate-spin" />Creating…</>
+                ) : (
+                  <><Plus className="h-4 w-4" />Create Engagement</>
+                )}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

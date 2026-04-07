@@ -101,6 +101,80 @@ router.get("/engagements/dashboard", requireConsultant, async (_req, res): Promi
   res.json({ total, active, byPhase });
 });
 
+// Self-service: portal clients create their own engagement (max 10)
+router.post("/portal/engagements", requireAuth, async (req, res): Promise<void> => {
+  const user = req.user!;
+
+  // Count how many engagements this user owns
+  const [countRow] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(engagementAccessTable)
+    .where(and(
+      eq(engagementAccessTable.userId, user.userId),
+      eq(engagementAccessTable.role, "client_owner")
+    ));
+  const count = countRow?.count ?? 0;
+  if (count >= 10) {
+    res.status(400).json({ error: "You have reached the maximum of 10 engagements. Please contact your consultant to discuss your options." });
+    return;
+  }
+
+  const body = z.object({
+    companyName: z.string().min(1),
+    sector: z.string().optional().nullable(),
+    country: z.string().optional().nullable(),
+    size: z.string().optional().nullable(),
+    title: z.string().optional().nullable(),
+  }).safeParse(req.body);
+  if (!body.success) { res.status(400).json({ error: "Company name is required." }); return; }
+
+  const { companyName, sector, country, size, title } = body.data;
+
+  // Create the organisation
+  const [org] = await db.insert(organisationsTable).values({
+    name: companyName.trim(),
+    sector: sector ?? null,
+    country: country ?? null,
+    size: size ?? null,
+  }).returning();
+
+  // Create the engagement
+  const engTitle = title?.trim() || `${companyName.trim()} — Process Improvement Programme`;
+  const [eng] = await db.insert(engagementsTable).values({
+    title: engTitle,
+    organisationId: org.id,
+    leadConsultantId: null,
+  }).returning();
+
+  // Grant this user client_owner access
+  await db.insert(engagementAccessTable).values({
+    engagementId: eng.id,
+    userId: user.userId,
+    role: "client_owner",
+  });
+
+  // Set user's organisationId if not already set
+  await db.update(usersTable)
+    .set({ organisationId: org.id })
+    .where(and(eq(usersTable.id, user.userId), sql`${usersTable.organisationId} IS NULL`));
+
+  const result = await baseQuery().where(eq(engagementsTable.id, eng.id));
+  res.status(201).json({ ...result[0], engagementCount: count + 1 });
+});
+
+// Get count of self-created engagements for current user
+router.get("/portal/engagements/count", requireAuth, async (req, res): Promise<void> => {
+  const user = req.user!;
+  const [countRow] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(engagementAccessTable)
+    .where(and(
+      eq(engagementAccessTable.userId, user.userId),
+      eq(engagementAccessTable.role, "client_owner")
+    ));
+  res.json({ count: countRow?.count ?? 0, max: 10 });
+});
+
 router.post("/engagements", requireConsultant, async (req, res): Promise<void> => {
   const body = z.object({
     title: z.string().min(1),
