@@ -40,183 +40,211 @@ function ProcedureSteps({ text }: { text: string }) {
   );
 }
 
-function SopReader({ sops }: { sops: any[] }) {
-  const [idx, setIdx] = useState(0);
-  const sop = sops[Math.min(idx, sops.length - 1)];
-  const label = (i: number) => `SOP ${String(i + 1).padStart(2, "0")}`;
+// Accent colours cycling for SOP cards
+const SOP_ACCENTS = [
+  { ring: "ring-blue-400",   icon: "bg-blue-100 text-blue-600",   header: "bg-blue-600"   },
+  { ring: "ring-violet-400", icon: "bg-violet-100 text-violet-600", header: "bg-violet-700" },
+  { ring: "ring-emerald-400",icon: "bg-emerald-100 text-emerald-600", header: "bg-emerald-700" },
+  { ring: "ring-amber-400",  icon: "bg-amber-100 text-amber-600", header: "bg-amber-600"   },
+  { ring: "ring-rose-400",   icon: "bg-rose-100 text-rose-600",   header: "bg-rose-600"    },
+  { ring: "ring-cyan-400",   icon: "bg-cyan-100 text-cyan-600",   header: "bg-cyan-600"    },
+  { ring: "ring-indigo-400", icon: "bg-indigo-100 text-indigo-600", header: "bg-indigo-700" },
+  { ring: "ring-teal-400",   icon: "bg-teal-100 text-teal-600",   header: "bg-teal-700"    },
+];
 
+function SopDetailPanel({ sop, idx, total, accent, onClose }: {
+  sop: any; idx: number; total: number;
+  accent: typeof SOP_ACCENTS[number];
+  onClose: () => void;
+}) {
+  const label = `SOP ${String(idx + 1).padStart(2, "0")}`;
   return (
-    <div className="space-y-0">
-      {/* Print styles — only the reader content shows when printing */}
+    <div className="rounded-xl border shadow-md overflow-hidden animate-in fade-in slide-in-from-top-2 duration-200">
       <style>{`
         @media print {
-          body > *:not(#sop-reader-print) { display: none !important; }
-          #sop-reader-print { display: block !important; position: fixed; inset: 0; background: white; padding: 2cm; font-size: 11pt; }
+          body > *:not(#sop-detail-print) { display: none !important; }
+          #sop-detail-print { display: block !important; position: fixed; inset: 0; background: white; padding: 2cm; }
           .sop-no-print { display: none !important; }
         }
       `}</style>
 
-      {/* ── Pill navigator + Print button ── */}
-      <div className="sop-no-print flex items-center gap-2 mb-0 overflow-x-auto pb-1 scrollbar-hide">
-        <div className="flex gap-1.5 flex-1 min-w-0 flex-wrap">
-          {sops.map((s, i) => (
+      {/* Header */}
+      <div className={cn("text-white px-6 py-4 flex items-start justify-between gap-4", accent.header)}>
+        <div>
+          <p className="text-xs text-white/60 font-semibold uppercase tracking-widest mb-1">{label} · {idx + 1} of {total}</p>
+          <h3 className="text-base font-bold leading-snug">{sop.stepName}</h3>
+        </div>
+        <div className="sop-no-print flex items-center gap-2 shrink-0">
+          <Button size="sm" variant="outline" className="bg-white/10 border-white/20 text-white hover:bg-white/20 h-8 gap-1.5"
+            onClick={() => window.print()}>
+            <Printer className="h-3.5 w-3.5" /> Print
+          </Button>
+          <button onClick={onClose}
+            className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors">
+            <span className="text-sm font-bold leading-none">×</span>
+          </button>
+        </div>
+      </div>
+
+      <div id="sop-detail-print" className="bg-white px-6 py-5 space-y-5">
+        {/* Purpose */}
+        {sop.purpose && (
+          <div className="p-4 bg-slate-50 border rounded-lg">
+            <p className="text-[11px] font-bold uppercase tracking-widest text-slate-500 mb-2">Purpose</p>
+            <p className="text-sm leading-relaxed">{sop.purpose}</p>
+          </div>
+        )}
+
+        {/* Trigger + Scope */}
+        {(sop.trigger || sop.scope) && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {sop.trigger && (
+              <div className="p-3 rounded-lg border bg-muted/20">
+                <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground mb-1.5">This step starts when</p>
+                <p className="text-sm leading-relaxed">{sop.trigger}</p>
+              </div>
+            )}
+            {sop.scope && (
+              <div className="p-3 rounded-lg border bg-muted/20">
+                <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground mb-1.5">Scope</p>
+                <p className="text-sm leading-relaxed">{sop.scope}</p>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Roles */}
+        {sop.rolesAndResponsibilities && (
+          <div>
+            <div className="flex items-center gap-2 mb-2">
+              <User className="h-3.5 w-3.5 text-muted-foreground" />
+              <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">Roles & Responsibilities</p>
+            </div>
+            <p className="text-sm leading-relaxed whitespace-pre-line pl-5">{sop.rolesAndResponsibilities}</p>
+          </div>
+        )}
+
+        {/* Required inputs */}
+        {sop.requiredInputs && (
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground mb-1.5">Required Before Starting</p>
+            <p className="text-sm text-muted-foreground leading-relaxed">{sop.requiredInputs}</p>
+          </div>
+        )}
+
+        {sop.procedure && <div className="border-t" />}
+
+        {/* Step-by-step */}
+        {sop.procedure && (
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground mb-3">Step-by-Step Procedure</p>
+            <ProcedureSteps text={sop.procedure} />
+          </div>
+        )}
+
+        {/* Quality + Escalation */}
+        {(sop.qualityChecks || sop.escalationPath) && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+            {sop.qualityChecks && (
+              <div className="p-3.5 bg-green-50 border border-green-100 rounded-lg">
+                <div className="flex items-center gap-1.5 mb-2">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-green-600" />
+                  <p className="text-[11px] font-bold uppercase tracking-widest text-green-700">Quality Checks</p>
+                </div>
+                <p className="text-sm text-green-800 leading-relaxed">{sop.qualityChecks}</p>
+              </div>
+            )}
+            {sop.escalationPath && (
+              <div className="p-3.5 bg-amber-50 border border-amber-100 rounded-lg">
+                <div className="flex items-center gap-1.5 mb-2">
+                  <TriangleAlert className="h-3.5 w-3.5 text-amber-600" />
+                  <p className="text-[11px] font-bold uppercase tracking-widest text-amber-700">Escalation</p>
+                </div>
+                <p className="text-sm text-amber-800 leading-relaxed">{sop.escalationPath}</p>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function SopGrid({ sops }: { sops: any[] }) {
+  const [selected, setSelected] = useState<number | null>(null);
+
+  const toggle = (i: number) => setSelected(prev => prev === i ? null : i);
+
+  return (
+    <div className="space-y-4">
+      {/* ── Card grid ── */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        {sops.map((sop, i) => {
+          const accent = SOP_ACCENTS[i % SOP_ACCENTS.length];
+          const isSelected = selected === i;
+          const label = `SOP ${String(i + 1).padStart(2, "0")}`;
+          // Truncate purpose to ~120 chars for the preview
+          const preview = sop.purpose
+            ? (sop.purpose.length > 120 ? sop.purpose.slice(0, 117) + "…" : sop.purpose)
+            : sop.scope ?? "";
+
+          return (
             <button
-              key={i}
-              onClick={() => setIdx(i)}
+              key={sop.id ?? i}
+              onClick={() => toggle(i)}
               className={cn(
-                "shrink-0 text-xs font-semibold px-3 py-1.5 rounded-full border transition-colors whitespace-nowrap",
-                i === idx
-                  ? "bg-primary text-primary-foreground border-primary"
-                  : "bg-muted text-muted-foreground border-border hover:bg-muted/80"
+                "text-left rounded-xl border p-4 transition-all hover:shadow-md group",
+                isSelected
+                  ? `ring-2 shadow-md ${accent.ring} bg-white`
+                  : "bg-white hover:border-slate-300"
               )}
             >
-              {label(i)}
-            </button>
-          ))}
-        </div>
-        <Button
-          variant="outline"
-          size="sm"
-          className="shrink-0 gap-1.5"
-          onClick={() => window.print()}
-        >
-          <Printer className="h-3.5 w-3.5" /> Print PDF
-        </Button>
-      </div>
-
-      {/* ── SOP content panel ── */}
-      <div id="sop-reader-print">
-        <Card className="border rounded-xl shadow-sm overflow-hidden">
-          {/* Header bar */}
-          <div className="bg-slate-900 text-white px-6 py-4 flex items-start justify-between gap-4">
-            <div>
-              <p className="text-xs text-slate-400 font-semibold uppercase tracking-widest mb-1">{label(idx)}</p>
-              <h3 className="text-base font-bold leading-snug">{sop.stepName}</h3>
-            </div>
-            <div className="sop-no-print flex items-center gap-1 shrink-0 mt-1">
-              <span className="text-xs text-slate-400">{idx + 1} of {sops.length}</span>
-            </div>
-          </div>
-
-          <CardContent className="px-6 py-5 space-y-5">
-            {/* Purpose */}
-            {sop.purpose && (
-              <div className="p-4 bg-primary/5 border border-primary/10 rounded-lg">
-                <p className="text-[11px] font-bold uppercase tracking-widest text-primary mb-2">Purpose</p>
-                <p className="text-sm leading-relaxed">{sop.purpose}</p>
-              </div>
-            )}
-
-            {/* Two-column: Trigger + Scope */}
-            {(sop.trigger || sop.scope) && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {sop.trigger && (
-                  <div className="p-3 rounded-lg border bg-muted/30">
-                    <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground mb-1.5">This step starts when</p>
-                    <p className="text-sm leading-relaxed">{sop.trigger}</p>
-                  </div>
-                )}
-                {sop.scope && (
-                  <div className="p-3 rounded-lg border bg-muted/30">
-                    <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground mb-1.5">Scope</p>
-                    <p className="text-sm leading-relaxed">{sop.scope}</p>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Roles */}
-            {sop.rolesAndResponsibilities && (
-              <div>
-                <div className="flex items-center gap-2 mb-2">
-                  <User className="h-3.5 w-3.5 text-muted-foreground" />
-                  <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">Roles & Responsibilities</p>
+              {/* Icon + number */}
+              <div className="flex items-start justify-between mb-3">
+                <div className={cn("w-10 h-10 rounded-lg flex items-center justify-center shrink-0", accent.icon)}>
+                  <FileText className="h-5 w-5" />
                 </div>
-                <p className="text-sm leading-relaxed whitespace-pre-line pl-5">{sop.rolesAndResponsibilities}</p>
+                <span className={cn(
+                  "text-[11px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-full",
+                  isSelected ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"
+                )}>
+                  {label}
+                </span>
               </div>
-            )}
 
-            {/* Required inputs */}
-            {sop.requiredInputs && (
-              <div>
-                <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground mb-2">Required Before Starting</p>
-                <p className="text-sm leading-relaxed text-muted-foreground">{sop.requiredInputs}</p>
-              </div>
-            )}
+              {/* Title */}
+              <p className="font-semibold text-sm leading-snug mb-2 group-hover:text-primary transition-colors">
+                {sop.stepName}
+              </p>
 
-            {/* Divider */}
-            {sop.procedure && <div className="border-t" />}
-
-            {/* Step-by-step procedure */}
-            {sop.procedure && (
-              <div>
-                <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground mb-3">Step-by-Step Procedure</p>
-                <ProcedureSteps text={sop.procedure} />
-              </div>
-            )}
-
-            {/* Quality checks + Escalation side by side */}
-            {(sop.qualityChecks || sop.escalationPath) && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
-                {sop.qualityChecks && (
-                  <div className="p-3.5 bg-green-50 border border-green-100 rounded-lg">
-                    <div className="flex items-center gap-1.5 mb-2">
-                      <CheckCircle2 className="h-3.5 w-3.5 text-green-600" />
-                      <p className="text-[11px] font-bold uppercase tracking-widest text-green-700">Quality Checks</p>
-                    </div>
-                    <p className="text-sm text-green-800 leading-relaxed">{sop.qualityChecks}</p>
-                  </div>
-                )}
-                {sop.escalationPath && (
-                  <div className="p-3.5 bg-amber-50 border border-amber-100 rounded-lg">
-                    <div className="flex items-center gap-1.5 mb-2">
-                      <TriangleAlert className="h-3.5 w-3.5 text-amber-600" />
-                      <p className="text-[11px] font-bold uppercase tracking-widest text-amber-700">Escalation</p>
-                    </div>
-                    <p className="text-sm text-amber-800 leading-relaxed">{sop.escalationPath}</p>
-                  </div>
-                )}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* ── Prev / Next navigation ── */}
-      <div className="sop-no-print flex items-center justify-between pt-3 px-1">
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={idx === 0}
-          onClick={() => setIdx(i => i - 1)}
-          className="gap-1.5"
-        >
-          <ChevronLeft className="h-4 w-4" />
-          {idx > 0 ? <span className="truncate max-w-[160px] hidden sm:block">{label(idx - 1)}</span> : "Previous"}
-        </Button>
-        <div className="flex gap-1.5">
-          {sops.map((_, i) => (
-            <button
-              key={i}
-              onClick={() => setIdx(i)}
-              className={cn(
-                "w-1.5 h-1.5 rounded-full transition-all",
-                i === idx ? "bg-primary w-4" : "bg-muted-foreground/30 hover:bg-muted-foreground/60"
+              {/* Purpose preview */}
+              {preview && (
+                <p className="text-xs text-muted-foreground leading-relaxed line-clamp-3">{preview}</p>
               )}
-            />
-          ))}
-        </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={idx === sops.length - 1}
-          onClick={() => setIdx(i => i + 1)}
-          className="gap-1.5"
-        >
-          {idx < sops.length - 1 ? <span className="truncate max-w-[160px] hidden sm:block">{label(idx + 1)}</span> : "Next"}
-          <ChevronRight className="h-4 w-4" />
-        </Button>
+
+              {/* Open indicator */}
+              <div className={cn(
+                "mt-3 flex items-center gap-1 text-xs font-semibold transition-colors",
+                isSelected ? "text-primary" : "text-muted-foreground"
+              )}>
+                <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", isSelected && "rotate-180")} />
+                {isSelected ? "Close" : "View procedure"}
+              </div>
+            </button>
+          );
+        })}
       </div>
+
+      {/* ── Expanded detail panel — appears below grid when a card is selected ── */}
+      {selected !== null && (
+        <SopDetailPanel
+          sop={sops[selected]}
+          idx={selected}
+          total={sops.length}
+          accent={SOP_ACCENTS[selected % SOP_ACCENTS.length]}
+          onClose={() => setSelected(null)}
+        />
+      )}
     </div>
   );
 }
@@ -511,9 +539,9 @@ export default function PortalEnablePage({ params }: Props) {
                   <div className="flex-1 h-px bg-border ml-2" />
                 </div>
                 <p className="text-sm text-muted-foreground mb-4 pl-10">
-                  Navigate between procedures using the pills below. Use the arrows to step through in order, or jump directly to any SOP. Print exports the currently open procedure.
+                  Each card shows what the procedure covers. Click any card to expand the full step-by-step instructions inline.
                 </p>
-                <SopReader sops={sops} />
+                <SopGrid sops={sops} />
               </div>
             )}
 
