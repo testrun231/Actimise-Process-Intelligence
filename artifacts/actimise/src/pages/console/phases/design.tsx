@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { EngagementLayout } from "@/components/EngagementLayout";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
+import { MarkdownContent } from "@/components/MarkdownContent";
 import { ProcessMapDiagram } from "@/components/ProcessMapDiagram";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -19,6 +20,26 @@ import {
 } from "lucide-react";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
+
+function parseListField(s: string): string[] {
+  if (!s) return [];
+  const t = s.trim();
+  if (t.startsWith("[")) {
+    try { const a = JSON.parse(t); if (Array.isArray(a)) return a.map(String).filter(Boolean); } catch {}
+  }
+  if (t.startsWith("{") && t.endsWith("}")) {
+    const inner = t.slice(1, -1);
+    const items = inner.match(/"[^"]*"|[^,]+/g) ?? [];
+    return items.map(x => x.trim().replace(/^"|"$/g, "")).filter(Boolean);
+  }
+  return t.split(/,\s*/).filter(Boolean);
+}
+
+function normaliseMitigations(s: string): string {
+  const items = parseListField(s);
+  if (items.length <= 1 && !s.startsWith("{") && !s.startsWith("[")) return s;
+  return items.map(x => x.startsWith("- ") ? x : `- ${x}`).join("\n");
+}
 
 interface Props { params: { engId: string } }
 
@@ -507,12 +528,23 @@ export default function DesignPage({ params }: Props) {
                         <span className={cn("text-xs px-2 py-1 rounded-full font-medium flex-shrink-0 border capitalize", PRIORITY_COLORS[ci.impactLevel])}>
                           {ci.impactLevel}
                         </span>
-                        <div>
+                        <div className="min-w-0 flex-1">
                           <p className="font-medium">{ci.area}</p>
-                          <p className="text-sm text-muted-foreground mt-1">{ci.description}</p>
-                          {ci.affectedRoles && <p className="text-xs text-muted-foreground mt-1">Affected: {ci.affectedRoles}</p>}
+                          <p className="text-sm text-muted-foreground mt-1 leading-relaxed">{ci.description}</p>
+                          {ci.affectedRoles && (
+                            <div className="flex flex-wrap gap-1.5 mt-2">
+                              {parseListField(ci.affectedRoles).map((r, i) => (
+                                <span key={i} className="px-2 py-0.5 bg-slate-100 text-slate-600 text-xs rounded-full font-medium">{r}</span>
+                              ))}
+                            </div>
+                          )}
                           {ci.mitigationActions && (
-                            <div className="mt-2 p-2 bg-green-50 rounded text-xs text-green-800">Mitigation: {ci.mitigationActions}</div>
+                            <div className="mt-3 px-3 pt-2.5 pb-1 bg-green-50 border border-green-100 rounded-lg">
+                              <p className="text-xs font-semibold text-green-700 uppercase tracking-wide mb-1.5">Mitigation Actions</p>
+                              <div className="text-green-800">
+                                <MarkdownContent content={normaliseMitigations(ci.mitigationActions)} className="text-xs" />
+                              </div>
+                            </div>
                           )}
                         </div>
                       </div>

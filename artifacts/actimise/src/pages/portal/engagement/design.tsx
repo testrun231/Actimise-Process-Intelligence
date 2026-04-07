@@ -757,8 +757,9 @@ export default function PortalDesignPage({ params }: Props) {
             {/* Print styles — hidden during normal view, applied when printing */}
             <style>{`
               @media print {
-                body > *:not(#sop-print-root) { display: none !important; }
-                #sop-print-root { display: block !important; position: fixed; inset: 0; background: white; padding: 2cm; }
+                body * { visibility: hidden !important; }
+                #sop-print-root, #sop-print-root * { visibility: visible !important; }
+                #sop-print-root { position: fixed !important; top: 0; left: 0; width: 100%; overflow: visible; }
                 .no-print { display: none !important; }
               }
             `}</style>

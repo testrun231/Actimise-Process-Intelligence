@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { ProcessMapDiagram } from "@/components/ProcessMapDiagram";
+import { MarkdownContent } from "@/components/MarkdownContent";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/hooks/use-auth";
@@ -25,6 +26,26 @@ const CATEGORY_LABELS: Record<string, string> = {
   governance: "Governance",
   standardise: "Standardise",
 };
+
+function parseListField(s: string): string[] {
+  if (!s) return [];
+  const t = s.trim();
+  if (t.startsWith("[")) {
+    try { const a = JSON.parse(t); if (Array.isArray(a)) return a.map(String).filter(Boolean); } catch {}
+  }
+  if (t.startsWith("{") && t.endsWith("}")) {
+    const inner = t.slice(1, -1);
+    const items = inner.match(/"[^"]*"|[^,]+/g) ?? [];
+    return items.map(x => x.trim().replace(/^"|"$/g, "")).filter(Boolean);
+  }
+  return t.split(/,\s*/).filter(Boolean);
+}
+
+function normaliseMitigations(s: string): string {
+  const items = parseListField(s);
+  if (items.length <= 1 && !s.startsWith("{") && !s.startsWith("[")) return s;
+  return items.map(x => x.startsWith("- ") ? x : `- ${x}`).join("\n");
+}
 
 function FormattedMarketText({ text, numbered = false, vendorStyle = false, textClass = "text-sm leading-relaxed" }: {
   text: string; numbered?: boolean; vendorStyle?: boolean; textClass?: string;
@@ -690,13 +711,22 @@ export default function EngagementReportPage({ params }: Props) {
                       ci.impactLevel === "high" ? "bg-red-100 text-red-700" :
                       ci.impactLevel === "medium" ? "bg-amber-100 text-amber-700" : "bg-green-100 text-green-700"
                     )}>{ci.impactLevel}</span>
-                    <div>
+                    <div className="min-w-0 flex-1">
                       <p className="font-medium text-slate-800">{ci.area}</p>
-                      <p className="text-sm text-slate-500 mt-1">{ci.description}</p>
-                      {ci.affectedRoles && <p className="text-xs text-slate-400 mt-1">Affected: {ci.affectedRoles}</p>}
+                      <p className="text-sm text-slate-600 mt-1 leading-relaxed">{ci.description}</p>
+                      {ci.affectedRoles && (
+                        <div className="flex flex-wrap gap-1.5 mt-2">
+                          {parseListField(ci.affectedRoles).map((r, i) => (
+                            <span key={i} className="px-2 py-0.5 bg-slate-100 text-slate-600 text-xs rounded-full font-medium">{r}</span>
+                          ))}
+                        </div>
+                      )}
                       {ci.mitigationActions && (
-                        <div className="mt-2 px-3 py-2 bg-green-50 rounded text-xs text-green-800">
-                          <span className="font-semibold">Mitigation: </span>{ci.mitigationActions}
+                        <div className="mt-3 px-3 pt-2.5 pb-1 bg-green-50 border border-green-100 rounded-lg">
+                          <p className="text-xs font-semibold text-green-700 uppercase tracking-wide mb-1.5">Mitigation Actions</p>
+                          <div className="text-green-800">
+                            <MarkdownContent content={normaliseMitigations(ci.mitigationActions)} className="text-xs" />
+                          </div>
                         </div>
                       )}
                     </div>

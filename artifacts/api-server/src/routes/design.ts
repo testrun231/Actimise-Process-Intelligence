@@ -353,8 +353,8 @@ Return valid JSON array:
     "area": "<area of impact e.g. People, Technology, Process, Culture>",
     "description": "<what changes and how>",
     "impactLevel": "<high|medium|low>",
-    "affectedRoles": "<list of roles affected>",
-    "mitigationActions": "<concrete actions to manage this change>"
+    "affectedRoles": "<comma-separated roles e.g. Admin, Fee earner, Compliance Officer>",
+    "mitigationActions": "<bullet list of specific actions, each line starting with - >"
   }
 ]`;
 
