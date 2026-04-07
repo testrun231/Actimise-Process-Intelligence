@@ -1,4 +1,4 @@
-import { pgTable, text, serial, timestamp, integer } from "drizzle-orm/pg-core";
+import { pgTable, text, serial, timestamp, integer, unique } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { organisationsTable } from "./organisations";
@@ -25,7 +25,30 @@ export const engagementAccessTable = pgTable("engagement_access", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+// ── Presence tracking — one row per user per engagement, upserted on heartbeat ──
+export const engagementPresenceTable = pgTable("engagement_presence", {
+  id: serial("id").primaryKey(),
+  engagementId: integer("engagement_id").notNull().references(() => engagementsTable.id, { onDelete: "cascade" }),
+  userId: integer("user_id").notNull().references(() => usersTable.id, { onDelete: "cascade" }),
+  userName: text("user_name").notNull(),
+  currentPhase: text("current_phase"),
+  lastSeen: timestamp("last_seen", { withTimezone: true }).notNull().defaultNow(),
+}, t => [unique("presence_eng_user").on(t.engagementId, t.userId)]);
+
+// ── Activity log — append-only timeline of significant engagement events ──
+export const engagementActivityTable = pgTable("engagement_activity", {
+  id: serial("id").primaryKey(),
+  engagementId: integer("engagement_id").notNull().references(() => engagementsTable.id, { onDelete: "cascade" }),
+  userId: integer("user_id").notNull().references(() => usersTable.id),
+  userName: text("user_name").notNull(),
+  action: text("action").notNull(),
+  detail: text("detail"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const insertEngagementSchema = createInsertSchema(engagementsTable).omit({ id: true, createdAt: true, updatedAt: true });
 export type InsertEngagement = z.infer<typeof insertEngagementSchema>;
 export type Engagement = typeof engagementsTable.$inferSelect;
 export type EngagementAccess = typeof engagementAccessTable.$inferSelect;
+export type EngagementPresence = typeof engagementPresenceTable.$inferSelect;
+export type EngagementActivity = typeof engagementActivityTable.$inferSelect;

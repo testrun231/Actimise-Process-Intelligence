@@ -1,8 +1,9 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
-import { engagementsTable, engagementAccessTable, organisationsTable, usersTable } from "@workspace/db";
-import { eq, and, sql, desc, inArray } from "drizzle-orm";
+import { engagementsTable, engagementAccessTable, organisationsTable, usersTable, engagementPresenceTable, engagementActivityTable } from "@workspace/db";
+import { eq, and, sql, desc, inArray, gt } from "drizzle-orm";
 import { requireAuth, requireConsultant } from "../lib/auth";
+import { logActivity } from "../lib/activity";
 import { CreateEngagementBody, UpdateEngagementBody, SetEngagementPhaseBody, AddEngagementAccessBody } from "@workspace/api-zod";
 import { z } from "zod";
 
@@ -178,7 +179,7 @@ router.post("/engagements/:id/client-advance-phase", requireAuth, async (req, re
   const isConsultant = ["actimise_admin", "actimise_consultant"].includes(user.role);
   if (!isConsultant) {
     const access = await db.select().from(engagementAccessTable)
-      .where(and(eq(engagementAccessTable.engagementId, id), eq(engagementAccessTable.userId, user.id)));
+      .where(and(eq(engagementAccessTable.engagementId, id), eq(engagementAccessTable.userId, user.userId)));
     if (access.length === 0) { res.status(403).json({ error: "No access to this engagement" }); return; }
   }
 
@@ -186,8 +187,20 @@ router.post("/engagements/:id/client-advance-phase", requireAuth, async (req, re
   if (!eng) { res.status(404).json({ error: "Not found" }); return; }
   if (eng.currentPhase >= 8) { res.status(400).json({ error: "Already at final phase" }); return; }
 
+  const PHASE_LABELS = ["", "Discovery", "Capture", "Diagnose", "Design", "Plan", "Enable", "Implement", "Measure"];
   const newPhase = eng.currentPhase + 1;
   await db.update(engagementsTable).set({ currentPhase: newPhase }).where(eq(engagementsTable.id, id));
+
+  // Look up user name for activity log
+  const [userRow] = await db.select({ name: usersTable.name }).from(usersTable).where(eq(usersTable.id, user.userId));
+  await logActivity({
+    engagementId: id,
+    userId: user.userId,
+    userName: userRow?.name ?? user.email,
+    action: "phase_advanced",
+    detail: `Moved from Phase ${eng.currentPhase}: ${PHASE_LABELS[eng.currentPhase]} to Phase ${newPhase}: ${PHASE_LABELS[newPhase]}`,
+  });
+
   const result = await baseQuery().where(eq(engagementsTable.id, id));
   res.json(result[0]);
 });
@@ -236,6 +249,64 @@ router.delete("/engagements/:id/access/:userId", requireConsultant, async (req, 
   const userId = parseInt(Array.isArray(req.params.userId) ? req.params.userId[0] : req.params.userId, 10);
   await db.delete(engagementAccessTable)
     .where(and(eq(engagementAccessTable.engagementId, engId), eq(engagementAccessTable.userId, userId)));
+  res.sendStatus(204);
+});
+
+// ── Presence / live session tracking ──────────────────────────────────────────
+
+// Heartbeat — called every 20s from the portal while a user is viewing an engagement
+router.post("/engagements/:id/presence/heartbeat", requireAuth, async (req, res): Promise<void> => {
+  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  const user = req.user!;
+  const { phase } = z.object({ phase: z.string().optional() }).parse(req.body);
+
+  const [userRow] = await db.select({ name: usersTable.name })
+    .from(usersTable).where(eq(usersTable.id, user.userId));
+  const userName = userRow?.name ?? user.email;
+
+  // Upsert presence row — one per (engagementId, userId)
+  await db
+    .insert(engagementPresenceTable)
+    .values({ engagementId: id, userId: user.userId, userName, currentPhase: phase ?? null, lastSeen: new Date() })
+    .onConflictDoUpdate({
+      target: [engagementPresenceTable.engagementId, engagementPresenceTable.userId],
+      set: { userName, currentPhase: phase ?? null, lastSeen: new Date() },
+    });
+
+  res.sendStatus(204);
+});
+
+// Get who is currently active (last seen within 2 minutes)
+router.get("/engagements/:id/presence", requireAuth, async (req, res): Promise<void> => {
+  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  const user = req.user!;
+  const cutoff = new Date(Date.now() - 2 * 60 * 1000); // 2 minutes ago
+
+  const active = await db
+    .select()
+    .from(engagementPresenceTable)
+    .where(and(eq(engagementPresenceTable.engagementId, id), gt(engagementPresenceTable.lastSeen, cutoff)));
+
+  // Others = everyone except current user
+  const others = active.filter(p => p.userId !== user.userId);
+
+  // Recent activity (last 50 events)
+  const activity = await db
+    .select()
+    .from(engagementActivityTable)
+    .where(eq(engagementActivityTable.engagementId, id))
+    .orderBy(desc(engagementActivityTable.createdAt))
+    .limit(50);
+
+  res.json({ active, others, activity });
+});
+
+// Clear stale presence (called when user explicitly leaves)
+router.delete("/engagements/:id/presence", requireAuth, async (req, res): Promise<void> => {
+  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  const user = req.user!;
+  await db.delete(engagementPresenceTable)
+    .where(and(eq(engagementPresenceTable.engagementId, id), eq(engagementPresenceTable.userId, user.userId)));
   res.sendStatus(204);
 });
 

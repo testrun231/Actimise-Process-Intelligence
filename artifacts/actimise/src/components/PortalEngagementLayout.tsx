@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
@@ -6,10 +6,12 @@ import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import {
   LogOut, ChevronLeft, CheckCircle2, Circle, Lock, Bot,
-  ChevronRight, Shield, AlertTriangle, X
+  ChevronRight, Shield, AlertTriangle, X, History,
+  Users, Clock, UserCircle2, ArrowRightLeft
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { GlobalChat } from "@/components/GlobalChat";
+import { Glossary } from "@/components/Glossary";
 
 const PHASES = [
   { key: "discovery",  label: "Discovery",  num: 1, desc: "Understand your process",  nextHint: "Make sure you've completed the discovery questionnaire and the AI has generated your problem statement." },
@@ -21,6 +23,29 @@ const PHASES = [
   { key: "implement",  label: "Implement",  num: 7, desc: "Execute the changes",       nextHint: "Update task statuses regularly. Move forward only when your Quick Wins phase is underway." },
   { key: "measure",    label: "Measure",    num: 8, desc: "Track the benefits",         nextHint: "" },
 ];
+
+const ACTION_LABELS: Record<string, string> = {
+  phase_advanced: "Phase advanced",
+  task_updated:   "Task status updated",
+  issue_raised:   "Issue raised",
+  content_generated: "Content generated",
+  session_started: "Session started",
+};
+
+function initials(name: string) {
+  return name.split(" ").map(p => p[0]).join("").toUpperCase().slice(0, 2);
+}
+
+function timeAgo(ts: string) {
+  const diff = Date.now() - new Date(ts).getTime();
+  const mins = Math.floor(diff / 60000);
+  const hrs = Math.floor(diff / 3600000);
+  const days = Math.floor(diff / 86400000);
+  if (mins < 1) return "Just now";
+  if (mins < 60) return `${mins}m ago`;
+  if (hrs < 24) return `${hrs}h ago`;
+  return `${days}d ago`;
+}
 
 interface PortalEngagementLayoutProps {
   engagementId: number;
@@ -36,6 +61,23 @@ interface Engagement {
   organisationName: string | null;
 }
 
+interface PresenceUser {
+  id: number;
+  userId: number;
+  userName: string;
+  currentPhase: string | null;
+  lastSeen: string;
+}
+
+interface ActivityEvent {
+  id: number;
+  userId: number;
+  userName: string;
+  action: string;
+  detail: string | null;
+  createdAt: string;
+}
+
 export function PortalEngagementLayout({ engagementId, phaseKey, children }: PortalEngagementLayoutProps) {
   const [, setLocation] = useLocation();
   const { user, token, logout } = useAuth();
@@ -43,12 +85,80 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
   const [advancing, setAdvancing] = useState(false);
   const [showAdvanceConfirm, setShowAdvanceConfirm] = useState(false);
 
+  // Presence & activity state
+  const [others, setOthers] = useState<PresenceUser[]>([]);
+  const [activity, setActivity] = useState<ActivityEvent[]>([]);
+  const [showLockWarning, setShowLockWarning] = useState(false);
+  const [lockDismissed, setLockDismissed] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+
+  const heartbeatRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
   const loadEngagement = () => {
     if (!token) return;
     apiFetch<Engagement>(`/engagements/${engagementId}`, token).then(setEngagement).catch(() => {});
   };
 
+  // Fetch presence + activity
+  const fetchPresence = useCallback(async () => {
+    if (!token) return;
+    try {
+      const data = await apiFetch<{ others: PresenceUser[]; activity: ActivityEvent[] }>(
+        `/engagements/${engagementId}/presence`, token
+      );
+      setOthers(data.others ?? []);
+      setActivity(data.activity ?? []);
+      if ((data.others ?? []).length > 0 && !lockDismissed) {
+        setShowLockWarning(true);
+      }
+    } catch { /* silent */ }
+  }, [engagementId, token, lockDismissed]);
+
+  // Send heartbeat
+  const sendHeartbeat = useCallback(async () => {
+    if (!token) return;
+    try {
+      await apiFetch(`/engagements/${engagementId}/presence/heartbeat`, token, {
+        method: "POST",
+        body: JSON.stringify({ phase: phaseKey }),
+      });
+    } catch { /* silent */ }
+  }, [engagementId, token, phaseKey]);
+
+  // Clear presence on unmount / page leave
+  const clearPresence = useCallback(async () => {
+    if (!token) return;
+    try {
+      await apiFetch(`/engagements/${engagementId}/presence`, token, { method: "DELETE" });
+    } catch { /* silent */ }
+  }, [engagementId, token]);
+
   useEffect(() => { loadEngagement(); }, [engagementId, token]);
+
+  useEffect(() => {
+    if (!token) return;
+    // Immediate heartbeat + presence fetch
+    sendHeartbeat();
+    fetchPresence();
+    // Repeat every 20 seconds
+    heartbeatRef.current = setInterval(() => {
+      sendHeartbeat();
+      fetchPresence();
+    }, 20_000);
+
+    // Cleanup on unmount
+    return () => {
+      if (heartbeatRef.current) clearInterval(heartbeatRef.current);
+      clearPresence();
+    };
+  }, [engagementId, token, phaseKey]);
+
+  // Also clear presence on browser close/navigate away
+  useEffect(() => {
+    const handle = () => clearPresence();
+    window.addEventListener("beforeunload", handle);
+    return () => window.removeEventListener("beforeunload", handle);
+  }, [clearPresence]);
 
   const handleLogout = () => { logout(); setLocation("/portal/login"); };
 
@@ -57,7 +167,6 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
   const activePhaseNum = activePhaseIdx + 1;
   const progressPct = Math.round(((currentPhase - 1) / 7) * 100);
 
-  // Client can advance if they're viewing the current active phase and it's not the last
   const isCurrentPhase = activePhaseNum === currentPhase;
   const canAdvance = isCurrentPhase && currentPhase < 8;
   const currentPhaseData = PHASES.find(p => p.num === currentPhase);
@@ -69,14 +178,11 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
     try {
       const updated = await apiFetch<Engagement>(`/engagements/${engagementId}/client-advance-phase`, token, { method: "POST" });
       setEngagement(updated);
+      await fetchPresence(); // refresh activity after advancing
       if (nextPhaseData) {
         setLocation(`/portal/engagement/${engagementId}/${nextPhaseData.key}`);
       }
-    } catch (err: any) {
-      // silent
-    } finally {
-      setAdvancing(false);
-    }
+    } catch { /* silent */ } finally { setAdvancing(false); }
   };
 
   return (
@@ -94,23 +200,69 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
               <span className="text-primary-foreground font-bold text-xs">A</span>
             </div>
             <div className="min-w-0">
-              <p className="font-semibold text-sm truncate">{engagement?.title ?? "Loading..."}</p>
+              <p className="font-semibold text-sm truncate">{engagement?.title ?? "Loading…"}</p>
               {engagement?.organisationName && (
                 <p className="text-xs text-muted-foreground truncate hidden sm:block">{engagement.organisationName}</p>
               )}
             </div>
           </div>
-          <div className="ml-auto flex items-center gap-3">
+
+          {/* Presence indicators */}
+          {others.length > 0 && (
+            <div className="hidden sm:flex items-center gap-1.5">
+              {others.slice(0, 3).map((u) => (
+                <div
+                  key={u.userId}
+                  title={`${u.userName} is viewing this engagement`}
+                  className="w-7 h-7 rounded-full bg-amber-100 border-2 border-amber-400 flex items-center justify-center text-[10px] font-bold text-amber-800 cursor-default"
+                >
+                  {initials(u.userName)}
+                </div>
+              ))}
+              {others.length > 3 && (
+                <span className="text-xs text-amber-700 font-medium">+{others.length - 3}</span>
+              )}
+            </div>
+          )}
+
+          <div className="ml-auto flex items-center gap-2">
             <div className="hidden sm:flex items-center gap-2 text-sm text-muted-foreground">
               <Progress value={progressPct} className="h-1.5 w-24" />
               <span className="text-xs">{progressPct}%</span>
             </div>
+            {/* History button */}
+            <Button variant="ghost" size="sm" onClick={() => setShowHistory(true)} title="View activity history">
+              <History className="h-4 w-4" />
+            </Button>
             <Button variant="ghost" size="sm" onClick={handleLogout}>
               <LogOut className="h-4 w-4" />
             </Button>
           </div>
         </div>
       </header>
+
+      {/* Concurrent user warning banner */}
+      {showLockWarning && !lockDismissed && others.length > 0 && (
+        <div className="bg-amber-50 border-b border-amber-200 px-4 py-2.5 flex items-start gap-3">
+          <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-medium text-amber-900">
+              {others.length === 1
+                ? `${others[0].userName} is currently viewing this engagement`
+                : `${others.map(o => o.userName).join(", ")} are currently viewing this engagement`}
+            </p>
+            <p className="text-xs text-amber-700 mt-0.5">
+              To avoid conflicting changes, we recommend only one person works in an engagement at a time.
+            </p>
+          </div>
+          <button
+            onClick={() => { setShowLockWarning(false); setLockDismissed(true); }}
+            className="shrink-0 text-amber-600 hover:text-amber-900 transition-colors"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       <div className="flex flex-1">
         {/* Phase sidebar */}
@@ -124,12 +276,13 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
                 const isLocked = phase.num > currentPhase;
                 const isActive = phase.key === phaseKey;
 
+                // Check if any other user is on this phase
+                const othersHere = others.filter(o => o.currentPhase === phase.key);
+
                 return (
                   <button
                     key={phase.key}
-                    onClick={() => {
-                      if (!isLocked) setLocation(`/portal/engagement/${engagementId}/${phase.key}`);
-                    }}
+                    onClick={() => { if (!isLocked) setLocation(`/portal/engagement/${engagementId}/${phase.key}`); }}
                     disabled={isLocked}
                     className={cn(
                       "w-full flex items-start gap-2.5 px-3 py-2.5 rounded-lg text-left transition-colors text-sm",
@@ -147,7 +300,7 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
                         <Circle className={cn("h-4 w-4", isActive ? "text-primary-foreground" : isCurrent ? "text-primary" : "")} />
                       )}
                     </div>
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <p className={cn("font-medium leading-tight", isActive ? "text-primary-foreground" : "")}>
                         {phase.num}. {phase.label}
                       </p>
@@ -155,6 +308,10 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
                         {phase.desc}
                       </p>
                     </div>
+                    {/* Presence dot for users on this phase */}
+                    {othersHere.length > 0 && (
+                      <div className="shrink-0 w-2 h-2 rounded-full bg-amber-400 mt-1.5" title={`${othersHere.map(o => o.userName).join(", ")} here`} />
+                    )}
                   </button>
                 );
               })}
@@ -166,9 +323,7 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
                 onClick={() => setLocation(`/portal/engagement/${engagementId}/assist`)}
                 className={cn(
                   "w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-left transition-colors text-sm",
-                  phaseKey === "assist"
-                    ? "bg-primary text-primary-foreground"
-                    : "hover:bg-muted cursor-pointer text-foreground"
+                  phaseKey === "assist" ? "bg-primary text-primary-foreground" : "hover:bg-muted cursor-pointer text-foreground"
                 )}
               >
                 <Bot className={cn("h-4 w-4 shrink-0", phaseKey === "assist" ? "text-primary-foreground" : "text-primary")} />
@@ -180,6 +335,26 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
                 </div>
               </button>
             </div>
+
+            {/* Active users in sidebar */}
+            {others.length > 0 && (
+              <div className="mt-4 pt-4 border-t space-y-2">
+                <p className="text-[10px] font-semibold uppercase tracking-widest text-amber-600">Also viewing</p>
+                {others.map(u => (
+                  <div key={u.userId} className="flex items-center gap-2">
+                    <div className="w-6 h-6 rounded-full bg-amber-100 border border-amber-300 flex items-center justify-center text-[9px] font-bold text-amber-800 shrink-0">
+                      {initials(u.userName)}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium truncate">{u.userName}</p>
+                      {u.currentPhase && (
+                        <p className="text-[10px] text-muted-foreground capitalize">{u.currentPhase}</p>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
 
             {/* Security micro-badge */}
             <div className="mt-4 pt-4 border-t">
@@ -195,7 +370,7 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
         <main className="flex-1 min-w-0 p-4 md:p-6 max-w-4xl">
           {children}
 
-          {/* ── Phase advancement footer ── */}
+          {/* Phase advancement footer */}
           {canAdvance && nextPhaseData && (
             <div className="mt-8 rounded-xl border-2 border-dashed border-primary/20 bg-primary/5 p-5">
               <div className="flex items-start justify-between gap-4 flex-wrap">
@@ -210,11 +385,7 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
                     </p>
                   </div>
                 </div>
-                <Button
-                  onClick={() => setShowAdvanceConfirm(true)}
-                  disabled={advancing}
-                  className="shrink-0 gap-2"
-                >
+                <Button onClick={() => setShowAdvanceConfirm(true)} disabled={advancing} className="shrink-0 gap-2">
                   {advancing ? "Advancing…" : `Move to ${nextPhaseData.label}`}
                   <ChevronRight className="h-4 w-4" />
                 </Button>
@@ -224,7 +395,7 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
         </main>
       </div>
 
-      {/* ── Advance confirmation overlay ── */}
+      {/* Advance confirmation overlay */}
       {showAdvanceConfirm && nextPhaseData && currentPhaseData && (
         <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
@@ -248,12 +419,10 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
                 </div>
               )}
               <p className="text-xs text-muted-foreground">
-                If any information is incomplete or not yet reviewed, the outputs in the next phase may be less accurate. You can always return to previous phases to review content.
+                You can always return to previous phases to review content.
               </p>
               <div className="flex gap-3 pt-1">
-                <Button variant="outline" onClick={() => setShowAdvanceConfirm(false)} className="flex-1">
-                  Go back and review
-                </Button>
+                <Button variant="outline" onClick={() => setShowAdvanceConfirm(false)} className="flex-1">Go back and review</Button>
                 <Button onClick={advancePhase} disabled={advancing} className="flex-1">
                   {advancing ? "Advancing…" : `Yes, move to ${nextPhaseData.label}`}
                 </Button>
@@ -263,7 +432,100 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
         </div>
       )}
 
+      {/* Activity History panel */}
+      {showHistory && (
+        <>
+          <div className="fixed inset-0 z-40 bg-black/20 backdrop-blur-sm" onClick={() => setShowHistory(false)} />
+          <aside className="fixed right-0 top-0 h-full z-50 w-[400px] max-w-[calc(100vw-2rem)] bg-white shadow-2xl flex flex-col animate-in slide-in-from-right duration-200">
+            <div className="flex items-center justify-between px-5 py-4 border-b bg-slate-900 text-white shrink-0">
+              <div className="flex items-center gap-2.5">
+                <History className="h-4 w-4 text-white/70" />
+                <div>
+                  <p className="font-semibold text-sm">Activity History</p>
+                  <p className="text-[11px] text-white/50">Log of changes to this engagement</p>
+                </div>
+              </div>
+              <button onClick={() => setShowHistory(false)} className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto">
+              {activity.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
+                  <History className="h-8 w-8 mb-3 opacity-30" />
+                  <p className="text-sm">No activity recorded yet</p>
+                  <p className="text-xs mt-1 opacity-70">Activity is logged as the team progresses.</p>
+                </div>
+              ) : (
+                <div className="p-4 space-y-3">
+                  {activity.map((evt, i) => {
+                    const isFirst = i === 0;
+                    const isPhaseChange = evt.action === "phase_advanced";
+                    return (
+                      <div key={evt.id} className={cn(
+                        "relative pl-8",
+                        i < activity.length - 1 && "pb-3"
+                      )}>
+                        {/* Timeline line */}
+                        {i < activity.length - 1 && (
+                          <div className="absolute left-[11px] top-6 bottom-0 w-px bg-border" />
+                        )}
+                        {/* Dot */}
+                        <div className={cn(
+                          "absolute left-0 top-1 w-5 h-5 rounded-full flex items-center justify-center border-2 bg-white shrink-0",
+                          isPhaseChange
+                            ? "border-primary text-primary"
+                            : isFirst
+                            ? "border-emerald-500 text-emerald-500"
+                            : "border-slate-300 text-muted-foreground"
+                        )}>
+                          {isPhaseChange
+                            ? <ArrowRightLeft className="h-2.5 w-2.5" />
+                            : <Clock className="h-2.5 w-2.5" />
+                          }
+                        </div>
+                        {/* Content */}
+                        <div className={cn(
+                          "p-3 rounded-lg border text-sm",
+                          isPhaseChange ? "bg-primary/5 border-primary/20" : "bg-white"
+                        )}>
+                          <div className="flex items-start justify-between gap-2 mb-1">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <div className="w-5 h-5 rounded-full bg-slate-100 flex items-center justify-center text-[9px] font-bold text-slate-600 shrink-0">
+                                {initials(evt.userName)}
+                              </div>
+                              <span className="font-medium text-xs truncate">{evt.userName}</span>
+                            </div>
+                            <span className="text-[10px] text-muted-foreground shrink-0 whitespace-nowrap">
+                              {timeAgo(evt.createdAt)}
+                            </span>
+                          </div>
+                          <p className={cn("text-xs font-semibold mb-0.5", isPhaseChange ? "text-primary" : "text-slate-700")}>
+                            {ACTION_LABELS[evt.action] ?? evt.action}
+                          </p>
+                          {evt.detail && (
+                            <p className="text-xs text-muted-foreground leading-relaxed">{evt.detail}</p>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="px-5 py-3 border-t bg-slate-50 shrink-0">
+              <p className="text-[10px] text-muted-foreground text-center">
+                Showing the last {activity.length} activities · Data encrypted at rest
+              </p>
+            </div>
+          </aside>
+        </>
+      )}
+
       <GlobalChat engagementId={engagementId} />
+      <Glossary />
     </div>
   );
 }
