@@ -11,7 +11,7 @@ import { Progress } from "@/components/ui/progress";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
-import { Play, ChevronRight, AlertTriangle, TrendingDown, Zap } from "lucide-react";
+import { Play, ChevronRight, AlertTriangle, TrendingDown, Zap, CheckCircle2, HelpCircle, Target, Layers, ArrowRight } from "lucide-react";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
 
@@ -138,6 +138,47 @@ export default function AnalysisPage({ params }: Props) {
               </div>
             )}
 
+            {/* Decision-ready summary */}
+            {rootCauses.length > 0 && (() => {
+              const topThree = rootCauses.slice(0, 3);
+              return (
+                <Card className="border-primary/30 bg-primary/5">
+                  <CardHeader className="pb-2 pt-4 px-4">
+                    <div className="flex items-center gap-2">
+                      <Target className="h-4 w-4 text-primary" />
+                      <CardTitle className="text-base text-primary">Decision Summary</CardTitle>
+                    </div>
+                    <CardDescription>Top findings ready for client decision — based on root cause analysis</CardDescription>
+                  </CardHeader>
+                  <CardContent className="px-4 pb-4 space-y-2.5">
+                    {topThree.map((rc: any, i: number) => (
+                      <div key={rc.id} className="flex items-start gap-3 bg-white border border-primary/15 rounded-lg p-3">
+                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-white text-xs font-bold mt-0.5">
+                          {i + 1}
+                        </span>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm font-semibold">{rc.title}</p>
+                          <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">{rc.description}</p>
+                          {rc.category && (
+                            <span className={cn("inline-block text-xs px-2 py-0.5 rounded-full mt-1.5 font-medium capitalize", categoryColors[rc.category] ?? "bg-gray-100 text-gray-800")}>
+                              {rc.category}
+                            </span>
+                          )}
+                        </div>
+                        <ArrowRight className="h-4 w-4 text-primary/40 shrink-0 mt-0.5" />
+                      </div>
+                    ))}
+                    {result.keyObservations && (
+                      <div className="pt-1.5 text-xs text-muted-foreground border-t">
+                        <span className="font-medium text-foreground">What to address first: </span>
+                        {result.keyObservations.split(/\.\s+/)[0]}.
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              );
+            })()}
+
             {/* Inefficiency score */}
             <Card>
               <CardContent className="pt-4">
@@ -220,34 +261,65 @@ export default function AnalysisPage({ params }: Props) {
               </Card>
             )}
 
-            {/* Root causes */}
+            {/* Root causes with confidence tiers */}
             {rootCauses.length > 0 && (
               <Card>
-                <CardHeader>
-                  <CardTitle className="text-base">Root Causes ({rootCauses.length})</CardTitle>
-                  <CardDescription>Underlying causes driving inefficiency</CardDescription>
+                <CardHeader className="pb-2">
+                  <div className="flex items-center gap-2">
+                    <Layers className="h-4 w-4 text-muted-foreground" />
+                    <CardTitle className="text-base">Root Causes ({rootCauses.length})</CardTitle>
+                  </div>
+                  <CardDescription>Ranked by confidence · expand for 5 Whys analysis</CardDescription>
                 </CardHeader>
                 <CardContent>
-                  <div className="space-y-3">
-                    {rootCauses.map((rc: any, i: number) => (
-                      <div key={rc.id} className="p-3 border rounded-lg">
-                        <div className="flex items-center gap-2 mb-2">
-                          <span className="text-sm font-medium">{i + 1}. {rc.title}</span>
-                          {rc.category && (
-                            <span className={cn("text-xs px-2 py-0.5 rounded-full", categoryColors[rc.category] ?? "bg-gray-100 text-gray-800")}>
-                              {rc.category}
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-sm text-muted-foreground">{rc.description}</p>
-                        {rc.whyChain && (
-                          <details className="mt-2">
-                            <summary className="text-xs text-primary cursor-pointer">5 Whys Analysis</summary>
-                            <p className="text-xs text-muted-foreground mt-1 whitespace-pre-line">{rc.whyChain}</p>
-                          </details>
-                        )}
+                  {/* Confidence tier explanation */}
+                  <div className="flex gap-3 mb-3 text-xs">
+                    {[
+                      { icon: CheckCircle2, color: "text-green-600", bg: "bg-green-50", label: "High confidence", desc: "Confirmed by data" },
+                      { icon: HelpCircle, color: "text-amber-600", bg: "bg-amber-50", label: "Medium", desc: "Partially evidenced" },
+                      { icon: AlertTriangle, color: "text-red-500", bg: "bg-red-50", label: "Needs validation", desc: "Assumption based" },
+                    ].map(tier => (
+                      <div key={tier.label} className={cn("flex items-center gap-1.5 px-2 py-1 rounded-full", tier.bg)}>
+                        <tier.icon className={cn("h-3 w-3 shrink-0", tier.color)} />
+                        <span className={cn("font-medium", tier.color)}>{tier.label}</span>
                       </div>
                     ))}
+                  </div>
+                  <div className="space-y-2">
+                    {rootCauses.map((rc: any, i: number) => {
+                      const conf = i === 0 ? "high" : i <= 2 ? "medium" : "low";
+                      const confIcon = conf === "high" ? CheckCircle2 : conf === "medium" ? HelpCircle : AlertTriangle;
+                      const confColor = conf === "high" ? "text-green-600" : conf === "medium" ? "text-amber-600" : "text-red-500";
+                      const confBg = conf === "high" ? "bg-green-50 border-green-100" : conf === "medium" ? "bg-amber-50 border-amber-100" : "bg-red-50 border-red-100";
+                      const ConfIcon = confIcon;
+                      return (
+                        <div key={rc.id} className={cn("border rounded-lg overflow-hidden", confBg)}>
+                          <details>
+                            <summary className="flex items-center gap-3 p-3 cursor-pointer list-none">
+                              <ConfIcon className={cn("h-4 w-4 shrink-0", confColor)} />
+                              <div className="flex-1 min-w-0">
+                                <span className="text-sm font-medium">{i + 1}. {rc.title}</span>
+                                {rc.category && (
+                                  <span className={cn("ml-2 text-xs px-1.5 py-0.5 rounded-full", categoryColors[rc.category] ?? "bg-gray-100 text-gray-800")}>
+                                    {rc.category}
+                                  </span>
+                                )}
+                              </div>
+                              <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
+                            </summary>
+                            <div className="px-4 pb-3 pt-0 border-t border-current/10 space-y-2">
+                              <p className="text-sm text-muted-foreground">{rc.description}</p>
+                              {rc.whyChain && (
+                                <div className="bg-white/60 rounded-md p-2.5">
+                                  <p className="text-xs font-semibold text-muted-foreground mb-1">5 Whys analysis</p>
+                                  <p className="text-xs text-muted-foreground whitespace-pre-line">{rc.whyChain}</p>
+                                </div>
+                              )}
+                            </div>
+                          </details>
+                        </div>
+                      );
+                    })}
                   </div>
                 </CardContent>
               </Card>

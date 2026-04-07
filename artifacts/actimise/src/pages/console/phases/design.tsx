@@ -288,17 +288,30 @@ export default function DesignPage({ params }: Props) {
                                         <TrendingUp className="h-3 w-3" /> {r.impact ?? "?"} impact
                                       </span>
                                     </div>
-                                    {r.expectedBenefit && (
-                                      <div className="mt-2 flex items-start gap-1.5 text-sm text-green-700 font-medium bg-green-50 rounded-md px-3 py-2">
-                                        <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
-                                        <span>{r.expectedBenefit}</span>
+                                    {/* Traceability: Finding → Decision → Benefit */}
+                                    <div className="mt-3 border border-slate-200 rounded-lg overflow-hidden text-xs">
+                                      <div className="bg-slate-50 px-3 py-1.5 border-b">
+                                        <span className="font-semibold text-slate-600 uppercase tracking-wider text-[10px]">Traceability</span>
                                       </div>
-                                    )}
-                                    {r.affectedSteps && (
-                                      <p className="text-xs text-muted-foreground mt-1.5">
-                                        <span className="font-medium">Affects:</span> {r.affectedSteps}
-                                      </p>
-                                    )}
+                                      <div className="divide-y">
+                                        {r.affectedSteps && (
+                                          <div className="flex items-start gap-2.5 px-3 py-2">
+                                            <span className="bg-red-100 text-red-700 font-semibold px-1.5 py-0.5 rounded text-[10px] shrink-0 mt-0.5">FINDING</span>
+                                            <p className="text-muted-foreground">{r.affectedSteps}</p>
+                                          </div>
+                                        )}
+                                        <div className="flex items-start gap-2.5 px-3 py-2">
+                                          <span className="bg-blue-100 text-blue-700 font-semibold px-1.5 py-0.5 rounded text-[10px] shrink-0 mt-0.5">DESIGN</span>
+                                          <p className="text-foreground font-medium">{r.title}</p>
+                                        </div>
+                                        {r.expectedBenefit && (
+                                          <div className="flex items-start gap-2.5 px-3 py-2 bg-green-50">
+                                            <span className="bg-green-200 text-green-800 font-semibold px-1.5 py-0.5 rounded text-[10px] shrink-0 mt-0.5">BENEFIT</span>
+                                            <p className="text-green-700 font-medium">{r.expectedBenefit}</p>
+                                          </div>
+                                        )}
+                                      </div>
+                                    </div>
                                   </div>
                                 </div>
                               </CardContent>

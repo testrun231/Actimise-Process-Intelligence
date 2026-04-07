@@ -53,7 +53,9 @@ interface Step {
   isBottleneck: boolean; isRework: boolean; isValueAdd: boolean; isAutomationCandidate: boolean;
   painPoints?: string | null; inputs?: string | null; outputs?: string | null;
   handleTimeMinutes?: number | null; sortOrder: number; captureSessionId?: number | null;
-  dataSourceId?: number | null; aiGenerated?: boolean;
+  dataSourceId?: number | null; aiGenerated?: boolean; confidenceScore?: number | null;
+  evidenceSource?: string | null; frequency?: string | null; exceptions?: string | null;
+  stepStatus?: string | null;
 }
 
 interface DataSource {
@@ -301,22 +303,104 @@ function SortableStepRow({
       </div>
 
       {/* Expanded details */}
-      {isExpanded && !editing && (
-        <div className="px-4 pb-3 pl-11 grid grid-cols-2 gap-3 text-xs border-t pt-3">
-          {step.ownerRole && <div><span className="text-muted-foreground">Owner Role</span><p className="font-medium">{step.ownerRole}</p></div>}
-          {step.systemTool && <div><span className="text-muted-foreground">System/Tool</span><p className="font-medium">{step.systemTool}</p></div>}
-          {step.swimlane && <div><span className="text-muted-foreground">Swimlane</span><p className="font-medium">{step.swimlane}</p></div>}
-          {step.handleTimeMinutes && <div><span className="text-muted-foreground">Avg. Handle Time</span><p className="font-medium">{step.handleTimeMinutes}m</p></div>}
-          {step.inputs && <div className="col-span-2"><span className="text-muted-foreground">Inputs</span><p>{step.inputs}</p></div>}
-          {step.outputs && <div className="col-span-2"><span className="text-muted-foreground">Outputs</span><p>{step.outputs}</p></div>}
-          {step.description && <div className="col-span-2"><span className="text-muted-foreground">Description</span><p>{step.description}</p></div>}
-          {step.painPoints && (
-            <div className="col-span-2 bg-red-50 border border-red-100 rounded p-2">
-              <span className="text-muted-foreground">⚠️ Pain Points</span><p className="text-red-700">{step.painPoints}</p>
+      {isExpanded && !editing && (() => {
+        const derivedSource = step.evidenceSource
+          ? step.evidenceSource
+          : step.aiGenerated
+            ? (step.dataSourceId ? "imported data" : "AI inferred")
+            : "manual entry";
+        const confScore = step.confidenceScore ?? null;
+        const confLabel = confScore === null ? null : confScore >= 0.75 ? "high" : confScore >= 0.4 ? "medium" : "low";
+        const confColor = confLabel === "high" ? "text-green-700 bg-green-50 border-green-200"
+          : confLabel === "medium" ? "text-amber-700 bg-amber-50 border-amber-200"
+          : confLabel === "low" ? "text-red-700 bg-red-50 border-red-200"
+          : "text-slate-600 bg-slate-50 border-slate-200";
+        const statusColor: Record<string, string> = {
+          confirmed: "bg-green-100 text-green-800 border-green-200",
+          inferred: "bg-violet-100 text-violet-800 border-violet-200",
+          needs_review: "bg-amber-100 text-amber-800 border-amber-200",
+          missing: "bg-red-100 text-red-800 border-red-200",
+        };
+        const status = step.stepStatus ?? "confirmed";
+        return (
+          <div className="px-4 pb-4 pl-11 border-t pt-3 space-y-3">
+            {/* Evidence card */}
+            <div className="rounded-lg border bg-slate-50 p-3">
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2.5">Evidence</p>
+              <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
+                <div>
+                  <p className="text-muted-foreground">Status</p>
+                  <span className={cn("inline-block px-1.5 py-0.5 rounded text-xs font-medium border mt-0.5 capitalize", statusColor[status] ?? statusColor.confirmed)}>
+                    {status.replace("_", " ")}
+                  </span>
+                </div>
+                <div>
+                  <p className="text-muted-foreground">Source</p>
+                  <p className="font-medium capitalize">{derivedSource}</p>
+                </div>
+                {confLabel && (
+                  <div>
+                    <p className="text-muted-foreground">Confidence</p>
+                    <span className={cn("inline-block px-1.5 py-0.5 rounded text-xs font-medium border mt-0.5 capitalize", confColor)}>
+                      {confLabel}
+                    </span>
+                  </div>
+                )}
+                {step.ownerRole && (
+                  <div>
+                    <p className="text-muted-foreground">Owner</p>
+                    <p className="font-medium">{step.ownerRole}</p>
+                  </div>
+                )}
+                {step.systemTool && (
+                  <div>
+                    <p className="text-muted-foreground">System</p>
+                    <p className="font-medium">{step.systemTool}</p>
+                  </div>
+                )}
+                {step.frequency && (
+                  <div>
+                    <p className="text-muted-foreground">Frequency</p>
+                    <p className="font-medium capitalize">{step.frequency}</p>
+                  </div>
+                )}
+                {step.handleTimeMinutes && (
+                  <div>
+                    <p className="text-muted-foreground">Avg. Handle Time</p>
+                    <p className="font-medium">{step.handleTimeMinutes} min</p>
+                  </div>
+                )}
+                {step.swimlane && (
+                  <div>
+                    <p className="text-muted-foreground">Swimlane</p>
+                    <p className="font-medium">{step.swimlane}</p>
+                  </div>
+                )}
+                {step.exceptions && (
+                  <div className="col-span-2">
+                    <p className="text-muted-foreground">Exceptions</p>
+                    <p className="font-medium">{step.exceptions}</p>
+                  </div>
+                )}
+              </div>
+              {step.painPoints && (
+                <div className="mt-2.5 p-2 bg-red-50 border border-red-100 rounded">
+                  <p className="text-xs font-medium text-red-700 mb-0.5">Pain observed</p>
+                  <p className="text-xs text-red-700">{step.painPoints}</p>
+                </div>
+              )}
             </div>
-          )}
-        </div>
-      )}
+            {/* Process detail */}
+            {(step.description || step.inputs || step.outputs) && (
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                {step.description && <div className="col-span-2"><span className="text-muted-foreground block mb-0.5">Description</span><p>{step.description}</p></div>}
+                {step.inputs && <div><span className="text-muted-foreground block mb-0.5">Inputs</span><p>{step.inputs}</p></div>}
+                {step.outputs && <div><span className="text-muted-foreground block mb-0.5">Outputs</span><p>{step.outputs}</p></div>}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Inline editor */}
       {editing && (
@@ -384,6 +468,35 @@ function SortableStepRow({
             <div className="col-span-2">
               <Label className="text-xs">Pain Points</Label>
               <Textarea value={draft.painPoints ?? ""} onChange={e => setDraft(d => ({ ...d, painPoints: e.target.value }))} rows={2} className="text-sm mt-0.5" />
+            </div>
+            <div>
+              <Label className="text-xs">Frequency</Label>
+              <Select value={draft.frequency ?? "always"} onValueChange={v => setDraft(d => ({ ...d, frequency: v }))}>
+                <SelectTrigger className="text-sm mt-0.5"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {["always","often","sometimes","rarely","exceptional"].map(v => <SelectItem key={v} value={v}>{v.charAt(0).toUpperCase() + v.slice(1)}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label className="text-xs">Step Status</Label>
+              <Select value={draft.stepStatus ?? "confirmed"} onValueChange={v => setDraft(d => ({ ...d, stepStatus: v }))}>
+                <SelectTrigger className="text-sm mt-0.5"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="confirmed">Confirmed</SelectItem>
+                  <SelectItem value="inferred">Inferred</SelectItem>
+                  <SelectItem value="needs_review">Needs Review</SelectItem>
+                  <SelectItem value="missing">Missing Data</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="col-span-2">
+              <Label className="text-xs">Evidence Source</Label>
+              <Input value={draft.evidenceSource ?? ""} onChange={e => setDraft(d => ({ ...d, evidenceSource: e.target.value }))} className="text-sm mt-0.5" placeholder="e.g. screen walkthrough + manual confirmation" />
+            </div>
+            <div className="col-span-2">
+              <Label className="text-xs">Exceptions / Special Conditions</Label>
+              <Input value={draft.exceptions ?? ""} onChange={e => setDraft(d => ({ ...d, exceptions: e.target.value }))} className="text-sm mt-0.5" placeholder="e.g. duplicate matter already exists" />
             </div>
             <div className="col-span-2 flex flex-wrap gap-4">
               {([
@@ -1723,6 +1836,83 @@ export default function CapturePage({ params }: Props) {
               </div>
             ) : (
               <div className="space-y-3">
+                {/* Capture Completeness Panel */}
+                {(() => {
+                  const confirmed = steps.filter(s => (s.stepStatus ?? "confirmed") === "confirmed" && !s.aiGenerated).length;
+                  const inferred = steps.filter(s => s.aiGenerated || s.stepStatus === "inferred").length;
+                  const needsReview = steps.filter(s => s.stepStatus === "needs_review").length;
+                  const missingDurations = steps.filter(s => !s.handleTimeMinutes).length;
+                  const withPain = steps.filter(s => s.painPoints).length;
+                  const exceptionSteps = steps.filter(s => s.stepType === "decision" || s.exceptions).length;
+                  const hasTimingData = missingDurations < totalSteps;
+                  const completePct = Math.round((confirmed / Math.max(totalSteps, 1)) * 100);
+                  return (
+                    <Card className="border-slate-200 bg-slate-50">
+                      <CardHeader className="pb-2 pt-3 px-4">
+                        <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                          <ClipboardList className="h-4 w-4 text-slate-500" />Capture Completeness
+                        </CardTitle>
+                      </CardHeader>
+                      <CardContent className="px-4 pb-3 space-y-3">
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+                          <div className="bg-white border rounded-lg p-2.5 text-center">
+                            <p className="text-2xl font-bold text-slate-800">{totalSteps}</p>
+                            <p className="text-muted-foreground">Steps found</p>
+                          </div>
+                          <div className="bg-white border border-green-200 rounded-lg p-2.5 text-center">
+                            <p className="text-2xl font-bold text-green-700">{confirmed}</p>
+                            <p className="text-muted-foreground">Confirmed</p>
+                          </div>
+                          <div className="bg-white border border-violet-200 rounded-lg p-2.5 text-center">
+                            <p className="text-2xl font-bold text-violet-700">{inferred}</p>
+                            <p className="text-muted-foreground">AI inferred</p>
+                          </div>
+                          {needsReview > 0 && (
+                            <div className="bg-white border border-amber-200 rounded-lg p-2.5 text-center">
+                              <p className="text-2xl font-bold text-amber-700">{needsReview}</p>
+                              <p className="text-muted-foreground">Needs review</p>
+                            </div>
+                          )}
+                          <div className="bg-white border border-amber-100 rounded-lg p-2.5 text-center">
+                            <p className="text-2xl font-bold text-amber-600">{missingDurations}</p>
+                            <p className="text-muted-foreground">Missing durations</p>
+                          </div>
+                          <div className="bg-white border border-blue-100 rounded-lg p-2.5 text-center">
+                            <p className="text-2xl font-bold text-blue-700">{exceptionSteps}</p>
+                            <p className="text-muted-foreground">Exception / decision steps</p>
+                          </div>
+                        </div>
+                        <div className="space-y-1.5 text-xs">
+                          {withPain > 0 && (
+                            <div className="flex items-center gap-1.5 text-orange-700">
+                              <AlertTriangle className="h-3 w-3 shrink-0" />
+                              <span>{withPain} step{withPain !== 1 ? "s" : ""} with pain points identified</span>
+                            </div>
+                          )}
+                          {!hasTimingData && (
+                            <div className="flex items-center gap-1.5 text-amber-600">
+                              <AlertTriangle className="h-3 w-3 shrink-0" />
+                              <span>No baseline timing data provided — cycle time analysis will be estimated only</span>
+                            </div>
+                          )}
+                          {inferred > 0 && (
+                            <div className="flex items-center gap-1.5 text-violet-600">
+                              <Info className="h-3 w-3 shrink-0" />
+                              <span>{inferred} AI-inferred step{inferred !== 1 ? "s" : ""} — expand each to confirm or adjust evidence status</span>
+                            </div>
+                          )}
+                          {completePct >= 70 && (
+                            <div className="flex items-center gap-1.5 text-green-700 font-medium">
+                              <CheckCircle2 className="h-3 w-3 shrink-0" />
+                              <span>{completePct}% of steps manually confirmed — sufficient to proceed to Diagnose</span>
+                            </div>
+                          )}
+                        </div>
+                      </CardContent>
+                    </Card>
+                  );
+                })()}
+
                 {/* Stats */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {[

@@ -10,7 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
-import { Play, ChevronRight, Map, ShieldAlert, Sliders, Wand2, AlertTriangle, CheckCircle2 } from "lucide-react";
+import { Play, ChevronRight, Map, ShieldAlert, Sliders, Wand2, AlertTriangle, CheckCircle2, Zap, Clock, User, GitBranch, ChevronDown } from "lucide-react";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
 
@@ -177,31 +177,81 @@ export default function PlanPage({ params }: Props) {
               </div>
             ) : (
               <div className="space-y-6">
+                {/* Quick Wins callout */}
+                {roadmap.filter((i: any) => i.phase === "quick_wins" || i.impactLevel === "high" && i.effortLevel === "low").length > 0 && (
+                  <div className="flex items-start gap-3 p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl">
+                    <Zap className="h-5 w-5 text-emerald-600 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="text-sm font-semibold text-emerald-800">Quick Wins available</p>
+                      <p className="text-xs text-emerald-700 mt-0.5">
+                        {roadmap.filter((i: any) => i.phase === "quick_wins" || (i.impactLevel === "high" && i.effortLevel === "low")).length} item{roadmap.filter((i: any) => i.phase === "quick_wins").length !== 1 ? "s" : ""} can be started immediately — high impact, low effort. Tackle these first to build momentum.
+                      </p>
+                    </div>
+                  </div>
+                )}
                 {roadmapByPhase.map(({ phase, label, items }) => (
                   <div key={phase}>
-                    <h3 className="font-semibold text-sm text-muted-foreground uppercase tracking-wider mb-3">{label}</h3>
+                    <div className="flex items-center gap-2 mb-3">
+                      <h3 className="font-semibold text-sm text-muted-foreground uppercase tracking-wider">{label}</h3>
+                      <span className="bg-slate-100 text-slate-600 text-xs font-medium px-2 py-0.5 rounded-full">{items.length}</span>
+                      {phase === "quick_wins" && <span className="bg-emerald-100 text-emerald-700 text-xs font-medium px-2 py-0.5 rounded-full flex items-center gap-1"><Zap className="h-3 w-3" />Start now</span>}
+                    </div>
                     {items.length === 0 ? (
                       <p className="text-sm text-muted-foreground italic">No items in this phase</p>
                     ) : (
                       <div className="space-y-2">
                         {items.map((item: any, i: number) => (
-                          <div key={item.id} className={cn("pl-3 border-l-4 p-3 rounded-r-lg bg-muted/30", IMPACT_COLORS[item.impactLevel] ?? "border-l-gray-300")}>
-                            <div className="flex items-start justify-between">
-                              <div className="flex-1">
-                                <p className="text-sm font-medium">{item.description}</p>
-                                <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground">
-                                  {item.owner && <span>Owner: {item.owner}</span>}
-                                  {item.timeline && <span>· {item.timeline}</span>}
-                                  <span>· Impact: {item.impactLevel}</span>
-                                  <span>· Effort: {item.effortLevel}</span>
+                          <details key={item.id} className="group">
+                            <summary className={cn("flex items-start gap-3 pl-3 border-l-4 p-3 rounded-r-lg bg-muted/30 cursor-pointer list-none", IMPACT_COLORS[item.impactLevel] ?? "border-l-gray-300")}>
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <p className="text-sm font-medium">{item.description}</p>
+                                  {item.impactLevel === "high" && item.effortLevel === "low" && (
+                                    <span className="bg-emerald-100 text-emerald-700 text-xs font-medium px-1.5 py-0.5 rounded flex items-center gap-0.5">
+                                      <Zap className="h-2.5 w-2.5" />Quick Win
+                                    </span>
+                                  )}
                                 </div>
-                                {item.dependencies && (
-                                  <p className="text-xs text-muted-foreground mt-1">Depends on: {item.dependencies}</p>
-                                )}
+                                <div className="flex items-center gap-2 mt-1.5 text-xs text-muted-foreground flex-wrap">
+                                  {item.owner && (
+                                    <span className="flex items-center gap-1"><User className="h-3 w-3" />{item.owner}</span>
+                                  )}
+                                  {item.timeline && (
+                                    <span className="flex items-center gap-1"><Clock className="h-3 w-3" />{item.timeline}</span>
+                                  )}
+                                  <span className={cn("px-1.5 py-0.5 rounded text-xs font-medium capitalize",
+                                    item.impactLevel === "high" ? "bg-red-100 text-red-700" :
+                                    item.impactLevel === "medium" ? "bg-amber-100 text-amber-700" : "bg-green-100 text-green-700"
+                                  )}>{item.impactLevel} impact</span>
+                                  <span className={cn("px-1.5 py-0.5 rounded text-xs font-medium capitalize",
+                                    item.effortLevel === "high" ? "bg-red-100 text-red-700" :
+                                    item.effortLevel === "medium" ? "bg-amber-100 text-amber-700" : "bg-green-100 text-green-700"
+                                  )}>{item.effortLevel} effort</span>
+                                </div>
                               </div>
-                              <Badge variant="outline" className="text-xs ml-2 flex-shrink-0">{item.status}</Badge>
+                              <div className="flex items-center gap-2 ml-2 shrink-0">
+                                <Badge variant="outline" className="text-xs capitalize">{item.status?.replace("_", " ")}</Badge>
+                                <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform group-open:rotate-180" />
+                              </div>
+                            </summary>
+                            <div className={cn("ml-3 mt-0 pl-4 border-l-4 py-3 space-y-2 text-xs rounded-r-lg bg-white", IMPACT_COLORS[item.impactLevel] ?? "border-l-gray-300")}>
+                              {item.dependencies && (
+                                <div className="flex items-start gap-1.5 text-amber-700 bg-amber-50 border border-amber-100 rounded p-2">
+                                  <GitBranch className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                                  <div>
+                                    <p className="font-semibold mb-0.5">Preconditions / depends on</p>
+                                    <p>{item.dependencies}</p>
+                                  </div>
+                                </div>
+                              )}
+                              <div className="grid grid-cols-2 gap-2">
+                                {item.owner && <div><p className="text-muted-foreground">Accountable owner</p><p className="font-medium">{item.owner}</p></div>}
+                                {item.timeline && <div><p className="text-muted-foreground">Target timeline</p><p className="font-medium">{item.timeline}</p></div>}
+                                <div><p className="text-muted-foreground">Expected impact</p><p className="font-medium capitalize">{item.impactLevel}</p></div>
+                                <div><p className="text-muted-foreground">Delivery effort</p><p className="font-medium capitalize">{item.effortLevel}</p></div>
+                              </div>
                             </div>
-                          </div>
+                          </details>
                         ))}
                       </div>
                     )}

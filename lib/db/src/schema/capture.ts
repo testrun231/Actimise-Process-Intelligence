@@ -69,6 +69,10 @@ export const processStepsTable = pgTable("process_steps", {
   confidenceScore: real("confidence_score"), // AI confidence in this step (0-1)
   aiGenerated: boolean("ai_generated").notNull().default(false),
   dataSourceId: integer("data_source_id"), // which data source this step was extracted from (nullable)
+  evidenceSource: text("evidence_source"), // walkthrough | screen_recording | manual_entry | imported | interview
+  frequency: text("frequency"), // always | often | sometimes | rarely | exceptional
+  exceptions: text("exceptions"), // exception conditions for this step
+  stepStatus: text("step_status").notNull().default("confirmed"), // confirmed | inferred | needs_review | missing
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });

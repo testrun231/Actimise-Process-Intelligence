@@ -24,7 +24,7 @@ import { encrypt, decrypt, encryptFields, decryptFields, decryptMany } from "../
 const router = Router();
 
 const MSG_FIELDS = ["content"] as const;
-const CTX_FIELDS = ["businessDescription","sector","companySize","geography","targetProcess","problemStatement","systemsInUse","previousAttempts","constraints","successCriteria","painPoints"] as const;
+const CTX_FIELDS = ["businessDescription","sector","companySize","geography","targetProcess","problemStatement","systemsInUse","previousAttempts","constraints","successCriteria","painPoints","processObject","knownGaps"] as const;
 const STAKEHOLDER_FIELDS = ["name","role","engagementApproach"] as const;
 const METRIC_FIELDS = ["metricName","currentValue","notes"] as const;
 const RESEARCH_FIELDS = ["sectorBenchmarks","bestPractices","regulatoryContext","technologyLandscape"] as const;
@@ -254,7 +254,9 @@ Return this exact JSON structure. ALL values must be plain English prose or a co
   "previousAttempts": "Plain text description of previous improvement attempts, or 'None' if not tried",
   "constraints": "Plain English summary of constraints e.g. Budget around £500/month; implement quick wins within 2–4 weeks; must comply with SRA and UK GDPR",
   "successCriteria": "Plain English list of success measures e.g. Reduce onboarding from 2 weeks to 1 week; reduce chasing and rework",
-  "painPoints": "Comma-separated plain English list of pain points e.g. Manual KYC checks, poor document quality, excessive chasing"
+  "painPoints": "Comma-separated plain English list of pain points e.g. Manual KYC checks, poor document quality, excessive chasing",
+  "processObject": "The entity or item that travels through the process — e.g. 'a client onboarding application', 'a mortgage application', 'a purchase order'. One short phrase.",
+  "knownGaps": "Plain English list of what is still unknown, unconfirmed, or needs verification — e.g. 'Exact cycle time not provided', 'Volume of exceptions unknown', 'System integration details unclear'. Null if nothing notable."
 }
 
 TRANSCRIPT:
@@ -277,6 +279,8 @@ ${transcript}`;
     constraints?: string | null;
     successCriteria?: string | null;
     painPoints?: string | null;
+    processObject?: string | null;
+    knownGaps?: string | null;
   } = {};
 
   try {
@@ -298,6 +302,8 @@ ${transcript}`;
     constraints: extracted.constraints ?? null,
     successCriteria: extracted.successCriteria ?? null,
     painPoints: extracted.painPoints ?? null,
+    processObject: extracted.processObject ?? null,
+    knownGaps: extracted.knownGaps ?? null,
   };
 
   const encryptedValues = encryptFields(plainValues, CTX_FIELDS);

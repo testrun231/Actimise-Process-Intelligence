@@ -33,6 +33,8 @@ export const clientContextTable = pgTable("client_context", {
   constraints: text("constraints"),
   successCriteria: text("success_criteria"),
   painPoints: text("pain_points"),
+  processObject: text("process_object"),
+  knownGaps: text("known_gaps"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });
 

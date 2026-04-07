@@ -14,7 +14,7 @@ import { apiFetch } from "@/lib/api";
 import {
   Play, ChevronRight, FileText, Shield, GraduationCap,
   ChevronDown, Download, Users, Clock, Calendar, Target,
-  AlertTriangle, CheckCircle2, ArrowUp
+  AlertTriangle, CheckCircle2, ArrowUp, ClipboardCheck, XCircle, Info, Rocket
 } from "lucide-react";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
@@ -422,6 +422,52 @@ export default function EnablePage({ params }: Props) {
             },
           ]}
         />
+        {/* Adoption Readiness Tracker */}
+        {(() => {
+          const checks = [
+            { label: "Standard Operating Procedures written", done: sops.length > 0, detail: sops.length > 0 ? `${sops.length} SOP${sops.length !== 1 ? "s" : ""} generated` : "Generate SOPs in the SOPs tab" },
+            { label: "Governance framework defined", done: !!governance, detail: governance ? "Process ownership, cadence, and KPIs set" : "Generate governance in the Governance tab" },
+            { label: "Training materials prepared", done: clientTraining.length > 0, detail: clientTraining.length > 0 ? `${clientTraining.length} client-facing material${clientTraining.length !== 1 ? "s" : ""} ready` : "Generate training in the Training tab" },
+            { label: "Consultant reference guides available", done: consultantTraining.length > 0, detail: consultantTraining.length > 0 ? `${consultantTraining.length} guide${consultantTraining.length !== 1 ? "s" : ""} generated` : "Generate training to create consultant guides" },
+          ];
+          const doneCount = checks.filter(c => c.done).length;
+          const allDone = doneCount === checks.length;
+          return (
+            <Card className={cn("border", allDone ? "border-emerald-300 bg-emerald-50" : "border-slate-200 bg-slate-50")}>
+              <CardContent className="pt-3 pb-3 px-4">
+                <div className="flex items-center justify-between mb-3">
+                  <div className="flex items-center gap-2">
+                    <ClipboardCheck className={cn("h-4 w-4", allDone ? "text-emerald-600" : "text-slate-500")} />
+                    <p className="text-sm font-semibold">{allDone ? "Ready for Go-Live" : "Adoption Readiness"}</p>
+                  </div>
+                  <span className={cn("text-xs font-bold px-2 py-0.5 rounded-full", allDone ? "bg-emerald-200 text-emerald-800" : "bg-slate-200 text-slate-700")}>
+                    {doneCount}/{checks.length} complete
+                  </span>
+                </div>
+                <div className="space-y-1.5">
+                  {checks.map(c => (
+                    <div key={c.label} className="flex items-start gap-2.5 text-xs">
+                      {c.done
+                        ? <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                        : <XCircle className="h-3.5 w-3.5 text-slate-400 shrink-0 mt-0.5" />}
+                      <div>
+                        <span className={cn("font-medium", c.done ? "text-foreground" : "text-muted-foreground")}>{c.label}</span>
+                        <span className={cn("ml-1.5", c.done ? "text-muted-foreground" : "text-amber-600")}>— {c.detail}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                {allDone && (
+                  <div className="mt-3 flex items-center gap-2 text-xs text-emerald-700 font-medium">
+                    <Rocket className="h-3.5 w-3.5" />
+                    <span>All readiness checks passed. The team is ready to implement the new process.</span>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          );
+        })()}
+
         <Tabs defaultValue="sops">
           <TabsList>
             <TabsTrigger value="sops" className="gap-1.5">
