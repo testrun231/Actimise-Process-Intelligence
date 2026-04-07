@@ -86,6 +86,7 @@ INSTRUCTIONS:
 
   const response = await openai.chat.completions.create({
     model: "gpt-4o",
+    store: false,
     max_completion_tokens: 1500,
     messages,
   });

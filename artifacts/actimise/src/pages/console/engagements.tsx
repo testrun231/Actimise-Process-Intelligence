@@ -13,7 +13,8 @@ import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
 import {
   Plus, Search, Briefcase, Users, Link2, ChevronRight, Loader2,
-  UserPlus, X, Building2, Layers, Shield, UserCheck, Eye, GitMerge
+  UserPlus, X, Building2, Layers, Shield, UserCheck, Eye, GitMerge,
+  Mail, Copy, CheckCheck, ExternalLink
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -77,6 +78,13 @@ export default function EngagementsPage() {
   const [selectedAccessRole, setSelectedAccessRole] = useState("consultant");
   const [removingUserId, setRemovingUserId] = useState<number | null>(null);
 
+  // Invite by email
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteRole, setInviteRole] = useState("client_owner");
+  const [sendingInvite, setSendingInvite] = useState(false);
+  const [inviteLink, setInviteLink] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
@@ -104,7 +112,32 @@ export default function EngagementsPage() {
   const openManage = (eng: EngagementListItem) => {
     setManagingEng(eng); setAccessUsers([]);
     setSelectedUserId("none"); setSelectedAccessRole("consultant");
+    setInviteEmail(""); setInviteLink(null); setCopied(false);
     loadAccess(eng.id);
+  };
+
+  const handleSendInvite = async () => {
+    if (!managingEng || !inviteEmail.trim()) return;
+    setSendingInvite(true);
+    try {
+      const result = await apiFetch<any>("/invitations", token, {
+        method: "POST",
+        body: JSON.stringify({ email: inviteEmail.trim(), role: inviteRole, engagementId: managingEng.id }),
+      });
+      const fullUrl = `${window.location.origin}${result.inviteUrl}`;
+      setInviteLink(fullUrl);
+      setInviteEmail("");
+      toast({ title: "Invite link generated", description: "Share this link with the client to give them access." });
+    } catch (err: any) {
+      toast({ title: "Failed to create invite", description: err.message, variant: "destructive" });
+    } finally { setSendingInvite(false); }
+  };
+
+  const copyInviteLink = () => {
+    if (!inviteLink) return;
+    navigator.clipboard.writeText(inviteLink);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
   };
 
   const handleAddUser = async () => {
@@ -312,18 +345,56 @@ export default function EngagementsPage() {
               </div>
             ))}
           </div>
+          {/* Invite by email */}
           <div className="border-t pt-3 space-y-2">
-            <p className="text-xs font-medium text-muted-foreground">Add a user</p>
+            <p className="text-xs font-medium text-muted-foreground flex items-center gap-1.5"><Mail className="h-3.5 w-3.5" />Invite a new client by email</p>
+            <div className="flex gap-2">
+              <Input
+                type="email"
+                placeholder="client@company.com"
+                value={inviteEmail}
+                onChange={e => setInviteEmail(e.target.value)}
+                className="flex-1 text-sm h-9"
+                onKeyDown={e => e.key === "Enter" && handleSendInvite()}
+              />
+              <Select value={inviteRole} onValueChange={setInviteRole}>
+                <SelectTrigger className="w-36 text-sm h-9"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="client_owner">Client Owner</SelectItem>
+                  <SelectItem value="client_viewer">Client Viewer</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <Button type="button" onClick={handleSendInvite} disabled={sendingInvite || !inviteEmail.trim()} className="w-full gap-2" size="sm" variant="secondary">
+              {sendingInvite ? <><Loader2 className="h-3.5 w-3.5 animate-spin" />Generating...</> : <><Link2 className="h-3.5 w-3.5" />Generate Invite Link</>}
+            </Button>
+            {inviteLink && (
+              <div className="bg-green-50 border border-green-200 rounded-lg p-2.5 space-y-1.5">
+                <p className="text-xs font-medium text-green-800">Invite link ready — share this with the client:</p>
+                <div className="flex items-center gap-2">
+                  <code className="flex-1 text-xs bg-white border rounded px-2 py-1 text-green-900 truncate">{inviteLink}</code>
+                  <button type="button" onClick={copyInviteLink} className="h-7 w-7 flex items-center justify-center rounded border bg-white hover:bg-green-50 text-green-700 shrink-0">
+                    {copied ? <CheckCheck className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                  </button>
+                </div>
+                <p className="text-xs text-green-700">The client will set up their password when they click this link. Access is granted automatically.</p>
+              </div>
+            )}
+          </div>
+
+          {/* Add existing user */}
+          <div className="border-t pt-3 space-y-2">
+            <p className="text-xs font-medium text-muted-foreground flex items-center gap-1.5"><UserPlus className="h-3.5 w-3.5" />Add an existing user</p>
             <div className="flex gap-2">
               <Select value={selectedUserId} onValueChange={setSelectedUserId}>
-                <SelectTrigger className="flex-1 text-sm"><SelectValue placeholder="Select user..." /></SelectTrigger>
+                <SelectTrigger className="flex-1 text-sm h-9"><SelectValue placeholder="Select user..." /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="none">— Select user —</SelectItem>
                   {usersNotYetAdded.map(u => <SelectItem key={u.id} value={String(u.id)}>{u.name} ({u.email})</SelectItem>)}
                 </SelectContent>
               </Select>
               <Select value={selectedAccessRole} onValueChange={setSelectedAccessRole}>
-                <SelectTrigger className="w-36 text-sm"><SelectValue /></SelectTrigger>
+                <SelectTrigger className="w-36 text-sm h-9"><SelectValue /></SelectTrigger>
                 <SelectContent>{ACCESS_ROLE_OPTIONS.map(r => <SelectItem key={r.value} value={r.value}>{r.label}</SelectItem>)}</SelectContent>
               </Select>
             </div>

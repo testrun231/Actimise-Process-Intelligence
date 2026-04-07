@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
-import { invitationsTable, usersTable } from "@workspace/db";
+import { invitationsTable, usersTable, engagementAccessTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { requireConsultant, requireAuth, hashPassword } from "../lib/auth";
 import { CreateInvitationBody } from "@workspace/api-zod";
@@ -51,9 +51,24 @@ router.post("/invitations/:token/accept", async (req, res): Promise<void> => {
     createdAt: usersTable.createdAt,
   });
 
+  // Auto-link user to engagement if invitation references one
+  if (inv.engagementId) {
+    await db.insert(engagementAccessTable).values({
+      engagementId: inv.engagementId,
+      userId: user.id,
+      role: "client",
+    }).onConflictDoNothing();
+  }
+
   await db.update(invitationsTable).set({ status: "accepted" }).where(eq(invitationsTable.token, token));
 
-  res.json({ user });
+  res.json({ user, engagementId: inv.engagementId });
+});
+
+// Resend / list invitations — consultants can also get a raw list
+router.get("/invitations", requireConsultant, async (req, res): Promise<void> => {
+  const invites = await db.select().from(invitationsTable);
+  res.json(invites);
 });
 
 export default router;

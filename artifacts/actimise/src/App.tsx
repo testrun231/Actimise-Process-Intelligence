@@ -29,6 +29,7 @@ import MeasurePage from "@/pages/console/phases/measure";
 
 // Portal
 import PortalDashboard from "@/pages/portal/dashboard";
+import AcceptInvitePage from "@/pages/portal/accept-invite";
 
 // Portal phases
 import PortalDiscoveryPage from "@/pages/portal/engagement/discovery";
@@ -64,6 +65,7 @@ function Router() {
       {/* Auth */}
       <Route path="/console/login" component={ConsoleLogin} />
       <Route path="/portal/login" component={PortalLogin} />
+      <Route path="/portal/accept-invite" component={AcceptInvitePage} />
 
       {/* Console */}
       <ProtectedRoute path="/console" component={ConsoleDashboard} allowedRoles={CONSULTANT_ROLES} />

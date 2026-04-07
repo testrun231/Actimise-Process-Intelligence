@@ -9,7 +9,7 @@ import { Progress } from "@/components/ui/progress";
 import {
   LogOut, Briefcase, ArrowRight, CheckCircle2, ChevronDown,
   Search, FileText, BarChart2, Lightbulb, Map, BookOpen,
-  Rocket, TrendingUp, MessageCircle, Info
+  Rocket, TrendingUp, MessageCircle, Info, Lock, ShieldCheck, Eye
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -310,6 +310,40 @@ export default function PortalDashboard() {
             </div>
           )}
         </div>
+        {/* ── Security & Privacy trust bar ── */}
+        <div className="rounded-xl border bg-slate-50 px-5 py-4">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wide mb-3">Your data is safe with us</p>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="flex items-start gap-2.5">
+              <div className="h-7 w-7 rounded-md bg-green-100 flex items-center justify-center shrink-0 mt-0.5">
+                <Lock className="h-3.5 w-3.5 text-green-700" />
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-slate-700">Encrypted in transit</p>
+                <p className="text-xs text-slate-500 mt-0.5">All data exchanged between your browser and our servers is protected with TLS encryption.</p>
+              </div>
+            </div>
+            <div className="flex items-start gap-2.5">
+              <div className="h-7 w-7 rounded-md bg-blue-100 flex items-center justify-center shrink-0 mt-0.5">
+                <ShieldCheck className="h-3.5 w-3.5 text-blue-700" />
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-slate-700">AI data not used for training</p>
+                <p className="text-xs text-slate-500 mt-0.5">Any content processed by our AI assistant is never used to train AI models by OpenAI or any other provider.</p>
+              </div>
+            </div>
+            <div className="flex items-start gap-2.5">
+              <div className="h-7 w-7 rounded-md bg-violet-100 flex items-center justify-center shrink-0 mt-0.5">
+                <Eye className="h-3.5 w-3.5 text-violet-700" />
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-slate-700">Your data stays yours</p>
+                <p className="text-xs text-slate-500 mt-0.5">Your business information is never shared with third parties or used outside of your engagement with Actimise.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
       </main>
     </div>
   );

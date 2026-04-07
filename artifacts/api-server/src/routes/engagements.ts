@@ -169,6 +169,38 @@ router.post("/engagements/:id/advance-phase", requireConsultant, async (req, res
   res.json(result[0]);
 });
 
+// Client-initiated phase advancement (no consultant required — any authenticated user with access)
+router.post("/engagements/:id/client-advance-phase", requireAuth, async (req, res): Promise<void> => {
+  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  const user = req.user!;
+
+  // Verify the user has access to this engagement
+  const isConsultant = ["actimise_admin", "actimise_consultant"].includes(user.role);
+  if (!isConsultant) {
+    const access = await db.select().from(engagementAccessTable)
+      .where(and(eq(engagementAccessTable.engagementId, id), eq(engagementAccessTable.userId, user.id)));
+    if (access.length === 0) { res.status(403).json({ error: "No access to this engagement" }); return; }
+  }
+
+  const [eng] = await db.select().from(engagementsTable).where(eq(engagementsTable.id, id));
+  if (!eng) { res.status(404).json({ error: "Not found" }); return; }
+  if (eng.currentPhase >= 8) { res.status(400).json({ error: "Already at final phase" }); return; }
+
+  const newPhase = eng.currentPhase + 1;
+  await db.update(engagementsTable).set({ currentPhase: newPhase }).where(eq(engagementsTable.id, id));
+  const result = await baseQuery().where(eq(engagementsTable.id, id));
+  res.json(result[0]);
+});
+
+// List pending invitations for an engagement (consultant only)
+router.get("/engagements/:id/invitations", requireConsultant, async (req, res): Promise<void> => {
+  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  const { invitationsTable } = await import("@workspace/db");
+  const invites = await db.select().from(invitationsTable)
+    .where(eq(invitationsTable.engagementId, id));
+  res.json(invites);
+});
+
 router.post("/engagements/:id/set-phase", requireConsultant, async (req, res): Promise<void> => {
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
   const parsed = SetEngagementPhaseBody.safeParse(req.body);

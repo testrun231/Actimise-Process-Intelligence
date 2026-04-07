@@ -426,6 +426,7 @@ Return valid JSON:
   const { openai } = await import("@workspace/integrations-openai-ai-server");
   const response = await openai.chat.completions.create({
     model: "gpt-4o",
+    store: false,
     max_completion_tokens: 8192,
     messages: [{ role: "user", content }],
   });
@@ -568,6 +569,7 @@ Return ONLY valid JSON (no markdown, no prose):
   const { openai } = await import("@workspace/integrations-openai-ai-server");
   const response = await openai.chat.completions.create({
     model: "gpt-4o",
+    store: false,
     max_completion_tokens: 8192,
     messages: [{ role: "user", content }],
   });
@@ -833,6 +835,7 @@ router.post("/capture/:engId/market-research/generate", requireAuth, async (req,
   try {
     const searchResponse = await (openai as any).responses.create({
       model: "gpt-4o",
+      store: false,
       tools: [{ type: "web_search_preview" }],
       input: `Search for current market research data for: "${process}" process improvement in the "${sector}" sector.
 Find:
