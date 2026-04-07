@@ -13,7 +13,8 @@ import { apiFetch } from "@/lib/api";
 import {
   RefreshCw, BookOpen, Shield, Layers, ChevronDown,
   Target, Users, Calendar, Clock, ArrowUp, CheckCircle2,
-  Play, FileText, Download
+  Play, FileText, Download, ChevronLeft, ChevronRight,
+  Printer, TriangleAlert, User
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -39,62 +40,184 @@ function ProcedureSteps({ text }: { text: string }) {
   );
 }
 
-function SopCard({ sop }: { sop: any }) {
-  const [expanded, setExpanded] = useState(false);
+function SopReader({ sops }: { sops: any[] }) {
+  const [idx, setIdx] = useState(0);
+  const sop = sops[Math.min(idx, sops.length - 1)];
+  const label = (i: number) => `SOP ${String(i + 1).padStart(2, "0")}`;
+
   return (
-    <Card className="border-l-4 border-l-primary/60">
-      <CardHeader className="cursor-pointer pb-3" onClick={() => setExpanded(!expanded)}>
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center flex-shrink-0">
-              <FileText className="h-4 w-4 text-primary" />
-            </div>
-            <CardTitle className="text-sm">{sop.stepName}</CardTitle>
-          </div>
-          <ChevronDown className={cn("h-4 w-4 text-muted-foreground transition-transform flex-shrink-0", expanded && "rotate-180")} />
+    <div className="space-y-0">
+      {/* Print styles — only the reader content shows when printing */}
+      <style>{`
+        @media print {
+          body > *:not(#sop-reader-print) { display: none !important; }
+          #sop-reader-print { display: block !important; position: fixed; inset: 0; background: white; padding: 2cm; font-size: 11pt; }
+          .sop-no-print { display: none !important; }
+        }
+      `}</style>
+
+      {/* ── Pill navigator + Print button ── */}
+      <div className="sop-no-print flex items-center gap-2 mb-0 overflow-x-auto pb-1 scrollbar-hide">
+        <div className="flex gap-1.5 flex-1 min-w-0 flex-wrap">
+          {sops.map((s, i) => (
+            <button
+              key={i}
+              onClick={() => setIdx(i)}
+              className={cn(
+                "shrink-0 text-xs font-semibold px-3 py-1.5 rounded-full border transition-colors whitespace-nowrap",
+                i === idx
+                  ? "bg-primary text-primary-foreground border-primary"
+                  : "bg-muted text-muted-foreground border-border hover:bg-muted/80"
+              )}
+            >
+              {label(i)}
+            </button>
+          ))}
         </div>
-      </CardHeader>
-      {expanded && (
-        <CardContent className="pt-0 space-y-4">
-          {sop.purpose && (
-            <div className="p-3 bg-slate-50 rounded-lg">
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">Purpose</p>
-              <p className="text-sm">{sop.purpose}</p>
-            </div>
-          )}
-          {sop.rolesAndResponsibilities && (
+        <Button
+          variant="outline"
+          size="sm"
+          className="shrink-0 gap-1.5"
+          onClick={() => window.print()}
+        >
+          <Printer className="h-3.5 w-3.5" /> Print PDF
+        </Button>
+      </div>
+
+      {/* ── SOP content panel ── */}
+      <div id="sop-reader-print">
+        <Card className="border rounded-xl shadow-sm overflow-hidden">
+          {/* Header bar */}
+          <div className="bg-slate-900 text-white px-6 py-4 flex items-start justify-between gap-4">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">Roles & Responsibilities</p>
-              <p className="text-sm whitespace-pre-line">{sop.rolesAndResponsibilities}</p>
+              <p className="text-xs text-slate-400 font-semibold uppercase tracking-widest mb-1">{label(idx)}</p>
+              <h3 className="text-base font-bold leading-snug">{sop.stepName}</h3>
             </div>
-          )}
-          {sop.trigger && (
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">This step starts when</p>
-              <p className="text-sm">{sop.trigger}</p>
+            <div className="sop-no-print flex items-center gap-1 shrink-0 mt-1">
+              <span className="text-xs text-slate-400">{idx + 1} of {sops.length}</span>
             </div>
-          )}
-          {sop.procedure && (
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3">Step-by-Step Procedure</p>
-              <ProcedureSteps text={sop.procedure} />
-            </div>
-          )}
-          {sop.qualityChecks && (
-            <div className="p-3 bg-green-50 border border-green-100 rounded-lg">
-              <p className="text-xs font-semibold uppercase tracking-wider text-green-700 mb-1">Quality Checks</p>
-              <p className="text-sm text-green-800">{sop.qualityChecks}</p>
-            </div>
-          )}
-          {sop.escalationPath && (
-            <div className="p-3 bg-amber-50 border border-amber-100 rounded-lg">
-              <p className="text-xs font-semibold uppercase tracking-wider text-amber-700 mb-1">Escalation</p>
-              <p className="text-sm text-amber-800">{sop.escalationPath}</p>
-            </div>
-          )}
-        </CardContent>
-      )}
-    </Card>
+          </div>
+
+          <CardContent className="px-6 py-5 space-y-5">
+            {/* Purpose */}
+            {sop.purpose && (
+              <div className="p-4 bg-primary/5 border border-primary/10 rounded-lg">
+                <p className="text-[11px] font-bold uppercase tracking-widest text-primary mb-2">Purpose</p>
+                <p className="text-sm leading-relaxed">{sop.purpose}</p>
+              </div>
+            )}
+
+            {/* Two-column: Trigger + Scope */}
+            {(sop.trigger || sop.scope) && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {sop.trigger && (
+                  <div className="p-3 rounded-lg border bg-muted/30">
+                    <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground mb-1.5">This step starts when</p>
+                    <p className="text-sm leading-relaxed">{sop.trigger}</p>
+                  </div>
+                )}
+                {sop.scope && (
+                  <div className="p-3 rounded-lg border bg-muted/30">
+                    <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground mb-1.5">Scope</p>
+                    <p className="text-sm leading-relaxed">{sop.scope}</p>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Roles */}
+            {sop.rolesAndResponsibilities && (
+              <div>
+                <div className="flex items-center gap-2 mb-2">
+                  <User className="h-3.5 w-3.5 text-muted-foreground" />
+                  <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">Roles & Responsibilities</p>
+                </div>
+                <p className="text-sm leading-relaxed whitespace-pre-line pl-5">{sop.rolesAndResponsibilities}</p>
+              </div>
+            )}
+
+            {/* Required inputs */}
+            {sop.requiredInputs && (
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground mb-2">Required Before Starting</p>
+                <p className="text-sm leading-relaxed text-muted-foreground">{sop.requiredInputs}</p>
+              </div>
+            )}
+
+            {/* Divider */}
+            {sop.procedure && <div className="border-t" />}
+
+            {/* Step-by-step procedure */}
+            {sop.procedure && (
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground mb-3">Step-by-Step Procedure</p>
+                <ProcedureSteps text={sop.procedure} />
+              </div>
+            )}
+
+            {/* Quality checks + Escalation side by side */}
+            {(sop.qualityChecks || sop.escalationPath) && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+                {sop.qualityChecks && (
+                  <div className="p-3.5 bg-green-50 border border-green-100 rounded-lg">
+                    <div className="flex items-center gap-1.5 mb-2">
+                      <CheckCircle2 className="h-3.5 w-3.5 text-green-600" />
+                      <p className="text-[11px] font-bold uppercase tracking-widest text-green-700">Quality Checks</p>
+                    </div>
+                    <p className="text-sm text-green-800 leading-relaxed">{sop.qualityChecks}</p>
+                  </div>
+                )}
+                {sop.escalationPath && (
+                  <div className="p-3.5 bg-amber-50 border border-amber-100 rounded-lg">
+                    <div className="flex items-center gap-1.5 mb-2">
+                      <TriangleAlert className="h-3.5 w-3.5 text-amber-600" />
+                      <p className="text-[11px] font-bold uppercase tracking-widest text-amber-700">Escalation</p>
+                    </div>
+                    <p className="text-sm text-amber-800 leading-relaxed">{sop.escalationPath}</p>
+                  </div>
+                )}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* ── Prev / Next navigation ── */}
+      <div className="sop-no-print flex items-center justify-between pt-3 px-1">
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={idx === 0}
+          onClick={() => setIdx(i => i - 1)}
+          className="gap-1.5"
+        >
+          <ChevronLeft className="h-4 w-4" />
+          {idx > 0 ? <span className="truncate max-w-[160px] hidden sm:block">{label(idx - 1)}</span> : "Previous"}
+        </Button>
+        <div className="flex gap-1.5">
+          {sops.map((_, i) => (
+            <button
+              key={i}
+              onClick={() => setIdx(i)}
+              className={cn(
+                "w-1.5 h-1.5 rounded-full transition-all",
+                i === idx ? "bg-primary w-4" : "bg-muted-foreground/30 hover:bg-muted-foreground/60"
+              )}
+            />
+          ))}
+        </div>
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={idx === sops.length - 1}
+          onClick={() => setIdx(i => i + 1)}
+          className="gap-1.5"
+        >
+          {idx < sops.length - 1 ? <span className="truncate max-w-[160px] hidden sm:block">{label(idx + 1)}</span> : "Next"}
+          <ChevronRight className="h-4 w-4" />
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -378,18 +501,19 @@ export default function PortalEnablePage({ params }: Props) {
             {/* SOPs */}
             {sops.length > 0 && (
               <div>
-                <div className="flex items-center gap-3 mb-4">
+                <div className="flex items-center gap-3 mb-1">
                   <div className="flex items-center justify-center w-7 h-7 rounded-full bg-slate-900 text-white text-xs font-bold shrink-0">1</div>
                   <div className="flex items-center gap-2">
                     <Layers className="h-4 w-4 text-slate-500" />
                     <h2 className="text-base font-semibold">Standard Operating Procedures</h2>
+                    <Badge variant="outline" className="text-xs">{sops.length} procedures</Badge>
                   </div>
                   <div className="flex-1 h-px bg-border ml-2" />
                 </div>
-                <p className="text-sm text-muted-foreground mb-4">Step-by-step guides for each stage of the new process. Click any SOP to see the full procedure.</p>
-                <div className="space-y-3">
-                  {sops.map((sop: any) => <SopCard key={sop.id} sop={sop} />)}
-                </div>
+                <p className="text-sm text-muted-foreground mb-4 pl-10">
+                  Navigate between procedures using the pills below. Use the arrows to step through in order, or jump directly to any SOP. Print exports the currently open procedure.
+                </p>
+                <SopReader sops={sops} />
               </div>
             )}
 
