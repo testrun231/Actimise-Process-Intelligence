@@ -23,7 +23,14 @@ import { sql } from "drizzle-orm";
 import { generateText } from "../lib/ai";
 import { z } from "zod";
 import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
-import { classifyItems, type RawExtractedItem } from "../lib/pipeline";
+import {
+  classifyItems,
+  crossBatchMerge,
+  type RawExtractedItem,
+  type ClassifiedStep,
+  type ExistingStepSummary,
+  type MergeMatch,
+} from "../lib/pipeline";
 
 const CreateSessionBody = z.object({
   name: z.string().min(1),
@@ -35,6 +42,39 @@ const CreateSessionBody = z.object({
 });
 
 const router = Router();
+
+// ── Import preview store (in-memory, TTL 30 min) ─────────────────────────────
+interface ImportPreview {
+  batchId: string;
+  engId: number;
+  sessionId: number | null;
+  dsId?: number | null;        // set for data-sources/import previews
+  newItems: ClassifiedStep[];
+  matches: MergeMatch[];
+  meta: {
+    processName: string;
+    summary: string;
+    keyInsights: string[];
+    warnings: string[];
+    columnsDetected?: Record<string, string | null>;
+    stats?: Record<string, unknown>;
+    rowStats: string;
+    truncated: boolean;
+    totalRowsInFile: number;
+    rowsAnalysed: number;
+  };
+  expiresAt: number;
+}
+
+const importPreviews = new Map<string, ImportPreview>();
+
+/** Clean up expired previews (called on every new preview creation) */
+function pruneImportPreviews() {
+  const now = Date.now();
+  for (const [k, v] of importPreviews) {
+    if (v.expiresAt < now) importPreviews.delete(k);
+  }
+}
 
 const STEP_FIELDS = ["stepName","rawLabel","description","painPoints","inputs","outputs","reviewNotes","classificationReason"] as const;
 const SESSION_FIELDS = ["name","processAreaFocus","recordedByName","notes"] as const;
@@ -1255,21 +1295,77 @@ Order items by approximate process sequence. Return ALL distinct activities incl
     duplicateCount: classified.filter(c => c.duplicateArtefactFlag).length,
   }, "Pipeline classification complete");
 
-  const existingSteps = await db.select({ id: processStepsTable.id })
+  // ── Cross-batch merge: compare against existing steps ──
+  const existingRaw = await db
+    .select({
+      id: processStepsTable.id,
+      stepName: processStepsTable.stepName,
+      canonicalStepKey: processStepsTable.canonicalStepKey,
+      canonicalStepFamily: processStepsTable.canonicalStepFamily,
+      frequencyCount: processStepsTable.frequencyCount,
+      objectType: processStepsTable.objectType,
+      painPoints: processStepsTable.painPoints,
+      importBatchId: processStepsTable.importBatchId,
+    })
     .from(processStepsTable)
     .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis")));
-  let sortOrder = existingSteps.length;
-  const inserted = [];
 
-  for (const item of classified) {
-    const [s] = await db.insert(processStepsTable).values(
-      buildClassifiedStepInsert(item, engId, sessionId, sortOrder++, "asis", null, batchId)
-    ).returning();
-    inserted.push(decryptFields(s, STEP_FIELDS));
-  }
+  // Decrypt step names and pain points for comparison
+  const existingSteps: ExistingStepSummary[] = existingRaw.map(e => ({
+    ...e,
+    stepName: (decryptFields(e as any, ["stepName"] as any) as any).stepName ?? e.stepName,
+    painPoints: (decryptFields(e as any, ["painPoints"] as any) as any).painPoints ?? e.painPoints,
+  }));
+
+  const mergeResult = crossBatchMerge(classified, existingSteps);
+
+  // ── Store preview (no DB inserts yet) ──
+  pruneImportPreviews();
+  const previewId = `prev_${batchId}`;
+  importPreviews.set(previewId, {
+    batchId,
+    engId,
+    sessionId,
+    dsId: null,
+    newItems: mergeResult.newItems,
+    matches: mergeResult.matches,
+    meta: {
+      processName: extracted.processName,
+      summary: extracted.summary,
+      keyInsights: toArray(extracted.keyInsights),
+      warnings: toArray(extracted.warnings),
+      columnsDetected: extracted.columnsDetected ?? {},
+      stats: extracted.stats ?? {},
+      rowStats,
+      truncated,
+      totalRowsInFile: dataLines.length,
+      rowsAnalysed: sampledLines.length,
+    },
+    expiresAt: Date.now() + 30 * 60 * 1000,
+  });
+
+  req.log.info({ previewId, newItems: mergeResult.newItems.length, matches: mergeResult.matches.length }, "Import preview stored");
 
   res.json({
-    steps: inserted,
+    previewId,
+    preview: {
+      newItemsCount: mergeResult.newItems.length,
+      matchesCount: mergeResult.matches.length,
+      newItems: mergeResult.newItems.map(s => ({
+        stepName: s.stepName,
+        objectType: s.objectType,
+        pathType: s.pathType,
+        canonicalStepKey: s.canonicalStepKey,
+      })),
+      matches: mergeResult.matches.map(m => ({
+        existingId: m.existingId,
+        existingName: m.existingName,
+        incomingName: m.incoming.stepName,
+        matchMethod: m.matchMethod,
+        confidence: Math.round(m.confidence * 100),
+        updates: m.updates,
+      })),
+    },
     columnsDetected: extracted.columnsDetected ?? {},
     stats: extracted.stats ?? {},
     summary: extracted.summary,
@@ -1289,6 +1385,67 @@ Order items by approximate process sequence. Return ALL distinct activities incl
     rowStats,
     totalRowsInFile: dataLines.length,
     rowsAnalysed: sampledLines.length,
+  });
+});
+
+// ── Apply import preview (event log) ─────────────────────────────────────────
+router.post("/capture/:engId/import-event-log/apply", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const { previewId } = req.body as { previewId: string };
+
+  if (!previewId) { res.status(400).json({ error: "previewId required" }); return; }
+
+  const preview = importPreviews.get(previewId);
+  if (!preview) { res.status(404).json({ error: "Preview expired or not found. Please re-import your data." }); return; }
+  if (preview.engId !== engId) { res.status(403).json({ error: "Engagement mismatch" }); return; }
+
+  importPreviews.delete(previewId);
+
+  const existingStepCount = await db
+    .select({ id: processStepsTable.id })
+    .from(processStepsTable)
+    .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis")));
+
+  let sortOrder = existingStepCount.length;
+  const inserted = [];
+  const updated = [];
+
+  // Insert new steps
+  for (const item of preview.newItems) {
+    const [s] = await db.insert(processStepsTable).values(
+      buildClassifiedStepInsert(item, engId, preview.sessionId, sortOrder++, "asis", null, preview.batchId)
+    ).returning();
+    inserted.push(decryptFields(s, STEP_FIELDS));
+  }
+
+  // Update matched steps with enriched evidence
+  for (const match of preview.matches) {
+    const setClause: Record<string, unknown> = {};
+    if (match.updates.frequencyCount != null) setClause.frequencyCount = match.updates.frequencyCount;
+    if (match.updates.painPoints != null) {
+      setClause.painPoints = encryptFields({ painPoints: match.updates.painPoints }, ["painPoints"] as any).painPoints;
+    }
+    if (match.updates.anomalyFlags?.length) setClause.anomalyFlags = match.updates.anomalyFlags;
+    if (match.updates.objectTypeConfidence != null) setClause.objectTypeConfidence = match.updates.objectTypeConfidence;
+    if (match.updates.importBatchId != null) setClause.importBatchId = match.updates.importBatchId;
+
+    if (Object.keys(setClause).length > 0) {
+      const [u] = await db.update(processStepsTable)
+        .set(setClause as any)
+        .where(eq(processStepsTable.id, match.existingId))
+        .returning();
+      if (u) updated.push(decryptFields(u, STEP_FIELDS));
+    }
+  }
+
+  req.log.info({ engId, inserted: inserted.length, updated: updated.length, batchId: preview.batchId }, "Import applied");
+
+  res.json({
+    steps: inserted,
+    updatedSteps: updated,
+    batchId: preview.batchId,
+    applied: { inserted: inserted.length, updated: updated.length },
+    ...preview.meta,
   });
 });
 
@@ -1485,27 +1642,75 @@ Return ONLY valid JSON (no markdown):
     issueSignalCount: classified.filter(c => c.objectType === "issue_signal").length,
   }, "Data source pipeline classification complete");
 
-  const existingSteps = await db.select({ id: processStepsTable.id })
+  // ── Cross-batch merge ──
+  const dsExistingRaw = await db
+    .select({
+      id: processStepsTable.id,
+      stepName: processStepsTable.stepName,
+      canonicalStepKey: processStepsTable.canonicalStepKey,
+      canonicalStepFamily: processStepsTable.canonicalStepFamily,
+      frequencyCount: processStepsTable.frequencyCount,
+      objectType: processStepsTable.objectType,
+      painPoints: processStepsTable.painPoints,
+      importBatchId: processStepsTable.importBatchId,
+    })
     .from(processStepsTable)
     .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis")));
-  let sortOrder = existingSteps.length;
-  const inserted = [];
 
-  for (const item of classified) {
-    const [s] = await db.insert(processStepsTable).values(
-      buildClassifiedStepInsert(item, engId, sessionId, sortOrder++, "asis", dsRecord.id, batchId)
-    ).returning();
-    inserted.push(decryptFields(s, STEP_FIELDS));
-  }
+  const dsExistingSteps: ExistingStepSummary[] = dsExistingRaw.map(e => ({
+    ...e,
+    stepName: (decryptFields(e as any, ["stepName"] as any) as any).stepName ?? e.stepName,
+    painPoints: (decryptFields(e as any, ["painPoints"] as any) as any).painPoints ?? e.painPoints,
+  }));
 
-  // Update stepsExtracted count
-  await db.update(captureDataSourcesTable)
-    .set({ stepsExtracted: inserted.length })
-    .where(eq(captureDataSourcesTable.id, dsRecord.id));
+  const dsMergeResult = crossBatchMerge(classified, dsExistingSteps);
+
+  // ── Store preview ──
+  pruneImportPreviews();
+  const previewId = `prev_${batchId}`;
+  importPreviews.set(previewId, {
+    batchId,
+    engId,
+    sessionId,
+    dsId: dsRecord.id,
+    newItems: dsMergeResult.newItems,
+    matches: dsMergeResult.matches,
+    meta: {
+      processName: extracted.processName ?? fileName,
+      summary: extracted.aiSummary ?? "",
+      keyInsights: [],
+      warnings: [],
+      rowStats,
+      truncated,
+      totalRowsInFile: dataLines.length,
+      rowsAnalysed: sampledLines.length,
+    },
+    expiresAt: Date.now() + 30 * 60 * 1000,
+  });
+
+  req.log.info({ previewId, newItems: dsMergeResult.newItems.length, matches: dsMergeResult.matches.length }, "Data source import preview stored");
 
   res.json({
-    dataSource: { ...decryptFields(dsRecord, DS_FIELDS), stepsExtracted: inserted.length },
-    steps: inserted,
+    previewId,
+    dataSource: decryptFields(dsRecord, DS_FIELDS),
+    preview: {
+      newItemsCount: dsMergeResult.newItems.length,
+      matchesCount: dsMergeResult.matches.length,
+      newItems: dsMergeResult.newItems.map(s => ({
+        stepName: s.stepName,
+        objectType: s.objectType,
+        pathType: s.pathType,
+        canonicalStepKey: s.canonicalStepKey,
+      })),
+      matches: dsMergeResult.matches.map(m => ({
+        existingId: m.existingId,
+        existingName: m.existingName,
+        incomingName: m.incoming.stepName,
+        matchMethod: m.matchMethod,
+        confidence: Math.round(m.confidence * 100),
+        updates: m.updates,
+      })),
+    },
     pipeline: {
       batchId,
       totalExtracted: rawItems.length,
@@ -1517,6 +1722,71 @@ Return ONLY valid JSON (no markdown):
     },
     truncated,
     rowStats,
+  });
+});
+
+// ── Apply import preview (data sources) ──────────────────────────────────────
+router.post("/capture/:engId/data-sources/import/apply", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const { previewId } = req.body as { previewId: string };
+
+  if (!previewId) { res.status(400).json({ error: "previewId required" }); return; }
+
+  const preview = importPreviews.get(previewId);
+  if (!preview) { res.status(404).json({ error: "Preview expired or not found. Please re-import your data." }); return; }
+  if (preview.engId !== engId) { res.status(403).json({ error: "Engagement mismatch" }); return; }
+
+  importPreviews.delete(previewId);
+
+  const existingStepCount = await db
+    .select({ id: processStepsTable.id })
+    .from(processStepsTable)
+    .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis")));
+
+  let sortOrder = existingStepCount.length;
+  const inserted = [];
+  const updated = [];
+
+  for (const item of preview.newItems) {
+    const [s] = await db.insert(processStepsTable).values(
+      buildClassifiedStepInsert(item, engId, preview.sessionId, sortOrder++, "asis", preview.dsId ?? null, preview.batchId)
+    ).returning();
+    inserted.push(decryptFields(s, STEP_FIELDS));
+  }
+
+  for (const match of preview.matches) {
+    const setClause: Record<string, unknown> = {};
+    if (match.updates.frequencyCount != null) setClause.frequencyCount = match.updates.frequencyCount;
+    if (match.updates.painPoints != null) {
+      setClause.painPoints = encryptFields({ painPoints: match.updates.painPoints }, ["painPoints"] as any).painPoints;
+    }
+    if (match.updates.anomalyFlags?.length) setClause.anomalyFlags = match.updates.anomalyFlags;
+    if (match.updates.objectTypeConfidence != null) setClause.objectTypeConfidence = match.updates.objectTypeConfidence;
+    if (match.updates.importBatchId != null) setClause.importBatchId = match.updates.importBatchId;
+
+    if (Object.keys(setClause).length > 0) {
+      const [u] = await db.update(processStepsTable)
+        .set(setClause as any)
+        .where(eq(processStepsTable.id, match.existingId))
+        .returning();
+      if (u) updated.push(decryptFields(u, STEP_FIELDS));
+    }
+  }
+
+  // Update stepsExtracted on the data source record
+  if (preview.dsId) {
+    await db.update(captureDataSourcesTable)
+      .set({ stepsExtracted: inserted.length })
+      .where(eq(captureDataSourcesTable.id, preview.dsId));
+  }
+
+  req.log.info({ engId, inserted: inserted.length, updated: updated.length, batchId: preview.batchId }, "Data source import applied");
+
+  res.json({
+    steps: inserted,
+    updatedSteps: updated,
+    batchId: preview.batchId,
+    applied: { inserted: inserted.length, updated: updated.length },
   });
 });
 

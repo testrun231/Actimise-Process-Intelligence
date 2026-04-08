@@ -902,3 +902,196 @@ export function classifyItems(items: RawExtractedItem[]): ClassifiedStep[] {
     };
   });
 }
+
+// ── Cross-Batch Merge ─────────────────────────────────────────────────────────
+
+/** A stored step pulled from the DB for comparison purposes */
+export interface ExistingStepSummary {
+  id: number;
+  stepName: string;
+  canonicalStepKey: string | null;
+  canonicalStepFamily: string | null;
+  frequencyCount: number | null;
+  objectType: string | null;
+  painPoints: string | null;
+  importBatchId: string | null;
+}
+
+/** A confirmed match between an incoming classified item and an existing stored step */
+export interface MergeMatch {
+  existingId: number;
+  existingName: string;
+  existingCanonicalKey: string | null;
+  matchMethod: "exact_canonical" | "fuzzy_name" | "canonical_family";
+  confidence: number;
+  /** Fields to update on the existing row */
+  updates: {
+    frequencyCount?: number;
+    painPoints?: string | null;
+    anomalyFlags?: string[];
+    objectTypeConfidence?: number;
+    importBatchId?: string | null;
+  };
+  /** The full classified item (for display in the preview) */
+  incoming: ClassifiedStep;
+}
+
+export interface CrossBatchMergeResult {
+  /** Genuinely new — must be inserted */
+  newItems: ClassifiedStep[];
+  /** Match existing steps — should be updated, not duplicated */
+  matches: MergeMatch[];
+}
+
+/**
+ * Normalise a step name into a sorted token array for fuzzy comparison.
+ * Strips punctuation, lowercases, removes noise words and very short tokens.
+ */
+function normTokens(name: string): string[] {
+  const NOISE = new Set(["the", "and", "for", "with", "via", "from", "into", "this", "that", "then", "a", "an"]);
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .split(/\s+/)
+    .filter(t => t.length > 2 && !NOISE.has(t))
+    .sort();
+}
+
+function tokenOverlap(a: string[], b: string[]): number {
+  if (!a.length || !b.length) return 0;
+  const setA = new Set(a);
+  const setB = new Set(b);
+  let shared = 0;
+  for (const t of setA) { if (setB.has(t)) shared++; }
+  return shared / Math.max(setA.size, setB.size);
+}
+
+/**
+ * Compare a batch of freshly classified items against steps already stored in
+ * the DB for this engagement.
+ *
+ * Returns:
+ *   newItems  — items with no match; caller should INSERT these.
+ *   matches   — items that correspond to an existing step; caller should UPDATE.
+ *
+ * Matching precedence:
+ *   1. Exact canonicalStepKey match          → confidence 1.0
+ *   2. Fuzzy step-name token overlap ≥ 0.75  → confidence = overlap
+ *   3. Same canonicalStepFamily + partial overlap ≥ 0.40 → confidence ≤ 0.72
+ *
+ * Minimum confidence threshold to count as a match: 0.70.
+ * Each existing step can only be claimed by ONE incoming item (the best match).
+ */
+export function crossBatchMerge(
+  classified: ClassifiedStep[],
+  existing: ExistingStepSummary[],
+): CrossBatchMergeResult {
+  // Track which existing IDs have been claimed (existingId → best confidence so far)
+  const claimed = new Map<number, { confidence: number; matchIdx: number }>();
+  const tentativeMatches: (MergeMatch | null)[] = classified.map(() => null);
+
+  for (let i = 0; i < classified.length; i++) {
+    const item = classified[i];
+    const itemIsStep = !item.objectType || item.objectType === "process_step";
+    const itemTokens = normTokens(item.stepName);
+
+    let bestCandidate: { existingId: number; method: MergeMatch["matchMethod"]; confidence: number } | null = null;
+
+    for (const ex of existing) {
+      const exIsStep = !ex.objectType || ex.objectType === "process_step";
+      // Don't mix process steps with issue signals / change observations
+      if (itemIsStep !== exIsStep) continue;
+
+      let method: MergeMatch["matchMethod"] | null = null;
+      let confidence = 0;
+
+      // 1. Exact canonical key
+      if (item.canonicalStepKey && ex.canonicalStepKey && item.canonicalStepKey === ex.canonicalStepKey) {
+        method = "exact_canonical";
+        confidence = 1.0;
+      } else {
+        const exTokens = normTokens(ex.stepName);
+        const overlap = tokenOverlap(itemTokens, exTokens);
+
+        // 2. Fuzzy name
+        if (overlap >= 0.75) {
+          method = "fuzzy_name";
+          confidence = overlap;
+        }
+        // 3. Same family + partial name overlap
+        else if (
+          item.canonicalStepFamily &&
+          ex.canonicalStepFamily &&
+          item.canonicalStepFamily === ex.canonicalStepFamily &&
+          overlap >= 0.40
+        ) {
+          method = "canonical_family";
+          confidence = 0.50 + overlap * 0.35; // max ~0.72
+        }
+      }
+
+      if (method && confidence >= 0.70 && confidence > (bestCandidate?.confidence ?? 0)) {
+        bestCandidate = { existingId: ex.id, method, confidence };
+      }
+    }
+
+    if (!bestCandidate) continue;
+
+    // Check if this existing step is already claimed by an earlier item
+    const prior = claimed.get(bestCandidate.existingId);
+    if (prior && prior.confidence >= bestCandidate.confidence) {
+      // Earlier item wins — this item goes to newItems
+      tentativeMatches[i] = null;
+      continue;
+    }
+
+    // If a weaker earlier claim existed, demote it back to newItems
+    if (prior) {
+      tentativeMatches[prior.matchIdx] = null;
+    }
+
+    const ex = existing.find(e => e.id === bestCandidate!.existingId)!;
+    const updates: MergeMatch["updates"] = {
+      importBatchId: item.importBatchId,
+    };
+    // Accumulate frequency if incoming has a count
+    if (item.frequencyCount && item.frequencyCount > 0) {
+      updates.frequencyCount = (ex.frequencyCount ?? 0) + item.frequencyCount;
+    }
+    // Enrich pain points if incoming has new info and existing is empty
+    if (item.painPoints && !ex.painPoints) {
+      updates.painPoints = item.painPoints;
+    }
+    // Update confidence if incoming is stronger
+    if (item.objectTypeConfidence) {
+      updates.objectTypeConfidence = item.objectTypeConfidence;
+    }
+    if (item.anomalyFlags?.length) {
+      updates.anomalyFlags = item.anomalyFlags;
+    }
+
+    tentativeMatches[i] = {
+      existingId: ex.id,
+      existingName: ex.stepName,
+      existingCanonicalKey: ex.canonicalStepKey,
+      matchMethod: bestCandidate.method,
+      confidence: bestCandidate.confidence,
+      updates,
+      incoming: item,
+    };
+    claimed.set(bestCandidate.existingId, { confidence: bestCandidate.confidence, matchIdx: i });
+  }
+
+  const newItems: ClassifiedStep[] = [];
+  const matches: MergeMatch[] = [];
+
+  for (let i = 0; i < classified.length; i++) {
+    if (tentativeMatches[i]) {
+      matches.push(tentativeMatches[i]!);
+    } else {
+      newItems.push(classified[i]);
+    }
+  }
+
+  return { newItems, matches };
+}

@@ -741,6 +741,22 @@ export default function CapturePage({ params }: Props) {
   const [expandedDs, setExpandedDs] = useState<Set<number>>(new Set());
   const dsFileInputRef = useRef<HTMLInputElement>(null);
 
+  // Import preview / confirmation
+  const [importPreview, setImportPreview] = useState<{
+    previewId: string;
+    fileName: string;
+    summary: string;
+    processName: string;
+    newItemsCount: number;
+    matchesCount: number;
+    newItems: Array<{ stepName: string; objectType: string; pathType: string }>;
+    matches: Array<{ existingName: string; incomingName: string; matchMethod: string; confidence: number; updates: Record<string, unknown> }>;
+    pipeline: Record<string, number>;
+    applyEndpoint: string;
+    pendingDataSource?: any;
+  } | null>(null);
+  const [applyingImport, setApplyingImport] = useState(false);
+
   const [asIsMap, setAsIsMap] = useState<{ mermaidSyntax: string } | null>(null);
   const [marketResearch, setMarketResearch] = useState<any>(null);
   const [procedures, setProcedures] = useState<any[]>([]);
@@ -1173,19 +1189,26 @@ export default function CapturePage({ params }: Props) {
         if (!text?.trim()) return;
         setDsImporting(prev => [...prev, file.name]);
         try {
-          const result = await apiFetch<{ dataSource: DataSource; steps: Step[] }>(
+          const result = await apiFetch<any>(
             `/capture/${engId}/data-sources/import`, token,
             {
               method: "POST",
               body: JSON.stringify({ csvText: text, fileName: file.name, sessionId: activeSessionId }),
             }
           );
-          setDataSources(prev => [...prev, result.dataSource]);
-          setSteps(prev => [...prev, ...result.steps]);
-          setExpandedDs(prev => new Set([...prev, result.dataSource.id]));
-          toast({
-            title: `"${file.name}" processed`,
-            description: `Detected as ${SOURCE_TYPE_META[result.dataSource.sourceType ?? "other"]?.label ?? result.dataSource.sourceType}. ${result.steps.length} steps extracted.`,
+          // Show import confirmation dialog before applying
+          setImportPreview({
+            previewId: result.previewId,
+            fileName: file.name,
+            summary: result.dataSource?.description ?? result.summary ?? "",
+            processName: result.dataSource?.fileName ?? file.name,
+            newItemsCount: result.preview?.newItemsCount ?? 0,
+            matchesCount: result.preview?.matchesCount ?? 0,
+            newItems: result.preview?.newItems ?? [],
+            matches: result.preview?.matches ?? [],
+            pipeline: result.pipeline ?? {},
+            applyEndpoint: `/capture/${engId}/data-sources/import/apply`,
+            pendingDataSource: result.dataSource,
           });
         } catch (err: any) {
           toast({ title: `Failed to process ${file.name}`, description: err.message, variant: "destructive" });
@@ -1195,6 +1218,33 @@ export default function CapturePage({ params }: Props) {
       };
       reader.readAsText(file);
     });
+  };
+
+  const applyImport = async () => {
+    if (!importPreview) return;
+    setApplyingImport(true);
+    try {
+      const result = await apiFetch<any>(importPreview.applyEndpoint, token, {
+        method: "POST",
+        body: JSON.stringify({ previewId: importPreview.previewId }),
+      });
+      if (importPreview.pendingDataSource) {
+        setDataSources(prev => [...prev, importPreview.pendingDataSource]);
+        setExpandedDs(prev => new Set([...prev, importPreview.pendingDataSource.id]));
+      }
+      const fresh = await apiFetch<any>(`/capture/${engId}`, token);
+      setSteps((fresh as any).steps?.filter((s: Step) => s.layer === "asis") ?? []);
+      setSessions((fresh as any).sessions ?? []);
+      toast({
+        title: "Import applied",
+        description: `${result.applied?.inserted ?? 0} new steps added · ${result.applied?.updated ?? 0} existing steps enriched with new evidence`,
+      });
+      setImportPreview(null);
+    } catch (err: any) {
+      toast({ title: "Failed to apply import", description: err.message, variant: "destructive" });
+    } finally {
+      setApplyingImport(false);
+    }
   };
 
   const deleteDataSource = async (dsId: number) => {
@@ -1425,6 +1475,139 @@ export default function CapturePage({ params }: Props) {
               <Button variant="ghost" onClick={() => setSplitStep(null)}>Cancel</Button>
               <Button onClick={doSplit} disabled={splitting || !splitLines.trim()}>
                 {splitting ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Splitting...</> : "Split Step"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* ── Import Preview / Confirmation Dialog ────────────────────────── */}
+        <Dialog open={!!importPreview} onOpenChange={open => { if (!open && !applyingImport) setImportPreview(null); }}>
+          <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 text-primary" />
+                Review Import — "{importPreview?.fileName}"
+              </DialogTitle>
+              <DialogDescription>
+                The pipeline has analysed your data. Review the changes below before they are applied to your process model.
+              </DialogDescription>
+            </DialogHeader>
+
+            {importPreview && (
+              <div className="space-y-4">
+                {/* Summary banner */}
+                <div className="grid grid-cols-3 gap-3">
+                  {[
+                    { label: "New steps to add", value: importPreview.newItemsCount, cls: "text-primary", note: importPreview.newItemsCount === 0 ? "Nothing new found" : "Will be inserted" },
+                    { label: "Matched existing", value: importPreview.matchesCount, cls: "text-amber-600", note: importPreview.matchesCount === 0 ? "No matches found" : "Evidence updated" },
+                    { label: "Total extracted", value: (importPreview.pipeline as any)?.totalExtracted ?? 0, cls: "text-muted-foreground", note: "Across all types" },
+                  ].map(s => (
+                    <div key={s.label} className="rounded-lg border p-3 text-center">
+                      <p className={cn("text-2xl font-bold", s.cls)}>{s.value}</p>
+                      <p className="text-xs font-medium">{s.label}</p>
+                      <p className="text-xs text-muted-foreground mt-0.5">{s.note}</p>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Type breakdown */}
+                {((importPreview.pipeline as any)?.issueSignals > 0 || (importPreview.pipeline as any)?.changeObservations > 0) && (
+                  <div className="flex flex-wrap gap-2 text-xs">
+                    {(importPreview.pipeline as any)?.issueSignals > 0 && (
+                      <span className="px-2.5 py-1 rounded-full bg-red-50 text-red-700 border border-red-200 font-medium">
+                        {(importPreview.pipeline as any).issueSignals} issue signals → Issues tab
+                      </span>
+                    )}
+                    {(importPreview.pipeline as any)?.changeObservations > 0 && (
+                      <span className="px-2.5 py-1 rounded-full bg-sky-50 text-sky-700 border border-sky-200 font-medium">
+                        {(importPreview.pipeline as any).changeObservations} change observations → Changes tab
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {/* Matched steps — most important to show */}
+                {importPreview.matches.length > 0 && (
+                  <div className="space-y-1.5">
+                    <p className="text-sm font-semibold flex items-center gap-1.5">
+                      <RefreshCw className="h-3.5 w-3.5 text-amber-500" />
+                      Matched existing steps — evidence will be updated
+                    </p>
+                    <p className="text-xs text-muted-foreground">These steps were already in your model. New frequency counts, pain points, and confidence scores from this import will be merged in without creating duplicates.</p>
+                    <div className="divide-y rounded-lg border text-xs overflow-hidden max-h-48 overflow-y-auto">
+                      {importPreview.matches.map((m, i) => (
+                        <div key={i} className="flex items-start gap-2 px-3 py-2 bg-amber-50/50">
+                          <div className="flex-1 min-w-0">
+                            <span className="font-medium text-foreground">{m.existingName}</span>
+                            {m.incomingName !== m.existingName && (
+                              <span className="text-muted-foreground ml-1 truncate">← "{m.incomingName}"</span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span className={cn(
+                              "px-1.5 py-0.5 rounded text-xs font-medium",
+                              m.matchMethod === "exact_canonical" ? "bg-green-100 text-green-700" :
+                              m.matchMethod === "fuzzy_name" ? "bg-amber-100 text-amber-700" :
+                              "bg-slate-100 text-slate-600"
+                            )}>
+                              {m.matchMethod === "exact_canonical" ? "Exact" : m.matchMethod === "fuzzy_name" ? "Fuzzy" : "Family"}
+                            </span>
+                            <span className="text-muted-foreground">{m.confidence}%</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* New steps */}
+                {importPreview.newItems.length > 0 && (
+                  <div className="space-y-1.5">
+                    <p className="text-sm font-semibold flex items-center gap-1.5">
+                      <CheckCircle2 className="h-3.5 w-3.5 text-primary" />
+                      New steps to be added
+                    </p>
+                    <div className="divide-y rounded-lg border text-xs overflow-hidden max-h-48 overflow-y-auto">
+                      {importPreview.newItems.map((item, i) => (
+                        <div key={i} className="flex items-center gap-2 px-3 py-2">
+                          <span className="flex-1 font-medium truncate">{item.stepName}</span>
+                          {item.objectType && item.objectType !== "process_step" && (
+                            <span className={cn(
+                              "px-1.5 py-0.5 rounded text-xs font-medium shrink-0",
+                              item.objectType === "issue_signal" ? "bg-red-100 text-red-700" :
+                              item.objectType === "change_observation" ? "bg-sky-100 text-sky-700" :
+                              "bg-slate-100 text-slate-500"
+                            )}>
+                              {item.objectType === "issue_signal" ? "Issue" : item.objectType === "change_observation" ? "Change" : item.objectType}
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {importPreview.newItemsCount === 0 && importPreview.matchesCount === 0 && (
+                  <div className="text-center py-6 text-muted-foreground text-sm border rounded-lg">
+                    No new content was found in this file. It may already be fully represented in your process model, or the file may not contain process step data.
+                  </div>
+                )}
+
+                {importPreview.summary && (
+                  <div className="text-xs text-muted-foreground bg-muted/40 rounded-md px-3 py-2 italic">
+                    {importPreview.summary}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <DialogFooter className="gap-2">
+              <Button variant="ghost" onClick={() => setImportPreview(null)} disabled={applyingImport}>Discard</Button>
+              <Button onClick={applyImport} disabled={applyingImport} className="gap-2">
+                {applyingImport
+                  ? <><Loader2 className="h-4 w-4 animate-spin" />Applying...</>
+                  : <><CheckCircle2 className="h-4 w-4" />Apply Import</>
+                }
               </Button>
             </DialogFooter>
           </DialogContent>
