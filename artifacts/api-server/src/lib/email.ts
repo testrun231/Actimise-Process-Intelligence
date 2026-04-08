@@ -4,12 +4,12 @@ import nodemailer from "nodemailer";
  * Zoho Mail SMTP transport.
  *
  * Required env vars:
- *   ZOHO_SMTP_USER  — your Zoho email address, e.g. noreply@actimise.co.uk
+ *   ZOHO_SMTP_USER  — your Zoho email address, e.g. info@actimise.co.uk
  *   ZOHO_SMTP_PASS  — Zoho account password (or App Password if MFA is on)
  *
  * Optional:
  *   EMAIL_FROM      — override the "From" display name/address
- *   APP_URL         — base URL for invite links (default: https://actimise.replit.app)
+ *   APP_URL         — base URL for invite links (e.g. https://actimise.co.uk)
  *   ZOHO_SMTP_HOST  — override SMTP host (default: smtp.zoho.eu)
  *   ZOHO_SMTP_PORT  — override SMTP port (default: 465)
  */
@@ -18,10 +18,10 @@ const ZOHO_USER = process.env.ZOHO_SMTP_USER;
 const ZOHO_PASS = process.env.ZOHO_SMTP_PASS;
 const SMTP_HOST = process.env.ZOHO_SMTP_HOST ?? "smtp.zoho.eu";
 const SMTP_PORT = parseInt(process.env.ZOHO_SMTP_PORT ?? "465", 10);
-const FROM      = process.env.EMAIL_FROM ?? (ZOHO_USER ? `Actimise <${ZOHO_USER}>` : "Actimise <noreply@actimise.co.uk>");
+const FROM      = process.env.EMAIL_FROM ?? (ZOHO_USER ? `Actimise <${ZOHO_USER}>` : "Actimise <info@actimise.co.uk>");
 
-// In development, fall back to the Replit dev domain so invite links always work.
-// In production, APP_URL must be set to the deployed domain.
+// In development, fall back to the Replit dev domain so invite links work.
+// In production, set APP_URL to your deployed domain (e.g. https://actimise.co.uk).
 const REPLIT_DEV = process.env.REPLIT_DEV_DOMAIN
   ? `https://${process.env.REPLIT_DEV_DOMAIN}`
   : null;
@@ -51,11 +51,24 @@ async function sendMail(opts: {
   to: string;
   subject: string;
   html: string;
+  text: string;
+  replyTo?: string;
 }): Promise<boolean> {
   const t = getTransporter();
   if (!t) return false;
   try {
-    await t.sendMail({ from: FROM, to: opts.to, subject: opts.subject, html: opts.html });
+    await t.sendMail({
+      from: FROM,
+      replyTo: opts.replyTo ?? ZOHO_USER,
+      to: opts.to,
+      subject: opts.subject,
+      html: opts.html,
+      text: opts.text,
+      headers: {
+        "X-Mailer": "Actimise Platform",
+        "Precedence": "bulk",
+      },
+    });
     return true;
   } catch (err) {
     console.error("[email] Zoho SMTP send failed:", err);
@@ -72,33 +85,51 @@ function inviteUrl(token: string) {
 // ── Shared HTML helpers ───────────────────────────────────────────────────────
 
 const baseStyles = `
-  body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f0f2f5;margin:0;padding:0}
-  .wrap{max-width:560px;margin:40px auto;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,.08)}
-  .header{background:linear-gradient(135deg,#1c3967 0%,#274f8f 100%);padding:28px 36px;display:flex;align-items:center;gap:14px}
-  .logo{width:38px;height:38px;background:#ffd427;border-radius:8px;display:flex;align-items:center;justify-content:center;color:#1c3967;font-weight:700;font-size:20px;flex-shrink:0}
-  .brand{color:#fff;font-size:18px;font-weight:600;letter-spacing:-.3px}
-  .body{padding:36px}
-  p{color:#374151;line-height:1.6;margin:12px 0;font-size:15px}
-  .cta{display:inline-block;margin:24px 0;padding:14px 28px;background:#ffd427;color:#1c3967;text-decoration:none;border-radius:8px;font-weight:700;font-size:15px}
-  .cta-green{background:#16a34a;color:#fff}
-  .foot{padding:16px 36px 28px;font-size:12px;color:#9ca3af;border-top:1px solid #f3f4f6}
-  .link-box{margin:16px 0;padding:12px;background:#f3f4f6;border-radius:6px;word-break:break-all;font-family:monospace;font-size:12px;color:#4b5563}
-  .note{margin:16px 0;padding:12px 16px;background:#fffbeb;border-left:3px solid #ffd427;border-radius:4px;font-style:italic;color:#374151}
-  table{width:100%;border-collapse:collapse;margin:16px 0}
-  td{padding:8px 12px;font-size:14px;border-bottom:1px solid #f3f4f6;color:#374151}
-  td:first-child{font-weight:600;color:#6b7280;width:35%}
+  body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;background:#f0f2f5;margin:0;padding:0}
+  .wrap{max-width:560px;margin:40px auto;background:#ffffff;border-radius:8px;overflow:hidden;border:1px solid #e5e7eb}
+  .header{background:#1c3967;padding:24px 32px;text-align:left}
+  .logo-row{display:flex;align-items:center;gap:10px}
+  .logo{display:inline-block;width:32px;height:32px;background:#ffd427;border-radius:6px;text-align:center;line-height:32px;color:#1c3967;font-weight:700;font-size:16px}
+  .brand{color:#ffffff;font-size:17px;font-weight:600;vertical-align:middle}
+  .body{padding:32px}
+  h2{color:#1c3967;font-size:20px;font-weight:600;margin:0 0 16px}
+  p{color:#374151;line-height:1.65;margin:0 0 14px;font-size:15px}
+  .cta-wrap{margin:24px 0}
+  .cta{display:inline-block;padding:13px 28px;background:#ffd427;color:#1c3967;text-decoration:none;border-radius:6px;font-weight:700;font-size:15px;border:none}
+  .cta-green{background:#16a34a;color:#ffffff}
+  .divider{border:none;border-top:1px solid #f3f4f6;margin:24px 0}
+  .link-label{font-size:13px;color:#6b7280;margin-bottom:6px}
+  .link-box{background:#f9fafb;border:1px solid #e5e7eb;border-radius:4px;padding:10px 12px;font-family:monospace;font-size:12px;color:#374151;word-break:break-all}
+  .note{background:#fffbeb;border-left:3px solid #ffd427;border-radius:4px;padding:12px 16px;font-style:italic;color:#374151;margin:16px 0}
+  .foot{padding:20px 32px;background:#f9fafb;border-top:1px solid #f3f4f6;font-size:12px;color:#9ca3af;line-height:1.5}
+  table{width:100%;border-collapse:collapse;margin:16px 0;font-size:14px}
+  td{padding:8px 12px;border-bottom:1px solid #f3f4f6;color:#374151;vertical-align:top}
+  td:first-child{font-weight:600;color:#6b7280;width:35%;white-space:nowrap}
 `;
 
-function emailWrap(headerExtra: string, bodyContent: string, footNote: string): string {
-  return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>${baseStyles}</style></head><body>
+function emailWrap(title: string, bodyContent: string, footNote: string): string {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <title>${title}</title>
+  <style>${baseStyles}</style>
+</head>
+<body>
 <div class="wrap">
   <div class="header">
-    <div class="logo">A</div>
-    <span class="brand">Actimise${headerExtra ? ` — ${headerExtra}` : ""}</span>
+    <div class="logo-row">
+      <span class="logo">A</span>
+      <span class="brand">Actimise</span>
+    </div>
   </div>
   <div class="body">${bodyContent}</div>
-  <div class="foot">${footNote}</div>
-</div></body></html>`;
+  <div class="foot">${footNote}<br>Actimise Process Intelligence &bull; info@actimise.co.uk</div>
+</div>
+</body>
+</html>`;
 }
 
 // ── Email functions ───────────────────────────────────────────────────────────
@@ -112,23 +143,47 @@ export async function sendClientInvite(opts: {
   engagementTitle?: string;
 }): Promise<EmailResult> {
   const url = inviteUrl(opts.token);
-  const greeting = opts.toName ? `Hi ${opts.toName.split(" ")[0]},` : "Hello,";
+  const firstName = opts.toName ? opts.toName.split(" ")[0] : null;
+  const greeting = firstName ? `Hi ${firstName},` : "Hello,";
   const context = opts.engagementTitle ? ` to collaborate on <strong>${opts.engagementTitle}</strong>` : "";
-  const personalNote = opts.message ? `<p class="note">"${opts.message}"</p>` : "";
+  const personalNote = opts.message ? `<div class="note">&ldquo;${opts.message}&rdquo;</div>` : "";
 
   const html = emailWrap(
-    "",
-    `<p>${greeting}</p>
-     <p><strong>${opts.fromName}</strong> has invited you${context} on the <strong>Actimise Process Intelligence Platform</strong>.</p>
+    "You've been invited to Actimise",
+    `<h2>You've been invited</h2>
+     <p>${greeting}</p>
+     <p><strong>${opts.fromName}</strong> has invited you${context} to the Actimise Process Intelligence Platform.</p>
      ${personalNote}
-     <p>Click the button below to confirm your account and set your password. This link expires in 7 days.</p>
-     <a href="${url}" class="cta">Accept Invitation</a>
-     <p style="font-size:13px;color:#6b7280">Or copy this link into your browser:</p>
+     <p>Click the button below to set up your account. This invitation expires in 7 days.</p>
+     <div class="cta-wrap"><a href="${url}" class="cta">Accept Invitation &rarr;</a></div>
+     <hr class="divider">
+     <p class="link-label">If the button doesn't work, copy and paste this link into your browser:</p>
      <div class="link-box">${url}</div>`,
-    `You received this because ${opts.fromName} sent you an invite. If you were not expecting this, you can safely ignore it.`
+    `You received this email because ${opts.fromName} invited you to Actimise. If you weren't expecting this, you can safely ignore it.`
   );
 
-  const sent = await sendMail({ to: opts.toEmail, subject: `${opts.fromName} invited you to Actimise`, html });
+  const text = [
+    `Hi ${firstName ?? "there"},`,
+    ``,
+    `${opts.fromName} has invited you${opts.engagementTitle ? ` to collaborate on "${opts.engagementTitle}"` : ""} on the Actimise Process Intelligence Platform.`,
+    opts.message ? `\nTheir message: "${opts.message}"\n` : ``,
+    `To accept your invitation and set up your account, visit:`,
+    url,
+    ``,
+    `This link expires in 7 days.`,
+    ``,
+    `---`,
+    `You received this because ${opts.fromName} invited you to Actimise.`,
+    `If you weren't expecting this, you can safely ignore it.`,
+    `Actimise Process Intelligence | info@actimise.co.uk`,
+  ].join("\n");
+
+  const sent = await sendMail({
+    to: opts.toEmail,
+    subject: `${opts.fromName} has invited you to Actimise`,
+    html,
+    text,
+  });
   return { sent, url };
 }
 
@@ -141,21 +196,44 @@ export async function sendCollaboratorInvite(opts: {
   message?: string;
 }): Promise<EmailResult> {
   const url = inviteUrl(opts.token);
-  const greeting = opts.toName ? `Hi ${opts.toName.split(" ")[0]},` : "Hello,";
-  const personalNote = opts.message ? `<p class="note">"${opts.message}"</p>` : "";
+  const firstName = opts.toName ? opts.toName.split(" ")[0] : null;
+  const greeting = firstName ? `Hi ${firstName},` : "Hello,";
+  const personalNote = opts.message ? `<div class="note">&ldquo;${opts.message}&rdquo;</div>` : "";
 
   const html = emailWrap(
-    "",
-    `<p>${greeting}</p>
-     <p>You've been invited by <strong>${opts.fromName}</strong> to join the engagement <strong>"${opts.engagementTitle}"</strong> on the Actimise Process Intelligence Platform.</p>
+    `Join ${opts.engagementTitle} on Actimise`,
+    `<h2>You've been added to an engagement</h2>
+     <p>${greeting}</p>
+     <p><strong>${opts.fromName}</strong> has added you to the engagement <strong>&ldquo;${opts.engagementTitle}&rdquo;</strong> on Actimise.</p>
      ${personalNote}
      <p>Click below to set up your account and get started. This link expires in 7 days.</p>
-     <a href="${url}" class="cta">Join Engagement</a>
+     <div class="cta-wrap"><a href="${url}" class="cta">Join Engagement &rarr;</a></div>
+     <hr class="divider">
+     <p class="link-label">Or copy this link into your browser:</p>
      <div class="link-box">${url}</div>`,
-    `You received this because ${opts.fromName} added you to their engagement.`
+    `You received this because ${opts.fromName} added you to their engagement on Actimise.`
   );
 
-  const sent = await sendMail({ to: opts.toEmail, subject: `Join "${opts.engagementTitle}" on Actimise`, html });
+  const text = [
+    `Hi ${firstName ?? "there"},`,
+    ``,
+    `${opts.fromName} has added you to the engagement "${opts.engagementTitle}" on Actimise.`,
+    opts.message ? `\nTheir message: "${opts.message}"\n` : ``,
+    `Set up your account here:`,
+    url,
+    ``,
+    `This link expires in 7 days.`,
+    ``,
+    `---`,
+    `Actimise Process Intelligence | info@actimise.co.uk`,
+  ].join("\n");
+
+  const sent = await sendMail({
+    to: opts.toEmail,
+    subject: `${opts.fromName} added you to "${opts.engagementTitle}" on Actimise`,
+    html,
+    text,
+  });
   return { sent, url };
 }
 
@@ -169,20 +247,41 @@ export async function sendAccessRequestNotification(opts: {
   reviewUrl: string;
 }): Promise<void> {
   const html = emailWrap(
-    "New Access Request",
-    `<p>A new access request has come in from <strong>${opts.requesterName}</strong>:</p>
+    "New access request",
+    `<h2>New access request</h2>
+     <p>Someone has requested access to Actimise:</p>
      <table>
        <tr><td>Name</td><td>${opts.requesterName}</td></tr>
        <tr><td>Email</td><td>${opts.requesterEmail}</td></tr>
        <tr><td>Company</td><td>${opts.company}</td></tr>
-       <tr><td>Job Title</td><td>${opts.jobTitle}</td></tr>
+       <tr><td>Job title</td><td>${opts.jobTitle}</td></tr>
        ${opts.message ? `<tr><td>Message</td><td>${opts.message}</td></tr>` : ""}
      </table>
-     <a href="${opts.reviewUrl}" class="cta">Review Request</a>`,
+     <div class="cta-wrap"><a href="${opts.reviewUrl}" class="cta">Review Request &rarr;</a></div>`,
     "This is an automated notification from Actimise."
   );
 
-  await sendMail({ to: opts.toEmail, subject: `New access request from ${opts.requesterName}`, html });
+  const text = [
+    `New Actimise access request`,
+    ``,
+    `Name: ${opts.requesterName}`,
+    `Email: ${opts.requesterEmail}`,
+    `Company: ${opts.company}`,
+    `Job title: ${opts.jobTitle}`,
+    opts.message ? `Message: ${opts.message}` : ``,
+    ``,
+    `Review this request: ${opts.reviewUrl}`,
+    ``,
+    `---`,
+    `Actimise Process Intelligence | info@actimise.co.uk`,
+  ].filter(l => l !== undefined).join("\n");
+
+  await sendMail({
+    to: opts.toEmail,
+    subject: `Access request from ${opts.requesterName} — Actimise`,
+    html,
+    text,
+  });
 }
 
 export async function sendAccessApproved(opts: {
@@ -191,26 +290,46 @@ export async function sendAccessApproved(opts: {
   token: string;
 }): Promise<EmailResult> {
   const url = inviteUrl(opts.token);
+  const firstName = opts.toName.split(" ")[0];
 
   const html = emailWrap(
-    "",
-    `<p>Hi ${opts.toName.split(" ")[0]},</p>
-     <p>Great news — your access request to the <strong>Actimise Process Intelligence Platform</strong> has been <strong>approved</strong>.</p>
-     <p>Click below to set up your account and get started:</p>
-     <a href="${url}" class="cta cta-green">Set Up My Account</a>
+    "Your Actimise access is approved",
+    `<h2>Your access has been approved</h2>
+     <p>Hi ${firstName},</p>
+     <p>Your access request to the Actimise Process Intelligence Platform has been approved.</p>
+     <p>Click below to set up your account:</p>
+     <div class="cta-wrap"><a href="${url}" class="cta cta-green">Set Up My Account &rarr;</a></div>
+     <hr class="divider">
+     <p class="link-label">Or copy this link into your browser:</p>
      <div class="link-box">${url}</div>`,
     "You received this because you requested access to Actimise."
   );
 
-  const sent = await sendMail({ to: opts.toEmail, subject: "Your Actimise access has been approved", html });
+  const text = [
+    `Hi ${firstName},`,
+    ``,
+    `Your access request to the Actimise Process Intelligence Platform has been approved.`,
+    ``,
+    `Set up your account here:`,
+    url,
+    ``,
+    `---`,
+    `Actimise Process Intelligence | info@actimise.co.uk`,
+  ].join("\n");
+
+  const sent = await sendMail({
+    to: opts.toEmail,
+    subject: "Your Actimise access has been approved",
+    html,
+    text,
+  });
   return { sent, url };
 }
 
 export { inviteUrl };
 
 /**
- * Verify the SMTP connection — call this on startup to surface mis-configuration early.
- * Returns true if the connection succeeded, false otherwise.
+ * Verify the SMTP connection — called on startup to surface mis-configuration early.
  */
 export async function verifySmtpConnection(): Promise<boolean> {
   const t = getTransporter();
