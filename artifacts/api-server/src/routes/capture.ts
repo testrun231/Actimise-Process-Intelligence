@@ -1391,7 +1391,15 @@ Order items by approximate process sequence. Return ALL distinct activities incl
 // ── Apply import preview (event log) ─────────────────────────────────────────
 router.post("/capture/:engId/import-event-log/apply", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
-  const { previewId } = req.body as { previewId: string };
+  const {
+    previewId,
+    excludeStepNames = [],
+    forceNewMatchIds = [],
+  } = req.body as {
+    previewId: string;
+    excludeStepNames?: string[];
+    forceNewMatchIds?: number[];
+  };
 
   if (!previewId) { res.status(400).json({ error: "previewId required" }); return; }
 
@@ -1400,6 +1408,18 @@ router.post("/capture/:engId/import-event-log/apply", requireAuth, async (req, r
   if (preview.engId !== engId) { res.status(403).json({ error: "Engagement mismatch" }); return; }
 
   importPreviews.delete(previewId);
+
+  const excludeSet = new Set(excludeStepNames);
+  const forceNewSet = new Set(forceNewMatchIds);
+
+  // New items to insert = regular new items (not excluded) + any disputed matches the user wants as new
+  const itemsToInsert = [
+    ...preview.newItems.filter(item => !excludeSet.has(item.stepName)),
+    ...preview.matches.filter(m => forceNewSet.has(m.existingId)).map(m => m.incoming),
+  ];
+
+  // Matches to update = only those NOT disputed
+  const matchesToUpdate = preview.matches.filter(m => !forceNewSet.has(m.existingId));
 
   const existingStepCount = await db
     .select({ id: processStepsTable.id })
@@ -1410,16 +1430,14 @@ router.post("/capture/:engId/import-event-log/apply", requireAuth, async (req, r
   const inserted = [];
   const updated = [];
 
-  // Insert new steps
-  for (const item of preview.newItems) {
+  for (const item of itemsToInsert) {
     const [s] = await db.insert(processStepsTable).values(
       buildClassifiedStepInsert(item, engId, preview.sessionId, sortOrder++, "asis", null, preview.batchId)
     ).returning();
     inserted.push(decryptFields(s, STEP_FIELDS));
   }
 
-  // Update matched steps with enriched evidence
-  for (const match of preview.matches) {
+  for (const match of matchesToUpdate) {
     const setClause: Record<string, unknown> = {};
     if (match.updates.frequencyCount != null) setClause.frequencyCount = match.updates.frequencyCount;
     if (match.updates.painPoints != null) {

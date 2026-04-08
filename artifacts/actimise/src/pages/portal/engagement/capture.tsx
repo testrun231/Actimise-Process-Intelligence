@@ -223,7 +223,7 @@ function StepCard({
         <div className="flex-1 min-w-0">
           {/* Name + badges row */}
           <div className="flex items-center gap-1.5 flex-wrap">
-            <p className="font-semibold text-sm leading-snug">{step.stepName}</p>
+            <p className="font-semibold text-sm leading-snug">{step.stepName.charAt(0).toUpperCase() + step.stepName.slice(1)}</p>
 
             {step.stepClass && (
               <span className={GRAY_PILL}>{STEP_CLASS_LABELS[step.stepClass] ?? step.stepClass}</span>
@@ -324,17 +324,18 @@ export default function PortalCapturePage({ params }: Props) {
   // Object-type view tab
   const [objectViewTab, setObjectViewTab] = useState<"process_step" | "exception" | "issue_signal" | "all">("process_step");
 
-  // Import preview / confirmation
-  const [importPreview, setImportPreview] = useState<{
+  // Batch import preview / confirmation
+  interface BatchFilePreview {
     previewId: string;
     fileName: string;
     summary: string;
-    newItemsCount: number;
-    matchesCount: number;
     newItems: Array<{ stepName: string; objectType: string }>;
-    matches: Array<{ existingName: string; incomingName: string; matchMethod: string; confidence: number }>;
+    matches: Array<{ existingId: number; existingName: string; incomingName: string; matchMethod: string; confidence: number }>;
     pipeline: Record<string, number>;
-  } | null>(null);
+  }
+  const [batchPreview, setBatchPreview] = useState<{ files: BatchFilePreview[] } | null>(null);
+  const [excludedNewSteps, setExcludedNewSteps] = useState<Set<string>>(new Set());
+  const [disputedMatchIds, setDisputedMatchIds] = useState<Set<string>>(new Set());
   const [applyingImport, setApplyingImport] = useState(false);
 
   // AS-IS breakdown toggle
@@ -641,51 +642,72 @@ export default function PortalCapturePage({ params }: Props) {
     const pending = importQueue.filter(i => i.status === "pending");
     if (!pending.length) return;
     setCsvImporting(true);
-    // Process first pending file — preview flow handles one at a time
-    const item = pending[0];
-    updateQueueItem(item.id, { status: "processing" });
-    try {
-      const result = await apiFetch<any>(`/capture/${engId}/import-event-log`, token, {
-        method: "POST",
-        body: JSON.stringify({
-          csvText: item.rawText,
-          sessionId: activeSessionId,
-          sourceSystem: item.sourceSystem || item.fileName,
-        }),
-      });
-      updateQueueItem(item.id, { status: "done", result });
-      // Show preview dialog before applying
-      setImportPreview({
-        previewId: result.previewId,
-        fileName: item.fileName,
-        summary: result.summary ?? "",
-        newItemsCount: result.preview?.newItemsCount ?? 0,
-        matchesCount: result.preview?.matchesCount ?? 0,
-        newItems: result.preview?.newItems ?? [],
-        matches: result.preview?.matches ?? [],
-        pipeline: result.pipeline ?? {},
-      });
-    } catch (err: any) {
-      updateQueueItem(item.id, { status: "error", error: err.message });
-    } finally {
-      setCsvImporting(false);
+
+    const filePreviews: Array<{
+      previewId: string; fileName: string; summary: string;
+      newItems: Array<{ stepName: string; objectType: string }>;
+      matches: Array<{ existingId: number; existingName: string; incomingName: string; matchMethod: string; confidence: number }>;
+      pipeline: Record<string, number>;
+    }> = [];
+
+    for (const item of pending) {
+      updateQueueItem(item.id, { status: "processing" });
+      try {
+        const result = await apiFetch<any>(`/capture/${engId}/import-event-log`, token, {
+          method: "POST",
+          body: JSON.stringify({
+            csvText: item.rawText,
+            sessionId: activeSessionId,
+            sourceSystem: item.sourceSystem || item.fileName,
+          }),
+        });
+        updateQueueItem(item.id, { status: "done", result });
+        filePreviews.push({
+          previewId: result.previewId,
+          fileName: item.fileName,
+          summary: result.summary ?? "",
+          newItems: result.preview?.newItems ?? [],
+          matches: result.preview?.matches ?? [],
+          pipeline: result.pipeline ?? {},
+        });
+      } catch (err: any) {
+        updateQueueItem(item.id, { status: "error", error: err.message });
+      }
     }
+
+    if (filePreviews.length > 0) {
+      setBatchPreview({ files: filePreviews });
+      setExcludedNewSteps(new Set());
+      setDisputedMatchIds(new Set());
+    }
+    setCsvImporting(false);
   };
 
-  const applyPortalImport = async () => {
-    if (!importPreview) return;
+  const applyBatchImport = async () => {
+    if (!batchPreview) return;
     setApplyingImport(true);
+    let totalInserted = 0, totalUpdated = 0;
     try {
-      const result = await apiFetch<any>(`/capture/${engId}/import-event-log/apply`, token, {
-        method: "POST",
-        body: JSON.stringify({ previewId: importPreview.previewId }),
-      });
+      for (const file of batchPreview.files) {
+        const excludeStepNames = file.newItems
+          .filter(item => excludedNewSteps.has(`${file.previewId}||${item.stepName}`))
+          .map(item => item.stepName);
+        const forceNewMatchIds = file.matches
+          .filter(m => disputedMatchIds.has(`${file.previewId}||${m.existingId}`))
+          .map(m => m.existingId);
+        const result = await apiFetch<any>(`/capture/${engId}/import-event-log/apply`, token, {
+          method: "POST",
+          body: JSON.stringify({ previewId: file.previewId, excludeStepNames, forceNewMatchIds }),
+        });
+        totalInserted += result.applied?.inserted ?? 0;
+        totalUpdated += result.applied?.updated ?? 0;
+      }
       await load();
       toast({
         title: "Import applied",
-        description: `${result.applied?.inserted ?? 0} new steps added${result.applied?.updated ? ` · ${result.applied.updated} existing steps updated with new evidence` : ""}`,
+        description: `${totalInserted} steps added${totalUpdated ? ` · ${totalUpdated} existing steps updated` : ""}`,
       });
-      setImportPreview(null);
+      setBatchPreview(null);
     } catch (err: any) {
       toast({ title: "Failed to apply import", description: err.message, variant: "destructive" });
     } finally {
@@ -1759,109 +1781,172 @@ export default function PortalCapturePage({ params }: Props) {
           </DialogContent>
         </Dialog>
 
-        {/* ── Import Preview / Confirmation Dialog ────────────────────────── */}
-        <Dialog open={!!importPreview} onOpenChange={open => { if (!open && !applyingImport) setImportPreview(null); }}>
-          <DialogContent className="max-w-xl max-h-[85vh] overflow-y-auto">
-            <DialogHeader>
-              <DialogTitle className="flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 text-primary" />
-                Review your imported data
-              </DialogTitle>
-              <DialogDescription>
-                We've analysed your file and worked out how it fits into your existing process. Please review before confirming.
-              </DialogDescription>
-            </DialogHeader>
+        {/* ── Batch Import Review Dialog ───────────────────────────────────── */}
+        {batchPreview && (() => {
+          const allNew = batchPreview.files.flatMap(f => f.newItems.map(item => ({ ...item, previewId: f.previewId, fileName: f.fileName })));
+          const allMatches = batchPreview.files.flatMap(f => f.matches.map(m => ({ ...m, previewId: f.previewId, fileName: f.fileName })));
+          const acceptedNew = allNew.filter(item => !excludedNewSteps.has(`${item.previewId}||${item.stepName}`));
+          const acceptedMatches = allMatches.filter(m => !disputedMatchIds.has(`${m.previewId}||${m.existingId}`));
+          const disputedAsNew = allMatches.filter(m => disputedMatchIds.has(`${m.previewId}||${m.existingId}`));
+          const totalWillAdd = acceptedNew.length + disputedAsNew.length;
+          const totalWillUpdate = acceptedMatches.length;
 
-            {importPreview && (
-              <div className="space-y-4">
-                <div className="grid grid-cols-3 gap-3 text-center">
-                  {[
-                    { label: "New steps", value: importPreview.newItemsCount, cls: "text-primary" },
-                    { label: "Matched existing", value: importPreview.matchesCount, cls: "text-amber-600" },
-                    { label: "Total found", value: (importPreview.pipeline as any)?.totalExtracted ?? 0, cls: "text-muted-foreground" },
-                  ].map(s => (
-                    <div key={s.label} className="rounded-lg border p-3">
-                      <p className={cn("text-xl font-bold", s.cls)}>{s.value}</p>
-                      <p className="text-xs text-muted-foreground mt-0.5">{s.label}</p>
+          const toggleNew = (previewId: string, stepName: string) => {
+            const key = `${previewId}||${stepName}`;
+            setExcludedNewSteps(prev => {
+              const next = new Set(prev);
+              next.has(key) ? next.delete(key) : next.add(key);
+              return next;
+            });
+          };
+          const toggleMatch = (previewId: string, existingId: number) => {
+            const key = `${previewId}||${existingId}`;
+            setDisputedMatchIds(prev => {
+              const next = new Set(prev);
+              next.has(key) ? next.delete(key) : next.add(key);
+              return next;
+            });
+          };
+
+          return (
+            <Dialog open onOpenChange={open => { if (!open && !applyingImport) setBatchPreview(null); }}>
+              <DialogContent className="max-w-2xl max-h-[88vh] overflow-y-auto">
+                <DialogHeader>
+                  <DialogTitle className="flex items-center gap-2">
+                    <CheckCircle2 className="h-4 w-4 text-primary" />
+                    Review import — {batchPreview.files.length} {batchPreview.files.length === 1 ? "file" : "files"}
+                  </DialogTitle>
+                  <DialogDescription>
+                    We've analysed your data and matched it against your existing process. Review each item below — untick anything you don't want to add, or change how matched steps are handled.
+                  </DialogDescription>
+                </DialogHeader>
+
+                <div className="space-y-5">
+                  {/* Summary bar */}
+                  <div className="grid grid-cols-3 gap-3 text-center">
+                    {[
+                      { label: "Will be added", value: totalWillAdd, cls: "text-primary" },
+                      { label: "Will update existing", value: totalWillUpdate, cls: "text-amber-600" },
+                      { label: "Files processed", value: batchPreview.files.length, cls: "text-muted-foreground" },
+                    ].map(s => (
+                      <div key={s.label} className="rounded-lg border p-3">
+                        <p className={cn("text-xl font-bold", s.cls)}>{s.value}</p>
+                        <p className="text-xs text-muted-foreground mt-0.5">{s.label}</p>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* New steps — with per-item checkboxes */}
+                  {allNew.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <p className="text-xs font-semibold">New steps to add ({acceptedNew.length} of {allNew.length} selected)</p>
+                        <button
+                          className="text-xs text-primary underline underline-offset-2"
+                          onClick={() => {
+                            const allKeys = allNew.map(i => `${i.previewId}||${i.stepName}`);
+                            const allExcluded = allKeys.every(k => excludedNewSteps.has(k));
+                            setExcludedNewSteps(allExcluded ? new Set() : new Set(allKeys));
+                          }}
+                        >
+                          {allNew.every(i => excludedNewSteps.has(`${i.previewId}||${i.stepName}`)) ? "Select all" : "Deselect all"}
+                        </button>
+                      </div>
+                      <div className="rounded-lg border divide-y text-sm max-h-52 overflow-y-auto">
+                        {allNew.map((item, i) => {
+                          const key = `${item.previewId}||${item.stepName}`;
+                          const excluded = excludedNewSteps.has(key);
+                          return (
+                            <label key={i} className={cn("flex items-center gap-3 px-3 py-2 cursor-pointer hover:bg-muted/40 transition-colors", excluded && "opacity-50")}>
+                              <input type="checkbox" checked={!excluded} onChange={() => toggleNew(item.previewId, item.stepName)} className="accent-primary shrink-0" />
+                              <span className="flex-1 truncate">{item.stepName.charAt(0).toUpperCase() + item.stepName.slice(1)}</span>
+                              {batchPreview.files.length > 1 && (
+                                <span className="text-xs text-muted-foreground shrink-0 truncate max-w-[120px]">{item.fileName}</span>
+                              )}
+                              {item.objectType && item.objectType !== "process_step" && (
+                                <span className={cn("px-1.5 py-0.5 rounded text-xs font-medium shrink-0",
+                                  item.objectType === "issue_signal" ? "bg-red-100 text-red-700" :
+                                  item.objectType === "change_observation" ? "bg-sky-100 text-sky-700" :
+                                  "bg-slate-100 text-slate-500"
+                                )}>
+                                  {item.objectType === "issue_signal" ? "Issue" : item.objectType === "change_observation" ? "Change" : item.objectType}
+                                </span>
+                              )}
+                            </label>
+                          );
+                        })}
+                      </div>
                     </div>
-                  ))}
+                  )}
+
+                  {/* Matched steps — with dispute toggle */}
+                  {allMatches.length > 0 && (
+                    <div className="space-y-2">
+                      <p className="text-xs font-semibold text-amber-800">
+                        Matched existing steps — decide what to do with each
+                      </p>
+                      <p className="text-xs text-muted-foreground -mt-1">
+                        The system thinks these incoming steps are the same as ones already in your model. If it's wrong, choose "Add as new" to create a separate entry.
+                      </p>
+                      <div className="rounded-lg border border-amber-200 divide-y divide-amber-100">
+                        {allMatches.map((m, i) => {
+                          const disputed = disputedMatchIds.has(`${m.previewId}||${m.existingId}`);
+                          return (
+                            <div key={i} className="px-3 py-2.5 space-y-1.5">
+                              <div className="flex items-start gap-2 flex-wrap">
+                                <div className="flex-1 min-w-0">
+                                  <span className="text-xs font-medium text-foreground">{m.existingName.charAt(0).toUpperCase() + m.existingName.slice(1)}</span>
+                                  {m.incomingName !== m.existingName && (
+                                    <span className="text-xs text-muted-foreground ml-1.5">← "{m.incomingName}"</span>
+                                  )}
+                                </div>
+                                <span className={cn("text-xs px-1.5 py-0.5 rounded font-medium shrink-0",
+                                  m.matchMethod === "exact_canonical" ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"
+                                )}>
+                                  {m.confidence}% match
+                                </span>
+                              </div>
+                              <div className="flex gap-2">
+                                <button
+                                  onClick={() => disputed && toggleMatch(m.previewId, m.existingId)}
+                                  className={cn("text-xs px-2.5 py-1 rounded border transition-colors",
+                                    !disputed ? "bg-primary text-white border-primary" : "bg-white text-muted-foreground border-border hover:border-primary/50"
+                                  )}
+                                >Update existing</button>
+                                <button
+                                  onClick={() => !disputed && toggleMatch(m.previewId, m.existingId)}
+                                  className={cn("text-xs px-2.5 py-1 rounded border transition-colors",
+                                    disputed ? "bg-primary text-white border-primary" : "bg-white text-muted-foreground border-border hover:border-primary/50"
+                                  )}
+                                >Add as new</button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {allNew.length === 0 && allMatches.length === 0 && (
+                    <p className="text-sm text-muted-foreground text-center py-4 border rounded-lg">
+                      No new or matching process steps were found. Your model may already be up to date, or the files may not contain process data.
+                    </p>
+                  )}
                 </div>
 
-                {importPreview.matchesCount > 0 && (
-                  <div className="rounded-lg border border-amber-200 bg-amber-50/40 p-3 space-y-1.5">
-                    <p className="text-xs font-semibold text-amber-800 flex items-center gap-1.5">
-                      <RefreshCw className="h-3 w-3" /> Steps already in your model — will be updated, not duplicated
-                    </p>
-                    <div className="divide-y divide-amber-100">
-                      {importPreview.matches.slice(0, 8).map((m, i) => (
-                        <div key={i} className="flex items-center gap-2 py-1.5 text-xs">
-                          <span className="flex-1 font-medium text-foreground truncate">{m.existingName}</span>
-                          <span className={cn(
-                            "px-1.5 py-0.5 rounded text-xs font-medium shrink-0",
-                            m.matchMethod === "exact_canonical" ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"
-                          )}>
-                            {m.confidence}% match
-                          </span>
-                        </div>
-                      ))}
-                      {importPreview.matchesCount > 8 && (
-                        <p className="text-xs text-muted-foreground pt-1.5">
-                          + {importPreview.matchesCount - 8} more matched steps
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {importPreview.newItemsCount > 0 && (
-                  <div className="space-y-1">
-                    <p className="text-xs font-semibold">New steps to be added:</p>
-                    <div className="divide-y rounded-lg border text-xs max-h-36 overflow-y-auto">
-                      {importPreview.newItems.slice(0, 10).map((item, i) => (
-                        <div key={i} className="flex items-center gap-2 px-3 py-1.5">
-                          <span className="flex-1 truncate">{item.stepName}</span>
-                          {item.objectType && item.objectType !== "process_step" && (
-                            <span className={cn(
-                              "px-1.5 py-0.5 rounded text-xs font-medium shrink-0",
-                              item.objectType === "issue_signal" ? "bg-red-100 text-red-700" :
-                              item.objectType === "change_observation" ? "bg-sky-100 text-sky-700" :
-                              "bg-slate-100 text-slate-500"
-                            )}>
-                              {item.objectType === "issue_signal" ? "Issue signal" : item.objectType === "change_observation" ? "Change" : item.objectType}
-                            </span>
-                          )}
-                        </div>
-                      ))}
-                      {importPreview.newItemsCount > 10 && (
-                        <div className="px-3 py-1.5 text-muted-foreground">+ {importPreview.newItemsCount - 10} more new steps</div>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {importPreview.newItemsCount === 0 && importPreview.matchesCount === 0 && (
-                  <p className="text-sm text-muted-foreground text-center py-4 border rounded-lg">
-                    No new or matching process steps found in this file. Your process model is already up to date, or this file may not contain process data.
-                  </p>
-                )}
-
-                {importPreview.summary && (
-                  <p className="text-xs text-muted-foreground italic">{importPreview.summary}</p>
-                )}
-              </div>
-            )}
-
-            <DialogFooter>
-              <Button variant="ghost" onClick={() => setImportPreview(null)} disabled={applyingImport}>Cancel</Button>
-              <Button onClick={applyPortalImport} disabled={applyingImport} className="gap-2">
-                {applyingImport
-                  ? <><Loader2 className="h-4 w-4 animate-spin" />Applying...</>
-                  : <><CheckCircle2 className="h-4 w-4" />Confirm &amp; Apply</>
-                }
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+                <DialogFooter className="mt-2">
+                  <Button variant="ghost" onClick={() => setBatchPreview(null)} disabled={applyingImport}>Cancel</Button>
+                  <Button onClick={applyBatchImport} disabled={applyingImport || (totalWillAdd === 0 && totalWillUpdate === 0)} className="gap-2">
+                    {applyingImport
+                      ? <><Loader2 className="h-4 w-4 animate-spin" />Applying...</>
+                      : <><CheckCircle2 className="h-4 w-4" />Confirm &amp; apply ({totalWillAdd + totalWillUpdate})</>
+                    }
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
+          );
+        })()}
       </div>
     </PortalEngagementLayout>
   );
