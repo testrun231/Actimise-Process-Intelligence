@@ -205,6 +205,27 @@ function StepCard({
           {step.isBottleneck && <Badge variant="outline" className="text-amber-700 border-amber-200 text-xs shrink-0"><AlertTriangle className="h-2.5 w-2.5 mr-1" />Bottleneck</Badge>}
           {step.isAutomationCandidate && <Badge variant="outline" className="text-blue-700 border-blue-200 text-xs shrink-0"><Cpu className="h-2.5 w-2.5 mr-1" />Can Automate</Badge>}
           {step.aiGenerated && <Badge variant="secondary" className="text-xs shrink-0">AI</Badge>}
+          {step.objectType && step.objectType !== "process_step" && (() => {
+            const OT: Record<string, string> = {
+              issue_signal: "bg-red-100 text-red-700",
+              change_observation: "bg-sky-100 text-sky-700",
+              stakeholder_note: "bg-purple-100 text-purple-700",
+              process_label: "bg-slate-100 text-slate-500",
+              evidence_fragment: "bg-orange-100 text-orange-600",
+            };
+            const label: Record<string, string> = {
+              issue_signal: "Issue",
+              change_observation: "Change",
+              stakeholder_note: "Stakeholder",
+              process_label: "Label",
+              evidence_fragment: "Fragment",
+            };
+            return (
+              <span title={step.classificationReason ?? undefined} className={cn("text-xs px-2 py-0.5 rounded-full font-medium shrink-0", OT[step.objectType] ?? "bg-gray-100 text-gray-500")}>
+                {label[step.objectType] ?? step.objectType}
+              </span>
+            );
+          })()}
         </div>
         {step.description && <p className="text-sm text-muted-foreground mt-1 line-clamp-2">{step.description}</p>}
         <div className="flex gap-3 mt-1 text-xs text-muted-foreground flex-wrap">
@@ -257,6 +278,9 @@ export default function PortalCapturePage({ params }: Props) {
   const [pasteText, setPasteText] = useState("");
   const importInputRef = useRef<HTMLInputElement>(null);
 
+  // Object-type view tab
+  const [objectViewTab, setObjectViewTab] = useState<"process_step" | "exception" | "issue_signal" | "all">("process_step");
+
   // AS-IS breakdown toggle
   const [showAsIsBreakdown, setShowAsIsBreakdown] = useState(true);
 
@@ -294,6 +318,21 @@ export default function PortalCapturePage({ params }: Props) {
   const displayedSteps = activeSessionId === null
     ? allSteps  // "All Steps" view
     : allSteps.filter(s => s.captureSessionId === activeSessionId);
+
+  // Object-type breakdowns for tabs
+  const processStepItems = displayedSteps.filter((s: any) => !s.objectType || s.objectType === "process_step");
+  const exceptionItems   = displayedSteps.filter((s: any) => s.pathType === "exception" || s.pathType === "rework" || s.isRework);
+  const issueItems       = displayedSteps.filter((s: any) => s.objectType === "issue_signal");
+
+  const viewedSteps: any[] = (() => {
+    switch (objectViewTab) {
+      case "process_step": return processStepItems;
+      case "exception":    return exceptionItems;
+      case "issue_signal": return issueItems;
+      case "all":          return displayedSteps;
+      default:             return processStepItems;
+    }
+  })();
 
   // ── Sessions ───────────────────────────────────────────────────────────────
 
@@ -1228,11 +1267,42 @@ export default function PortalCapturePage({ params }: Props) {
                         <span className="text-purple-600 font-medium">⚡ {allSteps.filter(s => s.isAutomationCandidate).length} automation candidate(s)</span>
                       )}
                     </div>
-                    <ProcessMapDiagram steps={allSteps} title="AS-IS Process Map" layer="asis" />
+                    <ProcessMapDiagram steps={processStepItems} title="AS-IS Process Map" layer="asis" />
+
+                    {/* ── Object-type view tabs ──────────────────────────────── */}
+                    <div className="flex flex-wrap gap-1 p-1 bg-muted/40 rounded-lg">
+                      {([
+                        { key: "process_step", label: "As-Is Steps", count: processStepItems.length },
+                        { key: "exception",    label: "Exceptions",  count: exceptionItems.length   },
+                        { key: "issue_signal", label: "Issues",      count: issueItems.length        },
+                        { key: "all",          label: "All",         count: displayedSteps.length    },
+                      ] as const).map(tab => (
+                        <button
+                          key={tab.key}
+                          onClick={() => setObjectViewTab(tab.key)}
+                          className={cn(
+                            "flex items-center gap-1 px-3 py-1.5 rounded-md text-xs font-medium transition-all",
+                            objectViewTab === tab.key
+                              ? "bg-background shadow-sm text-foreground"
+                              : "text-muted-foreground hover:text-foreground",
+                          )}
+                        >
+                          <span>{tab.label}</span>
+                          {tab.count > 0 && (
+                            <span className={cn(
+                              "text-xs font-bold",
+                              tab.key === "issue_signal" && tab.count > 0 ? "text-red-600" :
+                              tab.key === "exception" && tab.count > 0 ? "text-amber-600" :
+                              "text-primary"
+                            )}>{tab.count}</span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
 
                     {/* ── AS-IS Process Walkthrough ─────────────────────────── */}
                     {(() => {
-                      const contentSteps = allSteps.filter(s => s.stepType !== "start" && s.stepType !== "end");
+                      const contentSteps = viewedSteps.filter((s: any) => s.stepType !== "start" && s.stepType !== "end");
                       if (contentSteps.length === 0) return null;
                       return (
                         <Card>

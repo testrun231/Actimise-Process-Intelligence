@@ -23,6 +23,7 @@ import { sql } from "drizzle-orm";
 import { generateText } from "../lib/ai";
 import { z } from "zod";
 import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
+import { classifyItems, type RawExtractedItem } from "../lib/pipeline";
 
 const CreateSessionBody = z.object({
   name: z.string().min(1),
@@ -35,7 +36,7 @@ const CreateSessionBody = z.object({
 
 const router = Router();
 
-const STEP_FIELDS = ["stepName","description","painPoints","inputs","outputs","reviewNotes"] as const;
+const STEP_FIELDS = ["stepName","rawLabel","description","painPoints","inputs","outputs","reviewNotes","classificationReason"] as const;
 const SESSION_FIELDS = ["name","processAreaFocus","recordedByName","notes"] as const;
 const DS_FIELDS = ["description","aiSummary","keyInsights","warnings","fileName"] as const;
 const TRANSCRIPT_FIELDS = ["rawTranscript","processedStepsJson"] as const;
@@ -81,6 +82,7 @@ function sanitizeMermaid(raw: string): string {
 }
 
 // Helper: build a plain-text insert value for processStepsTable from an AI step object
+// (Legacy: used for manually-entered steps and non-pipeline imports)
 function buildStepInsertValues(step: Record<string, unknown>, engId: number, sessionId?: number | null, sortOrder?: number, layer: string = "asis") {
   return encryptFields({
     engagementId: engId,
@@ -102,6 +104,81 @@ function buildStepInsertValues(step: Record<string, unknown>, engId: number, ses
     inputs: step.inputs ? String(step.inputs) : null,
     outputs: step.outputs ? String(step.outputs) : null,
     sortOrder: sortOrder ?? 0,
+  } as any, STEP_FIELDS);
+}
+
+// Helper: build insert values from a pipeline-classified step.
+// Used by both import-event-log and data-sources/import routes.
+function buildClassifiedStepInsert(
+  classified: ReturnType<typeof classifyItems>[number],
+  engId: number,
+  sessionId: number | null | undefined,
+  sortOrder: number,
+  layer: string = "asis",
+  dataSourceId?: number | null,
+  importBatchId?: string | null,
+) {
+  // Map pipeline PathType back to the legacy pathType values stored in the DB
+  // (DB column uses: normal | exception | rework | decision | wait | handoff | and new values)
+  const dbPathType =
+    classified.pathType === "main_path"     ? "normal"     :
+    classified.pathType === "improvement_only" ? "normal"  :
+    classified.pathType === "rework_path"   ? "rework"     :
+    classified.pathType === "exception_path"? "exception"  :
+    classified.pathType === "decision_step" ? "decision"   :
+    classified.pathType === "wait_step"     ? "wait"       :
+    classified.pathType === "handoff_step"  ? "handoff"    :
+    classified.pathType === "review_step"   ? "normal"     :
+    classified.pathType === "control_step"  ? "normal"     :
+    classified.pathType;
+
+  return encryptFields({
+    engagementId: engId,
+    captureSessionId: (sessionId && sessionId > 0) ? sessionId : null,
+    layer,
+    stepName: classified.stepName,
+    rawLabel: classified.rawLabel,
+    description: classified.description,
+    ownerRole: classified.ownerRole,
+    systemTool: classified.systemTool,
+    stepClass: classified.stepClass,
+    stepType: classified.stepType,
+    bpmnElementType: classified.bpmnElementType,
+    swimlane: classified.swimlane,
+    isBottleneck: classified.isBottleneck,
+    isRework: classified.isRework,
+    isValueAdd: classified.isValueAdd,
+    isAutomationCandidate: classified.isAutomationCandidate,
+    painPoints: classified.painPoints,
+    inputs: classified.inputs,
+    outputs: classified.outputs,
+    sortOrder,
+    handleTimeMinutes: classified.handleTimeMinutes,
+    // Pipeline classification fields
+    objectType: classified.objectType,
+    abstractionLevel: classified.abstractionLevel,
+    objectTypeConfidence: classified.objectTypeConfidence,
+    classificationReason: classified.classificationReason,
+    canonicalStepKey: classified.canonicalStepKey,
+    canonicalStepFamily: classified.canonicalStepFamily,
+    canonicalMappingConfidence: classified.canonicalMappingConfidence,
+    pathType: dbPathType,
+    pathClassificationConfidence: classified.pathClassificationConfidence,
+    evidenceConfidenceScore: classified.evidenceConfidenceScore,
+    impactScore: classified.impactScore,
+    dataQualityScore: classified.dataQualityScore,
+    duplicateArtefactFlag: classified.duplicateArtefactFlag,
+    duplicateClusterKey: classified.duplicateClusterKey,
+    anomalyFlags: classified.anomalyFlags,
+    frequencyCount: classified.frequencyCount,
+    importBatchId: importBatchId ?? classified.importBatchId,
+    // Standard meta
+    aiGenerated: true,
+    confidenceScore: classified.evidenceConfidenceScore,
+    dataSourceId: dataSourceId ?? null,
+    evidenceSource: "imported",
+    stepStatus: "confirmed",
+    evidenceStatus: "inferred",
   } as any, STEP_FIELDS);
 }
 
@@ -1077,36 +1154,27 @@ router.post("/capture/:engId/import-event-log", requireAuth, async (req, res): P
     ? `Column mapping provided by user: CaseID="${columnHints.caseId ?? "auto-detect"}", Activity="${columnHints.activity ?? "auto-detect"}", Timestamp="${columnHints.timestamp ?? "auto-detect"}", Resource="${columnHints.resource ?? "auto-detect"}"`
     : "Auto-detect column mapping from headers.";
 
-  const prompt = `You are a Process Mining expert analysing a business process event log. The data may be in CSV, JSON, XML, XES, or Excel-exported text format.
+  // Stage 1: AI extracts raw items with advisory hints — NO classification
+  const prompt = `You are a process data analyst. Extract every distinct activity, event, or task name from this event log.
 
 ${contextStr ? `CLIENT CONTEXT:\n${contextStr}${sourceSystemStr}\n\n` : sourceSystemStr ? `SOURCE SYSTEM: ${sourceSystem}\n\n` : ""}${hintText}
 ${rowStats}
 
-DATA QUALITY NOTE: Real-world event logs are often messy. Handle these issues gracefully:
-- Missing or null values in any column — skip or infer
-- Inconsistent date formats (DD/MM/YYYY, ISO, Unix timestamps, etc.) — parse best-effort
-- Extra columns not related to the process — ignore them
-- Free-text activity names (e.g. "Sent email to supplier re: invoice") — normalise to a clean step name
-- Duplicate column names or encoding issues — work around them
-- Mixed case, extra spaces, special characters in activity names — clean and normalise
+DATA HANDLING:
+- Parse the data regardless of format (CSV, JSON, XES, etc.)
+- Clean activity names: trim whitespace, normalise case
+- If an activity appears N times, return it ONCE with frequencyCount = N
+- Do NOT filter, merge, or classify activities — return them all
 
-EVENT LOG CSV:
+EVENT LOG:
 ${csvSample}
 
-Instructions:
-1. Identify the column that represents the ACTIVITY/TASK name
-2. Identify the RESOURCE/USER column (who performs the activity)
-3. Identify the TIMESTAMP column (when each event occurs)
-4. Count frequency of each unique activity across all cases
-5. Identify the most common activity sequence (process flow)
-6. Map each unique activity to a BPMN process step
-
-Return valid JSON:
+Return ONLY valid JSON. No markdown, no explanation outside the JSON:
 {
   "columnsDetected": {
-    "caseId": "column name",
-    "activity": "column name",
-    "timestamp": "column name",
+    "caseId": "column name or null",
+    "activity": "column name or null",
+    "timestamp": "column name or null",
     "resource": "column name or null"
   },
   "stats": {
@@ -1115,37 +1183,29 @@ Return valid JSON:
     "uniqueActivities": 0,
     "dateRange": "YYYY-MM-DD to YYYY-MM-DD or null"
   },
-  "steps": [
+  "processName": "Short inferred process name",
+  "summary": "2-3 sentence summary of what this log reveals",
+  "keyInsights": ["insight 1", "insight 2"],
+  "warnings": ["warning 1", "warning 2"],
+  "items": [
     {
-      "stepName": "Activity name as-is from the log",
-      "description": "What this activity represents in the process context",
-      "ownerRole": "Resource/role from the log (most common for this activity)",
-      "systemTool": "System implied by activity name or null",
-      "stepClass": "manual|automated|decision|review",
-      "stepType": "task|decision|start|end|subprocess",
-      "bpmnElementType": "userTask|serviceTask|businessRuleTask|gatewayExclusive|startEvent|endEvent",
-      "isBottleneck": false,
-      "isRework": false,
-      "isValueAdd": true,
-      "isAutomationCandidate": false,
-      "painPoints": "Any rework, rejections, or error patterns visible in the log",
-      "inputs": null,
-      "outputs": null,
-      "swimlane": "Role or department lane",
+      "rawLabel": "Exact activity name from the log",
+      "hint": "action|issue|label|change|stakeholder|fragment",
+      "abstractionHint": "action-level|issue-level|initiative-level|label-level|fragment",
+      "ownerRole": "Most common resource for this activity or null",
+      "systemTool": "System implied by name or null",
       "frequencyCount": 0,
-      "avgDurationMinutes": null
+      "avgDurationMinutes": null,
+      "description": "Brief note about what this represents",
+      "painPoints": "Visible problems or null"
     }
-  ],
-  "processName": "Inferred process name",
-  "summary": "2-3 sentence summary of what this event log reveals about the process",
-  "keyInsights": "Key findings from the event log data (rework patterns, bottlenecks, high-frequency steps)",
-  "warnings": "Any data quality issues, missing values, or limitations"
+  ]
 }
 
-Order steps by typical process sequence (not frequency). Mark steps as isRework=true if the activity name contains words like 'reject', 'resend', 'fix', 'correct', 're-', 'retry'. Mark isAutomationCandidate=true for high-volume repetitive steps.`;
+Order items by approximate process sequence. Return ALL distinct activities including rework, waiting, and exception activities.`;
 
   const raw = await generateText(
-    "You are a process mining and BPM expert. Analyse event logs accurately. Return only valid JSON.",
+    "You are a process data analyst. Extract raw activities from event logs. Return only valid JSON.",
     prompt,
     8192
   );
@@ -1153,12 +1213,12 @@ Order steps by typical process sequence (not frequency). Mark steps as isRework=
   let extracted: {
     columnsDetected?: Record<string, string | null>;
     stats?: Record<string, unknown>;
-    steps: Record<string, unknown>[];
+    items: RawExtractedItem[];
     processName: string;
     summary: string;
-    keyInsights?: string;
-    warnings?: string;
-  } = { steps: [], processName: "", summary: "" };
+    keyInsights?: unknown;
+    warnings?: unknown;
+  } = { items: [], processName: "", summary: "" };
 
   try {
     const jsonMatch = raw.match(/\{[\s\S]*\}/);
@@ -1168,17 +1228,43 @@ Order steps by typical process sequence (not frequency). Mark steps as isRework=
     res.status(500).json({ error: "Failed to parse AI response" }); return;
   }
 
-  const existingSteps = await db.select().from(processStepsTable)
+  // Normalise keyInsights / warnings to arrays
+  const toArray = (v: unknown): string[] => {
+    if (Array.isArray(v)) return v.map(String);
+    if (typeof v === "string" && v.trim()) return [v];
+    return [];
+  };
+
+  const batchId = `evtlog_${engId}_${Date.now()}`;
+  const rawItems: RawExtractedItem[] = (extracted.items ?? []).map(item => ({
+    ...item,
+    importBatchId: batchId,
+  }));
+
+  // Stage 2-9: Apply deterministic pipeline to classify all raw items
+  const classified = classifyItems(rawItems);
+
+  req.log.info({
+    engId,
+    batchId,
+    rawCount: rawItems.length,
+    processStepCount: classified.filter(c => c.objectType === "process_step").length,
+    issueSignalCount: classified.filter(c => c.objectType === "issue_signal").length,
+    changeCount: classified.filter(c => c.objectType === "change_observation").length,
+    labelCount: classified.filter(c => c.objectType === "process_label").length,
+    duplicateCount: classified.filter(c => c.duplicateArtefactFlag).length,
+  }, "Pipeline classification complete");
+
+  const existingSteps = await db.select({ id: processStepsTable.id })
+    .from(processStepsTable)
     .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis")));
   let sortOrder = existingSteps.length;
   const inserted = [];
 
-  for (const step of extracted.steps ?? []) {
-    const [s] = await db.insert(processStepsTable).values({
-      ...buildStepInsertValues(step, engId, sessionId, sortOrder++, "asis"),
-      aiGenerated: true,
-      confidenceScore: 0.9,
-    }).returning();
+  for (const item of classified) {
+    const [s] = await db.insert(processStepsTable).values(
+      buildClassifiedStepInsert(item, engId, sessionId, sortOrder++, "asis", null, batchId)
+    ).returning();
     inserted.push(decryptFields(s, STEP_FIELDS));
   }
 
@@ -1187,9 +1273,18 @@ Order steps by typical process sequence (not frequency). Mark steps as isRework=
     columnsDetected: extracted.columnsDetected ?? {},
     stats: extracted.stats ?? {},
     summary: extracted.summary,
-    keyInsights: extracted.keyInsights ?? "",
-    warnings: extracted.warnings ?? "",
+    keyInsights: toArray(extracted.keyInsights),
+    warnings: toArray(extracted.warnings),
     processName: extracted.processName,
+    pipeline: {
+      batchId,
+      totalExtracted: rawItems.length,
+      processSteps: classified.filter(c => c.objectType === "process_step").length,
+      issueSignals: classified.filter(c => c.objectType === "issue_signal").length,
+      changeObservations: classified.filter(c => c.objectType === "change_observation").length,
+      processLabels: classified.filter(c => c.objectType === "process_label").length,
+      duplicatesFound: classified.filter(c => c.duplicateArtefactFlag).length,
+    },
     truncated,
     rowStats,
     totalRowsInFile: dataLines.length,
@@ -1249,39 +1344,42 @@ router.post("/capture/:engId/data-sources/import", requireAuth, async (req, res)
   const csvSample = [header, ...sampledLines].join("\n");
   const rowStats = `Total rows: ${dataLines.length.toLocaleString()} | Sent for analysis: ${sampledLines.length}${truncated ? " (sampled)" : ""}`;
 
-  const prompt = `You are a Process Intelligence expert. A consultant has uploaded a data file called "${fileName}" for process analysis.
+  // Stage 1: AI classifies file type and extracts raw items with hints — no BPMN classification
+  const prompt = `You are a process data analyst. A consultant uploaded "${fileName}" for process analysis.
 
 ${contextStr ? `ENGAGEMENT CONTEXT:\n${contextStr}\n\n` : ""}FILENAME: ${fileName}
 ${rowStats}
 
-STEP 1 — CLASSIFY the data type. Examine the headers and values:
-- "event_log": rows represent individual events/transactions with case IDs, activity names, timestamps (process mining style)
-- "metrics": aggregate/summary data with date and KPI columns (conversion rates, counts, percentages)
-- "survey": responses/ratings/feedback from individuals
-- "reference": lookup/master data (e.g. product lists, user roles, config)
-- "document": unstructured or semi-structured text/notes
+STEP 1 — CLASSIFY the file type:
+- "event_log": events with case IDs, activity names, timestamps
+- "metrics": aggregate KPI/funnel data with counts or rates
+- "survey": responses or ratings
+- "reference": lookup/master data
+- "document": text/notes
 - "other": anything else
 
-STEP 2 — UNDERSTAND the data. What business process does it reveal? What are the key entities, timeframes, volumes?
+STEP 2 — Understand what business process this data reveals.
 
-STEP 3 — EXTRACT PROCESS STEPS. Based on the data type:
-- For event_log: map unique activities to BPMN steps, note frequency, rework, bottlenecks
-- For metrics: identify process stages implied by the metrics (e.g. ad_clicks → landing_page_visits → form_starts → completions is a funnel)
-- For other types: infer any process steps or workflow stages visible in the data
+STEP 3 — EXTRACT RAW ITEMS. For each distinct activity, step, stage, or KPI visible in the data:
+- Return the raw text label exactly as seen
+- Give an advisory type hint (action|issue|label|change|stakeholder|fragment)
+- Count how often it appears
 
-STEP 4 — DATA QUALITY. Note: missing values, duplicates, inconsistent formats, suspicious patterns.
+Do NOT assign BPMN types, do NOT filter items, do NOT merge similar items.
+
+STEP 4 — Note data quality issues.
 
 DATA:
 ${csvSample}
 
-Return valid JSON ONLY (no markdown):
+Return ONLY valid JSON (no markdown):
 {
   "sourceType": "event_log|metrics|survey|reference|document|other",
-  "processName": "Short name for what process this data covers",
-  "description": "2-3 sentence plain-English description of what this file contains and what business process it reveals",
-  "aiSummary": "Detailed summary: key patterns, volumes, timeframes, what this tells us about the process",
-  "keyInsights": "Bullet-point key findings — patterns, outliers, quality issues, what to investigate further",
-  "warnings": "Any data quality issues: duplicates, missing values, inconsistent formats, suspicious values",
+  "processName": "Short name for what process this covers",
+  "description": "2-3 sentences describing the file and the process it reveals",
+  "aiSummary": "Detailed summary: key patterns, volumes, timeframes",
+  "keyInsights": ["insight 1", "insight 2"],
+  "warnings": ["warning 1", "warning 2"],
   "dateRange": "YYYY-MM-DD to YYYY-MM-DD or null",
   "rowCount": ${dataLines.length},
   "columnsDetected": {
@@ -1295,28 +1393,20 @@ Return valid JSON ONLY (no markdown):
     "totalEvents": 0,
     "uniqueActivities": 0
   },
-  "steps": [
+  "items": [
     {
-      "stepName": "Step name",
-      "description": "What this step represents",
-      "ownerRole": "Role/resource performing this step or null",
+      "rawLabel": "Exact label as seen in the data",
+      "hint": "action|issue|label|change|stakeholder|fragment",
+      "abstractionHint": "action-level|issue-level|initiative-level|label-level|fragment",
+      "ownerRole": "Role/resource or null",
       "systemTool": "System implied or null",
-      "stepClass": "manual|automated|decision|review",
-      "stepType": "task|decision|start|end|subprocess",
-      "bpmnElementType": "userTask|serviceTask|businessRuleTask|gatewayExclusive|startEvent|endEvent",
-      "isBottleneck": false,
-      "isRework": false,
-      "isValueAdd": true,
-      "isAutomationCandidate": false,
-      "painPoints": "Issues visible in the data for this step or null",
-      "swimlane": "Role or department lane",
       "frequencyCount": 0,
-      "avgDurationMinutes": null
+      "avgDurationMinutes": null,
+      "description": "Brief note",
+      "painPoints": "Problems visible or null"
     }
   ]
-}
-
-Order steps by typical process sequence. Mark isRework=true for retry/reject/fix activities. For metrics files, derive the funnel/pipeline stages as steps.`;
+}`;
 
   const raw = await generateText(
     "You are a process intelligence expert. Classify data files and extract process insights. Return only valid JSON.",
@@ -1329,14 +1419,14 @@ Order steps by typical process sequence. Mark isRework=true for retry/reject/fix
     processName: string;
     description: string;
     aiSummary: string;
-    keyInsights: string;
-    warnings: string;
+    keyInsights: unknown;
+    warnings: unknown;
     dateRange?: string | null;
     rowCount?: number;
     columnsDetected?: Record<string, string | null>;
     stats?: Record<string, unknown>;
-    steps: Record<string, unknown>[];
-  } = { sourceType: "other", processName: fileName, description: "", aiSummary: "", keyInsights: "", warnings: "", steps: [] };
+    items: RawExtractedItem[];
+  } = { sourceType: "other", processName: fileName, description: "", aiSummary: "", keyInsights: [], warnings: [], items: [] };
 
   try {
     const jsonMatch = raw.match(/\{[\s\S]*\}/);
@@ -1346,8 +1436,16 @@ Order steps by typical process sequence. Mark isRework=true for retry/reject/fix
     res.status(500).json({ error: "Failed to parse AI response" }); return;
   }
 
+  // Normalise keyInsights / warnings to string (DS table stores as encrypted text)
+  const toStr = (v: unknown): string => {
+    if (Array.isArray(v)) return v.map(String).join("\n");
+    if (typeof v === "string") return v;
+    return "";
+  };
+
   // Count existing data sources for sort order
-  const existingDs = await db.select().from(captureDataSourcesTable).where(eq(captureDataSourcesTable.engagementId, engId));
+  const existingDs = await db.select({ id: captureDataSourcesTable.id }).from(captureDataSourcesTable)
+    .where(eq(captureDataSourcesTable.engagementId, engId));
 
   // Insert the data source record
   const [dsRecord] = await db.insert(captureDataSourcesTable).values(encryptFields({
@@ -1360,8 +1458,8 @@ Order steps by typical process sequence. Mark isRework=true for retry/reject/fix
     dateRange: extracted.dateRange ?? null,
     description: extracted.description ?? null,
     aiSummary: extracted.aiSummary ?? null,
-    keyInsights: extracted.keyInsights ?? null,
-    warnings: extracted.warnings ?? null,
+    keyInsights: toStr(extracted.keyInsights) || null,
+    warnings: toStr(extracted.warnings) || null,
     columnsDetected: (extracted.columnsDetected ?? {}) as any,
     stats: (extracted.stats ?? {}) as any,
     status: "ready",
@@ -1369,19 +1467,34 @@ Order steps by typical process sequence. Mark isRework=true for retry/reject/fix
     sortOrder: existingDs.length,
   } as any, DS_FIELDS)).returning();
 
-  // Extract steps and link to this data source
-  const existingSteps = await db.select().from(processStepsTable)
+  // Apply pipeline to classify raw extracted items
+  const batchId = `ds_${engId}_${dsRecord.id}_${Date.now()}`;
+  const rawItems: RawExtractedItem[] = (extracted.items ?? []).map(item => ({
+    ...item,
+    importBatchId: batchId,
+  }));
+
+  const classified = classifyItems(rawItems);
+
+  req.log.info({
+    engId,
+    dsId: dsRecord.id,
+    batchId,
+    rawCount: rawItems.length,
+    processStepCount: classified.filter(c => c.objectType === "process_step").length,
+    issueSignalCount: classified.filter(c => c.objectType === "issue_signal").length,
+  }, "Data source pipeline classification complete");
+
+  const existingSteps = await db.select({ id: processStepsTable.id })
+    .from(processStepsTable)
     .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis")));
   let sortOrder = existingSteps.length;
   const inserted = [];
 
-  for (const step of extracted.steps ?? []) {
-    const [s] = await db.insert(processStepsTable).values({
-      ...buildStepInsertValues(step, engId, sessionId, sortOrder++, "asis"),
-      aiGenerated: true,
-      confidenceScore: 0.85,
-      dataSourceId: dsRecord.id,
-    }).returning();
+  for (const item of classified) {
+    const [s] = await db.insert(processStepsTable).values(
+      buildClassifiedStepInsert(item, engId, sessionId, sortOrder++, "asis", dsRecord.id, batchId)
+    ).returning();
     inserted.push(decryptFields(s, STEP_FIELDS));
   }
 
@@ -1393,6 +1506,15 @@ Order steps by typical process sequence. Mark isRework=true for retry/reject/fix
   res.json({
     dataSource: { ...decryptFields(dsRecord, DS_FIELDS), stepsExtracted: inserted.length },
     steps: inserted,
+    pipeline: {
+      batchId,
+      totalExtracted: rawItems.length,
+      processSteps: classified.filter(c => c.objectType === "process_step").length,
+      issueSignals: classified.filter(c => c.objectType === "issue_signal").length,
+      changeObservations: classified.filter(c => c.objectType === "change_observation").length,
+      processLabels: classified.filter(c => c.objectType === "process_label").length,
+      duplicatesFound: classified.filter(c => c.duplicateArtefactFlag).length,
+    },
     truncated,
     rowStats,
   });

@@ -1,0 +1,614 @@
+Refactor and upgrade the extraction, classification, clustering, and rendering logic in my Actimise Process Intelligence app so it becomes a UNIVERSAL process-intelligence engine, not one tied to a specific workflow, industry, CSV shape, or system source.
+
+IMPORTANT:
+This logic must work across messy operational data from ANY source, including but not limited to:
+- CSV uploads
+- API responses
+- event logs
+- audit logs
+- system exports
+- screen-capture extraction
+- browser/desktop activity capture
+- transcripts
+- manual notes
+- stakeholder interviews
+- metrics tables
+- CRM / ERP / helpdesk / compliance / onboarding / document / email / spreadsheet systems
+
+The rules must be general and source-agnostic.
+Do NOT hardcode this only for law firms, KYC, Zoho, Gmail, or DocuSign.
+Use universal process-intelligence rules that can support any business process, while still allowing domain-specific examples and mappings later.
+
+# PRIMARY GOAL
+
+The current logic is useful but flawed because it mixes different kinds of extracted things into one flat step list.
+
+Right now the system is blending:
+- genuine operational process steps
+- issues/findings
+- stakeholder/change-management guidance
+- improvements / interventions
+- high-level process labels
+- post-change observations
+- duplicate export artefacts
+- exception/rework behaviours
+
+into one ordered sequence.
+
+I need you to redesign this into a universal structured extraction-and-render pipeline.
+
+The end result must produce:
+1. a clean As-Is process flow
+2. common exception/rework paths
+3. issue signals
+4. improvement/change observations
+5. stakeholder/change constraints
+6. confidence-aware evidence linkage
+
+This should feel like a consulting-grade process intelligence engine.
+
+# CORE PRINCIPLE
+
+The system must never assume that every extracted record is a process step.
+
+Every extracted item must first be classified into a universal object type before any sequencing or rendering happens.
+
+# UNIVERSAL OBJECT TYPES
+
+Create a source-agnostic classification layer that routes extracted records into the following object types:
+
+## 1. process_step
+A real operational action, review, decision, handoff, delay, or system interaction that forms part of a workflow.
+
+Examples:
+- create case
+- send request
+- review document
+- approve request
+- update CRM record
+- upload file
+- verify identity
+- mark case ready
+
+## 2. issue_signal
+A recurring problem, pain point, risk, control weakness, error pattern, delay source, duplication problem, or quality problem associated with one or more process steps.
+
+Examples:
+- duplicate records
+- poor image quality
+- wrong file format
+- high chasing
+- missing fields
+- skipped control step
+- repeated rework
+- slow handoff
+- status inconsistency
+
+## 3. change_observation
+A detected intervention, improvement, redesign action, new control, or post-change observation.
+
+Examples:
+- checklist introduced
+- handoff improved
+- template changed
+- new validation step added
+- reduced fields
+- automation introduced
+- SLA tightened
+
+## 4. stakeholder_note
+A stakeholder, governance, political, organisational, change-readiness, ownership, or approval-related observation.
+
+Examples:
+- sponsor needs quick wins
+- compliance must sign off
+- operations team pain is highest here
+- owner role unclear
+- leadership concern about risk
+- blocker likely if controls weaken
+
+## 5. process_label
+A high-level theme, process family, workstream label, or abstract process name rather than an executable step.
+
+Examples:
+- onboarding
+- customer support
+- invoice approval
+- client onboarding and document production
+- KYC workflow
+- returns process
+
+## 6. evidence_fragment
+A raw extracted fragment that is too weak, noisy, incomplete, or ambiguous to confidently classify yet.
+
+Examples:
+- partial OCR text
+- vague note
+- isolated phrase
+- blank-ish label
+- malformed activity label
+- incomplete row with no case ID or timing
+
+## 7. unknown
+If no confident classification is possible.
+
+# NON-NEGOTIABLE RULES
+
+These rules must be universal and enforced across all data sources.
+
+## Rule 1
+High-level process names must never be rendered as executable ordered steps.
+
+## Rule 2
+Stakeholder/change/governance notes must never be rendered inline as process steps.
+
+## Rule 3
+Improvement/change observations must never be rendered inline in the As-Is current-state process flow.
+
+## Rule 4
+Near-duplicate operational wording must be merged into a canonical step cluster unless there is a strong reason to split.
+
+## Rule 5
+The engine must show uncertainty honestly.
+If evidence is weak, contradictory, or sparse, show low confidence instead of fake precision.
+
+## Rule 6
+Exception or rework-heavy actions must not automatically be treated as standard main-path steps.
+
+## Rule 7
+Duplicate export/sync artefacts must not inflate process frequency, step counts, or issue counts.
+
+## Rule 8
+Source-agnostic logic comes first.
+Do not depend on one system’s field names or workflow terminology.
+
+## Rule 9
+If evidence comes from multiple sources and agrees, confidence should rise.
+If evidence conflicts, flag contradiction rather than silently flattening it.
+
+## Rule 10
+Do not sequence process flow purely from raw row order.
+Use timestamp logic, dependency logic, recurrence, and canonical ordering rules.
+
+# REQUIRED UNIVERSAL PIPELINE
+
+Implement a universal multi-stage pipeline.
+
+## Stage 1: raw ingestion
+Accept raw extracted records from any source.
+Every record should store:
+- source_type
+- source_record_id
+- source_name
+- raw_text / raw_label / raw_payload
+- actor / role if available
+- system / application if available
+- timestamp(s) if available
+- case/entity/process instance ID if available
+- metadata blob
+- import batch ID
+
+## Stage 2: normalization
+Create a universal normalization layer for:
+- blank/null cleanup
+- timestamp parsing across multiple formats
+- common boolean normalization
+- status normalization
+- label cleanup
+- whitespace/typo cleanup
+- system/source normalization
+- actor/role normalization where possible
+- duplicate row fingerprinting
+- malformed row handling
+
+This normalization must work without assuming a specific source schema.
+
+## Stage 3: abstraction-level detection
+Before step extraction, detect the abstraction level of each record.
+
+Classify each record’s abstraction level as one of:
+- action-level
+- issue-level
+- initiative-level
+- strategy/governance-level
+- process-label-level
+- noisy/fragment-level
+
+This is a major requirement.
+A lot of the current bad output comes from failing to distinguish abstraction level.
+
+## Stage 4: object classification
+Route each normalized record into one of:
+- process_step
+- issue_signal
+- change_observation
+- stakeholder_note
+- process_label
+- evidence_fragment
+- unknown
+
+Use deterministic rules first:
+- action verb detection
+- tense detection
+- improvement/change language
+- stakeholder/approval/political language
+- process-label-only phrasing
+- source table/source file hints
+- error/risk/control keywords
+- system-action patterns
+- status/error patterns
+
+Then optionally use AI as a fallback only for ambiguous cases.
+
+Store:
+- object_type
+- object_type_confidence
+- abstraction_level
+- classification_reason
+
+## Stage 5: canonical process-step mapping
+For all records classified as process_step, map them into universal canonical clusters.
+
+Create a configurable canonical mapping engine that uses:
+- synonym dictionaries
+- verb-object extraction
+- semantic similarity
+- role hints
+- system hints
+- dependency context
+- keyword weighting
+- deterministic/fuzzy matching
+
+Output:
+- canonical_step_key
+- canonical_step_name
+- canonical_mapping_confidence
+- canonical_step_family
+
+This must be universal.
+Examples like “open record”, “create case”, “open matter”, “start ticket”, “initiate request” should map based on intent, not one domain.
+
+Do NOT hardcode only law/KYC examples.
+
+## Stage 6: path classification
+For each canonical process step, classify its likely process-path role:
+- main_path
+- exception_path
+- rework_path
+- review_step
+- decision_step
+- handoff_step
+- control_step
+- improvement_only
+- uncertain
+
+Store:
+- path_type
+- path_classification_confidence
+
+## Stage 7: issue linkage
+Attach issue signals to likely parent steps or process families.
+
+Examples of universal linkage:
+- duplicate record -> create/open record step
+- poor file quality -> review/upload/receive document step
+- high chase count -> request/wait/follow-up step
+- skipped control -> compliance/review/verification/control step
+- repeated resend -> request/rework exception path
+
+Support one-to-many linkage where needed.
+
+## Stage 8: duplicate artefact suppression
+Build universal duplicate-artefact detection using combinations such as:
+- same case/entity ID
+- same canonical step
+- same actor/system
+- near-identical timestamp
+- same note/status
+- same import batch
+- same fingerprint
+
+Mark:
+- duplicate_artefact_flag
+- duplicate_cluster_id
+
+Do not delete these permanently.
+Keep them for traceability but exclude them from default counts unless user chooses raw mode.
+
+## Stage 9: sequence reconstruction
+Build a universal sequencing engine that reconstructs likely process flow from evidence using:
+- timestamp order
+- dependency relationships
+- recurrence across cases
+- canonical step ordering patterns
+- prerequisite logic
+- control-step gating logic
+- review-before-approval logic where supported
+- main-path vs exception-path separation
+
+Add anomaly detection for:
+- impossible sequences
+- premature completion
+- approval before prerequisite review
+- “ready” states before control completion
+- control steps missing or out of sequence
+
+## Stage 10: render model generation
+Produce separate renderable views:
+
+### View A: As-Is Main Process Flow
+Only canonical main-path current-state steps.
+
+### View B: Exception / Rework Paths
+Grouped under parent step or phase.
+
+### View C: Key Issue Signals
+Top recurring issues linked to steps and impact.
+
+### View D: Change / Improvement Observations
+Post-change or intervention signals only.
+
+### View E: Stakeholder / Governance Constraints
+Stakeholder/change-management observations only.
+
+### View F: Evidence Explorer
+Raw linked fragments, duplicate artefacts, contradictory evidence, source traceability.
+
+# UNIVERSAL SCORING MODEL
+
+Persist and expose these universal scores:
+
+## 1. evidence_confidence_score
+Confidence the object is real and correctly interpreted.
+
+Use weighted evidence from:
+- recurrence across cases
+- multi-source agreement
+- timestamp quality
+- source structure quality
+- actor/system consistency
+- text clarity
+- contradiction level
+- completeness of record
+
+## 2. canonical_mapping_confidence
+Confidence of raw record -> canonical step mapping.
+
+## 3. path_classification_confidence
+Confidence of main/exception/rework/review/decision classification.
+
+## 4. process_frequency_score
+How often this appears across cases/process instances.
+
+## 5. impact_score
+Based on:
+- wait times
+- rework association
+- chase counts
+- bottleneck flags
+- error volume
+- control risk
+- exception recurrence
+- delay contribution
+
+## 6. data_quality_score
+Quality of the raw evidence supporting this object.
+
+## 7. contradiction_score
+How much supporting evidence conflicts.
+
+Show these honestly in UI.
+
+# UNIVERSAL DATA MODEL REQUIREMENTS
+
+Add or refactor fields/entities as needed.
+
+At minimum support:
+- object_type
+- abstraction_level
+- object_type_confidence
+- canonical_step_key
+- canonical_step_name
+- canonical_step_family
+- process_label
+- parent_step_key
+- parent_process_label
+- path_type
+- evidence_confidence_score
+- canonical_mapping_confidence
+- path_classification_confidence
+- process_frequency_score
+- impact_score
+- data_quality_score
+- contradiction_score
+- duplicate_artefact_flag
+- duplicate_cluster_id
+- compliance_critical_flag
+- source_type
+- source_name
+- source_record_id
+- source_count
+- case_count
+- average_handle_time
+- average_wait_time
+- linked_issue_ids
+- linked_change_ids
+- linked_stakeholder_note_ids
+- linked_evidence_ids
+- anomaly_flags
+
+If needed, create first-class tables or collections for:
+- canonical_steps
+- extracted_objects
+- issue_signals
+- change_observations
+- stakeholder_notes
+- evidence_links
+- duplicate_clusters
+- sequence_anomalies
+- process_instances
+
+# UNIVERSAL LOGIC THAT IS ALSO MISSING AND MUST BE ADDED
+
+## 1. Abstraction-level detection
+This is essential and currently missing.
+The engine must distinguish:
+- actual actions
+- abstract process labels
+- problems
+- interventions
+- governance/stakeholder notes
+
+## 2. Canonical naming dictionary
+Create an extensible canonical-step dictionary and clustering engine that can grow by domain later, but defaults to universal action patterns.
+
+## 3. Parent-child process structure
+Support:
+- process family
+- canonical step cluster
+- raw evidence / variants / exceptions
+
+## 4. Exception recurrence logic
+If exceptions are very frequent, flag:
+- “exception becoming standard path”
+
+## 5. Control-critical step logic
+Universally support identifying control-critical steps such as:
+- approvals
+- verifications
+- compliance checks
+- QA checks
+- mandatory validations
+- gating decisions
+
+If missing, skipped, duplicated, or out of order, raise control-risk signals.
+
+## 6. Prerequisite logic
+Support universal prerequisite checks.
+Examples:
+- review should usually follow receive/upload/request
+- approval should usually follow review/control completion
+- ready/closed/completed should usually follow key mandatory steps
+- handoff should generally follow upstream completion or readiness
+
+If violated, mark as anomaly.
+
+## 7. Missing-data honesty
+If timestamps, case IDs, owners, or systems are missing, do not fabricate a clean process. Mark low confidence and explain why.
+
+## 8. Human-error taxonomy
+Normalize raw human-error labels into universal categories such as:
+- wrong input/document
+- missing input/document
+- poor quality input
+- duplicate record
+- mismatch/inconsistency
+- skipped control
+- unclear evidence
+- formatting/validation problem
+- manual workaround
+- status inconsistency
+
+## 9. Cross-source reconciliation
+Merge and compare evidence from different sources.
+If:
+- transcript says one thing
+- event log says another
+- screen capture shows a third
+
+flag contradiction rather than flattening silently.
+
+## 10. Render guardrails
+Default UI must show the cleaned, trustworthy structure first.
+Raw noise should be hidden behind expansion/tabs/filters.
+
+# REQUIRED UI REFACTOR
+
+Refactor the UI so the main process view is trustworthy and not overloaded.
+
+For each displayed As-Is step, show:
+- canonical step name
+- primary path type
+- likely owner role(s)
+- likely system(s)
+- confidence badge
+- frequency badge
+- bottleneck badge if warranted
+- automation candidate badge if warranted
+- impact summary
+
+Each step should have expandable detail showing:
+- raw labels merged
+- evidence count
+- case count
+- linked issue signals
+- linked exception paths
+- linked source systems
+- linked evidence records
+- average timings
+- associated human-error categories
+- contradiction warning if applicable
+
+Create separate visible sections or tabs for:
+1. As-Is Process
+2. Exceptions / Rework
+3. Issues / Risks
+4. Improvements / Changes
+5. Stakeholders / Constraints
+6. Evidence / Raw Data
+
+Never show stakeholder notes or improvements inline in the main current-state process flow.
+
+# TESTING REQUIREMENTS
+
+Use my messy datasets as one example input set, but build logic universally.
+
+Create deterministic tests proving:
+- process labels do not appear as steps
+- stakeholder notes do not appear as steps
+- change observations do not appear in As-Is flow
+- near-duplicate step labels merge correctly
+- duplicate export/sync artefacts do not inflate frequency
+- exception/rework behaviours are not mistaken for clean main-path steps
+- weak evidence is shown with low confidence
+- control/approval anomalies are flagged
+- contradiction across sources is surfaced
+- the engine still works when source fields differ or are partially missing
+
+# IMPLEMENTATION REQUIREMENTS
+
+Please:
+1. inspect the current extraction, grouping, and rendering logic
+2. refactor it into a universal pipeline described above
+3. keep existing UI/components where sensible, but fix structure and trustworthiness
+4. introduce a rule engine module for classification/routing
+5. introduce an extensible canonical step dictionary/mapping module
+6. add comments explaining the logic clearly
+7. seed tests using the messy law onboarding data, but do not overfit to that domain
+8. make the system robust to other workflows and sources
+
+# IMPORTANT UNIVERSALITY CONSTRAINT
+
+Do NOT build a law-firm-only solution.
+Do NOT assume KYC-specific steps.
+Do NOT assume Zoho/Gmail/Google Drive/DocuSign.
+Do NOT assume one CSV schema.
+
+Design the engine as a universal process-intelligence core that:
+- ingests messy operational evidence from any domain
+- classifies abstraction level
+- separates object types
+- reconstructs likely process flow
+- highlights issues and changes
+- shows evidence and confidence honestly
+
+# DELIVERABLES I WANT AFTER IMPLEMENTATION
+
+After making the changes, show me:
+- what files were changed
+- what new tables/fields/models were added
+- what universal classification rules were introduced
+- what canonical mapping rules were introduced
+- one before vs after example using my messy data
+- remaining weak spots or ambiguity in the logic
+- how to extend the rule engine for future domains without breaking universality

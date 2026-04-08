@@ -90,6 +90,22 @@ interface Step {
   // Evidence taxonomy (new)
   evidenceStatus?: string | null; actionType?: string | null; teamName?: string | null;
   linkedSourceIds?: number[] | null; reviewNotes?: string | null;
+  // Pipeline classification (added by universal extraction pipeline)
+  objectType?: string | null;           // process_step | issue_signal | change_observation | stakeholder_note | process_label | evidence_fragment | unknown
+  abstractionLevel?: string | null;    // action-level | issue-level | initiative-level | strategy-level | process-label-level | noisy-fragment-level
+  objectTypeConfidence?: number | null;
+  classificationReason?: string | null;
+  canonicalStepKey?: string | null;
+  canonicalStepFamily?: string | null;
+  duplicateArtefactFlag?: boolean | null;
+  duplicateClusterKey?: string | null;
+  anomalyFlags?: string[] | null;
+  frequencyCount?: number | null;
+  importBatchId?: string | null;
+  evidenceConfidenceScore?: number | null;
+  impactScore?: number | null;
+  dataQualityScore?: number | null;
+  rawLabel?: string | null;
 }
 
 interface ProcessContext {
@@ -342,6 +358,20 @@ function SortableStepRow({
                   </span>
                 )}
                 {step.actionType && <span className="text-xs px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 capitalize">{step.actionType.replace("_", " ")}</span>}
+                {step.objectType && step.objectType !== "process_step" && (() => {
+                  const OT_MAP: Record<string, { label: string; cls: string }> = {
+                    issue_signal:       { label: "Issue", cls: "bg-red-100 text-red-700 border border-red-200" },
+                    change_observation: { label: "Change", cls: "bg-sky-100 text-sky-700 border border-sky-200" },
+                    stakeholder_note:   { label: "Stakeholder", cls: "bg-purple-100 text-purple-700 border border-purple-200" },
+                    process_label:      { label: "Label", cls: "bg-slate-100 text-slate-600 border border-slate-300" },
+                    evidence_fragment:  { label: "Fragment", cls: "bg-orange-100 text-orange-700 border border-orange-200" },
+                    unknown:            { label: "Unknown", cls: "bg-gray-100 text-gray-500" },
+                  };
+                  const ot = OT_MAP[step.objectType];
+                  return ot ? <span title={step.classificationReason ?? undefined} className={cn("text-xs px-1.5 py-0.5 rounded font-medium", ot.cls)}>{ot.label}</span> : null;
+                })()}
+                {step.duplicateArtefactFlag && <span title="Possible duplicate artefact from import" className="text-xs px-1.5 py-0.5 rounded bg-orange-100 text-orange-700 border border-orange-200">≈ Dup</span>}
+                {step.objectTypeConfidence != null && step.objectTypeConfidence < 0.65 && <span title={`Classification confidence: ${Math.round((step.objectTypeConfidence ?? 0) * 100)}%`} className="text-xs px-1.5 py-0.5 rounded bg-yellow-100 text-yellow-700 border border-yellow-200">⚠ Low conf.</span>}
                 {step.isBottleneck && <span className="text-xs px-1.5 py-0.5 rounded bg-red-100 text-red-700">⚠ Bottleneck</span>}
                 {step.isRework && <span className="text-xs px-1.5 py-0.5 rounded bg-amber-100 text-amber-700">↩ Rework</span>}
                 {step.isAutomationCandidate && <span className="text-xs px-1.5 py-0.5 rounded bg-blue-100 text-blue-700">⚡ Automate</span>}
@@ -740,6 +770,9 @@ export default function CapturePage({ params }: Props) {
   const [eventsLoading, setEventsLoading] = useState(false);
   const [extractingEvents, setExtractingEvents] = useState(false);
 
+  // Object-type view: controls which extracted items are shown in the step list
+  const [objectViewTab, setObjectViewTab] = useState<"process_step" | "exception" | "issue_signal" | "change_observation" | "all">("process_step");
+
   // Guided capture
   const [guidedMode, setGuidedMode] = useState<"structured" | "interview" | "exception">("interview");
   const [interviewAnswers, setInterviewAnswers] = useState<Record<string, string>>({});
@@ -784,6 +817,23 @@ export default function CapturePage({ params }: Props) {
 
   const asiSteps = steps.filter(s => filterSession === null || s.captureSessionId === filterSession);
   const totalSteps = steps.length;
+
+  // ── Object-type breakdown for the view tabs ───────────────────────────────
+  const processStepItems = asiSteps.filter(s => !s.objectType || s.objectType === "process_step");
+  const exceptionItems   = asiSteps.filter(s => s.pathType === "exception" || s.pathType === "rework" || s.isRework);
+  const issueItems       = asiSteps.filter(s => s.objectType === "issue_signal");
+  const changeItems      = asiSteps.filter(s => s.objectType === "change_observation");
+
+  const viewedAsiSteps = (() => {
+    switch (objectViewTab) {
+      case "process_step":       return processStepItems;
+      case "exception":          return exceptionItems;
+      case "issue_signal":       return issueItems;
+      case "change_observation": return changeItems;
+      case "all":                return asiSteps;
+      default:                   return processStepItems;
+    }
+  })();
 
   // ── Evidence source actions ───────────────────────────────────────────────
 
@@ -2515,6 +2565,51 @@ export default function CapturePage({ params }: Props) {
                   ))}
                 </div>
 
+                {/* Object-type view tabs */}
+                <div className="flex flex-wrap gap-1.5 p-1 bg-muted/50 rounded-lg">
+                  {([
+                    { key: "process_step",       label: "As-Is Process", count: processStepItems.length, cls: "text-primary" },
+                    { key: "exception",           label: "Exceptions / Rework", count: exceptionItems.length, cls: "text-amber-600" },
+                    { key: "issue_signal",        label: "Issues", count: issueItems.length, cls: "text-red-600" },
+                    { key: "change_observation",  label: "Changes", count: changeItems.length, cls: "text-sky-600" },
+                    { key: "all",                 label: "All Extracted", count: asiSteps.length, cls: "text-muted-foreground" },
+                  ] as const).map(tab => (
+                    <button
+                      key={tab.key}
+                      onClick={() => setObjectViewTab(tab.key)}
+                      className={cn(
+                        "flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-all",
+                        objectViewTab === tab.key
+                          ? "bg-background shadow-sm text-foreground"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      <span>{tab.label}</span>
+                      <span className={cn("text-xs font-semibold", tab.count > 0 ? tab.cls : "text-muted-foreground")}>
+                        {tab.count}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+
+                {objectViewTab !== "process_step" && (
+                  <div className={cn(
+                    "flex items-start gap-2 text-xs px-3 py-2 rounded-md border",
+                    objectViewTab === "issue_signal" ? "bg-red-50 border-red-200 text-red-700" :
+                    objectViewTab === "change_observation" ? "bg-sky-50 border-sky-200 text-sky-700" :
+                    objectViewTab === "exception" ? "bg-amber-50 border-amber-200 text-amber-700" :
+                    "bg-muted/30 border-muted text-muted-foreground"
+                  )}>
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                    <span>
+                      {objectViewTab === "issue_signal" && "Issue signals are recurring problems, error patterns, and pain points extracted from the data. They do not appear in the As-Is process map."}
+                      {objectViewTab === "change_observation" && "Change observations are detected improvements or interventions. They represent what has changed, not the current-state process."}
+                      {objectViewTab === "exception" && "Exception and rework paths extracted from the data. These appear separately from the main process flow."}
+                      {objectViewTab === "all" && "All extracted objects including process steps, issues, change observations, and labels."}
+                    </span>
+                  </div>
+                )}
+
                 <p className="text-xs text-muted-foreground">
                   <GripVertical className="h-3 w-3 inline" /> Drag to reorder &nbsp;·&nbsp;
                   <Sparkles className="h-3 w-3 inline text-violet-500" /> AI refine &nbsp;·&nbsp;
@@ -2522,10 +2617,20 @@ export default function CapturePage({ params }: Props) {
                   <Pencil className="h-3 w-3 inline text-blue-500" /> Edit inline
                 </p>
 
+                {viewedAsiSteps.length === 0 && objectViewTab !== "process_step" ? (
+                  <div className="text-center py-10 border-2 border-dashed rounded-xl text-muted-foreground">
+                    <p className="font-medium">No {objectViewTab === "issue_signal" ? "issue signals" : objectViewTab === "change_observation" ? "change observations" : "items"} found</p>
+                    <p className="text-sm mt-1">
+                      {objectViewTab === "issue_signal" ? "Import data with problem patterns or error rates to surface issue signals." :
+                       objectViewTab === "change_observation" ? "Import data that references improvements or post-change observations." :
+                       "No items in this view."}
+                    </p>
+                  </div>
+                ) : (
                 <DndContext sensors={dndSensors} collisionDetection={closestCenter} onDragStart={e => setActiveDragId(Number(e.active.id))} onDragEnd={handleDragEnd}>
-                  <SortableContext items={asiSteps.map(s => s.id)} strategy={verticalListSortingStrategy}>
+                  <SortableContext items={viewedAsiSteps.map(s => s.id)} strategy={verticalListSortingStrategy}>
                     <div className="space-y-2">
-                      {asiSteps.map(step => (
+                      {viewedAsiSteps.map(step => (
                         <SortableStepRow
                           key={step.id}
                           step={step}
@@ -2545,6 +2650,7 @@ export default function CapturePage({ params }: Props) {
                     </div>
                   </SortableContext>
                 </DndContext>
+                )}
               </div>
             )}
           </TabsContent>

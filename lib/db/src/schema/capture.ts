@@ -115,6 +115,38 @@ export const processStepsTable = pgTable("process_steps", {
   teamName: text("team_name"),
   linkedSourceIds: jsonb("linked_source_ids"), // integer[] of evidenceSourcesTable IDs
   reviewNotes: text("review_notes"), // reviewer comments / amendments
+
+  // ── Pipeline classification fields (added by universal extraction pipeline) ──
+  // objectType: what kind of extracted object this is
+  // process_step | issue_signal | change_observation | stakeholder_note | process_label | evidence_fragment | unknown
+  objectType: text("object_type").notNull().default("process_step"),
+  // abstractionLevel: how concrete/abstract the extracted item is
+  // action-level | issue-level | initiative-level | strategy-level | process-label-level | noisy-fragment-level
+  abstractionLevel: text("abstraction_level").notNull().default("action-level"),
+  objectTypeConfidence: real("object_type_confidence"),   // 0-1 confidence in the objectType classification
+  classificationReason: text("classification_reason"),   // human-readable reason for the classification
+  // Canonical step mapping: normalized step identity regardless of raw wording
+  canonicalStepKey: text("canonical_step_key"),          // e.g. "review_assess", "approve_authorise"
+  canonicalStepFamily: text("canonical_step_family"),    // e.g. "intake", "review", "approval"
+  canonicalMappingConfidence: real("canonical_mapping_confidence"),
+  // Path classification confidence (supplements pathType)
+  pathClassificationConfidence: real("path_classification_confidence"),
+  // Multi-dimensional scores (deterministic, not AI-assigned)
+  evidenceConfidenceScore: real("evidence_confidence_score"), // how much we trust this item
+  impactScore: real("impact_score"),                          // process impact (bottleneck, rework, freq)
+  dataQualityScore: real("data_quality_score"),              // quality of underlying evidence
+  // Duplicate artefact detection
+  duplicateArtefactFlag: boolean("duplicate_artefact_flag").notNull().default(false),
+  duplicateClusterKey: text("duplicate_cluster_key"),    // items with same key are near-duplicates
+  // Anomaly flags: array of anomaly codes e.g. ["LABEL_AS_STEP","EXCEPTION_MAY_BE_NORMAL_PATH"]
+  anomalyFlags: jsonb("anomaly_flags"),
+  // Raw frequency from event log / source data
+  frequencyCount: integer("frequency_count"),
+  // Import batch tracking for cross-batch dedup
+  importBatchId: text("import_batch_id"),
+  // Raw label before pipeline normalisation
+  rawLabel: text("raw_label"),
+
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });
@@ -177,3 +209,24 @@ export const evidenceConflictsTable = pgTable("evidence_conflicts", {
 
 export type EvidenceSource = typeof evidenceSourcesTable.$inferSelect;
 export type EvidenceConflict = typeof evidenceConflictsTable.$inferSelect;
+
+// ── Canonical Steps ───────────────────────────────────────────────────────────
+// Universal canonical step definitions used by the classification pipeline.
+// These are the normalised "slots" that raw extracted items map into.
+// This table acts as a reference dictionary — it is seeded by the pipeline and
+// may be extended per-engagement later.
+export const canonicalStepsTable = pgTable("canonical_steps", {
+  id: serial("id").primaryKey(),
+  key: text("key").notNull().unique(),           // e.g. "review_assess"
+  name: text("name").notNull(),                  // e.g. "Review / Assess"
+  family: text("family").notNull(),              // e.g. "review"
+  description: text("description"),
+  synonyms: jsonb("synonyms"),                   // string[] of common raw-label aliases
+  universalExamples: jsonb("universal_examples"),// string[] cross-domain examples
+  controlCritical: boolean("control_critical").notNull().default(false),
+  // Typical prerequisites: array of canonical_step keys that should precede this step
+  typicalPrerequisites: jsonb("typical_prerequisites"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export type CanonicalStep = typeof canonicalStepsTable.$inferSelect;
