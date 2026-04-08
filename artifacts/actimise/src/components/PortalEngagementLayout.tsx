@@ -516,24 +516,24 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
       {/* Advance confirmation overlay */}
       {showAdvanceConfirm && nextPhaseData && currentPhaseData && (
         <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
-            <div className="bg-amber-50 border-b border-amber-100 px-6 py-4 flex items-start justify-between gap-3">
+          <div className="bg-card rounded-2xl shadow-2xl w-full max-w-md overflow-hidden border">
+            <div className="bg-amber-500/10 border-b border-amber-500/20 px-6 py-4 flex items-start justify-between gap-3">
               <div className="flex items-center gap-2">
-                <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0" />
-                <p className="font-semibold text-amber-900">Before you continue</p>
+                <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0" />
+                <p className="font-semibold text-amber-900 dark:text-amber-300">Before you continue</p>
               </div>
-              <button onClick={() => setShowAdvanceConfirm(false)} className="text-amber-600 hover:text-amber-900">
+              <button onClick={() => setShowAdvanceConfirm(false)} className="text-amber-600 dark:text-amber-400 hover:opacity-70">
                 <X className="h-4 w-4" />
               </button>
             </div>
             <div className="px-6 py-5 space-y-4">
-              <p className="text-sm leading-relaxed text-slate-700">
+              <p className="text-sm leading-relaxed text-foreground">
                 You're about to move from <strong>Phase {currentPhaseData.num}: {currentPhaseData.label}</strong> to <strong>Phase {nextPhaseData.num}: {nextPhaseData.label}</strong>.
               </p>
               {currentPhaseData.nextHint && (
-                <div className="p-3.5 bg-amber-50 border border-amber-100 rounded-lg">
-                  <p className="text-xs font-bold uppercase tracking-widest text-amber-700 mb-1.5">Please check before proceeding</p>
-                  <p className="text-sm text-amber-800 leading-relaxed">{currentPhaseData.nextHint}</p>
+                <div className="p-3.5 bg-amber-500/10 border border-amber-500/20 rounded-lg">
+                  <p className="text-xs font-bold uppercase tracking-widest text-amber-700 dark:text-amber-400 mb-1.5">Please check before proceeding</p>
+                  <p className="text-sm text-amber-800 dark:text-amber-300 leading-relaxed">{currentPhaseData.nextHint}</p>
                 </div>
               )}
               <p className="text-xs text-muted-foreground">
@@ -554,7 +554,7 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
       {showHistory && (
         <>
           <div className="fixed inset-0 z-40 bg-black/20 backdrop-blur-sm" onClick={() => setShowHistory(false)} />
-          <aside className="fixed right-0 top-0 h-full z-50 w-[400px] max-w-[calc(100vw-2rem)] bg-white shadow-2xl flex flex-col animate-in slide-in-from-right duration-200">
+          <aside className="fixed right-0 top-0 h-full z-50 w-[400px] max-w-[calc(100vw-2rem)] bg-card border-l shadow-2xl flex flex-col animate-in slide-in-from-right duration-200">
             <div className="flex items-center justify-between px-5 py-4 border-b bg-slate-900 text-white shrink-0">
               <div className="flex items-center gap-2.5">
                 <History className="h-4 w-4 text-white/70" />
@@ -591,12 +591,12 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
                         )}
                         {/* Dot */}
                         <div className={cn(
-                          "absolute left-0 top-1 w-5 h-5 rounded-full flex items-center justify-center border-2 bg-white shrink-0",
+                          "absolute left-0 top-1 w-5 h-5 rounded-full flex items-center justify-center border-2 bg-card shrink-0",
                           isPhaseChange
                             ? "border-primary text-primary"
                             : isFirst
                             ? "border-emerald-500 text-emerald-500"
-                            : "border-slate-300 text-muted-foreground"
+                            : "border-muted-foreground/40 text-muted-foreground"
                         )}>
                           {isPhaseChange
                             ? <ArrowRightLeft className="h-2.5 w-2.5" />
@@ -606,11 +606,11 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
                         {/* Content */}
                         <div className={cn(
                           "p-3 rounded-lg border text-sm",
-                          isPhaseChange ? "bg-primary/5 border-primary/20" : "bg-white"
+                          isPhaseChange ? "bg-primary/5 border-primary/20" : "bg-card"
                         )}>
                           <div className="flex items-start justify-between gap-2 mb-1">
                             <div className="flex items-center gap-1.5 min-w-0">
-                              <div className="w-5 h-5 rounded-full bg-slate-100 flex items-center justify-center text-[9px] font-bold text-slate-600 shrink-0">
+                              <div className="w-5 h-5 rounded-full bg-muted flex items-center justify-center text-[9px] font-bold text-muted-foreground shrink-0">
                                 {initials(evt.userName)}
                               </div>
                               <span className="font-medium text-xs truncate">{evt.userName}</span>
@@ -619,7 +619,7 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
                               {timeAgo(evt.createdAt)}
                             </span>
                           </div>
-                          <p className={cn("text-xs font-semibold mb-0.5", isPhaseChange ? "text-primary" : "text-slate-700")}>
+                          <p className={cn("text-xs font-semibold mb-0.5", isPhaseChange ? "text-primary" : "text-foreground")}>
                             {ACTION_LABELS[evt.action] ?? evt.action}
                           </p>
                           {evt.detail && (
@@ -633,7 +633,7 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
               )}
             </div>
 
-            <div className="px-5 py-3 border-t bg-slate-50 shrink-0">
+            <div className="px-5 py-3 border-t bg-muted/40 shrink-0">
               <p className="text-[10px] text-muted-foreground text-center">
                 Showing the last {activity.length} activities · Data encrypted at rest
               </p>

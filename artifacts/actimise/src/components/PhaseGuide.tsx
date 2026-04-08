@@ -19,7 +19,7 @@ const PHASE_GUIDES: Record<string, {
   discovery: {
     title: "Phase 1: Discovery",
     tagline: "Understanding your world before we start",
-    colour: "border-violet-300 bg-violet-50",
+    colour: "border-violet-300 bg-violet-50 dark:border-violet-700 dark:bg-violet-950/30",
     whatItMeans: "Before anything else, your consultant needs to fully understand your organisation, your goals, and the process being improved. Think of this as the brief — getting aligned on what we're solving and why it matters.",
     whatHappens: [
       "You share background about your organisation, the team, and the industry you operate in.",
@@ -35,7 +35,7 @@ const PHASE_GUIDES: Record<string, {
   capture: {
     title: "Phase 2: Capture",
     tagline: "Mapping exactly how things work today",
-    colour: "border-blue-300 bg-blue-50",
+    colour: "border-blue-300 bg-blue-50 dark:border-blue-800 dark:bg-blue-950/30",
     whatItMeans: "We document every step of your process as it actually happens right now — not how it's supposed to work, but how it really works in practice.",
     whatHappens: [
       "Your team shares each step in the process: what triggers it, who does it, what tools or systems are used, and how long it takes.",
@@ -52,7 +52,7 @@ const PHASE_GUIDES: Record<string, {
   analysis: {
     title: "Phase 3: Diagnose",
     tagline: "Finding the real reasons things go wrong",
-    colour: "border-red-300 bg-red-50",
+    colour: "border-red-300 bg-red-50 dark:border-red-800 dark:bg-red-950/30",
     whatItMeans: "We analyse your process map to find where the problems are really coming from — not just the visible symptoms, but the root causes underneath.",
     whatHappens: [
       "We identify which steps are bottlenecks, which are manual when they could be automated, and which create unnecessary handovers.",
@@ -69,7 +69,7 @@ const PHASE_GUIDES: Record<string, {
   design: {
     title: "Phase 4: Design",
     tagline: "Designing your improved future process",
-    colour: "border-emerald-300 bg-emerald-50",
+    colour: "border-emerald-300 bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-950/30",
     whatItMeans: "Using what we've learned, we now design what your improved process should look like — your 'TO-BE' state — and recommend specific tools and technology to make it happen.",
     whatHappens: [
       "We produce specific recommendations for improving the process — removing unnecessary steps, automating manual work, fixing governance gaps.",
@@ -88,7 +88,7 @@ const PHASE_GUIDES: Record<string, {
   plan: {
     title: "Phase 5: Plan",
     tagline: "Building your practical roadmap",
-    colour: "border-amber-300 bg-amber-50",
+    colour: "border-amber-300 bg-amber-50 dark:border-amber-700 dark:bg-amber-950/30",
     whatItMeans: "We turn the design into a clear, prioritised plan — showing exactly what will be done, in what order, by whom, and by when.",
     whatHappens: [
       "We split improvements into three phases: Quick Wins (0–30 days), Medium Term (1–3 months), and Long Term (3–6 months).",
@@ -105,7 +105,7 @@ const PHASE_GUIDES: Record<string, {
   enable: {
     title: "Phase 6: Enable",
     tagline: "Preparing your team for the new way of working",
-    colour: "border-blue-300 bg-blue-50",
+    colour: "border-blue-300 bg-blue-50 dark:border-blue-800 dark:bg-blue-950/30",
     whatItMeans: "Before changes go live, your team needs to be fully prepared. This phase covers training, updated procedures, and governance so nobody is caught off guard.",
     whatHappens: [
       "New Standard Operating Procedures (SOPs) are written — clear step-by-step guides for the new process.",
@@ -123,7 +123,7 @@ const PHASE_GUIDES: Record<string, {
   implement: {
     title: "Phase 7: Implement",
     tagline: "Making the changes happen",
-    colour: "border-orange-300 bg-orange-50",
+    colour: "border-orange-300 bg-orange-50 dark:border-orange-700 dark:bg-orange-950/30",
     whatItMeans: "This is where the plan becomes reality. Changes are made, tasks are tracked, and any blockers are flagged and resolved quickly.",
     whatHappens: [
       "Your team works through the roadmap tasks, completing Quick Wins first.",
@@ -140,7 +140,7 @@ const PHASE_GUIDES: Record<string, {
   measure: {
     title: "Phase 8: Measure",
     tagline: "Proving the improvements are working",
-    colour: "border-green-300 bg-green-50",
+    colour: "border-green-300 bg-green-50 dark:border-green-800 dark:bg-green-950/30",
     whatItMeans: "Once changes are in place, we measure whether they're actually delivering the benefits we planned for. This is how we hold the programme accountable.",
     whatHappens: [
       "We track KPIs before and after the change to prove the improvement.",
@@ -181,7 +181,7 @@ export function PhaseGuide({ phaseKey, defaultOpen = false }: PhaseGuideProps) {
       </button>
 
       {open && (
-        <div className="px-4 pb-5 border-t border-current/10 bg-white/50 space-y-4 pt-4">
+        <div className="px-4 pb-5 border-t border-current/10 bg-white/40 dark:bg-black/20 space-y-4 pt-4">
           {/* What it means */}
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-1.5 flex items-center gap-1.5">
@@ -215,7 +215,7 @@ export function PhaseGuide({ phaseKey, defaultOpen = false }: PhaseGuideProps) {
               <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-2">Plain English glossary</p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {guide.jargonBusters.map((j, i) => (
-                  <div key={i} className="bg-slate-50 rounded-lg px-3 py-2 border border-slate-200">
+                  <div key={i} className="bg-background/50 dark:bg-white/5 rounded-lg px-3 py-2 border">
                     <p className="text-xs font-semibold text-foreground">{j.term}</p>
                     <p className="text-xs text-muted-foreground mt-0.5">{j.plain}</p>
                   </div>

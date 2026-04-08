@@ -21,39 +21,39 @@ import { cn } from "@/lib/utils";
 interface Props { params: { engId: string } }
 
 const DIM_CONFIG: Record<string, { icon: React.ReactNode; color: string; bg: string }> = {
-  "People & Culture":         { icon: <Users className="h-4 w-4" />,     color: "text-blue-600",   bg: "bg-blue-50 border-blue-100" },
-  "Process Maturity":         { icon: <GitMerge className="h-4 w-4" />,  color: "text-amber-600",  bg: "bg-amber-50 border-amber-100" },
-  "Technology & Systems":     { icon: <Cpu className="h-4 w-4" />,       color: "text-purple-600", bg: "bg-purple-50 border-purple-100" },
-  "Leadership & Sponsorship": { icon: <Shield className="h-4 w-4" />,    color: "text-green-600",  bg: "bg-green-50 border-green-100" },
+  "People & Culture":         { icon: <Users className="h-4 w-4" />,     color: "text-blue-600 dark:text-blue-400",   bg: "bg-blue-500/10 border-blue-500/20" },
+  "Process Maturity":         { icon: <GitMerge className="h-4 w-4" />,  color: "text-amber-600 dark:text-amber-400",  bg: "bg-amber-500/10 border-amber-500/20" },
+  "Technology & Systems":     { icon: <Cpu className="h-4 w-4" />,       color: "text-purple-600 dark:text-purple-400", bg: "bg-purple-500/10 border-purple-500/20" },
+  "Leadership & Sponsorship": { icon: <Shield className="h-4 w-4" />,    color: "text-green-600 dark:text-green-400",  bg: "bg-green-500/10 border-green-500/20" },
 };
 
 const STATUS_CONFIG = {
-  ready:      { label: "Ready",      bg: "bg-green-100 text-green-800",  dot: "bg-green-500" },
-  needs_work: { label: "Needs Work", bg: "bg-amber-100 text-amber-800",  dot: "bg-amber-400" },
-  at_risk:    { label: "At Risk",    bg: "bg-red-100 text-red-800",      dot: "bg-red-500" },
+  ready:      { label: "Ready",      bg: "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300",    dot: "bg-green-500" },
+  needs_work: { label: "Needs Work", bg: "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300",    dot: "bg-amber-400" },
+  at_risk:    { label: "At Risk",    bg: "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300",            dot: "bg-red-500" },
 };
 
 const IMPACT_CONFIG = {
-  high:   "bg-red-100 text-red-800 border-red-200",
-  medium: "bg-amber-100 text-amber-800 border-amber-200",
-  low:    "bg-green-100 text-green-800 border-green-200",
+  high:   "bg-red-100 text-red-800 border-red-200 dark:bg-red-900/40 dark:text-red-300 dark:border-red-800",
+  medium: "bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-900/40 dark:text-amber-300 dark:border-amber-800",
+  low:    "bg-green-100 text-green-800 border-green-200 dark:bg-green-900/40 dark:text-green-300 dark:border-green-800",
 };
 
 const IMPACT_TYPE_CONFIG = {
-  positive: "text-green-700",
-  negative: "text-red-600",
-  mixed:    "text-amber-700",
+  positive: "text-green-700 dark:text-green-400",
+  negative: "text-red-600 dark:text-red-400",
+  mixed:    "text-amber-700 dark:text-amber-400",
 };
 
 const PRIORITY_CONFIG = {
-  critical: "bg-red-100 text-red-800 border-red-200",
-  high:     "bg-orange-100 text-orange-800 border-orange-200",
-  medium:   "bg-amber-100 text-amber-700 border-amber-200",
+  critical: "bg-red-100 text-red-800 border-red-200 dark:bg-red-900/40 dark:text-red-300 dark:border-red-800",
+  high:     "bg-orange-100 text-orange-800 border-orange-200 dark:bg-orange-900/40 dark:text-orange-300 dark:border-orange-800",
+  medium:   "bg-amber-100 text-amber-700 border-amber-200 dark:bg-amber-900/40 dark:text-amber-300 dark:border-amber-800",
 };
 
 const EFFORT_CONFIG = {
-  low:    "bg-green-50 text-green-700",
-  medium: "bg-amber-50 text-amber-700",
+  low:    "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300",
+  medium: "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300",
 };
 
 const NAV_SECTIONS = [
@@ -390,8 +390,8 @@ export default function PortalPlanPage({ params }: Props) {
                         className={cn(
                           "flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-colors",
                           pc.done
-                            ? "bg-green-50/50 border-green-100 opacity-70"
-                            : "bg-white hover:bg-muted/30"
+                            ? "bg-emerald-500/10 border-emerald-500/20 opacity-70"
+                            : "bg-card hover:bg-muted/30"
                         )}
                       >
                         <div className="shrink-0 mt-0.5">
@@ -404,7 +404,7 @@ export default function PortalPlanPage({ params }: Props) {
                           <p className={cn("text-sm font-medium", pc.done && "line-through text-muted-foreground")}>{pc.text}</p>
                           <div className="flex items-center gap-2 mt-1 flex-wrap">
                             {pc.priority && (
-                              <span className={cn("text-xs px-1.5 py-0.5 rounded border font-medium capitalize", PRIORITY_CONFIG[pc.priority as keyof typeof PRIORITY_CONFIG] ?? "bg-slate-100 text-slate-700")}>
+                              <span className={cn("text-xs px-1.5 py-0.5 rounded border font-medium capitalize", PRIORITY_CONFIG[pc.priority as keyof typeof PRIORITY_CONFIG] ?? "bg-muted text-muted-foreground")}>
                                 {pc.priority}
                               </span>
                             )}
@@ -431,10 +431,10 @@ export default function PortalPlanPage({ params }: Props) {
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {quickWins.map((qw: any, idx: number) => (
-                    <Card key={idx} className="border-amber-100 bg-amber-50/30">
+                    <Card key={idx} className="border-amber-500/25 bg-amber-500/5">
                       <CardContent className="pt-4 space-y-2">
                         <div className="flex items-start gap-2">
-                          <div className="shrink-0 w-6 h-6 rounded-full bg-amber-100 text-amber-700 text-xs font-bold flex items-center justify-center mt-0.5">
+                          <div className="shrink-0 w-6 h-6 rounded-full bg-amber-500/20 text-amber-700 dark:text-amber-400 text-xs font-bold flex items-center justify-center mt-0.5">
                             {idx + 1}
                           </div>
                           <p className="font-semibold text-sm leading-snug">{qw.action}</p>
@@ -444,7 +444,7 @@ export default function PortalPlanPage({ params }: Props) {
                         )}
                         <div className="flex items-center gap-2 pl-8 flex-wrap">
                           {qw.timeframe && (
-                            <span className="text-xs bg-amber-100 text-amber-800 px-2 py-0.5 rounded">{qw.timeframe}</span>
+                            <span className="text-xs bg-amber-500/20 text-amber-800 dark:text-amber-300 px-2 py-0.5 rounded">{qw.timeframe}</span>
                           )}
                           {qw.owner && (
                             <span className="text-xs text-muted-foreground flex items-center gap-1">
@@ -452,7 +452,7 @@ export default function PortalPlanPage({ params }: Props) {
                             </span>
                           )}
                           {qw.effort && (
-                            <span className={cn("text-xs px-1.5 py-0.5 rounded capitalize", EFFORT_CONFIG[qw.effort as keyof typeof EFFORT_CONFIG] ?? "bg-slate-100 text-slate-700")}>
+                            <span className={cn("text-xs px-1.5 py-0.5 rounded capitalize", EFFORT_CONFIG[qw.effort as keyof typeof EFFORT_CONFIG] ?? "bg-muted text-muted-foreground")}>
                               {qw.effort} effort
                             </span>
                           )}
