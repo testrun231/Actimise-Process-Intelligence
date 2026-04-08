@@ -143,7 +143,7 @@ export default function PortalLogin() {
               </p>
             )}
 
-            <Button type="submit" disabled={loading} className="w-full h-11 font-semibold gap-2">
+            <Button type="submit" disabled={loading} className="w-full h-11 font-semibold gap-2 border-0" style={{ background: "#ffd427", color: "#1c3967" }}>
               {loading ? <><Loader2 className="h-4 w-4 animate-spin" />Signing in…</> : <>Sign In <ArrowRight className="h-4 w-4" /></>}
             </Button>
           </form>

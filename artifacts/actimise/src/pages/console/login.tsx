@@ -155,9 +155,9 @@ export default function ConsoleLogin() {
 
             <Button
               type="submit"
-              className="w-full h-10 font-semibold gap-2"
+              className="w-full h-10 font-semibold gap-2 border-0"
               disabled={loading}
-              style={{ background: "hsl(217 57% 36%)" }}
+              style={{ background: "#ffd427", color: "#1c3967" }}
             >
               {loading ? (
                 <><Loader2 className="h-4 w-4 animate-spin" />Signing in…</>

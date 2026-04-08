@@ -324,7 +324,8 @@ export default function PortalDashboard() {
                   size="sm"
                   onClick={openCreateDialog}
                   disabled={atLimit}
-                  className="gap-1.5"
+                  className="gap-1.5 border-0 font-semibold"
+                  style={{ background: "#ffd427", color: "#1c3967" }}
                 >
                   <Plus className="h-4 w-4" />
                   New Engagement
@@ -381,7 +382,8 @@ export default function PortalDashboard() {
                         </div>
                         <Button
                           size="sm"
-                          className="shrink-0 gap-1.5"
+                          className="shrink-0 gap-1.5 border-0 font-semibold"
+                          style={{ background: "#ffd427", color: "#1c3967" }}
                           onClick={(e) => { e.stopPropagation(); openEngagement(eng); }}
                         >
                           {eng.status === "complete" ? "View" : "Enter"}
@@ -394,7 +396,7 @@ export default function PortalDashboard() {
                           <span className="font-medium text-primary">Currently in: Phase {eng.currentPhase} — {currentPhaseName}</span>
                           <span className="text-muted-foreground">{progressPct}%</span>
                         </div>
-                        <Progress value={progressPct} className="h-2" />
+                        <Progress value={progressPct} className="h-2 [&>div]:bg-amber-400" />
                       </div>
 
                       <div className="flex gap-1.5 flex-wrap">
