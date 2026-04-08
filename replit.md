@@ -69,6 +69,18 @@ All engagement phase routes follow: `/console/engagement/:engId/<phase>`
 - Enable: AI SOPs, governance model, training materials
 - Measure: ROI calculator, executive report generation
 
+## UI Improvements (latest session)
+
+- **Discovery Coverage card**: 7-dimension progress tracker at top of Context tab showing % complete and what's missing
+- **Discovery source badges**: `SourceBadge` component (interview/confirmed/inferred/missing) on each context dimension card
+- **Discovery inline forms**: Replaced `prompt()` with proper Dialog modals for adding stakeholders and metrics
+- **Analysis evidence basis**: `EvidenceBasisBanner` under inefficiency score explains score inputs (bottlenecks, rework, cycle time, value-add ratio)
+- **Analysis known/uncertain panels**: Per-root-cause expandable section showing "What we know" and "What's uncertain" based on confidence level
+- **Analysis confidence data-driven**: Confidence level derived from `rc.confidenceScore` (0–1 float) if present, else falls back to positional ordering
+- **Plan dialog forms**: Replaced `prompt()` with proper Dialog forms for logging risks and decisions (with likelihood/impact selectors, decision maker field, etc.)
+- **Plan roadmap overview bar**: 3-column count grid showing items per phase at a glance
+- **Enable By Role tab**: New tab aggregating training materials and SOP responsibilities by role
+
 ## New Features (added)
 
 - **AI Process Recording**: Web Speech API live transcription, AI extracts structured process steps from transcript (`POST /api/capture/:engId/process-from-transcript`)

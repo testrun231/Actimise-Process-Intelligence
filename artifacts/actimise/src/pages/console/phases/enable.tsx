@@ -14,7 +14,7 @@ import { apiFetch } from "@/lib/api";
 import {
   Play, ChevronRight, FileText, Shield, GraduationCap,
   ChevronDown, Download, Users, Clock, Calendar, Target,
-  AlertTriangle, CheckCircle2, ArrowUp, ClipboardCheck, XCircle, Info, Rocket
+  AlertTriangle, CheckCircle2, ArrowUp, ClipboardCheck, XCircle, Info, Rocket, UserCircle2
 } from "lucide-react";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
@@ -481,6 +481,9 @@ export default function EnablePage({ params }: Props) {
               <GraduationCap className="h-4 w-4" />Training
               {trainingMaterials.length > 0 && <span className="text-xs bg-primary/10 text-primary rounded-full px-1.5">{trainingMaterials.length}</span>}
             </TabsTrigger>
+            <TabsTrigger value="by-role" className="gap-1.5">
+              <UserCircle2 className="h-4 w-4" />By Role
+            </TabsTrigger>
           </TabsList>
 
           {/* SOPs */}
@@ -606,6 +609,108 @@ export default function EnablePage({ params }: Props) {
                 )}
               </div>
             )}
+          </TabsContent>
+          {/* BY ROLE */}
+          <TabsContent value="by-role" className="mt-4 space-y-4">
+            <p className="text-sm text-muted-foreground">Aggregated view of training requirements and responsibilities, grouped by role</p>
+            {trainingMaterials.length === 0 && sops.length === 0 ? (
+              <div className="text-center py-12 border-2 border-dashed rounded-lg text-muted-foreground">
+                <UserCircle2 className="h-10 w-10 mx-auto mb-3 opacity-40" />
+                <p className="font-medium mb-1">No role data yet</p>
+                <p className="text-xs">Generate SOPs and training materials first — this view will then show a per-role summary</p>
+              </div>
+            ) : (() => {
+              const roleMap = new Map<string, { training: any[]; sopNames: string[] }>();
+              trainingMaterials.forEach((m: any) => {
+                const role = m.role || "General";
+                if (!roleMap.has(role)) roleMap.set(role, { training: [], sopNames: [] });
+                roleMap.get(role)!.training.push(m);
+              });
+              sops.forEach((sop: any) => {
+                const rolesText = sop.rolesAndResponsibilities || "";
+                const roleMentions = Array.from(roleMap.keys()).filter(r =>
+                  rolesText.toLowerCase().includes(r.toLowerCase())
+                );
+                roleMentions.forEach(r => {
+                  if (!roleMap.get(r)!.sopNames.includes(sop.stepName)) {
+                    roleMap.get(r)!.sopNames.push(sop.stepName);
+                  }
+                });
+              });
+              const roles = Array.from(roleMap.entries());
+              if (roles.length === 0) {
+                return (
+                  <div className="text-center py-8 text-muted-foreground">
+                    <p>No roles identified yet — generate training materials to populate this view</p>
+                  </div>
+                );
+              }
+              return (
+                <div className="space-y-3">
+                  {roles.map(([role, { training, sopNames }]) => (
+                    <Card key={role}>
+                      <CardHeader className="pb-2 pt-4">
+                        <div className="flex items-center gap-2">
+                          <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center">
+                            <UserCircle2 className="h-4 w-4 text-primary" />
+                          </div>
+                          <CardTitle className="text-sm">{role}</CardTitle>
+                          <div className="flex gap-1.5 ml-auto">
+                            {training.length > 0 && (
+                              <span className="text-xs bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full font-medium">
+                                {training.length} training item{training.length !== 1 ? "s" : ""}
+                              </span>
+                            )}
+                            {sopNames.length > 0 && (
+                              <span className="text-xs bg-slate-100 text-slate-700 px-2 py-0.5 rounded-full font-medium">
+                                {sopNames.length} SOP{sopNames.length !== 1 ? "s" : ""}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </CardHeader>
+                      <CardContent className="pb-4 space-y-3">
+                        {sopNames.length > 0 && (
+                          <div>
+                            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1.5">Process responsibilities</p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {sopNames.map(name => (
+                                <span key={name} className="text-xs bg-slate-50 border border-slate-200 text-slate-700 px-2.5 py-1 rounded-full">
+                                  {name}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                        {training.length > 0 && (
+                          <div>
+                            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1.5">Training required</p>
+                            <div className="space-y-1.5">
+                              {training.map((m: any) => (
+                                <div key={m.id} className="flex items-center gap-2 text-xs p-2 bg-blue-50 border border-blue-100 rounded-lg">
+                                  <GraduationCap className="h-3.5 w-3.5 text-blue-500 shrink-0" />
+                                  <span className="font-medium text-blue-900">{m.title}</span>
+                                  <span className="text-blue-600 capitalize">{m.type}</span>
+                                  {m.audience === "consultant" && (
+                                    <span className="ml-auto text-[10px] bg-purple-100 text-purple-700 px-1.5 py-0.5 rounded-full">Consultant</span>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                        {training.length === 0 && sopNames.length > 0 && (
+                          <p className="text-xs text-amber-700 bg-amber-50 border border-amber-100 px-3 py-2 rounded-md flex items-center gap-1.5">
+                            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                            No training materials exist for this role — generate training to fill this gap
+                          </p>
+                        )}
+                      </CardContent>
+                    </Card>
+                  ))}
+                </div>
+              );
+            })()}
           </TabsContent>
         </Tabs>
 

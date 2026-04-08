@@ -7,25 +7,39 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
-import { Play, ChevronRight, Map, ShieldAlert, Sliders, Wand2, AlertTriangle, CheckCircle2, Zap, Clock, User, GitBranch, ChevronDown } from "lucide-react";
+import {
+  Play, ChevronRight, Map, ShieldAlert, Sliders, Wand2, AlertTriangle,
+  CheckCircle2, Zap, Clock, User, GitBranch, ChevronDown, Plus, MessageSquare
+} from "lucide-react";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
 
 interface Props { params: { engId: string } }
 
 const PHASE_LABELS: Record<string, string> = {
-  quick_wins: "Quick Wins (0-30d)",
-  medium_term: "Medium Term (1-3m)",
-  long_term: "Long Term (3-6m)",
+  quick_wins:  "Quick Wins (0–30 days)",
+  medium_term: "Medium Term (1–3 months)",
+  long_term:   "Long Term (3–6 months)",
+};
+
+const PHASE_DESCRIPTIONS: Record<string, string> = {
+  quick_wins:  "Low-effort, high-impact items that can be started immediately",
+  medium_term: "Structural changes requiring planning and resource allocation",
+  long_term:   "Strategic improvements with significant lead time",
 };
 
 const IMPACT_COLORS: Record<string, string> = {
-  high: "border-l-red-400",
+  high:   "border-l-red-400",
   medium: "border-l-amber-400",
-  low: "border-l-green-400",
+  low:    "border-l-green-400",
 };
 
 export default function PlanPage({ params }: Props) {
@@ -39,6 +53,16 @@ export default function PlanPage({ params }: Props) {
   const [generatingRisks, setGeneratingRisks] = useState(false);
   const [advancing, setAdvancing] = useState(false);
 
+  // Risk dialog
+  const [showRiskDialog, setShowRiskDialog] = useState(false);
+  const [riskForm, setRiskForm] = useState({ title: "", description: "", likelihood: "3", impact: "3" });
+  const [savingRisk, setSavingRisk] = useState(false);
+
+  // Decision dialog
+  const [showDecisionDialog, setShowDecisionDialog] = useState(false);
+  const [decisionForm, setDecisionForm] = useState({ decision: "", rationale: "", decisionMaker: "" });
+  const [savingDecision, setSavingDecision] = useState(false);
+
   const roadmap = (data as any)?.roadmap ?? [];
   const risks = (data as any)?.risks ?? [];
   const decisions = (data as any)?.decisions ?? [];
@@ -51,52 +75,55 @@ export default function PlanPage({ params }: Props) {
       await refetch();
     } catch (err: any) {
       toast({ title: "Failed", description: err.message, variant: "destructive" });
-    } finally {
-      setGenerating(false);
-    }
+    } finally { setGenerating(false); }
   };
 
   const generateRisks = async () => {
     setGeneratingRisks(true);
     try {
       await apiFetch(`/plan/${engId}/risks/generate`, token, { method: "POST" });
-      toast({ title: "Risk register generated", description: "Risks linked to each recommendation and roadmap item." });
+      toast({ title: "Risk register generated" });
       await refetch();
     } catch (err: any) {
       toast({ title: "Failed", description: err.message, variant: "destructive" });
-    } finally {
-      setGeneratingRisks(false);
-    }
+    } finally { setGeneratingRisks(false); }
   };
 
-  const addRisk = async () => {
-    const title = prompt("Risk title?");
-    const description = prompt("Risk description?");
-    if (!title || !description) return;
+  const saveRisk = async () => {
+    if (!riskForm.title.trim() || !riskForm.description.trim()) return;
+    setSavingRisk(true);
     try {
       await apiFetch(`/plan/${engId}/risks`, token, {
         method: "POST",
-        body: JSON.stringify({ title, description, likelihood: 3, impact: 3 }),
+        body: JSON.stringify({
+          title: riskForm.title,
+          description: riskForm.description,
+          likelihood: parseInt(riskForm.likelihood),
+          impact: parseInt(riskForm.impact),
+        }),
       });
+      setShowRiskDialog(false);
+      setRiskForm({ title: "", description: "", likelihood: "3", impact: "3" });
       await refetch();
     } catch (err: any) {
       toast({ title: "Failed", description: err.message, variant: "destructive" });
-    }
+    } finally { setSavingRisk(false); }
   };
 
-  const addDecision = async () => {
-    const decision = prompt("Decision made?");
-    const rationale = prompt("Rationale?");
-    if (!decision) return;
+  const saveDecision = async () => {
+    if (!decisionForm.decision.trim()) return;
+    setSavingDecision(true);
     try {
       await apiFetch(`/plan/${engId}/decisions`, token, {
         method: "POST",
-        body: JSON.stringify({ decision, rationale }),
+        body: JSON.stringify(decisionForm),
       });
+      setShowDecisionDialog(false);
+      setDecisionForm({ decision: "", rationale: "", decisionMaker: "" });
       await refetch();
     } catch (err: any) {
       toast({ title: "Failed", description: err.message, variant: "destructive" });
-    }
+    } finally { setSavingDecision(false); }
   };
 
   const advancePhase = async () => {
@@ -106,9 +133,7 @@ export default function PlanPage({ params }: Props) {
       setLocation(`/console/engagement/${engId}/enable`);
     } catch (err: any) {
       toast({ title: "Failed", description: err.message, variant: "destructive" });
-    } finally {
-      setAdvancing(false);
-    }
+    } finally { setAdvancing(false); }
   };
 
   if (isLoading) return (
@@ -120,8 +145,11 @@ export default function PlanPage({ params }: Props) {
   const roadmapByPhase = ["quick_wins", "medium_term", "long_term"].map(phase => ({
     phase,
     label: PHASE_LABELS[phase],
+    description: PHASE_DESCRIPTIONS[phase],
     items: roadmap.filter((r: any) => r.phase === phase),
   }));
+
+  const quickWins = roadmap.filter((i: any) => i.phase === "quick_wins" || (i.impactLevel === "high" && i.effortLevel === "low"));
 
   return (
     <EngagementLayout engagementId={engId} phaseName="Phase 5: Plan" phaseKey="plan">
@@ -154,55 +182,90 @@ export default function PlanPage({ params }: Props) {
             },
           ]}
         />
+
         <Tabs defaultValue="roadmap">
           <TabsList>
-            <TabsTrigger value="roadmap" className="gap-1"><Map className="h-4 w-4" />Roadmap</TabsTrigger>
-            <TabsTrigger value="risks" className="gap-1"><ShieldAlert className="h-4 w-4" />Risks</TabsTrigger>
-            <TabsTrigger value="decisions" className="gap-1"><Sliders className="h-4 w-4" />Decisions</TabsTrigger>
+            <TabsTrigger value="roadmap" className="gap-1.5"><Map className="h-4 w-4" />Roadmap</TabsTrigger>
+            <TabsTrigger value="risks" className="gap-1.5">
+              <ShieldAlert className="h-4 w-4" />Risks
+              {risks.length > 0 && <span className="text-xs bg-primary/10 text-primary rounded-full px-1.5 ml-0.5">{risks.length}</span>}
+            </TabsTrigger>
+            <TabsTrigger value="decisions" className="gap-1.5">
+              <Sliders className="h-4 w-4" />Decisions
+              {decisions.length > 0 && <span className="text-xs bg-primary/10 text-primary rounded-full px-1.5 ml-0.5">{decisions.length}</span>}
+            </TabsTrigger>
           </TabsList>
 
-          {/* ROADMAP */}
+          {/* ── ROADMAP ──────────────────────────────────────────────────────── */}
           <TabsContent value="roadmap" className="mt-4 space-y-4">
             <div className="flex justify-between items-center">
               <p className="text-sm text-muted-foreground">Implementation roadmap phased by effort and impact</p>
               <Button size="sm" onClick={generateRoadmap} disabled={generating}>
                 <Play className={cn("h-4 w-4 mr-2", generating && "animate-pulse")} />
-                {generating ? "Generating..." : roadmap.length ? "Regenerate" : "Generate Roadmap"}
+                {generating ? "Generating…" : roadmap.length ? "Regenerate" : "Generate Roadmap"}
               </Button>
             </div>
+
             {roadmap.length === 0 ? (
               <div className="text-center py-12 border-2 border-dashed rounded-lg text-muted-foreground">
                 <Map className="h-10 w-10 mx-auto mb-3 opacity-40" />
-                <p>No roadmap generated yet. Complete Design phase first.</p>
+                <p className="font-medium mb-1">No roadmap generated yet</p>
+                <p className="text-sm">Complete the Design phase first, then generate your roadmap</p>
               </div>
             ) : (
               <div className="space-y-6">
                 {/* Quick Wins callout */}
-                {roadmap.filter((i: any) => i.phase === "quick_wins" || i.impactLevel === "high" && i.effortLevel === "low").length > 0 && (
+                {quickWins.length > 0 && (
                   <div className="flex items-start gap-3 p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl">
                     <Zap className="h-5 w-5 text-emerald-600 shrink-0 mt-0.5" />
                     <div>
-                      <p className="text-sm font-semibold text-emerald-800">Quick Wins available</p>
+                      <p className="text-sm font-semibold text-emerald-800">
+                        {quickWins.length} Quick Win{quickWins.length !== 1 ? "s" : ""} available
+                      </p>
                       <p className="text-xs text-emerald-700 mt-0.5">
-                        {roadmap.filter((i: any) => i.phase === "quick_wins" || (i.impactLevel === "high" && i.effortLevel === "low")).length} item{roadmap.filter((i: any) => i.phase === "quick_wins").length !== 1 ? "s" : ""} can be started immediately — high impact, low effort. Tackle these first to build momentum.
+                        High impact, low effort — tackle these first to build early momentum before committing to longer-term structural changes.
                       </p>
                     </div>
                   </div>
                 )}
-                {roadmapByPhase.map(({ phase, label, items }) => (
-                  <div key={phase}>
-                    <div className="flex items-center gap-2 mb-3">
-                      <h3 className="font-semibold text-sm text-muted-foreground uppercase tracking-wider">{label}</h3>
-                      <span className="bg-slate-100 text-slate-600 text-xs font-medium px-2 py-0.5 rounded-full">{items.length}</span>
-                      {phase === "quick_wins" && <span className="bg-emerald-100 text-emerald-700 text-xs font-medium px-2 py-0.5 rounded-full flex items-center gap-1"><Zap className="h-3 w-3" />Start now</span>}
+
+                {/* Roadmap overview bar */}
+                <div className="grid grid-cols-3 gap-2">
+                  {roadmapByPhase.map(({ phase, label, items }) => (
+                    <div key={phase} className={cn(
+                      "border rounded-lg p-3 text-center",
+                      phase === "quick_wins" ? "bg-emerald-50 border-emerald-200" :
+                      phase === "medium_term" ? "bg-amber-50 border-amber-100" :
+                      "bg-slate-50 border-slate-200"
+                    )}>
+                      <p className="text-xl font-bold">{items.length}</p>
+                      <p className="text-xs font-medium text-muted-foreground line-clamp-1">{label}</p>
                     </div>
+                  ))}
+                </div>
+
+                {roadmapByPhase.map(({ phase, label, description, items }) => (
+                  <div key={phase}>
+                    <div className="flex items-center gap-2 mb-1">
+                      <h3 className="font-semibold text-sm uppercase tracking-wider text-muted-foreground">{label}</h3>
+                      <span className="bg-slate-100 text-slate-600 text-xs font-medium px-2 py-0.5 rounded-full">{items.length}</span>
+                      {phase === "quick_wins" && items.length > 0 && (
+                        <span className="bg-emerald-100 text-emerald-700 text-xs font-medium px-2 py-0.5 rounded-full flex items-center gap-1">
+                          <Zap className="h-3 w-3" />Start now
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-muted-foreground mb-3">{description}</p>
                     {items.length === 0 ? (
-                      <p className="text-sm text-muted-foreground italic">No items in this phase</p>
+                      <p className="text-sm text-muted-foreground italic pl-2">No items in this phase</p>
                     ) : (
                       <div className="space-y-2">
-                        {items.map((item: any, i: number) => (
+                        {items.map((item: any) => (
                           <details key={item.id} className="group">
-                            <summary className={cn("flex items-start gap-3 pl-3 border-l-4 p-3 rounded-r-lg bg-muted/30 cursor-pointer list-none", IMPACT_COLORS[item.impactLevel] ?? "border-l-gray-300")}>
+                            <summary className={cn(
+                              "flex items-start gap-3 pl-3 border-l-4 p-3 rounded-r-lg bg-muted/30 cursor-pointer list-none",
+                              IMPACT_COLORS[item.impactLevel] ?? "border-l-gray-300"
+                            )}>
                               <div className="flex-1 min-w-0">
                                 <div className="flex items-center gap-2 flex-wrap">
                                   <p className="text-sm font-medium">{item.description}</p>
@@ -213,12 +276,8 @@ export default function PlanPage({ params }: Props) {
                                   )}
                                 </div>
                                 <div className="flex items-center gap-2 mt-1.5 text-xs text-muted-foreground flex-wrap">
-                                  {item.owner && (
-                                    <span className="flex items-center gap-1"><User className="h-3 w-3" />{item.owner}</span>
-                                  )}
-                                  {item.timeline && (
-                                    <span className="flex items-center gap-1"><Clock className="h-3 w-3" />{item.timeline}</span>
-                                  )}
+                                  {item.owner && <span className="flex items-center gap-1"><User className="h-3 w-3" />{item.owner}</span>}
+                                  {item.timeline && <span className="flex items-center gap-1"><Clock className="h-3 w-3" />{item.timeline}</span>}
                                   <span className={cn("px-1.5 py-0.5 rounded text-xs font-medium capitalize",
                                     item.impactLevel === "high" ? "bg-red-100 text-red-700" :
                                     item.impactLevel === "medium" ? "bg-amber-100 text-amber-700" : "bg-green-100 text-green-700"
@@ -234,7 +293,10 @@ export default function PlanPage({ params }: Props) {
                                 <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform group-open:rotate-180" />
                               </div>
                             </summary>
-                            <div className={cn("ml-3 mt-0 pl-4 border-l-4 py-3 space-y-2 text-xs rounded-r-lg bg-white", IMPACT_COLORS[item.impactLevel] ?? "border-l-gray-300")}>
+                            <div className={cn(
+                              "ml-3 mt-0 pl-4 border-l-4 py-3 space-y-2 text-xs rounded-r-lg bg-white",
+                              IMPACT_COLORS[item.impactLevel] ?? "border-l-gray-300"
+                            )}>
                               {item.dependencies && (
                                 <div className="flex items-start gap-1.5 text-amber-700 bg-amber-50 border border-amber-100 rounded p-2">
                                   <GitBranch className="h-3.5 w-3.5 shrink-0 mt-0.5" />
@@ -261,30 +323,27 @@ export default function PlanPage({ params }: Props) {
             )}
           </TabsContent>
 
-          {/* RISKS */}
+          {/* ── RISKS ────────────────────────────────────────────────────────── */}
           <TabsContent value="risks" className="mt-4 space-y-4">
             <div className="flex justify-between items-center gap-3">
-              <p className="text-sm text-muted-foreground">Risk register — auto-generated and linked to each recommendation and roadmap item</p>
+              <p className="text-sm text-muted-foreground">Risk register — linked to recommendations and roadmap items</p>
               <div className="flex gap-2">
-                <Button size="sm" variant="outline" onClick={addRisk} disabled={generatingRisks}>
-                  <Play className="h-4 w-4 mr-2" />Add Manual
+                <Button size="sm" variant="outline" onClick={() => setShowRiskDialog(true)}>
+                  <Plus className="h-4 w-4 mr-2" />Add Manual
                 </Button>
                 <Button size="sm" onClick={generateRisks} disabled={generatingRisks || roadmap.length === 0}>
                   <Wand2 className={cn("h-4 w-4 mr-2", generatingRisks && "animate-pulse")} />
-                  {generatingRisks ? "Generating..." : risks.length ? "Regenerate Risks" : "Auto-Generate Risks"}
+                  {generatingRisks ? "Generating…" : risks.length ? "Regenerate Risks" : "Auto-Generate Risks"}
                 </Button>
               </div>
             </div>
+
             {risks.length === 0 ? (
               <div className="text-center py-12 border-2 border-dashed rounded-lg text-muted-foreground">
                 <ShieldAlert className="h-10 w-10 mx-auto mb-3 opacity-40" />
                 <p className="font-medium mb-1">No risks logged</p>
                 <p className="text-xs mb-4">{roadmap.length === 0 ? "Generate a roadmap first, then auto-generate risks." : "Click 'Auto-Generate Risks' to create AI-linked risks for each recommendation."}</p>
-                {roadmap.length > 0 && (
-                  <Button onClick={generateRisks} disabled={generatingRisks}>
-                    <Wand2 className="h-4 w-4 mr-2" />Auto-Generate Risks
-                  </Button>
-                )}
+                {roadmap.length > 0 && <Button onClick={generateRisks} disabled={generatingRisks}><Wand2 className="h-4 w-4 mr-2" />Auto-Generate Risks</Button>}
               </div>
             ) : (
               <div className="space-y-3">
@@ -292,12 +351,11 @@ export default function PlanPage({ params }: Props) {
                   const critical = risks.filter((r: any) => r.riskScore >= 15);
                   const high = risks.filter((r: any) => r.riskScore >= 9 && r.riskScore < 15);
                   const moderate = risks.filter((r: any) => r.riskScore < 9);
-                  const groups = [
-                    { label: "Critical Risk", colour: "bg-red-50 border-red-200", dot: "bg-red-500", items: critical },
-                    { label: "High Risk", colour: "bg-amber-50 border-amber-200", dot: "bg-amber-500", items: high },
-                    { label: "Moderate Risk", colour: "bg-green-50 border-green-200", dot: "bg-green-500", items: moderate },
-                  ].filter(g => g.items.length > 0);
-                  return groups.map(group => (
+                  return [
+                    { label: "Critical Risk", colour: "bg-red-50 border-red-200",     dot: "bg-red-500",    items: critical },
+                    { label: "High Risk",     colour: "bg-amber-50 border-amber-200", dot: "bg-amber-500",  items: high },
+                    { label: "Moderate Risk", colour: "bg-green-50 border-green-200", dot: "bg-green-500",  items: moderate },
+                  ].filter(g => g.items.length > 0).map(group => (
                     <div key={group.label}>
                       <div className="flex items-center gap-2 mb-2">
                         <div className={cn("w-2 h-2 rounded-full", group.dot)} />
@@ -310,9 +368,9 @@ export default function PlanPage({ params }: Props) {
                             <CardContent className="pt-4 pb-3">
                               <div className="flex items-start gap-3">
                                 <div className="flex-shrink-0 text-center min-w-[48px]">
-                                  <div className={cn(
-                                    "text-lg font-bold leading-none",
-                                    risk.riskScore >= 15 ? "text-red-600" : risk.riskScore >= 9 ? "text-amber-600" : "text-green-600"
+                                  <div className={cn("text-lg font-bold leading-none",
+                                    risk.riskScore >= 15 ? "text-red-600" :
+                                    risk.riskScore >= 9 ? "text-amber-600" : "text-green-600"
                                   )}>{risk.riskScore}</div>
                                   <div className="text-xs text-muted-foreground">{risk.likelihood}×{risk.impact}</div>
                                 </div>
@@ -321,9 +379,6 @@ export default function PlanPage({ params }: Props) {
                                     <p className="font-medium text-sm">{risk.title}</p>
                                     {risk.category && (
                                       <Badge variant="outline" className="text-xs capitalize">{risk.category.replace(/_/g, " ")}</Badge>
-                                    )}
-                                    {risk.owner && (
-                                      <span className="text-xs text-muted-foreground">Owner: {risk.owner}</span>
                                     )}
                                   </div>
                                   <p className="text-sm text-muted-foreground">{risk.description}</p>
@@ -346,25 +401,44 @@ export default function PlanPage({ params }: Props) {
             )}
           </TabsContent>
 
-          {/* DECISIONS */}
+          {/* ── DECISIONS ────────────────────────────────────────────────────── */}
           <TabsContent value="decisions" className="mt-4 space-y-4">
             <div className="flex justify-between items-center">
-              <p className="text-sm text-muted-foreground">Decision log for this engagement</p>
-              <Button size="sm" onClick={addDecision}><Play className="h-4 w-4 mr-2" />Log Decision</Button>
+              <div>
+                <p className="text-sm text-muted-foreground">Decision log — record key choices and their rationale for this engagement</p>
+              </div>
+              <Button size="sm" onClick={() => setShowDecisionDialog(true)}>
+                <Plus className="h-4 w-4 mr-2" />Log Decision
+              </Button>
             </div>
+
             {decisions.length === 0 ? (
               <div className="text-center py-12 border-2 border-dashed rounded-lg text-muted-foreground">
-                <Sliders className="h-10 w-10 mx-auto mb-3 opacity-40" />
-                <p>No decisions logged</p>
+                <MessageSquare className="h-10 w-10 mx-auto mb-3 opacity-40" />
+                <p className="font-medium mb-1">No decisions logged yet</p>
+                <p className="text-sm mb-3">Record decisions made during this engagement — approach choices, trade-offs, and scope decisions</p>
+                <Button variant="outline" onClick={() => setShowDecisionDialog(true)}>
+                  <Plus className="h-4 w-4 mr-2" />Log First Decision
+                </Button>
               </div>
             ) : (
               <div className="space-y-3">
-                {decisions.map((d: any) => (
+                {decisions.map((d: any, i: number) => (
                   <Card key={d.id}>
                     <CardContent className="pt-4">
-                      <p className="font-medium">{d.decision}</p>
-                      {d.rationale && <p className="text-sm text-muted-foreground mt-1">{d.rationale}</p>}
-                      {d.decisionMaker && <p className="text-xs text-muted-foreground mt-1">Decision maker: {d.decisionMaker}</p>}
+                      <div className="flex items-start gap-3">
+                        <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary text-xs font-bold mt-0.5">
+                          {i + 1}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className="font-medium text-sm">{d.decision}</p>
+                          {d.rationale && <p className="text-sm text-muted-foreground mt-1 leading-relaxed">{d.rationale}</p>}
+                          <div className="flex items-center gap-3 mt-2 text-xs text-muted-foreground">
+                            {d.decisionMaker && <span>Decision maker: <strong>{d.decisionMaker}</strong></span>}
+                            {d.createdAt && <span>{new Date(d.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</span>}
+                          </div>
+                        </div>
+                      </div>
                     </CardContent>
                   </Card>
                 ))}
@@ -375,11 +449,122 @@ export default function PlanPage({ params }: Props) {
 
         <div className="flex justify-end pt-4 border-t">
           <Button onClick={advancePhase} disabled={advancing || (engagement as any)?.currentPhase > 5}>
-            {(engagement as any)?.currentPhase > 5 ? "Already Advanced" : advancing ? "Advancing..." : "Complete Plan → Enable"}
+            {(engagement as any)?.currentPhase > 5 ? "Already Advanced" : advancing ? "Advancing…" : "Complete Plan → Enable"}
             {!advancing && (engagement as any)?.currentPhase === 5 && <ChevronRight className="h-4 w-4 ml-2" />}
           </Button>
         </div>
       </div>
+
+      {/* Add Risk Dialog */}
+      <Dialog open={showRiskDialog} onOpenChange={setShowRiskDialog}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Log a Risk</DialogTitle>
+            <DialogDescription>Add a risk that could affect delivery of this plan</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 pt-1">
+            <div className="space-y-1.5">
+              <Label>Risk title *</Label>
+              <Input
+                placeholder="e.g. Key person dependency on finance manager"
+                value={riskForm.title}
+                onChange={e => setRiskForm(f => ({ ...f, title: e.target.value }))}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Description *</Label>
+              <Textarea
+                placeholder="What could go wrong and what's the consequence?"
+                value={riskForm.description}
+                onChange={e => setRiskForm(f => ({ ...f, description: e.target.value }))}
+                rows={3}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>Likelihood (1–5)</Label>
+                <Select value={riskForm.likelihood} onValueChange={v => setRiskForm(f => ({ ...f, likelihood: v }))}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {["1", "2", "3", "4", "5"].map(n => (
+                      <SelectItem key={n} value={n}>{n} — {["Very low", "Low", "Medium", "High", "Very high"][parseInt(n) - 1]}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Impact (1–5)</Label>
+                <Select value={riskForm.impact} onValueChange={v => setRiskForm(f => ({ ...f, impact: v }))}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {["1", "2", "3", "4", "5"].map(n => (
+                      <SelectItem key={n} value={n}>{n} — {["Negligible", "Minor", "Moderate", "Major", "Critical"][parseInt(n) - 1]}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            {(riskForm.likelihood && riskForm.impact) && (
+              <div className="text-xs text-center p-2 bg-muted rounded-md">
+                Risk score: <strong>{parseInt(riskForm.likelihood) * parseInt(riskForm.impact)}</strong> / 25
+                {parseInt(riskForm.likelihood) * parseInt(riskForm.impact) >= 15 && <span className="text-red-600 ml-1">(Critical)</span>}
+                {parseInt(riskForm.likelihood) * parseInt(riskForm.impact) >= 9 && parseInt(riskForm.likelihood) * parseInt(riskForm.impact) < 15 && <span className="text-amber-600 ml-1">(High)</span>}
+                {parseInt(riskForm.likelihood) * parseInt(riskForm.impact) < 9 && <span className="text-green-600 ml-1">(Moderate)</span>}
+              </div>
+            )}
+          </div>
+          <DialogFooter className="pt-2">
+            <Button variant="outline" onClick={() => setShowRiskDialog(false)}>Cancel</Button>
+            <Button onClick={saveRisk} disabled={savingRisk || !riskForm.title.trim() || !riskForm.description.trim()}>
+              {savingRisk ? "Saving…" : "Add Risk"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Log Decision Dialog */}
+      <Dialog open={showDecisionDialog} onOpenChange={setShowDecisionDialog}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Log a Decision</DialogTitle>
+            <DialogDescription>Record a key decision made during this engagement</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 pt-1">
+            <div className="space-y-1.5">
+              <Label>Decision *</Label>
+              <Textarea
+                placeholder="What was decided? Be specific — e.g. 'Agreed to prioritise automation of invoice matching over manual verification redesign'"
+                value={decisionForm.decision}
+                onChange={e => setDecisionForm(f => ({ ...f, decision: e.target.value }))}
+                rows={3}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Rationale</Label>
+              <Textarea
+                placeholder="Why was this the right choice? What alternatives were considered?"
+                value={decisionForm.rationale}
+                onChange={e => setDecisionForm(f => ({ ...f, rationale: e.target.value }))}
+                rows={2}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Decision maker</Label>
+              <Input
+                placeholder="e.g. Sarah Chen (CFO) and John Smith (Head of Operations)"
+                value={decisionForm.decisionMaker}
+                onChange={e => setDecisionForm(f => ({ ...f, decisionMaker: e.target.value }))}
+              />
+            </div>
+          </div>
+          <DialogFooter className="pt-2">
+            <Button variant="outline" onClick={() => setShowDecisionDialog(false)}>Cancel</Button>
+            <Button onClick={saveDecision} disabled={savingDecision || !decisionForm.decision.trim()}>
+              {savingDecision ? "Saving…" : "Log Decision"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </EngagementLayout>
   );
 }

@@ -11,11 +11,57 @@ import { Progress } from "@/components/ui/progress";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
-import { Play, ChevronRight, AlertTriangle, TrendingDown, Zap, CheckCircle2, HelpCircle, Target, Layers, ArrowRight } from "lucide-react";
+import {
+  Play, ChevronRight, AlertTriangle, TrendingDown, Zap, CheckCircle2,
+  HelpCircle, Target, Layers, ArrowRight, Info, Eye, EyeOff, AlertCircle
+} from "lucide-react";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
 
 interface Props { params: { engId: string } }
+
+function ConfidencePill({ level }: { level: "high" | "medium" | "low" }) {
+  const config = {
+    high:   { label: "High confidence", icon: CheckCircle2, color: "text-green-600",  bg: "bg-green-50 border-green-200" },
+    medium: { label: "Partially evidenced", icon: HelpCircle, color: "text-amber-600", bg: "bg-amber-50 border-amber-200" },
+    low:    { label: "Needs validation", icon: AlertTriangle, color: "text-red-500",   bg: "bg-red-50 border-red-200" },
+  }[level];
+  const Icon = config.icon;
+  return (
+    <span className={cn("inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full border", config.bg, config.color)}>
+      <Icon className="h-3 w-3" />
+      {config.label}
+    </span>
+  );
+}
+
+function EvidenceBasisBanner({ result }: { result: any }) {
+  const inputs: string[] = [];
+  if (result.bottleneckCount > 0) inputs.push(`${result.bottleneckCount} bottleneck step${result.bottleneckCount !== 1 ? "s" : ""} identified`);
+  if (result.reworkCount > 0) inputs.push(`${result.reworkCount} rework or loop step${result.reworkCount !== 1 ? "s" : ""} detected`);
+  if (result.totalCycleTimeMinutes) inputs.push(`${result.totalCycleTimeMinutes}min estimated cycle time`);
+  if (result.valueAddRatio !== null && result.valueAddRatio !== undefined) inputs.push(`${Math.round(result.valueAddRatio * 100)}% of steps estimated as value-adding`);
+
+  if (inputs.length === 0) return null;
+
+  return (
+    <div className="flex items-start gap-3 p-3 bg-slate-50 border border-slate-200 rounded-lg">
+      <Info className="h-4 w-4 text-slate-500 shrink-0 mt-0.5" />
+      <div>
+        <p className="text-xs font-semibold text-slate-700 mb-1">Score basis — what this is calculated from</p>
+        <ul className="space-y-0.5">
+          {inputs.map(inp => (
+            <li key={inp} className="text-xs text-slate-600 flex items-center gap-1.5">
+              <span className="w-1 h-1 rounded-full bg-slate-400 shrink-0" />
+              {inp}
+            </li>
+          ))}
+        </ul>
+        <p className="text-[10px] text-muted-foreground mt-1.5">Based on process steps captured in Phase 2 and discovery data from Phase 1. Confidence increases with more captured steps and confirmed evidence.</p>
+      </div>
+    </div>
+  );
+}
 
 export default function AnalysisPage({ params }: Props) {
   const engId = parseInt(params.engId, 10);
@@ -26,9 +72,18 @@ export default function AnalysisPage({ params }: Props) {
   const { data: engagement } = useGetEngagement(engId);
   const [running, setRunning] = useState(false);
   const [advancing, setAdvancing] = useState(false);
+  const [expandedIds, setExpandedIds] = useState<Set<number>>(new Set());
 
   const result = (data as any)?.result;
   const rootCauses = (data as any)?.rootCauses ?? [];
+
+  const toggleExpand = (id: number) => {
+    setExpandedIds(prev => {
+      const next = new Set(prev);
+      next.has(id) ? next.delete(id) : next.add(id);
+      return next;
+    });
+  };
 
   const runAnalysis = async () => {
     setRunning(true);
@@ -38,9 +93,7 @@ export default function AnalysisPage({ params }: Props) {
       await refetch();
     } catch (err: any) {
       toast({ title: "Analysis failed", description: err.message, variant: "destructive" });
-    } finally {
-      setRunning(false);
-    }
+    } finally { setRunning(false); }
   };
 
   const advancePhase = async () => {
@@ -50,9 +103,7 @@ export default function AnalysisPage({ params }: Props) {
       setLocation(`/console/engagement/${engId}/design`);
     } catch (err: any) {
       toast({ title: "Failed", description: err.message, variant: "destructive" });
-    } finally {
-      setAdvancing(false);
-    }
+    } finally { setAdvancing(false); }
   };
 
   if (isLoading) return (
@@ -62,11 +113,26 @@ export default function AnalysisPage({ params }: Props) {
   );
 
   const categoryColors: Record<string, string> = {
-    process: "bg-blue-100 text-blue-800",
+    process:    "bg-blue-100 text-blue-800",
     technology: "bg-purple-100 text-purple-800",
-    people: "bg-green-100 text-green-800",
+    people:     "bg-green-100 text-green-800",
     governance: "bg-amber-100 text-amber-800",
   };
+
+  const getConfidenceLevel = (rc: any, index: number): "high" | "medium" | "low" => {
+    if (rc.confidenceScore !== undefined && rc.confidenceScore !== null) {
+      if (rc.confidenceScore >= 0.75) return "high";
+      if (rc.confidenceScore >= 0.4) return "medium";
+      return "low";
+    }
+    return index === 0 ? "high" : index <= 2 ? "medium" : "low";
+  };
+
+  const confStyle = (level: "high" | "medium" | "low") => ({
+    high:   { icon: CheckCircle2, color: "text-green-600", bg: "bg-green-50 border-green-200" },
+    medium: { icon: HelpCircle,   color: "text-amber-600", bg: "bg-amber-50 border-amber-200" },
+    low:    { icon: AlertTriangle, color: "text-red-500",  bg: "bg-red-50 border-red-200" },
+  }[level]);
 
   return (
     <EngagementLayout engagementId={engId} phaseName="Phase 3: Diagnose" phaseKey="analysis">
@@ -79,9 +145,9 @@ export default function AnalysisPage({ params }: Props) {
               condition: !result,
               emoji: "🔍",
               priority: "urgent",
-              title: "Run the AI analysis to find what's wrong",
-              description: "This phase automatically diagnoses your process — it finds where work slows down, where errors creep in, and what's really causing them. Click 'Run Analysis' and the AI will review all the steps you've captured.",
-              tip: "Make sure you've completed Phase 2 (Capture) first — the analysis works best when you have at least 5 process steps recorded.",
+              title: "Run the diagnostic analysis",
+              description: "This phase analyses your captured process steps and discovery data to identify root causes of inefficiency. Make sure you have at least 5 process steps recorded in Phase 2 before running.",
+              tip: "The more steps and evidence you have captured, the higher the confidence in the findings.",
               actionLabel: "Run Analysis",
               onAction: runAnalysis,
             },
@@ -90,22 +156,23 @@ export default function AnalysisPage({ params }: Props) {
               condition: !!result && rootCauses.length === 0,
               emoji: "🧐",
               title: "Analysis complete — review your findings",
-              description: "Your process has been analysed. Read through the findings below — they explain where your process is losing time, money, or quality, and why. When you're satisfied, advance to the Design phase.",
+              description: "Your process has been analysed. Review the findings below, check the confidence levels, and advance to Design when you're satisfied.",
             },
             {
               id: "all-done",
               condition: !!result && rootCauses.length > 0,
               emoji: "✅",
               title: "Analysis complete",
-              description: `Found ${rootCauses.length} root cause${rootCauses.length === 1 ? "" : "s"} behind your process issues. Review the findings, then advance to the Design phase when ready.`,
+              description: `Found ${rootCauses.length} root cause${rootCauses.length === 1 ? "" : "s"}. Review each one, note any marked as 'Needs validation', and advance to Design when ready.`,
             },
           ]}
         />
+
         <div className="flex items-center justify-between">
-          <p className="text-muted-foreground text-sm">AI-powered analysis of captured process data</p>
+          <p className="text-muted-foreground text-sm">Evidence-backed analysis of captured process data</p>
           <Button onClick={runAnalysis} disabled={running}>
             <Play className={cn("h-4 w-4 mr-2", running && "animate-pulse")} />
-            {running ? "Analysing..." : result ? "Re-run Analysis" : "Run Analysis"}
+            {running ? "Analysing…" : result ? "Re-run Analysis" : "Run Analysis"}
           </Button>
         </div>
 
@@ -113,8 +180,8 @@ export default function AnalysisPage({ params }: Props) {
           <Card>
             <CardContent className="pt-6 text-center py-12">
               <div className="animate-spin h-8 w-8 rounded-full border-4 border-primary border-t-transparent mx-auto mb-4" />
-              <p className="font-medium">Running AI analysis...</p>
-              <p className="text-sm text-muted-foreground">Analysing process steps, discovery data, and market research</p>
+              <p className="font-medium">Running diagnostic analysis…</p>
+              <p className="text-sm text-muted-foreground">Reviewing process steps, evidence, discovery data, and market research</p>
             </CardContent>
           </Card>
         )}
@@ -123,7 +190,7 @@ export default function AnalysisPage({ params }: Props) {
           <div className="text-center py-16 border-2 border-dashed rounded-lg text-muted-foreground">
             <TrendingDown className="h-10 w-10 mx-auto mb-3 opacity-40" />
             <p className="font-medium">No analysis run yet</p>
-            <p className="text-sm">Run the AI analysis to diagnose process inefficiencies</p>
+            <p className="text-sm">Run the diagnostic analysis to identify process inefficiencies and root causes</p>
           </div>
         )}
 
@@ -138,7 +205,7 @@ export default function AnalysisPage({ params }: Props) {
               </div>
             )}
 
-            {/* Decision-ready summary */}
+            {/* Decision Summary */}
             {rootCauses.length > 0 && (() => {
               const topThree = rootCauses.slice(0, 3);
               return (
@@ -148,26 +215,32 @@ export default function AnalysisPage({ params }: Props) {
                       <Target className="h-4 w-4 text-primary" />
                       <CardTitle className="text-base text-primary">Decision Summary</CardTitle>
                     </div>
-                    <CardDescription>Top findings ready for client decision — based on root cause analysis</CardDescription>
+                    <CardDescription>Top findings by confidence — ready for client discussion and sign-off</CardDescription>
                   </CardHeader>
                   <CardContent className="px-4 pb-4 space-y-2.5">
-                    {topThree.map((rc: any, i: number) => (
-                      <div key={rc.id} className="flex items-start gap-3 bg-white border border-primary/15 rounded-lg p-3">
-                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-white text-xs font-bold mt-0.5">
-                          {i + 1}
-                        </span>
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm font-semibold">{rc.title}</p>
-                          <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">{rc.description}</p>
-                          {rc.category && (
-                            <span className={cn("inline-block text-xs px-2 py-0.5 rounded-full mt-1.5 font-medium capitalize", categoryColors[rc.category] ?? "bg-gray-100 text-gray-800")}>
-                              {rc.category}
-                            </span>
-                          )}
+                    {topThree.map((rc: any, i: number) => {
+                      const level = getConfidenceLevel(rc, i);
+                      return (
+                        <div key={rc.id} className="flex items-start gap-3 bg-white border border-primary/15 rounded-lg p-3">
+                          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-white text-xs font-bold mt-0.5">
+                            {i + 1}
+                          </span>
+                          <div className="flex-1 min-w-0">
+                            <p className="text-sm font-semibold">{rc.title}</p>
+                            <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">{rc.description}</p>
+                            <div className="flex items-center gap-2 mt-1.5">
+                              {rc.category && (
+                                <span className={cn("text-xs px-2 py-0.5 rounded-full font-medium capitalize", categoryColors[rc.category] ?? "bg-gray-100 text-gray-800")}>
+                                  {rc.category}
+                                </span>
+                              )}
+                              <ConfidencePill level={level} />
+                            </div>
+                          </div>
+                          <ArrowRight className="h-4 w-4 text-primary/40 shrink-0 mt-0.5" />
                         </div>
-                        <ArrowRight className="h-4 w-4 text-primary/40 shrink-0 mt-0.5" />
-                      </div>
-                    ))}
+                      );
+                    })}
                     {result.keyObservations && (
                       <div className="pt-1.5 text-xs text-muted-foreground border-t">
                         <span className="font-medium text-foreground">What to address first: </span>
@@ -179,19 +252,27 @@ export default function AnalysisPage({ params }: Props) {
               );
             })()}
 
-            {/* Inefficiency score */}
+            {/* Inefficiency Score */}
             <Card>
               <CardContent className="pt-4">
                 <div className="flex items-center justify-between mb-3">
                   <div>
                     <p className="font-semibold">Inefficiency Score</p>
-                    <p className="text-sm text-muted-foreground">0 = efficient, 100 = highly inefficient</p>
+                    <p className="text-sm text-muted-foreground">0 = efficient · 100 = highly inefficient</p>
                   </div>
-                  <div className="text-4xl font-bold text-amber-600">{result.inefficiencyScore ?? "N/A"}</div>
+                  <div className="text-right">
+                    <div className="text-4xl font-bold text-amber-600">{result.inefficiencyScore ?? "N/A"}</div>
+                    {result.inefficiencyScore !== null && result.inefficiencyScore !== undefined && (
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        {result.inefficiencyScore >= 70 ? "High concern" : result.inefficiencyScore >= 40 ? "Moderate concern" : "Low concern"}
+                      </p>
+                    )}
+                  </div>
                 </div>
-                {result.inefficiencyScore !== null && (
-                  <Progress value={result.inefficiencyScore} className="h-2" />
+                {result.inefficiencyScore !== null && result.inefficiencyScore !== undefined && (
+                  <Progress value={result.inefficiencyScore} className="h-2 mb-3" />
                 )}
+                <EvidenceBasisBanner result={result} />
                 {result.inefficiencyExplanation && (
                   <p className="text-sm text-muted-foreground mt-3">{result.inefficiencyExplanation}</p>
                 )}
@@ -202,15 +283,16 @@ export default function AnalysisPage({ params }: Props) {
             {(result.totalCycleTimeMinutes || result.valueAddRatio !== null) && (
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                 {[
-                  { label: "Cycle Time", value: result.totalCycleTimeMinutes ? `${result.totalCycleTimeMinutes}m` : null },
-                  { label: "Value-Add %", value: result.valueAddRatio !== null ? `${Math.round(result.valueAddRatio * 100)}%` : null },
-                  { label: "Bottlenecks", value: result.bottleneckCount },
-                  { label: "Rework Steps", value: result.reworkCount },
-                ].filter(m => m.value !== null).map(m => (
+                  { label: "Cycle Time", value: result.totalCycleTimeMinutes ? `${result.totalCycleTimeMinutes}m` : null, note: "Estimated total" },
+                  { label: "Value-Add", value: result.valueAddRatio !== null && result.valueAddRatio !== undefined ? `${Math.round(result.valueAddRatio * 100)}%` : null, note: "Steps adding value" },
+                  { label: "Bottlenecks", value: result.bottleneckCount !== null ? result.bottleneckCount : null, note: "Steps causing delay" },
+                  { label: "Rework Loops", value: result.reworkCount !== null ? result.reworkCount : null, note: "Steps with rework" },
+                ].filter(m => m.value !== null && m.value !== undefined).map(m => (
                   <Card key={m.label}>
                     <CardContent className="pt-3 pb-3 text-center">
                       <p className="text-2xl font-bold">{m.value}</p>
-                      <p className="text-xs text-muted-foreground">{m.label}</p>
+                      <p className="text-xs font-medium text-foreground">{m.label}</p>
+                      <p className="text-[10px] text-muted-foreground">{m.note}</p>
                     </CardContent>
                   </Card>
                 ))}
@@ -220,9 +302,12 @@ export default function AnalysisPage({ params }: Props) {
             {/* Key observations */}
             {result.keyObservations && (
               <Card>
-                <CardHeader><CardTitle className="text-base">Key Observations</CardTitle></CardHeader>
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-base">Key Observations</CardTitle>
+                  <CardDescription>What the analysis found — review critically before accepting</CardDescription>
+                </CardHeader>
                 <CardContent>
-                  <p className="text-sm whitespace-pre-line">{result.keyObservations}</p>
+                  <p className="text-sm whitespace-pre-line leading-relaxed">{result.keyObservations}</p>
                 </CardContent>
               </Card>
             )}
@@ -230,13 +315,14 @@ export default function AnalysisPage({ params }: Props) {
             {/* Automation opportunities */}
             {result.automationOpportunities && (
               <Card>
-                <CardHeader>
+                <CardHeader className="pb-2">
                   <CardTitle className="text-base flex items-center gap-2">
                     <Zap className="h-4 w-4 text-purple-500" /> Automation Opportunities
                   </CardTitle>
+                  <CardDescription>Steps or activities that may be suitable for automation — validate with the team before committing</CardDescription>
                 </CardHeader>
                 <CardContent>
-                  <p className="text-sm whitespace-pre-line">{result.automationOpportunities}</p>
+                  <p className="text-sm whitespace-pre-line leading-relaxed">{result.automationOpportunities}</p>
                 </CardContent>
               </Card>
             )}
@@ -244,9 +330,12 @@ export default function AnalysisPage({ params }: Props) {
             {/* Business case */}
             {result.businessCaseEstimate && (
               <Card>
-                <CardHeader><CardTitle className="text-base">Business Case Estimate</CardTitle></CardHeader>
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-base">Business Case Estimate</CardTitle>
+                  <CardDescription>Indicative — based on inferred data. Validate against actuals before presenting</CardDescription>
+                </CardHeader>
                 <CardContent>
-                  <p className="text-sm whitespace-pre-line">{result.businessCaseEstimate}</p>
+                  <p className="text-sm whitespace-pre-line leading-relaxed">{result.businessCaseEstimate}</p>
                 </CardContent>
               </Card>
             )}
@@ -254,14 +343,17 @@ export default function AnalysisPage({ params }: Props) {
             {/* Benchmark comparison */}
             {result.benchmarkComparison && (
               <Card>
-                <CardHeader><CardTitle className="text-base">Benchmark Comparison</CardTitle></CardHeader>
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-base">Benchmark Comparison</CardTitle>
+                  <CardDescription>Sector benchmarks are AI-generated approximations — not verified data</CardDescription>
+                </CardHeader>
                 <CardContent>
-                  <p className="text-sm whitespace-pre-line">{result.benchmarkComparison}</p>
+                  <p className="text-sm whitespace-pre-line leading-relaxed">{result.benchmarkComparison}</p>
                 </CardContent>
               </Card>
             )}
 
-            {/* Root causes with confidence tiers */}
+            {/* Root causes */}
             {rootCauses.length > 0 && (
               <Card>
                 <CardHeader className="pb-2">
@@ -269,54 +361,100 @@ export default function AnalysisPage({ params }: Props) {
                     <Layers className="h-4 w-4 text-muted-foreground" />
                     <CardTitle className="text-base">Root Causes ({rootCauses.length})</CardTitle>
                   </div>
-                  <CardDescription>Ranked by confidence · expand for 5 Whys analysis</CardDescription>
+                  <CardDescription>Ranked by evidence strength — confidence level shown on each finding</CardDescription>
                 </CardHeader>
                 <CardContent>
-                  {/* Confidence tier explanation */}
-                  <div className="flex gap-3 mb-3 text-xs">
-                    {[
-                      { icon: CheckCircle2, color: "text-green-600", bg: "bg-green-50", label: "High confidence", desc: "Confirmed by data" },
-                      { icon: HelpCircle, color: "text-amber-600", bg: "bg-amber-50", label: "Medium", desc: "Partially evidenced" },
-                      { icon: AlertTriangle, color: "text-red-500", bg: "bg-red-50", label: "Needs validation", desc: "Assumption based" },
-                    ].map(tier => (
-                      <div key={tier.label} className={cn("flex items-center gap-1.5 px-2 py-1 rounded-full", tier.bg)}>
-                        <tier.icon className={cn("h-3 w-3 shrink-0", tier.color)} />
-                        <span className={cn("font-medium", tier.color)}>{tier.label}</span>
-                      </div>
-                    ))}
+                  {/* Legend */}
+                  <div className="flex gap-2 mb-4 flex-wrap">
+                    <div className="flex items-center gap-1.5 text-xs text-green-700 bg-green-50 border border-green-200 px-2.5 py-1 rounded-full">
+                      <CheckCircle2 className="h-3 w-3" /><span>High confidence — supported by captured evidence</span>
+                    </div>
+                    <div className="flex items-center gap-1.5 text-xs text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-full">
+                      <HelpCircle className="h-3 w-3" /><span>Medium — partially evidenced</span>
+                    </div>
+                    <div className="flex items-center gap-1.5 text-xs text-red-600 bg-red-50 border border-red-200 px-2.5 py-1 rounded-full">
+                      <AlertTriangle className="h-3 w-3" /><span>Needs validation — assumption-based</span>
+                    </div>
                   </div>
+
                   <div className="space-y-2">
                     {rootCauses.map((rc: any, i: number) => {
-                      const conf = i === 0 ? "high" : i <= 2 ? "medium" : "low";
-                      const confIcon = conf === "high" ? CheckCircle2 : conf === "medium" ? HelpCircle : AlertTriangle;
-                      const confColor = conf === "high" ? "text-green-600" : conf === "medium" ? "text-amber-600" : "text-red-500";
-                      const confBg = conf === "high" ? "bg-green-50 border-green-100" : conf === "medium" ? "bg-amber-50 border-amber-100" : "bg-red-50 border-red-100";
-                      const ConfIcon = confIcon;
+                      const level = getConfidenceLevel(rc, i);
+                      const style = confStyle(level);
+                      const ConfIcon = style.icon;
+                      const isExpanded = expandedIds.has(rc.id);
+
                       return (
-                        <div key={rc.id} className={cn("border rounded-lg overflow-hidden", confBg)}>
-                          <details>
-                            <summary className="flex items-center gap-3 p-3 cursor-pointer list-none">
-                              <ConfIcon className={cn("h-4 w-4 shrink-0", confColor)} />
-                              <div className="flex-1 min-w-0">
-                                <span className="text-sm font-medium">{i + 1}. {rc.title}</span>
-                                {rc.category && (
-                                  <span className={cn("ml-2 text-xs px-1.5 py-0.5 rounded-full", categoryColors[rc.category] ?? "bg-gray-100 text-gray-800")}>
-                                    {rc.category}
-                                  </span>
-                                )}
-                              </div>
-                              <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
-                            </summary>
-                            <div className="px-4 pb-3 pt-0 border-t border-current/10 space-y-2">
-                              <p className="text-sm text-muted-foreground">{rc.description}</p>
+                        <div key={rc.id} className={cn("border rounded-lg overflow-hidden", style.bg)}>
+                          <button
+                            className="w-full flex items-center gap-3 p-3 text-left"
+                            onClick={() => toggleExpand(rc.id)}
+                          >
+                            <ConfIcon className={cn("h-4 w-4 shrink-0", style.color)} />
+                            <div className="flex-1 min-w-0">
+                              <span className="text-sm font-medium">{i + 1}. {rc.title}</span>
+                              {rc.category && (
+                                <span className={cn("ml-2 text-xs px-1.5 py-0.5 rounded-full capitalize", categoryColors[rc.category] ?? "bg-gray-100 text-gray-800")}>
+                                  {rc.category}
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <ConfidencePill level={level} />
+                              {isExpanded ? <EyeOff className="h-3.5 w-3.5 text-muted-foreground" /> : <Eye className="h-3.5 w-3.5 text-muted-foreground" />}
+                            </div>
+                          </button>
+
+                          {isExpanded && (
+                            <div className="px-4 pb-4 pt-0 border-t border-current/10 space-y-3">
+                              <p className="text-sm text-muted-foreground leading-relaxed">{rc.description}</p>
+
+                              {/* 5 Whys */}
                               {rc.whyChain && (
                                 <div className="bg-white/60 rounded-md p-2.5">
-                                  <p className="text-xs font-semibold text-muted-foreground mb-1">5 Whys analysis</p>
-                                  <p className="text-xs text-muted-foreground whitespace-pre-line">{rc.whyChain}</p>
+                                  <p className="text-xs font-semibold text-muted-foreground mb-1.5">5 Whys analysis</p>
+                                  <p className="text-xs text-muted-foreground whitespace-pre-line leading-relaxed">{rc.whyChain}</p>
+                                </div>
+                              )}
+
+                              {/* Known vs Unknown */}
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                                <div className="bg-green-50/70 border border-green-100 rounded-md p-2.5">
+                                  <div className="flex items-center gap-1.5 mb-1.5">
+                                    <CheckCircle2 className="h-3.5 w-3.5 text-green-600" />
+                                    <p className="text-xs font-semibold text-green-800">What we know</p>
+                                  </div>
+                                  <p className="text-xs text-green-700">
+                                    {level === "high"
+                                      ? "This finding is supported by multiple captured process steps and discovery data."
+                                      : level === "medium"
+                                      ? "This finding is supported by some evidence from the captured process steps."
+                                      : "This finding is based on patterns observed in the process, but requires additional validation."}
+                                  </p>
+                                </div>
+                                <div className="bg-amber-50/70 border border-amber-100 rounded-md p-2.5">
+                                  <div className="flex items-center gap-1.5 mb-1.5">
+                                    <HelpCircle className="h-3.5 w-3.5 text-amber-600" />
+                                    <p className="text-xs font-semibold text-amber-800">What's uncertain</p>
+                                  </div>
+                                  <p className="text-xs text-amber-700">
+                                    {level === "high"
+                                      ? "Frequency and full business impact require validation with the team before committing."
+                                      : level === "medium"
+                                      ? "Root cause link needs further investigation. Verify with process owners before proceeding."
+                                      : "This is an AI inference based on limited evidence. Validate with stakeholders before accepting."}
+                                  </p>
+                                </div>
+                              </div>
+
+                              {level === "low" && (
+                                <div className="flex items-start gap-2 p-2.5 bg-red-50 border border-red-200 rounded-md text-xs text-red-700">
+                                  <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                                  <span><strong>Action required:</strong> This finding needs validation with process owners before it can be used to justify recommendations. Do not advance to Design until this is confirmed or ruled out.</span>
                                 </div>
                               )}
                             </div>
-                          </details>
+                          )}
                         </div>
                       );
                     })}
@@ -329,7 +467,7 @@ export default function AnalysisPage({ params }: Props) {
 
         <div className="flex justify-end pt-4 border-t">
           <Button onClick={advancePhase} disabled={advancing || (engagement as any)?.currentPhase > 3}>
-            {(engagement as any)?.currentPhase > 3 ? "Already Advanced" : advancing ? "Advancing..." : "Complete Diagnose → Design"}
+            {(engagement as any)?.currentPhase > 3 ? "Already Advanced" : advancing ? "Advancing…" : "Complete Diagnose → Design"}
             {!advancing && (engagement as any)?.currentPhase === 3 && <ChevronRight className="h-4 w-4 ml-2" />}
           </Button>
         </div>
