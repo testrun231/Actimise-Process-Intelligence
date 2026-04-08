@@ -31,7 +31,9 @@ import {
   Cpu, AlertTriangle, CheckCircle2, Loader2, RefreshCw, GripVertical,
   Pencil, Scissors, Sparkles, User, Plus, Trash2, ChevronDown, ChevronUp,
   Users, FolderOpen, Eye, EyeOff, LayoutList, Settings2, Upload, ImagePlus, X,
-  Database, FileText, Link2, FileSpreadsheet, TrendingUp, ClipboardList, Info
+  Database, FileText, Link2, FileSpreadsheet, TrendingUp, ClipboardList, Info,
+  Layers, ShieldAlert, Brain, MessageSquare, Search, GitBranch, HelpCircle,
+  List, ScanSearch, Wand2, ArrowRight, ExternalLink, Shield
 } from "lucide-react";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
@@ -39,6 +41,24 @@ import { cn } from "@/lib/utils";
 interface Props { params: { engId: string } }
 
 // ── Types ────────────────────────────────────────────────────────────────────
+
+interface EvidenceSource {
+  id: number; engagementId: number; sourceType: string; sourceName: string;
+  fileName?: string | null; classificationConfidence: string; detectedSystem?: string | null;
+  detectedObjectType?: string | null; sourceStatus: string; reviewRequired: boolean;
+  notes?: string | null; rawContent?: string | null;
+  mappedCaseIdColumns?: string | null; mappedTimestampColumns?: string | null;
+  mappedActivityColumns?: string | null; mappedActorColumns?: string | null;
+  mappedStatusColumns?: string | null; mappingConfidence?: string | null;
+  userConfirmedMapping: boolean; linkedSessionId?: number | null; linkedDataSourceId?: number | null;
+  sortOrder: number; createdAt: string;
+}
+
+interface EvidenceConflict {
+  id: number; engagementId: number; relatedStepId?: number | null; conflictType: string;
+  description: string; sourcesInvolved?: string[] | null; severity: string; status: string;
+  resolutionNotes?: string | null; createdAt: string;
+}
 
 interface Session {
   id: number; name: string; type: string; status: string; sortOrder: number;
@@ -644,6 +664,24 @@ export default function CapturePage({ params }: Props) {
   const [marketResearch, setMarketResearch] = useState<any>(null);
   const [procedures, setProcedures] = useState<any[]>([]);
 
+  // Evidence sources
+  const [evidenceSources, setEvidenceSources] = useState<EvidenceSource[]>([]);
+  const [syncing, setSyncing] = useState(false);
+  const [classifyingId, setClassifyingId] = useState<number | null>(null);
+  const [addingSource, setAddingSource] = useState(false);
+  const [newSourceName, setNewSourceName] = useState("");
+  const [newSourceType, setNewSourceType] = useState("text_note");
+  const [newSourceContent, setNewSourceContent] = useState("");
+
+  // Evidence conflicts
+  const [conflicts, setConflicts] = useState<EvidenceConflict[]>([]);
+  const [detectingConflicts, setDetectingConflicts] = useState(false);
+
+  // Guided capture
+  const [guidedMode, setGuidedMode] = useState<"structured" | "interview" | "exception">("interview");
+  const [interviewAnswers, setInterviewAnswers] = useState<Record<string, string>>({});
+  const [generatingGuided, setGeneratingGuided] = useState(false);
+
   // Refine modal
   const [refineStep, setRefineStep] = useState<Step | null>(null);
   const [refineInstruction, setRefineInstruction] = useState("");
@@ -671,10 +709,119 @@ export default function CapturePage({ params }: Props) {
     apiFetch<any[]>(`/capture/${engId}/procedures`, token).then(p => setProcedures(p ?? [])).catch(() => {});
     apiFetch<{ dataSources: DataSource[] }>(`/capture/${engId}/data-sources`, token)
       .then(r => setDataSources(r?.dataSources ?? [])).catch(() => {});
+    apiFetch<{ sources: EvidenceSource[] }>(`/capture/${engId}/evidence-sources`, token)
+      .then(r => setEvidenceSources(r?.sources ?? [])).catch(() => {});
+    apiFetch<{ conflicts: EvidenceConflict[] }>(`/capture/${engId}/conflicts`, token)
+      .then(r => setConflicts(r?.conflicts ?? [])).catch(() => {});
   }, [engId, token]);
 
   const asiSteps = steps.filter(s => filterSession === null || s.captureSessionId === filterSession);
   const totalSteps = steps.length;
+
+  // ── Evidence source actions ───────────────────────────────────────────────
+
+  const syncSources = async () => {
+    setSyncing(true);
+    try {
+      const r = await apiFetch<{ sources: EvidenceSource[] }>(`/capture/${engId}/evidence-sources/sync`, token, { method: "POST", body: "{}" });
+      setEvidenceSources(r?.sources ?? []);
+      toast({ title: "Evidence sources synced" });
+    } catch (err: any) {
+      toast({ title: "Sync failed", description: err.message, variant: "destructive" });
+    } finally { setSyncing(false); }
+  };
+
+  const classifySource = async (id: number) => {
+    setClassifyingId(id);
+    try {
+      const updated = await apiFetch<EvidenceSource>(`/capture/${engId}/evidence-sources/${id}/classify`, token, { method: "POST", body: "{}" });
+      setEvidenceSources(prev => prev.map(s => s.id === id ? updated : s));
+      toast({ title: "Source classified" });
+    } catch (err: any) {
+      toast({ title: "Classification failed", description: err.message, variant: "destructive" });
+    } finally { setClassifyingId(null); }
+  };
+
+  const addTextSource = async () => {
+    if (!newSourceName.trim()) { toast({ title: "Source name required", variant: "destructive" }); return; }
+    setAddingSource(true);
+    try {
+      const src = await apiFetch<EvidenceSource>(`/capture/${engId}/evidence-sources`, token, {
+        method: "POST",
+        body: JSON.stringify({ sourceType: newSourceType, sourceName: newSourceName.trim(), rawContent: newSourceContent.trim() || null }),
+      });
+      setEvidenceSources(prev => [...prev, src]);
+      setNewSourceName(""); setNewSourceContent(""); setNewSourceType("text_note");
+      toast({ title: "Source added" });
+    } catch (err: any) {
+      toast({ title: "Failed to add source", description: err.message, variant: "destructive" });
+    } finally { setAddingSource(false); }
+  };
+
+  const deleteSource = async (id: number) => {
+    try {
+      await apiFetch(`/capture/${engId}/evidence-sources/${id}`, token, { method: "DELETE" });
+      setEvidenceSources(prev => prev.filter(s => s.id !== id));
+    } catch (err: any) {
+      toast({ title: "Delete failed", description: err.message, variant: "destructive" });
+    }
+  };
+
+  const updateSourceStatus = async (id: number, sourceStatus: string) => {
+    try {
+      const updated = await apiFetch<EvidenceSource>(`/capture/${engId}/evidence-sources/${id}`, token, {
+        method: "PATCH", body: JSON.stringify({ sourceStatus, reviewRequired: sourceStatus !== "classified" }),
+      });
+      setEvidenceSources(prev => prev.map(s => s.id === id ? updated : s));
+    } catch (err: any) {
+      toast({ title: "Update failed", description: err.message, variant: "destructive" });
+    }
+  };
+
+  // ── Guided capture actions ────────────────────────────────────────────────
+
+  const runGuidedInterview = async () => {
+    const filledAnswers = Object.entries(interviewAnswers).filter(([, v]) => v.trim());
+    if (filledAnswers.length < 2) { toast({ title: "Answer at least 2 questions before generating", variant: "destructive" }); return; }
+    setGeneratingGuided(true);
+    try {
+      const result = await apiFetch<{ steps: Step[]; count: number }>(`/capture/${engId}/guided-interview`, token, {
+        method: "POST",
+        body: JSON.stringify({ mode: guidedMode, answers: Object.fromEntries(filledAnswers), sessionId: activeSessionId }),
+      });
+      const fresh = await apiFetch<any>(`/capture/${engId}`, token);
+      setSteps((fresh as any).steps?.filter((s: Step) => s.layer === "asis") ?? []);
+      setInterviewAnswers({});
+      toast({ title: `Generated ${result.count ?? 0} steps from your answers`, description: "Review and confirm each step in the Steps tab" });
+      setTab("steps");
+    } catch (err: any) {
+      toast({ title: "Generation failed", description: err.message, variant: "destructive" });
+    } finally { setGeneratingGuided(false); }
+  };
+
+  // ── Conflict detection ────────────────────────────────────────────────────
+
+  const detectConflicts = async () => {
+    setDetectingConflicts(true);
+    try {
+      const result = await apiFetch<{ conflicts: EvidenceConflict[]; count: number }>(`/capture/${engId}/conflicts/detect`, token, { method: "POST", body: "{}" });
+      setConflicts(result?.conflicts ?? []);
+      toast({ title: `Found ${result?.count ?? 0} issue${result?.count !== 1 ? "s" : ""}`, description: result?.count === 0 ? "No significant contradictions detected" : "Review issues in the Gaps tab" });
+    } catch (err: any) {
+      toast({ title: "Detection failed", description: err.message, variant: "destructive" });
+    } finally { setDetectingConflicts(false); }
+  };
+
+  const resolveConflict = async (id: number, status: "resolved" | "dismissed", notes?: string) => {
+    try {
+      const updated = await apiFetch<EvidenceConflict>(`/capture/${engId}/conflicts/${id}`, token, {
+        method: "PATCH", body: JSON.stringify({ status, resolutionNotes: notes }),
+      });
+      setConflicts(prev => prev.map(c => c.id === id ? updated : c));
+    } catch (err: any) {
+      toast({ title: "Update failed", description: err.message, variant: "destructive" });
+    }
+  };
 
   // ── Session actions ───────────────────────────────────────────────────────
 
@@ -1174,6 +1321,21 @@ export default function CapturePage({ params }: Props) {
               <TabsTrigger value="procedures" className="gap-1.5">
                 <BookOpen className="h-3.5 w-3.5" />Procedures
                 {procedures.length > 0 && <Badge variant="secondary" className="ml-1 px-1.5 py-0 text-xs">{procedures.length}</Badge>}
+              </TabsTrigger>
+              <TabsTrigger value="sources" className="gap-1.5">
+                <Layers className="h-3.5 w-3.5" />Sources
+                {evidenceSources.filter(s => s.reviewRequired).length > 0 && (
+                  <span className="text-xs bg-amber-500 text-white rounded-full px-1.5 ml-0.5">{evidenceSources.filter(s => s.reviewRequired).length}</span>
+                )}
+              </TabsTrigger>
+              <TabsTrigger value="guided" className="gap-1.5">
+                <Brain className="h-3.5 w-3.5" />Guided
+              </TabsTrigger>
+              <TabsTrigger value="gaps" className="gap-1.5">
+                <ShieldAlert className="h-3.5 w-3.5" />Gaps
+                {conflicts.filter(c => c.status === "open").length > 0 && (
+                  <span className="text-xs bg-red-500 text-white rounded-full px-1.5 ml-0.5">{conflicts.filter(c => c.status === "open").length}</span>
+                )}
               </TabsTrigger>
             </TabsList>
           </div>
@@ -2071,6 +2233,428 @@ export default function CapturePage({ params }: Props) {
               </div>
             )}
           </TabsContent>
+
+          {/* ── SOURCES ──────────────────────────────────────────────────────── */}
+          <TabsContent value="sources" className="mt-4 space-y-4">
+            {(() => {
+              const SOURCE_META: Record<string, { label: string; color: string; icon: React.ReactNode }> = {
+                screen_recording: { label: "Screen Recording", color: "bg-purple-100 text-purple-800 border-purple-200", icon: <Monitor className="h-3 w-3" /> },
+                transcript: { label: "Transcript", color: "bg-blue-100 text-blue-800 border-blue-200", icon: <Mic className="h-3 w-3" /> },
+                manual_note: { label: "Manual Note", color: "bg-slate-100 text-slate-700 border-slate-200", icon: <FileText className="h-3 w-3" /> },
+                manual_structured: { label: "Structured Form", color: "bg-green-100 text-green-800 border-green-200", icon: <List className="h-3 w-3" /> },
+                manual_interview: { label: "Guided Interview", color: "bg-cyan-100 text-cyan-800 border-cyan-200", icon: <MessageSquare className="h-3 w-3" /> },
+                manual_exception: { label: "Exception Capture", color: "bg-red-100 text-red-800 border-red-200", icon: <ShieldAlert className="h-3 w-3" /> },
+                event_log_csv: { label: "Event Log (CSV)", color: "bg-indigo-100 text-indigo-800 border-indigo-200", icon: <Database className="h-3 w-3" /> },
+                case_list_csv: { label: "Case List (CSV)", color: "bg-violet-100 text-violet-800 border-violet-200", icon: <ClipboardList className="h-3 w-3" /> },
+                status_history_csv: { label: "Status History", color: "bg-teal-100 text-teal-800 border-teal-200", icon: <TrendingUp className="h-3 w-3" /> },
+                ticket_export: { label: "Ticket Export", color: "bg-orange-100 text-orange-800 border-orange-200", icon: <ClipboardList className="h-3 w-3" /> },
+                approval_log: { label: "Approval Log", color: "bg-amber-100 text-amber-800 border-amber-200", icon: <CheckCircle2 className="h-3 w-3" /> },
+                crm_export: { label: "CRM Export", color: "bg-pink-100 text-pink-800 border-pink-200", icon: <Users className="h-3 w-3" /> },
+                document: { label: "Process Document", color: "bg-lime-100 text-lime-800 border-lime-200", icon: <BookOpen className="h-3 w-3" /> },
+                screenshot: { label: "Screenshot", color: "bg-rose-100 text-rose-800 border-rose-200", icon: <ImagePlus className="h-3 w-3" /> },
+                text_note: { label: "Text Note", color: "bg-yellow-100 text-yellow-800 border-yellow-200", icon: <FileText className="h-3 w-3" /> },
+                unknown: { label: "Unknown", color: "bg-gray-100 text-gray-700 border-gray-200", icon: <HelpCircle className="h-3 w-3" /> },
+              };
+              const statusMeta: Record<string, { color: string; label: string }> = {
+                classified: { color: "text-green-700 bg-green-50 border-green-200", label: "Classified" },
+                needs_review: { color: "text-amber-700 bg-amber-50 border-amber-200", label: "Needs Review" },
+                processing: { color: "text-blue-700 bg-blue-50 border-blue-200", label: "Processing" },
+                ready: { color: "text-green-700 bg-green-50 border-green-200", label: "Ready" },
+                error: { color: "text-red-700 bg-red-50 border-red-200", label: "Error" },
+              };
+              return (
+                <>
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h3 className="font-medium">Evidence Sources</h3>
+                      <p className="text-sm text-muted-foreground">Classify and review all sources of evidence before deep analysis — this prevents silent source confusion</p>
+                    </div>
+                    <div className="flex gap-2">
+                      <Button size="sm" variant="outline" onClick={syncSources} disabled={syncing}>
+                        {syncing ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <RefreshCw className="h-4 w-4 mr-2" />}
+                        Sync from Sessions & Files
+                      </Button>
+                    </div>
+                  </div>
+
+                  {/* Completeness summary */}
+                  {evidenceSources.length > 0 && (() => {
+                    const classified = evidenceSources.filter(s => !s.reviewRequired).length;
+                    const needsReview = evidenceSources.filter(s => s.reviewRequired).length;
+                    const sourceTypes = new Set(evidenceSources.map(s => s.sourceType)).size;
+                    return (
+                      <div className="grid grid-cols-3 gap-3">
+                        {[
+                          { label: "Total sources", value: evidenceSources.length, color: "text-primary" },
+                          { label: "Classified", value: classified, color: "text-green-600" },
+                          { label: "Need review", value: needsReview, color: needsReview > 0 ? "text-amber-600" : "text-green-600" },
+                        ].map(m => (
+                          <Card key={m.label}>
+                            <CardContent className="pt-3 pb-3 text-center">
+                              <p className={cn("text-xl font-bold", m.color)}>{m.value}</p>
+                              <p className="text-xs text-muted-foreground">{m.label}</p>
+                            </CardContent>
+                          </Card>
+                        ))}
+                      </div>
+                    );
+                  })()}
+
+                  {/* Source list */}
+                  {evidenceSources.length === 0 ? (
+                    <div className="text-center py-12 border-2 border-dashed rounded-lg text-muted-foreground">
+                      <Layers className="h-10 w-10 mx-auto mb-3 opacity-40" />
+                      <p className="font-medium mb-1">No sources registered yet</p>
+                      <p className="text-sm mb-3">Click "Sync" to import existing sessions and data files, or add a text note below</p>
+                      <Button variant="outline" onClick={syncSources} disabled={syncing}>
+                        {syncing ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <RefreshCw className="h-4 w-4 mr-2" />}
+                        Sync Now
+                      </Button>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {evidenceSources.map(src => {
+                        const meta = SOURCE_META[src.sourceType] ?? SOURCE_META.unknown;
+                        const sm = statusMeta[src.sourceStatus] ?? statusMeta.needs_review;
+                        return (
+                          <Card key={src.id} className={cn("border", src.reviewRequired ? "border-amber-200" : "border-slate-200")}>
+                            <CardContent className="p-3">
+                              <div className="flex items-start gap-3">
+                                <div className={cn("w-8 h-8 rounded-md border flex items-center justify-center shrink-0", meta.color)}>
+                                  {meta.icon}
+                                </div>
+                                <div className="flex-1 min-w-0">
+                                  <div className="flex items-start gap-2 justify-between">
+                                    <div className="flex-1 min-w-0">
+                                      <p className="font-medium text-sm truncate">{src.sourceName}</p>
+                                      {src.fileName && src.fileName !== src.sourceName && (
+                                        <p className="text-xs text-muted-foreground truncate">{src.fileName}</p>
+                                      )}
+                                    </div>
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                      <span className={cn("text-xs px-1.5 py-0.5 rounded border font-medium", meta.color)}>{meta.label}</span>
+                                      <span className={cn("text-xs px-1.5 py-0.5 rounded border font-medium", sm.color)}>{sm.label}</span>
+                                      {src.reviewRequired && (
+                                        <span className="text-xs px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-700">Review needed</span>
+                                      )}
+                                    </div>
+                                  </div>
+                                  <div className="flex flex-wrap gap-2 mt-1.5 items-center">
+                                    {src.detectedSystem && (
+                                      <span className="text-xs text-muted-foreground flex items-center gap-1"><Monitor className="h-3 w-3" />{src.detectedSystem}</span>
+                                    )}
+                                    {src.detectedObjectType && (
+                                      <span className="text-xs text-muted-foreground flex items-center gap-1"><Database className="h-3 w-3" />{src.detectedObjectType}</span>
+                                    )}
+                                    {src.classificationConfidence && (
+                                      <span className="text-xs text-muted-foreground">Confidence: {src.classificationConfidence}</span>
+                                    )}
+                                    {src.notes && <span className="text-xs text-muted-foreground italic">"{src.notes}"</span>}
+                                  </div>
+                                  <div className="flex gap-2 mt-2">
+                                    {src.reviewRequired && (
+                                      <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => classifySource(src.id)} disabled={classifyingId === src.id}>
+                                        {classifyingId === src.id ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : <Wand2 className="h-3 w-3 mr-1" />}
+                                        AI Classify
+                                      </Button>
+                                    )}
+                                    {src.reviewRequired && (
+                                      <Button size="sm" variant="ghost" className="h-7 text-xs text-green-700" onClick={() => updateSourceStatus(src.id, "classified")}>
+                                        <CheckCircle2 className="h-3 w-3 mr-1" />Mark Classified
+                                      </Button>
+                                    )}
+                                    <Button size="sm" variant="ghost" className="h-7 text-xs text-red-600 ml-auto" onClick={() => deleteSource(src.id)}>
+                                      <Trash2 className="h-3 w-3" />
+                                    </Button>
+                                  </div>
+                                </div>
+                              </div>
+                            </CardContent>
+                          </Card>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Add text note source */}
+                  <Card className="border-dashed">
+                    <CardHeader className="pb-2">
+                      <CardTitle className="text-sm flex items-center gap-2"><Plus className="h-4 w-4" />Add Evidence Source</CardTitle>
+                      <CardDescription className="text-xs">Paste interview notes, process descriptions, or other text evidence — AI can classify and extract steps from it</CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <Label className="text-xs">Source Name</Label>
+                          <Input className="mt-1 text-sm" placeholder="e.g. Finance team interview notes" value={newSourceName} onChange={e => setNewSourceName(e.target.value)} />
+                        </div>
+                        <div>
+                          <Label className="text-xs">Source Type</Label>
+                          <Select value={newSourceType} onValueChange={setNewSourceType}>
+                            <SelectTrigger className="mt-1 text-sm"><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                              {Object.entries(SOURCE_META).filter(([k]) => k !== "unknown").map(([k, v]) => (
+                                <SelectItem key={k} value={k}>{v.label}</SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </div>
+                      <div>
+                        <Label className="text-xs">Content (optional — paste notes, transcript excerpts, or process descriptions)</Label>
+                        <Textarea className="mt-1 text-sm" rows={4} placeholder="Paste raw notes here..." value={newSourceContent} onChange={e => setNewSourceContent(e.target.value)} />
+                      </div>
+                      <Button size="sm" onClick={addTextSource} disabled={addingSource || !newSourceName.trim()}>
+                        {addingSource ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Plus className="h-4 w-4 mr-2" />}
+                        Add Source
+                      </Button>
+                    </CardContent>
+                  </Card>
+                </>
+              );
+            })()}
+          </TabsContent>
+
+          {/* ── GUIDED CAPTURE ────────────────────────────────────────────────── */}
+          <TabsContent value="guided" className="mt-4 space-y-4">
+            {(() => {
+              const INTERVIEW_QUESTIONS = [
+                { key: "trigger", label: "What triggers this process?", placeholder: "e.g. A client submits a new matter via the portal..." },
+                { key: "first_step", label: "What happens first?", placeholder: "e.g. The receptionist opens the CRM and creates a new client record..." },
+                { key: "who_involved", label: "Who is involved and what do they each do?", placeholder: "e.g. Finance checks the credit, then the Manager approves..." },
+                { key: "systems", label: "Which systems or tools are used?", placeholder: "e.g. Salesforce for CRM, SAP for billing, email for approvals..." },
+                { key: "normal_end", label: "How does the process normally end?", placeholder: "e.g. The client receives a confirmation and the file is archived..." },
+                { key: "slowdowns", label: "Where does it usually slow down or get stuck?", placeholder: "e.g. Approvals can take 3 days, documents are often missing..." },
+                { key: "rework", label: "Where does rework or chasing happen?", placeholder: "e.g. We often have to chase Finance for the credit check..." },
+              ];
+              const EXCEPTION_QUESTIONS = [
+                { key: "common_failure", label: "What is the most common way this process fails?", placeholder: "e.g. Missing documents cause a restart of the onboarding flow..." },
+                { key: "escalation", label: "What triggers an escalation?", placeholder: "e.g. If the value exceeds £50k it goes to the Director..." },
+                { key: "chasing", label: "Who chases whom, and why?", placeholder: "e.g. Ops chases Finance every 2 days because approvals don't send confirmation emails..." },
+                { key: "workarounds", label: "What workarounds do people use?", placeholder: "e.g. They copy the data into a spreadsheet because the system doesn't allow bulk updates..." },
+                { key: "hidden_steps", label: "What hidden steps happen outside the official process?", placeholder: "e.g. The team manager informally pre-approves via WhatsApp before the formal approval..." },
+                { key: "missing_info", label: "What information is frequently missing and how is it handled?", placeholder: "e.g. Client addresses are often wrong — we call them to verify..." },
+              ];
+              const STRUCTURED_FIELDS = [
+                { key: "step_name", label: "Step Name", placeholder: "e.g. Review and approve client credit" },
+                { key: "what_happens", label: "What happens in this step?", placeholder: "e.g. The credit analyst opens the CRM, pulls the client history, and decides whether to approve..." },
+                { key: "who_does_it", label: "Who does this step?", placeholder: "e.g. Credit Analyst (Finance team)" },
+                { key: "system_used", label: "System or tool used", placeholder: "e.g. Salesforce, SAP, Excel" },
+                { key: "trigger", label: "What triggers this step?", placeholder: "e.g. An email notification from the previous step" },
+                { key: "output", label: "What is the output?", placeholder: "e.g. Approval decision recorded in CRM" },
+                { key: "step_type", label: "Is this normal path, exception, rework, decision, or wait?", placeholder: "e.g. normal" },
+                { key: "typical_duration", label: "Typical duration", placeholder: "e.g. 30 minutes" },
+                { key: "pain_points", label: "What usually goes wrong here?", placeholder: "e.g. Data is often missing or outdated..." },
+                { key: "automation_note", label: "Could this be automated?", placeholder: "e.g. Yes — credit check could be automated via API..." },
+              ];
+
+              const questions = guidedMode === "exception" ? EXCEPTION_QUESTIONS : guidedMode === "structured" ? STRUCTURED_FIELDS : INTERVIEW_QUESTIONS;
+              const filledCount = Object.values(interviewAnswers).filter(v => v.trim()).length;
+
+              return (
+                <>
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h3 className="font-medium">Guided Capture</h3>
+                      <p className="text-sm text-muted-foreground">Capture process knowledge through guided questions — AI converts your answers into structured process steps</p>
+                    </div>
+                  </div>
+
+                  {/* Mode selector */}
+                  <div className="grid grid-cols-3 gap-3">
+                    {([
+                      { id: "interview", icon: <MessageSquare className="h-5 w-5" />, title: "Interview Mode", desc: "Guided walkthrough questions — best for capturing the normal process path from a practitioner" },
+                      { id: "exception", icon: <ShieldAlert className="h-5 w-5" />, title: "Exception Path", desc: "Dedicated questions for what goes wrong — uncovers rework, chasing, workarounds, and hidden steps" },
+                      { id: "structured", icon: <List className="h-5 w-5" />, title: "Structured Form", desc: "Detailed form for a single step — use when you know exactly what a step does and want full control" },
+                    ] as const).map(m => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => { setGuidedMode(m.id); setInterviewAnswers({}); }}
+                        className={cn(
+                          "text-left p-4 rounded-lg border-2 transition-all",
+                          guidedMode === m.id ? "border-primary bg-primary/5" : "border-slate-200 hover:border-slate-300"
+                        )}
+                      >
+                        <div className={cn("mb-2", guidedMode === m.id ? "text-primary" : "text-muted-foreground")}>{m.icon}</div>
+                        <p className="font-medium text-sm">{m.title}</p>
+                        <p className="text-xs text-muted-foreground mt-1">{m.desc}</p>
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Questions */}
+                  <div className="space-y-4">
+                    {questions.map(q => (
+                      <div key={q.key}>
+                        <Label className="text-sm font-medium">{q.label}</Label>
+                        <Textarea
+                          className="mt-1.5 text-sm"
+                          rows={3}
+                          placeholder={q.placeholder}
+                          value={interviewAnswers[q.key] ?? ""}
+                          onChange={e => setInterviewAnswers(prev => ({ ...prev, [q.key]: e.target.value }))}
+                        />
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Generate button */}
+                  <div className="flex items-center justify-between pt-3 border-t">
+                    <p className="text-sm text-muted-foreground">{filledCount} of {questions.length} questions answered</p>
+                    <div className="flex gap-2">
+                      <Button variant="ghost" size="sm" onClick={() => setInterviewAnswers({})}>Clear</Button>
+                      <Button size="sm" onClick={runGuidedInterview} disabled={generatingGuided || filledCount < 2}>
+                        {generatingGuided ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Sparkles className="h-4 w-4 mr-2" />}
+                        {generatingGuided ? "Generating steps..." : "Generate Steps from Answers"}
+                      </Button>
+                    </div>
+                  </div>
+                  {filledCount < 2 && (
+                    <p className="text-xs text-muted-foreground text-right">Answer at least 2 questions to generate steps</p>
+                  )}
+                </>
+              );
+            })()}
+          </TabsContent>
+
+          {/* ── GAPS & CONFLICTS ─────────────────────────────────────────────── */}
+          <TabsContent value="gaps" className="mt-4 space-y-4">
+            {(() => {
+              // Derive gap metrics from current steps
+              const noOwner = steps.filter(s => !s.ownerRole);
+              const noSystem = steps.filter(s => !s.systemTool);
+              const noTiming = steps.filter(s => !s.handleTimeMinutes);
+              const inferredSteps = steps.filter(s => s.stepStatus === "inferred");
+              const needsReview = steps.filter(s => s.stepStatus === "needs_review");
+              const missingSteps = steps.filter(s => s.stepStatus === "missing");
+              const exceptionSteps = steps.filter(s => (s as any).pathType === "exception" || s.isRework);
+              const openConflicts = conflicts.filter(c => c.status === "open");
+              const severityColor: Record<string, string> = {
+                critical: "bg-red-100 text-red-800 border-red-300",
+                high: "bg-orange-100 text-orange-800 border-orange-300",
+                medium: "bg-amber-100 text-amber-800 border-amber-300",
+                low: "bg-slate-100 text-slate-700 border-slate-200",
+              };
+              const conflictTypeLabel: Record<string, string> = {
+                owner: "Unclear ownership", timing: "Missing timing", system: "Unknown system",
+                missing_evidence: "Missing evidence", hidden_step: "Likely hidden step",
+                unresolved_exception: "Unresolved exception", step_order: "Step order issue",
+                case_matching: "Source matching gap",
+              };
+              return (
+                <>
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h3 className="font-medium">Gaps & Conflicts</h3>
+                      <p className="text-sm text-muted-foreground">Identify what is missing, uncertain, or contradictory across your captured evidence</p>
+                    </div>
+                    <Button size="sm" onClick={detectConflicts} disabled={detectingConflicts || totalSteps === 0}>
+                      {detectingConflicts ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <ScanSearch className="h-4 w-4 mr-2" />}
+                      {detectingConflicts ? "Analysing..." : "Run AI Gap Analysis"}
+                    </Button>
+                  </div>
+
+                  {/* Gap summary */}
+                  <Card>
+                    <CardHeader className="pb-2"><CardTitle className="text-sm">Process Capture Health</CardTitle></CardHeader>
+                    <CardContent className="space-y-2">
+                      {[
+                        { label: "Steps with no owner assigned", count: noOwner.length, color: noOwner.length > 0 ? "text-amber-600" : "text-green-600", icon: <User className="h-3.5 w-3.5" /> },
+                        { label: "Steps with no system identified", count: noSystem.length, color: noSystem.length > 0 ? "text-amber-600" : "text-green-600", icon: <Monitor className="h-3.5 w-3.5" /> },
+                        { label: "Steps with no timing data", count: noTiming.length, color: noTiming.length > 3 ? "text-amber-600" : "text-green-600", icon: <Info className="h-3.5 w-3.5" /> },
+                        { label: "AI-inferred steps (not confirmed)", count: inferredSteps.length, color: inferredSteps.length > 0 ? "text-violet-600" : "text-green-600", icon: <Sparkles className="h-3.5 w-3.5" /> },
+                        { label: "Steps flagged as needing review", count: needsReview.length, color: needsReview.length > 0 ? "text-orange-600" : "text-green-600", icon: <AlertTriangle className="h-3.5 w-3.5" /> },
+                        { label: "Steps marked as missing data", count: missingSteps.length, color: missingSteps.length > 0 ? "text-red-600" : "text-green-600", icon: <HelpCircle className="h-3.5 w-3.5" /> },
+                        { label: "Exception/rework paths captured", count: exceptionSteps.length, color: exceptionSteps.length > 0 ? "text-blue-600" : "text-amber-600", icon: <GitBranch className="h-3.5 w-3.5" /> },
+                        { label: "Evidence sources needing review", count: evidenceSources.filter(s => s.reviewRequired).length, color: evidenceSources.filter(s => s.reviewRequired).length > 0 ? "text-amber-600" : "text-green-600", icon: <Layers className="h-3.5 w-3.5" /> },
+                        { label: "Open conflicts / contradictions", count: openConflicts.length, color: openConflicts.length > 0 ? "text-red-600" : "text-green-600", icon: <ShieldAlert className="h-3.5 w-3.5" /> },
+                      ].map(item => (
+                        <div key={item.label} className="flex items-center justify-between text-sm py-1.5 border-b last:border-0">
+                          <div className="flex items-center gap-2 text-muted-foreground">
+                            <span className={item.color}>{item.icon}</span>
+                            {item.label}
+                          </div>
+                          <span className={cn("font-bold text-sm", item.color)}>{item.count}</span>
+                        </div>
+                      ))}
+                    </CardContent>
+                  </Card>
+
+                  {/* Conflicts list */}
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h4 className="font-medium text-sm">Issues & Contradictions ({openConflicts.length} open)</h4>
+                    </div>
+                    {openConflicts.length === 0 && conflicts.length === 0 && totalSteps === 0 ? (
+                      <div className="text-center py-10 border-2 border-dashed rounded-lg text-muted-foreground">
+                        <Shield className="h-9 w-9 mx-auto mb-3 opacity-40" />
+                        <p className="font-medium">Capture steps first, then run AI Gap Analysis</p>
+                        <p className="text-xs mt-1">AI will review your evidence sources and steps for gaps, contradictions, and missing data</p>
+                      </div>
+                    ) : openConflicts.length === 0 ? (
+                      <div className="flex items-center gap-2 text-sm text-green-700 bg-green-50 border border-green-200 rounded-lg px-4 py-3">
+                        <CheckCircle2 className="h-4 w-4 shrink-0" />
+                        No open issues — all conflicts resolved or dismissed
+                      </div>
+                    ) : (
+                      openConflicts.map(c => (
+                        <Card key={c.id} className="border-l-4" style={{ borderLeftColor: c.severity === "critical" ? "#ef4444" : c.severity === "high" ? "#f97316" : c.severity === "medium" ? "#f59e0b" : "#94a3b8" }}>
+                          <CardContent className="p-3">
+                            <div className="flex items-start gap-3">
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-center gap-2 mb-1.5">
+                                  <span className={cn("text-xs px-1.5 py-0.5 rounded border font-medium capitalize", severityColor[c.severity] ?? severityColor.medium)}>
+                                    {c.severity}
+                                  </span>
+                                  <span className="text-xs font-medium text-muted-foreground capitalize">
+                                    {conflictTypeLabel[c.conflictType] ?? c.conflictType.replace("_", " ")}
+                                  </span>
+                                </div>
+                                <p className="text-sm">{c.description}</p>
+                                {Array.isArray(c.sourcesInvolved) && c.sourcesInvolved.length > 0 && (
+                                  <div className="flex gap-1 flex-wrap mt-1.5">
+                                    {c.sourcesInvolved.map((s, i) => (
+                                      <span key={i} className="text-xs bg-slate-100 text-slate-600 border border-slate-200 px-2 py-0.5 rounded-full">{s}</span>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                              <div className="flex gap-1 shrink-0">
+                                <Button size="sm" variant="outline" className="h-7 text-xs text-green-700" onClick={() => resolveConflict(c.id, "resolved")}>
+                                  Resolve
+                                </Button>
+                                <Button size="sm" variant="ghost" className="h-7 text-xs text-slate-500" onClick={() => resolveConflict(c.id, "dismissed")}>
+                                  Dismiss
+                                </Button>
+                              </div>
+                            </div>
+                          </CardContent>
+                        </Card>
+                      ))
+                    )}
+
+                    {/* Resolved / dismissed conflicts (collapsed) */}
+                    {conflicts.filter(c => c.status !== "open").length > 0 && (
+                      <details className="text-xs text-muted-foreground">
+                        <summary className="cursor-pointer hover:text-foreground py-1">{conflicts.filter(c => c.status !== "open").length} resolved/dismissed issue{conflicts.filter(c => c.status !== "open").length !== 1 ? "s" : ""}</summary>
+                        <div className="space-y-1.5 mt-2">
+                          {conflicts.filter(c => c.status !== "open").map(c => (
+                            <div key={c.id} className="flex items-center gap-2 py-1.5 border-b text-xs opacity-60">
+                              <CheckCircle2 className="h-3 w-3 text-green-600 shrink-0" />
+                              <span className="flex-1">{c.description}</span>
+                              <span className="capitalize text-muted-foreground">{c.status}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </details>
+                    )}
+                  </div>
+                </>
+              );
+            })()}
+          </TabsContent>
+
         </Tabs>
 
         {/* ── Advance Phase Confirmation Dialog ──────────────────────────── */}

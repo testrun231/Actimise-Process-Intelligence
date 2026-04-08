@@ -12,6 +12,8 @@ import {
   discoveryMessagesTable,
   discoverySessionsTable,
   tobeIterationsTable,
+  evidenceSourcesTable,
+  evidenceConflictsTable,
 } from "@workspace/db";
 import { eq, and, asc } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
@@ -1669,6 +1671,484 @@ router.post("/design/:engId/tobe-map/iterations/:iterId/restore", requireAuth, a
     .orderBy(asc(tobeIterationsTable.versionNumber));
 
   res.json({ steps: decryptMany(newSteps, STEP_FIELDS), iterations: allIterations });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// EVIDENCE SOURCES — Unified source classification layer
+// ═══════════════════════════════════════════════════════════════════════════════
+
+const ES_FIELDS = ["sourceName", "notes", "rawContent", "detectedSystem"] as const;
+
+const SOURCE_TYPE_LABELS: Record<string, string> = {
+  screen_recording: "Screen Recording",
+  transcript: "Transcript / Narration",
+  manual_note: "Manual Note",
+  manual_structured: "Structured Step Form",
+  manual_interview: "Guided Interview",
+  manual_exception: "Exception Path Capture",
+  event_log_csv: "Event Log (CSV)",
+  case_list_csv: "Case List (CSV)",
+  status_history_csv: "Status History (CSV)",
+  ticket_export: "Ticket Export",
+  approval_log: "Approval Log",
+  crm_export: "CRM Export",
+  document: "Process Document",
+  screenshot: "Screenshot / Image",
+  text_note: "Pasted Text Note",
+  unknown: "Unknown",
+};
+
+// GET evidence sources (auto-sync from sessions + data sources too)
+router.get("/capture/:engId/evidence-sources", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const sources = await db.select().from(evidenceSourcesTable)
+    .where(eq(evidenceSourcesTable.engagementId, engId))
+    .orderBy(asc(evidenceSourcesTable.sortOrder));
+  res.json({ sources: decryptMany(sources, ES_FIELDS) });
+});
+
+// POST create evidence source
+router.post("/capture/:engId/evidence-sources", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const {
+    sourceType = "unknown", sourceName, fileName, rawContent,
+    linkedSessionId, linkedDataSourceId, notes, detectedSystem, detectedObjectType,
+  } = req.body as Record<string, any>;
+  if (!sourceName?.trim()) { res.status(400).json({ error: "sourceName required" }); return; }
+
+  const existing = await db.select().from(evidenceSourcesTable).where(eq(evidenceSourcesTable.engagementId, engId));
+  const [src] = await db.insert(evidenceSourcesTable).values(encryptFields({
+    engagementId: engId,
+    sourceType,
+    sourceName: sourceName.trim(),
+    fileName: fileName ?? null,
+    rawContent: rawContent ?? null,
+    linkedSessionId: linkedSessionId ?? null,
+    linkedDataSourceId: linkedDataSourceId ?? null,
+    notes: notes ?? null,
+    detectedSystem: detectedSystem ?? null,
+    detectedObjectType: detectedObjectType ?? null,
+    sourceStatus: "needs_review",
+    reviewRequired: true,
+    sortOrder: existing.length,
+  } as any, ES_FIELDS)).returning();
+  res.status(201).json(decryptFields(src, ES_FIELDS));
+});
+
+// PATCH update evidence source
+router.patch("/capture/:engId/evidence-sources/:id", requireAuth, async (req, res): Promise<void> => {
+  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  const {
+    sourceType, sourceName, notes, detectedSystem, detectedObjectType,
+    sourceStatus, reviewRequired, classificationConfidence,
+    mappedCaseIdColumns, mappedTimestampColumns, mappedActivityColumns,
+    mappedActorColumns, mappedStatusColumns, mappingConfidence, userConfirmedMapping,
+    rawContent,
+  } = req.body as Record<string, any>;
+
+  const updateObj: Record<string, unknown> = {};
+  if (sourceType !== undefined) updateObj.sourceType = sourceType;
+  if (sourceName !== undefined) updateObj.sourceName = sourceName;
+  if (notes !== undefined) updateObj.notes = notes;
+  if (detectedSystem !== undefined) updateObj.detectedSystem = detectedSystem;
+  if (detectedObjectType !== undefined) updateObj.detectedObjectType = detectedObjectType;
+  if (sourceStatus !== undefined) updateObj.sourceStatus = sourceStatus;
+  if (reviewRequired !== undefined) updateObj.reviewRequired = reviewRequired;
+  if (classificationConfidence !== undefined) updateObj.classificationConfidence = classificationConfidence;
+  if (mappedCaseIdColumns !== undefined) updateObj.mappedCaseIdColumns = mappedCaseIdColumns;
+  if (mappedTimestampColumns !== undefined) updateObj.mappedTimestampColumns = mappedTimestampColumns;
+  if (mappedActivityColumns !== undefined) updateObj.mappedActivityColumns = mappedActivityColumns;
+  if (mappedActorColumns !== undefined) updateObj.mappedActorColumns = mappedActorColumns;
+  if (mappedStatusColumns !== undefined) updateObj.mappedStatusColumns = mappedStatusColumns;
+  if (mappingConfidence !== undefined) updateObj.mappingConfidence = mappingConfidence;
+  if (userConfirmedMapping !== undefined) updateObj.userConfirmedMapping = userConfirmedMapping;
+  if (rawContent !== undefined) updateObj.rawContent = rawContent;
+
+  const [src] = await db.update(evidenceSourcesTable).set(updateObj as any).where(eq(evidenceSourcesTable.id, id)).returning();
+  if (!src) { res.status(404).json({ error: "Not found" }); return; }
+  res.json(decryptFields(src, ES_FIELDS));
+});
+
+// DELETE evidence source
+router.delete("/capture/:engId/evidence-sources/:id", requireAuth, async (req, res): Promise<void> => {
+  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  await db.delete(evidenceSourcesTable).where(eq(evidenceSourcesTable.id, id));
+  res.sendStatus(204);
+});
+
+// POST AI classify a source
+router.post("/capture/:engId/evidence-sources/:id/classify", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+
+  const rawSrc = await db.select().from(evidenceSourcesTable).where(eq(evidenceSourcesTable.id, id));
+  if (!rawSrc[0]) { res.status(404).json({ error: "Source not found" }); return; }
+  const src = decryptFields(rawSrc[0], ES_FIELDS);
+
+  const prompt = `You are a process mining analyst. Classify this evidence source.
+
+Source name: ${src.sourceName}
+File name: ${src.fileName ?? "none"}
+Current type: ${src.sourceType}
+Raw content preview: ${src.rawContent ? src.rawContent.slice(0, 500) : "none"}
+
+Return ONLY a JSON object:
+{
+  "sourceType": "<one of: screen_recording | transcript | manual_note | manual_structured | manual_interview | manual_exception | event_log_csv | case_list_csv | status_history_csv | ticket_export | approval_log | crm_export | document | screenshot | text_note | unknown>",
+  "classificationConfidence": "<high | medium | low>",
+  "detectedSystem": "<system name if identifiable, or null>",
+  "detectedObjectType": "<case | ticket | order | task | invoice | unknown>",
+  "notes": "<brief explanation of classification reasoning (1-2 sentences)>"
+}
+
+Return only valid JSON, no extra text.`;
+
+  const raw = await generateText("You are a process mining analyst. Return only valid JSON.", prompt, 512);
+  const jsonMatch = raw.match(/\{[\s\S]*\}/);
+  if (!jsonMatch) { res.status(500).json({ error: "AI classification failed" }); return; }
+
+  let classification: any;
+  try { classification = JSON.parse(jsonMatch[0]); } catch { res.status(500).json({ error: "Failed to parse AI response" }); return; }
+
+  const [updated] = await db.update(evidenceSourcesTable).set({
+    sourceType: classification.sourceType ?? src.sourceType,
+    classificationConfidence: classification.classificationConfidence ?? "medium",
+    detectedSystem: classification.detectedSystem ?? null,
+    detectedObjectType: classification.detectedObjectType ?? null,
+    notes: classification.notes ?? null,
+    sourceStatus: "classified",
+    reviewRequired: classification.classificationConfidence !== "high",
+  } as any).where(eq(evidenceSourcesTable.id, id)).returning();
+
+  res.json(decryptFields(updated, ES_FIELDS));
+});
+
+// POST auto-sync sessions and data sources into evidence sources
+router.post("/capture/:engId/evidence-sources/sync", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+
+  // Get existing evidence sources to avoid duplicates
+  const existing = await db.select().from(evidenceSourcesTable).where(eq(evidenceSourcesTable.engagementId, engId));
+  const linkedSessionIds = new Set(existing.filter(s => s.linked_session_id).map(s => s.linked_session_id));
+  const linkedDsIds = new Set(existing.filter(s => s.linked_data_source_id).map(s => s.linked_data_source_id));
+
+  // Sync sessions
+  const rawSessions = await db.select().from(captureSessionsTable).where(eq(captureSessionsTable.engagementId, engId));
+  const sessions = decryptMany(rawSessions, SESSION_FIELDS);
+  const sessionTypeMap: Record<string, string> = {
+    audio: "transcript", screen: "screen_recording", "screen+audio": "screen_recording",
+    screen_recording: "screen_recording", hybrid: "screen_recording", manual: "manual_note", multi: "manual_note",
+  };
+
+  for (const session of sessions) {
+    if (linkedSessionIds.has(session.id)) continue;
+    await db.insert(evidenceSourcesTable).values(encryptFields({
+      engagementId: engId,
+      sourceType: sessionTypeMap[session.type] ?? "manual_note",
+      sourceName: session.name,
+      linkedSessionId: session.id,
+      sourceStatus: "classified",
+      classificationConfidence: "high",
+      reviewRequired: false,
+      sortOrder: existing.length,
+    } as any, ES_FIELDS));
+  }
+
+  // Sync data sources
+  const rawDs = await db.select().from(captureDataSourcesTable).where(eq(captureDataSourcesTable.engagementId, engId));
+  const dss = decryptMany(rawDs, DS_FIELDS);
+  const dsTypeMap: Record<string, string> = {
+    event_log: "event_log_csv", metrics: "case_list_csv", survey: "text_note",
+    reference: "document", document: "document",
+  };
+
+  for (const ds of dss) {
+    if (linkedDsIds.has(ds.id)) continue;
+    await db.insert(evidenceSourcesTable).values(encryptFields({
+      engagementId: engId,
+      sourceType: dsTypeMap[ds.sourceType ?? ""] ?? "unknown",
+      sourceName: ds.fileName,
+      fileName: ds.fileName,
+      linkedDataSourceId: ds.id,
+      sourceStatus: ds.sourceType ? "classified" : "needs_review",
+      reviewRequired: !ds.sourceType,
+      sortOrder: existing.length,
+    } as any, ES_FIELDS));
+  }
+
+  const updated = await db.select().from(evidenceSourcesTable).where(eq(evidenceSourcesTable.engagementId, engId)).orderBy(asc(evidenceSourcesTable.sortOrder));
+  res.json({ sources: decryptMany(updated, ES_FIELDS), synced: true });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// GUIDED INTERVIEW — AI-powered step generation from interview answers
+// ═══════════════════════════════════════════════════════════════════════════════
+
+router.post("/capture/:engId/guided-interview", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const { mode, answers, sessionId } = req.body as {
+    mode: "structured" | "interview" | "exception";
+    answers: Record<string, string>;
+    sessionId?: number | null;
+  };
+
+  if (!answers || typeof answers !== "object") { res.status(400).json({ error: "answers object required" }); return; }
+
+  let systemPrompt: string;
+  let userPrompt: string;
+
+  if (mode === "exception") {
+    systemPrompt = "You are a process improvement analyst specialising in exception and failure analysis. Use British English throughout.";
+    userPrompt = `Generate process steps for an EXCEPTION PATH based on these answers from a practitioner interview.
+
+Answers provided:
+${Object.entries(answers).map(([q, a]) => `${q}: ${a}`).join("\n")}
+
+Extract EXCEPTION STEPS only (pathType must be "exception", "rework", or "decision" — never "normal").
+Focus on: what goes wrong, who chases, what causes rework, escalation paths, manual workarounds, hidden steps.
+
+Return ONLY a JSON array of steps:
+[{
+  "stepName": "string (clear action name)",
+  "description": "string (what actually happens, plain language)",
+  "ownerRole": "string | null",
+  "systemTool": "string | null",
+  "stepClass": "manual | automated | review | decision",
+  "pathType": "exception | rework | decision | wait",
+  "isBottleneck": boolean,
+  "isRework": boolean,
+  "painPoints": "string | null",
+  "frequency": "always | often | sometimes | rarely | exceptional",
+  "exceptions": "string | null",
+  "confidenceScore": 0.7,
+  "evidenceSource": "interview",
+  "stepStatus": "inferred"
+}]
+
+Return 3–8 steps. Return JSON only, no prose.`;
+  } else if (mode === "interview") {
+    systemPrompt = "You are a process analyst extracting structured process steps from a practitioner walkthrough. Use British English throughout.";
+    userPrompt = `Convert the following interview answers into structured process steps.
+
+Interview answers:
+${Object.entries(answers).map(([q, a]) => `Q: ${q}\nA: ${a}`).join("\n\n")}
+
+Generate a complete normal-path process step list covering everything described.
+
+Return ONLY a JSON array:
+[{
+  "stepName": "string",
+  "description": "string",
+  "ownerRole": "string | null",
+  "systemTool": "string | null",
+  "stepClass": "manual | automated | semi-automated | review | decision",
+  "pathType": "normal | decision | wait | handoff",
+  "isBottleneck": boolean,
+  "isRework": boolean,
+  "isValueAdd": boolean,
+  "isAutomationCandidate": boolean,
+  "painPoints": "string | null",
+  "frequency": "always | often | sometimes | rarely | exceptional",
+  "exceptions": "string | null",
+  "handleTimeMinutes": number | null,
+  "confidenceScore": 0.75,
+  "evidenceSource": "interview",
+  "stepStatus": "inferred"
+}]
+
+Return 4–15 steps ordered by sequence. Return JSON only, no prose.`;
+  } else {
+    // structured
+    systemPrompt = "You are a process analyst. Convert a structured step form submission into proper process step data. Use British English throughout.";
+    userPrompt = `Convert this structured step submission into a process step object.
+
+Form data:
+${Object.entries(answers).map(([k, v]) => `${k}: ${v}`).join("\n")}
+
+Return ONLY a JSON array with ONE step:
+[{
+  "stepName": "string",
+  "description": "string",
+  "ownerRole": "string | null",
+  "systemTool": "string | null",
+  "stepClass": "manual | automated | semi-automated | review | decision",
+  "pathType": "normal | exception | rework | decision | wait | handoff",
+  "isBottleneck": boolean,
+  "isRework": boolean,
+  "isValueAdd": boolean,
+  "isAutomationCandidate": boolean,
+  "painPoints": "string | null",
+  "frequency": "always | often | sometimes | rarely | exceptional",
+  "exceptions": "string | null",
+  "handleTimeMinutes": number | null,
+  "confidenceScore": 0.9,
+  "evidenceSource": "manual_structured",
+  "stepStatus": "confirmed"
+}]
+
+Return JSON only.`;
+  }
+
+  const raw = await generateText(systemPrompt, userPrompt, 2048);
+  const jsonMatch = raw.match(/\[[\s\S]*\]/);
+  if (!jsonMatch) { res.status(500).json({ error: "AI did not return a valid step list" }); return; }
+
+  let stepDefs: any[];
+  try { stepDefs = JSON.parse(jsonMatch[0]); } catch { res.status(500).json({ error: "Failed to parse AI response" }); return; }
+
+  const existing = await db.select().from(processStepsTable)
+    .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis")));
+  let sortOrder = existing.length;
+
+  const inserted = [];
+  for (const step of stepDefs) {
+    const [newStep] = await db.insert(processStepsTable).values(encryptFields({
+      engagementId: engId,
+      captureSessionId: sessionId ?? null,
+      layer: "asis",
+      stepName: String(step.stepName ?? "Unnamed step"),
+      description: step.description ? String(step.description) : null,
+      ownerRole: step.ownerRole ? String(step.ownerRole) : null,
+      systemTool: step.systemTool ? String(step.systemTool) : null,
+      stepClass: String(step.stepClass ?? "manual"),
+      stepType: String(step.stepType ?? "task"),
+      pathType: String(step.pathType ?? "normal"),
+      isBottleneck: Boolean(step.isBottleneck),
+      isRework: Boolean(step.isRework),
+      isValueAdd: step.isValueAdd !== false,
+      isAutomationCandidate: Boolean(step.isAutomationCandidate),
+      painPoints: step.painPoints ? String(step.painPoints) : null,
+      handleTimeMinutes: step.handleTimeMinutes ?? null,
+      frequency: step.frequency ? String(step.frequency) : null,
+      exceptions: step.exceptions ? String(step.exceptions) : null,
+      confidenceScore: typeof step.confidenceScore === "number" ? step.confidenceScore : 0.7,
+      aiGenerated: true,
+      evidenceSource: step.evidenceSource ? String(step.evidenceSource) : "interview",
+      stepStatus: step.stepStatus ? String(step.stepStatus) : "inferred",
+      sortOrder: sortOrder++,
+    } as any, STEP_FIELDS)).returning();
+    inserted.push(decryptFields(newStep, STEP_FIELDS));
+  }
+
+  res.json({ steps: inserted, count: inserted.length });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// EVIDENCE CONFLICTS — Contradiction tracking and detection
+// ═══════════════════════════════════════════════════════════════════════════════
+
+const CONFLICT_FIELDS = ["description", "resolutionNotes"] as const;
+
+// GET conflicts
+router.get("/capture/:engId/conflicts", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const conflicts = await db.select().from(evidenceConflictsTable)
+    .where(eq(evidenceConflictsTable.engagementId, engId))
+    .orderBy(asc(evidenceConflictsTable.createdAt));
+  res.json({ conflicts: decryptMany(conflicts, CONFLICT_FIELDS) });
+});
+
+// PATCH update conflict status
+router.patch("/capture/:engId/conflicts/:id", requireAuth, async (req, res): Promise<void> => {
+  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  const { status, resolutionNotes } = req.body as Record<string, any>;
+
+  const updateObj: Record<string, unknown> = {};
+  if (status) updateObj.status = status;
+  if (resolutionNotes !== undefined) updateObj.resolutionNotes = resolutionNotes;
+
+  const [conflict] = await db.update(evidenceConflictsTable).set(updateObj as any).where(eq(evidenceConflictsTable.id, id)).returning();
+  if (!conflict) { res.status(404).json({ error: "Not found" }); return; }
+  res.json(decryptFields(conflict, CONFLICT_FIELDS));
+});
+
+// DELETE conflict
+router.delete("/capture/:engId/conflicts/:id", requireAuth, async (req, res): Promise<void> => {
+  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  await db.delete(evidenceConflictsTable).where(eq(evidenceConflictsTable.id, id));
+  res.sendStatus(204);
+});
+
+// POST detect conflicts using AI
+router.post("/capture/:engId/conflicts/detect", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+
+  // Gather evidence
+  const rawSteps = await db.select().from(processStepsTable)
+    .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis")))
+    .orderBy(asc(processStepsTable.sortOrder));
+  const steps = decryptMany(rawSteps, STEP_FIELDS);
+
+  const rawSources = await db.select().from(evidenceSourcesTable).where(eq(evidenceSourcesTable.engagementId, engId));
+  const sources = decryptMany(rawSources, ES_FIELDS);
+
+  const stepSummary = steps.map((s, i) =>
+    `${i + 1}. "${s.stepName}" — owner: ${s.ownerRole ?? "unknown"}, system: ${s.systemTool ?? "unknown"}, status: ${s.stepStatus}, source: ${s.evidenceSource ?? "unknown"}, pathType: ${(s as any).pathType ?? "normal"}`
+  ).join("\n");
+
+  const sourceSummary = sources.map(s =>
+    `- ${s.sourceName} (type: ${s.sourceType}, confidence: ${s.classificationConfidence}, status: ${s.sourceStatus})`
+  ).join("\n");
+
+  const prompt = `You are a process analyst. Review this captured process data and identify any contradictions, gaps, or quality issues.
+
+EVIDENCE SOURCES (${sources.length}):
+${sourceSummary || "None registered yet"}
+
+PROCESS STEPS (${steps.length}):
+${stepSummary || "None captured yet"}
+
+Identify contradictions and gaps. Focus on:
+- Steps with unknown owners
+- Steps with no timing data
+- Steps marked as inferred (low reliability)
+- Steps where different sources may tell conflicting stories
+- Exception paths that are unresolved
+- Steps with no system identified
+- Obvious missing steps (e.g. process jumps, missing handoffs)
+
+Return ONLY a JSON array (may be empty if no issues):
+[{
+  "conflictType": "owner | timing | system | missing_evidence | hidden_step | unresolved_exception | step_order",
+  "description": "clear description of the issue (1-2 sentences, British English)",
+  "sourcesInvolved": ["source name 1", "source name 2"],
+  "severity": "critical | high | medium | low",
+  "relatedStepName": "step name if relevant, or null"
+}]
+
+Return 0–8 conflicts. Return JSON only, no prose.`;
+
+  const raw = await generateText("You are a process quality analyst. Identify contradictions and gaps. Return only valid JSON.", prompt, 2048);
+  const jsonMatch = raw.match(/\[[\s\S]*\]/);
+
+  let conflictDefs: any[] = [];
+  if (jsonMatch) {
+    try { conflictDefs = JSON.parse(jsonMatch[0]); } catch {}
+  }
+
+  // Clear existing open conflicts (to avoid duplicates on re-run)
+  await db.delete(evidenceConflictsTable)
+    .where(and(eq(evidenceConflictsTable.engagementId, engId), sql`${evidenceConflictsTable.status} = 'open'`));
+
+  const inserted = [];
+  for (const c of conflictDefs) {
+    const relatedStep = c.relatedStepName
+      ? steps.find(s => s.stepName?.toLowerCase().includes(c.relatedStepName?.toLowerCase()))
+      : null;
+
+    const [conflict] = await db.insert(evidenceConflictsTable).values(encryptFields({
+      engagementId: engId,
+      conflictType: String(c.conflictType ?? "missing_evidence"),
+      description: String(c.description ?? "Issue detected"),
+      sourcesInvolved: Array.isArray(c.sourcesInvolved) ? c.sourcesInvolved : [],
+      severity: String(c.severity ?? "medium"),
+      status: "open",
+      relatedStepId: relatedStep?.id ?? null,
+    } as any, CONFLICT_FIELDS)).returning();
+    inserted.push(conflict);
+  }
+
+  res.json({ conflicts: decryptMany(inserted, CONFLICT_FIELDS), count: inserted.length });
 });
 
 export default router;

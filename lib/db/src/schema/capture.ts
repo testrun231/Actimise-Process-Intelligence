@@ -73,6 +73,7 @@ export const processStepsTable = pgTable("process_steps", {
   frequency: text("frequency"), // always | often | sometimes | rarely | exceptional
   exceptions: text("exceptions"), // exception conditions for this step
   stepStatus: text("step_status").notNull().default("confirmed"), // confirmed | inferred | needs_review | missing
+  pathType: text("path_type").notNull().default("normal"), // normal | exception | rework | decision | wait | handoff
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });
@@ -84,3 +85,54 @@ export const insertCaptureSessionSchema = createInsertSchema(captureSessionsTabl
 export const insertProcessStepSchema = createInsertSchema(processStepsTable).omit({ id: true, createdAt: true, updatedAt: true });
 export type InsertCaptureSession = z.infer<typeof insertCaptureSessionSchema>;
 export type InsertProcessStep = z.infer<typeof insertProcessStepSchema>;
+
+// ── Evidence Sources ──────────────────────────────────────────────────────────
+// Unified classification layer across all evidence types
+export const evidenceSourcesTable = pgTable("evidence_sources", {
+  id: serial("id").primaryKey(),
+  engagementId: integer("engagement_id").notNull().references(() => engagementsTable.id),
+  // Type vocabulary: screen_recording | transcript | manual_note | manual_structured | manual_interview | manual_exception | event_log_csv | case_list_csv | status_history_csv | ticket_export | approval_log | crm_export | document | screenshot | text_note | unknown
+  sourceType: text("source_type").notNull().default("unknown"),
+  sourceName: text("source_name").notNull(),
+  fileName: text("file_name"),
+  classificationConfidence: text("classification_confidence").notNull().default("medium"), // high | medium | low
+  detectedSystem: text("detected_system"),
+  detectedObjectType: text("detected_object_type"), // case | ticket | order | task | invoice | unknown
+  sourceStatus: text("source_status").notNull().default("needs_review"), // needs_review | classified | processing | ready | error
+  reviewRequired: boolean("review_required").notNull().default(true),
+  notes: text("notes"),
+  // Column mappings for structured CSV/XLSX files
+  mappedCaseIdColumns: text("mapped_case_id_columns"),
+  mappedTimestampColumns: text("mapped_timestamp_columns"),
+  mappedActivityColumns: text("mapped_activity_columns"),
+  mappedActorColumns: text("mapped_actor_columns"),
+  mappedStatusColumns: text("mapped_status_columns"),
+  mappingConfidence: text("mapping_confidence"),
+  userConfirmedMapping: boolean("user_confirmed_mapping").notNull().default(false),
+  // Pasted content (for text_note type)
+  rawContent: text("raw_content"),
+  // Links to existing records
+  linkedSessionId: integer("linked_session_id"),
+  linkedDataSourceId: integer("linked_data_source_id"),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// ── Evidence Conflicts ────────────────────────────────────────────────────────
+// Tracks contradictions detected between sources
+export const evidenceConflictsTable = pgTable("evidence_conflicts", {
+  id: serial("id").primaryKey(),
+  engagementId: integer("engagement_id").notNull().references(() => engagementsTable.id),
+  relatedStepId: integer("related_step_id"),
+  // conflict_type: step_order | owner | timing | system | case_matching | missing_evidence | hidden_step | unresolved_exception
+  conflictType: text("conflict_type").notNull(),
+  description: text("description").notNull(),
+  sourcesInvolved: jsonb("sources_involved"), // string[] of source names
+  severity: text("severity").notNull().default("medium"), // critical | high | medium | low
+  status: text("status").notNull().default("open"), // open | resolved | dismissed
+  resolutionNotes: text("resolution_notes"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export type EvidenceSource = typeof evidenceSourcesTable.$inferSelect;
+export type EvidenceConflict = typeof evidenceConflictsTable.$inferSelect;

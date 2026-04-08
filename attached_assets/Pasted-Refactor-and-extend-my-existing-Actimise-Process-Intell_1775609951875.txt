@@ -1,0 +1,728 @@
+Refactor and extend my existing Actimise Process Intelligence app by building a serious Capture Intelligence Layer.
+
+Do NOT rebuild the whole app.
+Do NOT remove the current 8-phase product structure.
+Do NOT replace the current screen recording feature.
+Instead, make Capture far more accurate, structured, and trustworthy.
+
+The goal is to turn Capture into the core truth-building engine of the product.
+
+==================================================
+PRODUCT CONTEXT
+==================================================
+
+Actimise Process Intelligence is a SaaS product for reconstructing messy real-world workflows.
+
+The product already has:
+- phase-based layout
+- Capture as a core phase
+- screen recording capability
+- AI analysis of recordings
+- manual step entry
+- import functionality
+
+The current problem:
+Capture is useful, but the AI needs to become much better at interpreting evidence, handling multiple data sources, avoiding confusion between files/systems/steps, and being honest about confidence.
+
+The app must stop acting as if a single screen recording is “the truth”.
+Instead it should build a process model from multiple evidence types and clearly show:
+- observed
+- inferred
+- confirmed
+- missing
+- contradictory
+
+==================================================
+HIGH-LEVEL GOAL
+==================================================
+
+Build a Capture Intelligence Layer that can:
+
+1. Accept multiple evidence types
+2. Classify each source before analysing it
+3. Extract structured events from each source
+4. Normalize all evidence into a common internal schema
+5. Match related evidence safely
+6. Cluster events into candidate business steps
+7. Build a process draft with:
+   - normal path
+   - exception path
+   - rework loop
+   - decision points
+   - delays / wait states
+8. Score confidence per step
+9. Show what is missing or conflicting
+10. Let the user validate and correct the draft
+
+==================================================
+STRICT PRODUCT PRINCIPLES
+==================================================
+
+1. AI must not silently guess
+If the evidence is weak, mixed, or contradictory, the product must say so.
+
+2. Do not merge sources too early
+Keep each source separate until there is an explicit or high-confidence basis for linking.
+
+3. Raw evidence is not the same as a process step
+The system must distinguish between:
+- raw evidence items
+- normalized events
+- candidate business steps
+
+4. Human review is required
+AI proposes; humans confirm.
+
+5. Accuracy and traceability are more important than flashy summaries
+
+==================================================
+WHAT TO BUILD
+==================================================
+
+Build or refactor Capture around the following architecture:
+
+--------------------------------------------------
+A. SOURCE TYPES SUPPORTED
+--------------------------------------------------
+
+Support these evidence sources:
+
+1. Screen recording
+2. Recording transcript / narration
+3. Manual structured step input
+4. Manual guided interview input
+5. CSV file imports
+6. XLSX file imports
+7. JSON file imports if easy
+8. Uploaded screenshots / still evidence items
+9. Existing text notes / pasted process notes
+
+The system should treat each source as its own evidence stream.
+
+--------------------------------------------------
+B. SOURCE CLASSIFICATION LAYER
+--------------------------------------------------
+
+Before any deep analysis, classify each uploaded or created source.
+
+For each source, determine:
+- source_id
+- source_type
+- source_name
+- upload_timestamp
+- detected_system_name if possible
+- detected data shape
+- likely case object
+- likely activity fields
+- likely timestamp fields
+- likely actor / owner fields
+- confidence in classification
+- whether the source is structured or unstructured
+
+Example source classifications:
+- screen_recording
+- transcript
+- manual_note
+- manual_structured_step
+- event_log_csv
+- case_list_csv
+- status_history_csv
+- ticket_export
+- approval_log
+- crm_export
+- unknown_mixed_file
+
+Add a UI surface where users can review and edit source classification before further processing.
+
+--------------------------------------------------
+C. RECORDING ANALYSIS ENGINE
+--------------------------------------------------
+
+Improve the current screen recording analysis.
+
+The AI should extract structured outputs from recordings, not just a general summary.
+
+From each recording session, extract:
+
+1. Candidate steps
+- step name
+- short description
+- likely sequence number
+- likely purpose
+
+2. Systems / apps touched
+- system name
+- visible page/screen if possible
+- internal/external clue if possible
+
+3. Action type
+Use a controlled vocabulary where possible:
+- create
+- review
+- search
+- check
+- update
+- approve
+- reject
+- send
+- upload
+- download
+- handoff
+- chase
+- wait
+- duplicate_entry
+- copy_paste
+- decide
+- exception_handle
+
+4. Role / actor clues
+Not necessarily person-level, but role-level:
+- admin
+- ops
+- compliance
+- manager
+- client
+- finance
+- support
+- reviewer
+
+5. Pain signals
+Detect evidence of:
+- duplicate entry
+- repeated searching
+- manual copying
+- switching between systems
+- unclear ownership
+- chasing
+- waiting
+- approvals
+- missing information
+- workaround behavior
+- visible rework
+
+6. Evidence status
+For each extracted item, label whether it is:
+- visually_observed
+- transcript_supported
+- inferred_from_context
+- mentioned_not_shown
+
+7. Timing clues
+- observed time spent in recording
+- user-mentioned delay
+- likely wait state
+- likely handoff point
+
+8. Exception clues
+Detect phrases or patterns such as:
+- sometimes
+- if this fails
+- unless
+- then I chase
+- only in some cases
+- if documents are missing
+- if approval is needed
+- if client is corporate
+
+The AI should output structured JSON-like data internally, not only narrative text.
+
+--------------------------------------------------
+D. CSV / FILE ANALYSIS ENGINE
+--------------------------------------------------
+
+When CSV/XLSX files are uploaded, the app must not immediately try to make a process map from them.
+
+First detect and classify the file.
+
+Then infer:
+- likely case ID column(s)
+- likely timestamp column(s)
+- likely activity / status column(s)
+- likely actor / owner column(s)
+- likely system / source
+- likely object type
+- data quality issues
+
+Then analyse the file for:
+1. common activities
+2. path order
+3. status changes
+4. wait times
+5. handoffs
+6. repeated loops / rework
+7. exceptions
+8. frequency / volume
+9. missing data
+10. duplicates / conflicting rows
+
+If multiple CSVs are uploaded, the system must keep them separate at first.
+
+For each file, create a “source mapping” object that shows:
+- file name
+- inferred file type
+- mapped columns
+- confidence in mapping
+- whether user review is needed
+
+Add a review UI where the user can confirm or edit inferred mappings.
+
+--------------------------------------------------
+E. MANUAL CAPTURE IMPROVEMENTS
+--------------------------------------------------
+
+The current “manual steps” text box is too weak.
+
+Add 3 manual capture modes:
+
+1. Structured Step Form
+Fields:
+- step name
+- what happens
+- who does it
+- system used
+- trigger
+- output
+- normal / exception / rework / decision / delay
+- frequency
+- typical duration
+- what usually goes wrong
+- automation candidate yes/no
+- notes
+
+2. Guided Interview Mode
+Build a conversational or wizard-style flow that asks:
+- what happens first?
+- what happens next?
+- who does that?
+- what system is used?
+- what is the trigger?
+- what is the output?
+- where does it usually slow down?
+- what exceptions happen?
+- what happens outside the system?
+- who approves?
+- where does rework occur?
+
+3. Exception Path Capture
+Dedicated workflow for:
+- what happens when the process fails?
+- what causes chasing?
+- what causes rework?
+- what gets sent back?
+- what causes escalation?
+- what hidden steps are not shown in the normal path?
+
+--------------------------------------------------
+F. CONTEXT BRIEF BEFORE ANALYSIS
+--------------------------------------------------
+
+Before AI deeply analyses anything, require or strongly encourage a short process context brief.
+
+Fields:
+- process name
+- case object
+- process trigger
+- process end state
+- teams / roles involved
+- known systems used
+- known pain points
+- normal path summary
+- known exception path summary
+- success outcome of this process
+
+Use this brief to improve AI interpretation and reduce ambiguity.
+
+--------------------------------------------------
+G. INTERNAL NORMALIZED EVENT SCHEMA
+--------------------------------------------------
+
+Create a normalized schema that all evidence maps into.
+
+At minimum, create data structures/types/models for:
+
+EvidenceSource
+- id
+- workspace_id
+- source_type
+- source_name
+- file_name
+- upload_time
+- classification
+- classification_confidence
+- detected_system
+- detected_object_type
+- source_status
+- review_required
+- notes
+
+EvidenceItem
+- id
+- source_id
+- workspace_id
+- item_type
+- raw_reference
+- transcript_excerpt
+- screenshot_ref
+- raw_text
+- timestamp
+- start_time
+- end_time
+- actor_hint
+- system_hint
+- activity_hint
+- confidence
+- evidence_status
+- metadata_json
+
+NormalizedEvent
+- id
+- workspace_id
+- source_id
+- linked_evidence_item_ids
+- case_id
+- event_type
+- activity_name
+- actor
+- team
+- system
+- timestamp_start
+- timestamp_end
+- duration_seconds
+- event_status
+- is_rework
+- is_exception
+- is_wait_state
+- is_decision
+- confidence
+- matching_status
+- notes
+
+CandidateProcessStep
+- id
+- workspace_id
+- step_name
+- step_description
+- step_type
+- actors
+- systems
+- linked_event_ids
+- linked_source_ids
+- evidence_summary
+- confidence_level
+- confirmation_status
+- frequency_estimate
+- duration_estimate
+- bottleneck_flag
+- rework_flag
+- exception_flag
+- automation_opportunity
+- missing_data
+- contradiction_flags
+- review_notes
+- sequence_hint
+
+SourceMapping
+- id
+- source_id
+- inferred_case_id_columns
+- inferred_timestamp_columns
+- inferred_activity_columns
+- inferred_actor_columns
+- inferred_status_columns
+- inferred_system_columns
+- mapping_confidence
+- user_confirmed
+
+EvidenceConflict
+- id
+- workspace_id
+- related_step_id
+- conflict_type
+- description
+- sources_involved
+- severity
+- status
+- resolution_notes
+
+--------------------------------------------------
+H. SAFE MATCHING / LINKING LOGIC
+--------------------------------------------------
+
+This is critical.
+
+Do NOT let AI freely merge different data sources without explanation.
+
+Create a cautious matching layer.
+
+The app should only suggest linking sources/events when there is a basis such as:
+- exact case ID match
+- exact ticket / matter / order / invoice reference
+- exact shared email or external reference
+- high-confidence timestamp + actor + object match
+- user-confirmed mapping
+
+If the system is not confident, it should keep records separate and label them:
+- unmatched
+- weak match
+- needs review
+- matched with confidence
+
+Create a UI where the user can review merge logic and see:
+- why two sources were linked
+- which field caused the match
+- which records were left unmatched
+
+--------------------------------------------------
+I. STEP CLUSTERING / PROCESS RECONSTRUCTION
+--------------------------------------------------
+
+After normalization and matching, cluster events into business-level steps.
+
+Example:
+Several raw events such as:
+- open CRM
+- search client name
+- check address
+- compare docs
+
+may cluster into:
+“Review client details”
+
+The AI should propose candidate steps, but keep them editable.
+
+The reconstructed process must support:
+- normal path
+- exception path
+- rework loop
+- decision point
+- wait state
+- handoff
+
+Each step must clearly show:
+- step name
+- step type
+- actor(s)
+- system(s)
+- evidence source count
+- confidence level
+- confirmation status
+- linked evidence
+- linked events
+- pain points
+- missing information
+- contradiction flags
+
+--------------------------------------------------
+J. CONFIDENCE MODEL
+--------------------------------------------------
+
+Implement a confidence model.
+
+Do not use fake precision.
+Use simple categories such as:
+- High
+- Medium
+- Low
+- Needs validation
+
+Confidence should be influenced by factors such as:
+- directly observed in recording
+- supported by transcript
+- supported by structured file data
+- repeated across multiple sources
+- manually confirmed by user
+- contradicted by another source
+- inferred only
+- missing timing/owner/system detail
+
+Add a clear explanation for each confidence assessment.
+
+--------------------------------------------------
+K. CONFLICT / UNKNOWNS MODEL
+--------------------------------------------------
+
+The product must not silently flatten contradictions.
+
+Create a visible model for:
+- contradictory step order
+- contradictory owner
+- contradictory timing
+- contradictory system
+- unclear case matching
+- missing evidence
+- likely hidden steps
+- unresolved exception paths
+
+Add a “Gaps and Unknowns” panel in Capture that highlights:
+- unconfirmed steps
+- missing owners
+- missing durations
+- unresolved source mappings
+- unmatched records
+- contradiction count
+- exception paths not yet mapped
+
+--------------------------------------------------
+L. CAPTURE COMPLETENESS MODEL
+--------------------------------------------------
+
+Add a capture completeness summary such as:
+- evidence sources uploaded
+- sources classified
+- mappings confirmed
+- candidate steps identified
+- steps confirmed
+- steps inferred
+- low-confidence steps
+- unmatched records
+- unresolved contradictions
+- exception paths captured
+- missing timings
+- missing owners
+
+This should help the user understand how complete the process capture is.
+
+--------------------------------------------------
+M. CAPTURE UI IMPROVEMENTS
+--------------------------------------------------
+
+Refactor the Capture phase UI to include:
+
+1. Source Intake View
+- all uploaded evidence sources
+- source classification
+- mapping status
+- review needed badges
+
+2. Steps View
+- step cards
+- confidence badge
+- confirmation status
+- source count
+- system / actor chips
+- bottleneck / rework / exception / automation flags
+
+3. Evidence Drawer or Side Panel
+When opening a step, show:
+- linked evidence items
+- source types
+- transcript excerpts
+- screenshots
+- raw file references
+- confidence explanation
+- missing information
+- contradictions
+
+4. Gaps / Unknowns View
+- weak steps
+- unresolved mappings
+- unmatched data
+- likely hidden steps
+- exception path gaps
+
+5. Import Mapping View
+- CSV/XLSX mapping review
+- detected columns
+- user correction controls
+
+6. Guided Manual Capture View
+- structured step form
+- interview mode
+- exception capture mode
+
+7. Capture Completeness Card
+Prominently show overall completeness / readiness of the captured process.
+
+--------------------------------------------------
+N. AI OUTPUT STYLE
+--------------------------------------------------
+
+The AI should not output vague consulting prose.
+Prefer structured outputs first, narrative second.
+
+For any analysis, generate:
+1. structured result objects
+2. user-facing cards / tables / step summaries
+3. short explanations
+
+Avoid giant text blobs.
+
+Preferred user-facing language:
+- “Observed in recording”
+- “Supported by transcript”
+- “Inferred from repeated pattern”
+- “Needs validation”
+- “Conflicts with imported data”
+- “Owner unclear”
+- “Timing not evidenced”
+
+--------------------------------------------------
+O. IMPLEMENTATION ORDER
+--------------------------------------------------
+
+Do this in order:
+
+Phase 1:
+Audit the current Capture code and identify reusable components, state, and AI analysis flow.
+
+Phase 2:
+Build source classification and source mapping model.
+
+Phase 3:
+Refactor recording analysis output into structured extraction.
+
+Phase 4:
+Refactor CSV/file import into classified + mapped + reviewed ingestion.
+
+Phase 5:
+Improve manual capture with structured, interview, and exception modes.
+
+Phase 6:
+Build normalized event schema and step clustering pipeline.
+
+Phase 7:
+Add confidence, contradiction, gaps, and completeness UI.
+
+Phase 8:
+Wire all of this into the existing Capture phase without breaking the current product flow.
+
+--------------------------------------------------
+P. DELIVERABLES I WANT
+--------------------------------------------------
+
+1. First, audit the current Capture implementation and tell me:
+- what exists already
+- what can be reused
+- where the current weaknesses are
+- your implementation plan
+
+2. Then implement the Capture Intelligence Layer.
+
+3. After implementation, provide:
+- summary of changes
+- new data models added
+- new components added
+- how evidence flows through the system now
+- what future enhancements could come later
+
+==================================================
+SUCCESS CRITERIA
+==================================================
+
+The result should feel like:
+- a trustworthy capture engine
+- not just “AI analysed my recording”
+- not just an upload box
+- not just a consulting summary
+
+The user should be able to understand:
+- what each source is
+- what was extracted from it
+- what was linked and why
+- what steps were proposed
+- how strong the evidence is
+- what is missing
+- what conflicts exist
+- what still needs validation
+
+Start by auditing the current Capture phase and then implement this carefully.
