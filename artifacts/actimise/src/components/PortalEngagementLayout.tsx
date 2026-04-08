@@ -12,7 +12,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import {
   LogOut, ChevronLeft, CheckCircle2, Circle, Lock, Bot,
   ChevronRight, Shield, AlertTriangle, X, History,
-  Users, Clock, UserCircle2, ArrowRightLeft, FileText, Flag, Loader2
+  Users, Clock, UserCircle2, ArrowRightLeft, FileText, Flag, Loader2,
+  UserPlus, Mail, Copy, Check, MailCheck, MailX
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { GlobalChat } from "@/components/GlobalChat";
@@ -106,6 +107,15 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
   const [issuePriority, setIssuePriority] = useState("medium");
   const [submittingIssue, setSubmittingIssue] = useState(false);
 
+  // Invite collaborator state
+  const [showInviteDialog, setShowInviteDialog] = useState(false);
+  const [invEmail, setInvEmail] = useState("");
+  const [invName, setInvName] = useState("");
+  const [invMessage, setInvMessage] = useState("");
+  const [inviting, setInviting] = useState(false);
+  const [inviteResult, setInviteResult] = useState<{ url: string; emailSent: boolean } | null>(null);
+  const [invCopied, setInvCopied] = useState(false);
+
   const heartbeatRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const loadEngagement = () => {
@@ -175,6 +185,23 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
   }, [clearPresence]);
 
   const handleLogout = () => { logout(); setLocation("/portal/login"); };
+
+  const handleSendCollaboratorInvite = async () => {
+    if (!invEmail.trim()) return;
+    setInviting(true);
+    try {
+      const result = await apiFetch<{ inviteUrl: string; emailSent: boolean }>(
+        `/engagements/${engagementId}/invite-collaborator`, token, {
+          method: "POST",
+          body: JSON.stringify({ email: invEmail.trim().toLowerCase(), inviteeName: invName.trim() || undefined, message: invMessage.trim() || undefined }),
+        }
+      );
+      setInviteResult({ url: result.inviteUrl, emailSent: result.emailSent });
+      setInvEmail(""); setInvName(""); setInvMessage("");
+    } catch (err: any) {
+      toast({ title: "Failed to send invite", description: err.message, variant: "destructive" });
+    } finally { setInviting(false); }
+  };
 
   const handleSubmitIssue = async () => {
     if (!issueTitle.trim() || !issueDescription.trim()) return;
@@ -262,6 +289,19 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
               <Progress value={progressPct} className="h-1.5 w-24" />
               <span className="text-xs">{progressPct}%</span>
             </div>
+            {/* Invite Collaborator button */}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => { setShowInviteDialog(true); setInviteResult(null); }}
+              className="gap-1.5 hidden sm:flex"
+            >
+              <UserPlus className="h-3.5 w-3.5" />
+              Invite
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => { setShowInviteDialog(true); setInviteResult(null); }} className="sm:hidden" title="Invite Collaborator">
+              <UserPlus className="h-4 w-4" />
+            </Button>
             {/* Raise Issue button */}
             <Button
               variant="outline"
@@ -593,6 +633,74 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
 
       <GlobalChat engagementId={engagementId} />
       <Glossary />
+
+      {/* ── Invite Collaborator Dialog ───────────────────────────────────────── */}
+      <Dialog open={showInviteDialog} onOpenChange={open => { if (!open) { setShowInviteDialog(false); setInviteResult(null); } }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <UserPlus className="h-5 w-5 text-primary" />Invite a Collaborator
+            </DialogTitle>
+            <DialogDescription>
+              Invite someone to join this engagement. They'll receive a link to set up their account.
+            </DialogDescription>
+          </DialogHeader>
+          {inviteResult ? (
+            <div className="space-y-4">
+              <div className={cn("flex items-start gap-3 p-3 rounded-lg border text-sm", inviteResult.emailSent ? "bg-green-50 border-green-200 text-green-800" : "bg-amber-50 border-amber-200 text-amber-800")}>
+                {inviteResult.emailSent
+                  ? <><MailCheck className="h-5 w-5 shrink-0 mt-0.5" /><div><p className="font-semibold">Invitation sent</p><p className="text-xs mt-0.5">The invitation email has been delivered.</p></div></>
+                  : <><MailX className="h-5 w-5 shrink-0 mt-0.5" /><div><p className="font-semibold">Share this link manually</p><p className="text-xs mt-0.5">Copy the link below and send it to your collaborator.</p></div></>}
+              </div>
+              <div>
+                <Label className="text-xs">Invite link</Label>
+                <div className="flex items-center gap-2 mt-1">
+                  <div className="flex-1 font-mono text-xs bg-muted px-3 py-2 rounded border truncate">{window.location.origin + inviteResult.url}</div>
+                  <button
+                    type="button"
+                    onClick={() => { navigator.clipboard.writeText(window.location.origin + inviteResult.url); setInvCopied(true); setTimeout(() => setInvCopied(false), 2000); }}
+                    className="p-2 rounded border hover:bg-muted shrink-0"
+                  >
+                    {invCopied ? <Check className="h-4 w-4 text-green-600" /> : <Copy className="h-4 w-4 text-muted-foreground" />}
+                  </button>
+                </div>
+              </div>
+              <DialogFooter>
+                <Button onClick={() => { setShowInviteDialog(false); setInviteResult(null); }}>Done</Button>
+              </DialogFooter>
+            </div>
+          ) : (
+            <>
+              <div className="space-y-3">
+                <div>
+                  <Label className="text-xs">Email address *</Label>
+                  <div className="relative mt-1">
+                    <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                    <Input value={invEmail} onChange={e => setInvEmail(e.target.value)} placeholder="colleague@company.com" className="pl-9" type="email" autoFocus />
+                  </div>
+                </div>
+                <div>
+                  <Label className="text-xs">Their name (optional)</Label>
+                  <Input value={invName} onChange={e => setInvName(e.target.value)} placeholder="Jane Smith" className="mt-1" />
+                </div>
+                <div>
+                  <Label className="text-xs">Personal message (optional)</Label>
+                  <Textarea value={invMessage} onChange={e => setInvMessage(e.target.value)} placeholder="Add a note to include in their invitation email…" className="mt-1 resize-none h-16 text-sm" />
+                </div>
+                <div className="bg-blue-50 border border-blue-100 rounded-lg p-3 text-xs text-blue-700">
+                  <p>They'll receive an invitation to set up their own account and access this engagement.</p>
+                </div>
+              </div>
+              <DialogFooter>
+                <Button type="button" variant="ghost" onClick={() => setShowInviteDialog(false)}>Cancel</Button>
+                <Button type="button" onClick={handleSendCollaboratorInvite} disabled={inviting || !invEmail.trim()} className="gap-2">
+                  {inviting ? <><Loader2 className="h-4 w-4 animate-spin" />Sending…</> : <><UserPlus className="h-4 w-4" />Send Invite</>}
+                </Button>
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
 
       {/* ── Raise Issue Dialog ──────────────────────────────────────────────── */}
       <Dialog open={showIssueDialog} onOpenChange={open => { if (!open) setShowIssueDialog(false); }}>

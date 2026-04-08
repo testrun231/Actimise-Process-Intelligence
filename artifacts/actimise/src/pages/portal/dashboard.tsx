@@ -134,7 +134,14 @@ export default function PortalDashboard() {
       .finally(() => setLoading(false));
   };
 
-  useEffect(() => { loadEngagements(); }, [token]);
+  useEffect(() => {
+    // Redirect first-time users to the welcome/onboarding page
+    if (user && !(user as any).onboarded) {
+      setLocation("/portal/welcome");
+      return;
+    }
+    loadEngagements();
+  }, [token]);
 
   const handleLogout = () => {
     logout();

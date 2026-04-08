@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Loader2, Mail, Lock, ArrowRight } from "lucide-react";
 
 export default function PortalLogin() {
   const [, setLocation] = useLocation();
@@ -15,83 +15,135 @@ export default function PortalLogin() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setError(null);
     setLoading(true);
     try {
-      const response = await apiFetch<{ token: string; user: any }>(
-        "/auth/login",
-        null,
-        {
-          method: "POST",
-          body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
-        }
-      );
+      const response = await apiFetch<{ token: string; user: any }>("/auth/login", null, {
+        method: "POST",
+        body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
+      });
       if (response.user.role.startsWith("actimise_")) {
-        toast({
-          title: "Wrong Portal",
-          description: "Consultants must use the Console login.",
-          variant: "destructive",
-        });
+        setError("Consultant accounts must use the Actimise Console to sign in.");
         return;
       }
       setAuth(response.token, response.user);
-      setLocation("/portal");
-      toast({ title: "Welcome", description: "Successfully logged in." });
-    } catch (error: any) {
-      toast({
-        title: "Login failed",
-        description: error.message || "Invalid credentials",
-        variant: "destructive",
-      });
+      // Redirect to welcome page if not yet onboarded
+      if (!response.user.onboarded) {
+        setLocation("/portal/welcome");
+      } else {
+        setLocation("/portal");
+      }
+    } catch (err: any) {
+      setError(err.message ?? "Invalid email or password. Please try again.");
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-muted/30 p-4">
-      <Card className="w-full max-w-md">
-        <CardHeader className="space-y-2 text-center">
-          <CardTitle className="text-2xl font-bold tracking-tight">Client Portal</CardTitle>
-          <CardDescription>
-            Sign in to access your engagements
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
+    <div className="min-h-screen bg-slate-950 flex">
+      {/* Left panel — branding */}
+      <div className="hidden lg:flex lg:w-1/2 flex-col justify-between p-12 bg-slate-900 border-r border-white/10">
+        <div className="flex items-center gap-2.5">
+          <div className="h-8 w-8 rounded-lg bg-primary flex items-center justify-center">
+            <span className="text-primary-foreground font-bold text-sm">A</span>
+          </div>
+          <span className="text-white font-semibold text-base tracking-tight">Actimise</span>
+        </div>
+        <div>
+          <p className="text-3xl font-semibold text-white leading-snug mb-4">
+            Your process<br />improvement journey<br />starts here.
+          </p>
+          <p className="text-white/40 text-sm leading-relaxed max-w-sm">
+            The Actimise Client Portal gives you real-time visibility into your programme — every phase, every finding, every decision.
+          </p>
+        </div>
+        <p className="text-white/20 text-xs">© {new Date().getFullYear()} Actimise. All rights reserved.</p>
+      </div>
+
+      {/* Right panel — login form */}
+      <div className="flex-1 flex flex-col items-center justify-center px-6 py-12">
+        {/* Mobile logo */}
+        <div className="flex items-center gap-2 mb-10 lg:hidden">
+          <div className="h-8 w-8 rounded-lg bg-primary flex items-center justify-center">
+            <span className="text-primary-foreground font-bold text-sm">A</span>
+          </div>
+          <span className="text-white font-semibold text-base tracking-tight">Actimise</span>
+        </div>
+
+        <div className="w-full max-w-sm">
+          <h1 className="text-2xl font-bold text-white mb-1 tracking-tight">Sign in</h1>
+          <p className="text-white/40 text-sm mb-8">Access your client portal</p>
+
           <form onSubmit={onSubmit} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="email">Email</Label>
-              <Input
-                id="email"
-                type="email"
-                autoComplete="email"
-                autoCapitalize="none"
-                placeholder="client@company.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-              />
+            <div className="space-y-1.5">
+              <Label className="text-white/70 text-xs">Email address</Label>
+              <div className="relative">
+                <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-white/30" />
+                <Input
+                  type="email"
+                  value={email}
+                  onChange={e => setEmail(e.target.value)}
+                  placeholder="client@company.com"
+                  className="pl-9 bg-white/5 border-white/15 text-white placeholder:text-white/25 focus-visible:border-primary/60"
+                  required
+                  autoComplete="email"
+                />
+              </div>
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="password">Password</Label>
-              <Input
-                id="password"
-                type="password"
-                autoComplete="current-password"
-                placeholder="••••••••"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-              />
+            <div className="space-y-1.5">
+              <Label className="text-white/70 text-xs">Password</Label>
+              <div className="relative">
+                <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-white/30" />
+                <Input
+                  type="password"
+                  value={password}
+                  onChange={e => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="pl-9 bg-white/5 border-white/15 text-white placeholder:text-white/25 focus-visible:border-primary/60"
+                  required
+                  autoComplete="current-password"
+                />
+              </div>
             </div>
-            <Button type="submit" className="w-full" disabled={loading}>
-              {loading ? "Signing in..." : "Sign In"}
+
+            {error && (
+              <p className="text-red-400 text-sm bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">
+                {error}
+              </p>
+            )}
+
+            <Button type="submit" disabled={loading} className="w-full h-11 font-semibold gap-2">
+              {loading ? <><Loader2 className="h-4 w-4 animate-spin" />Signing in…</> : <>Sign In <ArrowRight className="h-4 w-4" /></>}
             </Button>
           </form>
-        </CardContent>
-      </Card>
+
+          <div className="mt-8 space-y-3 text-center">
+            <p className="text-white/30 text-xs">
+              Don't have an account?{" "}
+              <button
+                onClick={() => setLocation("/request-access")}
+                className="text-primary hover:text-primary/80 transition-colors font-medium"
+              >
+                Request access
+              </button>
+            </p>
+            <p className="text-white/20 text-xs">
+              Consultant?{" "}
+              <button
+                onClick={() => setLocation("/console/login")}
+                className="text-white/40 hover:text-white/60 transition-colors"
+              >
+                Use the Console instead
+              </button>
+            </p>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

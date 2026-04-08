@@ -1,24 +1,96 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
-import { invitationsTable, usersTable, engagementAccessTable } from "@workspace/db";
-import { eq } from "drizzle-orm";
+import {
+  invitationsTable, accessRequestsTable, usersTable, engagementAccessTable, engagementsTable
+} from "@workspace/db";
+import { eq, and, desc } from "drizzle-orm";
 import { requireConsultant, requireAuth, hashPassword } from "../lib/auth";
-import { CreateInvitationBody } from "@workspace/api-zod";
 import crypto from "crypto";
+import { sendClientInvite, sendCollaboratorInvite, sendAccessRequestNotification, sendAccessApproved, inviteUrl } from "../lib/email";
 
 const router = Router();
 
+// ── Create invitation (consultant) ─────────────────────────────────────────
 router.post("/invitations", requireConsultant, async (req, res): Promise<void> => {
-  const parsed = CreateInvitationBody.safeParse(req.body);
-  if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
+  const { email, inviteeName, role, engagementId, message, inviteType = "client" } = req.body as {
+    email: string; inviteeName?: string; role: string; engagementId?: number;
+    message?: string; inviteType?: string;
+  };
+  if (!email || !role) { res.status(400).json({ error: "email and role are required" }); return; }
+
   const token = crypto.randomBytes(32).toString("hex");
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-  const [inv] = await db.insert(invitationsTable).values({ ...parsed.data, token, expiresAt }).returning();
-  res.status(201).json({ ...inv, inviteUrl: `/portal/accept-invite?token=${token}` });
+  const invitedByUserId = (req as any).user?.id ?? null;
+
+  let engagementTitle: string | undefined;
+  if (engagementId) {
+    const [eng] = await db.select({ title: engagementsTable.title }).from(engagementsTable).where(eq(engagementsTable.id, engagementId));
+    engagementTitle = eng?.title;
+  }
+
+  const [inv] = await db.insert(invitationsTable).values({
+    email, inviteeName: inviteeName ?? null, role, inviteType, engagementId: engagementId ?? null,
+    invitedByUserId, message: message ?? null, token, status: "pending", expiresAt,
+  }).returning();
+
+  const inviterName = (req as any).user?.name ?? "The Actimise team";
+
+  let emailResult: { sent: boolean; url?: string };
+  if (inviteType === "collaborator" && engagementTitle) {
+    emailResult = await sendCollaboratorInvite({ toEmail: email, toName: inviteeName, fromName: inviterName, token, engagementTitle, message });
+  } else {
+    emailResult = await sendClientInvite({ toEmail: email, toName: inviteeName, fromName: inviterName, token, message, engagementTitle });
+  }
+
+  if (emailResult.sent) {
+    await db.update(invitationsTable).set({ emailSent: true }).where(eq(invitationsTable.id, inv.id));
+  }
+
+  res.status(201).json({ ...inv, inviteUrl: inviteUrl(token), emailSent: emailResult.sent });
 });
 
+// ── Resend invitation email (consultant) ────────────────────────────────────
+router.post("/invitations/:id/resend", requireConsultant, async (req, res): Promise<void> => {
+  const id = parseInt(req.params.id);
+  const [inv] = await db.select().from(invitationsTable).where(eq(invitationsTable.id, id));
+  if (!inv) { res.status(404).json({ error: "Invitation not found" }); return; }
+  if (inv.status !== "pending") { res.status(400).json({ error: "Only pending invitations can be resent" }); return; }
+
+  const newToken = crypto.randomBytes(32).toString("hex");
+  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+  await db.update(invitationsTable).set({ token: newToken, expiresAt }).where(eq(invitationsTable.id, id));
+
+  const inviterName = (req as any).user?.name ?? "The Actimise team";
+  let engagementTitle: string | undefined;
+  if (inv.engagementId) {
+    const [eng] = await db.select({ title: engagementsTable.title }).from(engagementsTable).where(eq(engagementsTable.id, inv.engagementId));
+    engagementTitle = eng?.title;
+  }
+
+  let emailResult: { sent: boolean; url?: string };
+  if (inv.inviteType === "collaborator" && engagementTitle) {
+    emailResult = await sendCollaboratorInvite({ toEmail: inv.email, toName: inv.inviteeName ?? undefined, fromName: inviterName, token: newToken, engagementTitle, message: inv.message ?? undefined });
+  } else {
+    emailResult = await sendClientInvite({ toEmail: inv.email, toName: inv.inviteeName ?? undefined, fromName: inviterName, token: newToken, message: inv.message ?? undefined, engagementTitle });
+  }
+
+  if (emailResult.sent) await db.update(invitationsTable).set({ emailSent: true }).where(eq(invitationsTable.id, id));
+
+  res.json({ success: true, inviteUrl: inviteUrl(newToken), emailSent: emailResult.sent });
+});
+
+// ── Revoke invitation (consultant) ─────────────────────────────────────────
+router.delete("/invitations/:id", requireConsultant, async (req, res): Promise<void> => {
+  const id = parseInt(req.params.id);
+  const [inv] = await db.select().from(invitationsTable).where(eq(invitationsTable.id, id));
+  if (!inv) { res.status(404).json({ error: "Invitation not found" }); return; }
+  await db.update(invitationsTable).set({ status: "revoked" }).where(eq(invitationsTable.id, id));
+  res.json({ success: true });
+});
+
+// ── Get invitation by token (public — for accept page) ─────────────────────
 router.get("/invitations/:token", async (req, res): Promise<void> => {
-  const token = Array.isArray(req.params.token) ? req.params.token[0] : req.params.token;
+  const token = req.params.token;
   const [inv] = await db.select().from(invitationsTable).where(eq(invitationsTable.token, token));
   if (!inv) { res.status(404).json({ error: "Invitation not found" }); return; }
   if (inv.status !== "pending") { res.status(400).json({ error: "Invitation already used" }); return; }
@@ -26,14 +98,15 @@ router.get("/invitations/:token", async (req, res): Promise<void> => {
   res.json(inv);
 });
 
+// ── Accept invitation (public) ─────────────────────────────────────────────
 router.post("/invitations/:token/accept", async (req, res): Promise<void> => {
-  const token = Array.isArray(req.params.token) ? req.params.token[0] : req.params.token;
+  const token = req.params.token;
   const [inv] = await db.select().from(invitationsTable).where(eq(invitationsTable.token, token));
   if (!inv) { res.status(404).json({ error: "Invitation not found" }); return; }
   if (inv.status !== "pending") { res.status(400).json({ error: "Invitation already used" }); return; }
   if (inv.expiresAt < new Date()) { res.status(400).json({ error: "Invitation expired" }); return; }
 
-  const { name, password } = req.body as { name: string; password: string };
+  const { name, password, jobTitle } = req.body as { name: string; password: string; jobTitle?: string };
   if (!name || !password) { res.status(400).json({ error: "Name and password are required" }); return; }
 
   const passwordHash = await hashPassword(password);
@@ -42,16 +115,19 @@ router.post("/invitations/:token/accept", async (req, res): Promise<void> => {
     name,
     passwordHash,
     role: inv.role,
+    jobTitle: jobTitle ?? null,
+    onboarded: false,
   }).returning({
     id: usersTable.id,
     email: usersTable.email,
     name: usersTable.name,
     role: usersTable.role,
     organisationId: usersTable.organisationId,
+    jobTitle: usersTable.jobTitle,
+    onboarded: usersTable.onboarded,
     createdAt: usersTable.createdAt,
   });
 
-  // Auto-link user to engagement if invitation references one
   if (inv.engagementId) {
     await db.insert(engagementAccessTable).values({
       engagementId: inv.engagementId,
@@ -65,10 +141,125 @@ router.post("/invitations/:token/accept", async (req, res): Promise<void> => {
   res.json({ user, engagementId: inv.engagementId });
 });
 
-// Resend / list invitations — consultants can also get a raw list
+// ── List invitations (consultant) ──────────────────────────────────────────
 router.get("/invitations", requireConsultant, async (req, res): Promise<void> => {
-  const invites = await db.select().from(invitationsTable);
+  const invites = await db.select().from(invitationsTable).orderBy(desc(invitationsTable.createdAt));
   res.json(invites);
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// ACCESS REQUESTS
+// ═══════════════════════════════════════════════════════════════════════════
+
+// Submit a request to join (public — no auth) ──────────────────────────────
+router.post("/access-requests", async (req, res): Promise<void> => {
+  const { name, email, company, jobTitle, message } = req.body as {
+    name: string; email: string; company: string; jobTitle: string; message?: string;
+  };
+  if (!name || !email || !company || !jobTitle) {
+    res.status(400).json({ error: "name, email, company and job title are required" }); return;
+  }
+
+  const [req_] = await db.insert(accessRequestsTable).values({
+    name, email, company, jobTitle, message: message ?? null, status: "pending",
+  }).returning();
+
+  // Notify consultants/admins
+  const admins = await db.select({ email: usersTable.email }).from(usersTable)
+    .where(eq(usersTable.role, "actimise_admin"));
+  for (const admin of admins) {
+    await sendAccessRequestNotification({
+      toEmail: admin.email,
+      requesterName: name,
+      requesterEmail: email,
+      company,
+      jobTitle,
+      message,
+      reviewUrl: `${process.env.APP_URL ?? "https://actimise.replit.app"}/console/users?tab=requests`,
+    }).catch(() => {});
+  }
+
+  res.status(201).json(req_);
+});
+
+// List access requests (consultant) ────────────────────────────────────────
+router.get("/access-requests", requireConsultant, async (req, res): Promise<void> => {
+  const requests = await db.select().from(accessRequestsTable).orderBy(desc(accessRequestsTable.createdAt));
+  res.json(requests);
+});
+
+// Approve access request → creates invitation + sends email (consultant) ───
+router.post("/access-requests/:id/approve", requireConsultant, async (req, res): Promise<void> => {
+  const id = parseInt(req.params.id);
+  const [ar] = await db.select().from(accessRequestsTable).where(eq(accessRequestsTable.id, id));
+  if (!ar) { res.status(404).json({ error: "Request not found" }); return; }
+  if (ar.status !== "pending") { res.status(400).json({ error: "Request already reviewed" }); return; }
+
+  const token = crypto.randomBytes(32).toString("hex");
+  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+  const invitedByUserId = (req as any).user?.id ?? null;
+
+  await db.insert(invitationsTable).values({
+    email: ar.email, inviteeName: ar.name, role: "client_owner", inviteType: "client",
+    invitedByUserId, token, status: "pending", expiresAt,
+  });
+
+  const emailResult = await sendAccessApproved({ toEmail: ar.email, toName: ar.name, token });
+
+  await db.update(accessRequestsTable).set({
+    status: "approved",
+    reviewedAt: new Date(),
+    reviewedByUserId: invitedByUserId,
+  }).where(eq(accessRequestsTable.id, id));
+
+  res.json({ success: true, inviteUrl: inviteUrl(token), emailSent: emailResult.sent });
+});
+
+// Reject access request (consultant) ──────────────────────────────────────
+router.post("/access-requests/:id/reject", requireConsultant, async (req, res): Promise<void> => {
+  const id = parseInt(req.params.id);
+  const invitedByUserId = (req as any).user?.id ?? null;
+  await db.update(accessRequestsTable).set({
+    status: "rejected",
+    reviewedAt: new Date(),
+    reviewedByUserId: invitedByUserId,
+  }).where(eq(accessRequestsTable.id, id));
+  res.json({ success: true });
+});
+
+// ── Client invites a collaborator to an engagement ─────────────────────────
+router.post("/engagements/:engId/invite-collaborator", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(req.params.engId);
+  const { email, inviteeName, message } = req.body as { email: string; inviteeName?: string; message?: string };
+  if (!email) { res.status(400).json({ error: "email is required" }); return; }
+
+  const [eng] = await db.select({ title: engagementsTable.title }).from(engagementsTable).where(eq(engagementsTable.id, engId));
+  if (!eng) { res.status(404).json({ error: "Engagement not found" }); return; }
+
+  const token = crypto.randomBytes(32).toString("hex");
+  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+  const invitedByUserId = (req as any).user?.id ?? null;
+  const inviterName = (req as any).user?.name ?? "A team member";
+
+  await db.insert(invitationsTable).values({
+    email, inviteeName: inviteeName ?? null, role: "client_owner", inviteType: "collaborator",
+    engagementId: engId, invitedByUserId, message: message ?? null, token, status: "pending", expiresAt,
+  });
+
+  const emailResult = await sendCollaboratorInvite({
+    toEmail: email, toName: inviteeName, fromName: inviterName, token,
+    engagementTitle: eng.title, message,
+  });
+
+  res.status(201).json({ success: true, inviteUrl: inviteUrl(token), emailSent: emailResult.sent });
+});
+
+// ── Mark user as onboarded ─────────────────────────────────────────────────
+router.patch("/users/me/onboard", requireAuth, async (req, res): Promise<void> => {
+  const userId = (req as any).user?.id;
+  if (!userId) { res.status(401).json({ error: "Unauthorised" }); return; }
+  await db.update(usersTable).set({ onboarded: true }).where(eq(usersTable.id, userId));
+  res.json({ success: true });
 });
 
 export default router;

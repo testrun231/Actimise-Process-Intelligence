@@ -25,17 +25,17 @@ router.post("/auth/login", async (req, res): Promise<void> => {
     res.status(401).json({ error: "Invalid credentials" });
     return;
   }
-  const token = signToken({ userId: user.id, role: user.role, email: user.email });
+  const token = signToken({ userId: user.id, role: user.role, email: user.email, name: user.name });
   res.json({
     token,
-    user: { id: user.id, email: user.email, name: user.name, role: user.role, organisationId: user.organisationId, createdAt: user.createdAt },
+    user: { id: user.id, email: user.email, name: user.name, role: user.role, organisationId: user.organisationId, jobTitle: user.jobTitle, onboarded: user.onboarded, createdAt: user.createdAt },
   });
 });
 
 router.get("/auth/me", requireAuth, async (req, res): Promise<void> => {
   const [user] = await db.select().from(usersTable).where(eq(usersTable.id, req.user!.userId));
   if (!user) { res.status(404).json({ error: "User not found" }); return; }
-  res.json({ id: user.id, email: user.email, name: user.name, role: user.role, organisationId: user.organisationId, createdAt: user.createdAt });
+  res.json({ id: user.id, email: user.email, name: user.name, role: user.role, organisationId: user.organisationId, jobTitle: user.jobTitle, onboarded: user.onboarded, createdAt: user.createdAt });
 });
 
 router.post("/auth/logout", (_req, res): void => {
