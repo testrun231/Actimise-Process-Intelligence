@@ -10,6 +10,8 @@ import {
   discoveryMessagesTable,
   marketResearchTable,
   engagementsTable,
+  recommendationsTable,
+  techRecommendationsTable,
 } from "@workspace/db";
 import { eq, asc } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
@@ -257,6 +259,13 @@ Return valid JSON with this exact structure. All text must be clean British busi
     [result] = await db.insert(analysisResultsTable).values(resultValues).returning();
   }
 
+  // Null out FK references in design tables before deleting root causes
+  await db.update(recommendationsTable)
+    .set({ linkedRootCauseId: null } as any)
+    .where(eq(recommendationsTable.engagementId, engId));
+  await db.update(techRecommendationsTable)
+    .set({ linkedRootCauseId: null } as any)
+    .where(eq(techRecommendationsTable.engagementId, engId));
   await db.delete(rootCausesTable).where(eq(rootCausesTable.engagementId, engId));
   for (const rc of rootCauses) {
     await db.insert(rootCausesTable).values(encryptFields({
