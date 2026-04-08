@@ -28,7 +28,7 @@ const BENEFITS = [
 ];
 
 export default function WelcomePage() {
-  const { user, token } = useAuth();
+  const { user, token, updateUser } = useAuth();
   const [, setLocation] = useLocation();
   const [activePhase, setActivePhase] = useState(0);
   const [marking, setMarking] = useState(false);
@@ -41,11 +41,19 @@ export default function WelcomePage() {
   }, []);
 
   const handleGetStarted = async () => {
+    if (marking) return;
     setMarking(true);
+    // Mark onboarded locally immediately so the dashboard doesn't redirect back
+    updateUser({ onboarded: true } as any);
+    // Fire-and-forget API call — use raw fetch with token from localStorage
     const t = token || localStorage.getItem("actimise_token");
-    try {
-      if (t) await apiFetch("/users/me/onboard", t, { method: "PATCH" });
-    } catch {}
+    if (t) {
+      const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
+      fetch(`${BASE}/api/users/me/onboard`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${t}` },
+      }).catch(() => {});
+    }
     setLocation("/portal");
   };
 
@@ -108,9 +116,8 @@ export default function WelcomePage() {
         <p className="text-center text-sm text-slate-500 mb-8 -mt-6">Each phase builds on the last — together they deliver lasting change.</p>
 
         {/* Phase pills */}
-        <div className="flex gap-2 mb-8 overflow-x-auto pb-2 justify-center flex-wrap">
+        <div className="flex gap-2 mb-8 overflow-x-auto pb-2 pt-1 justify-center flex-wrap">
           {PHASES.map((p, i) => {
-            const Icon = p.icon;
             const isActive = i === activePhase;
             return (
               <button
@@ -119,7 +126,7 @@ export default function WelcomePage() {
                 className={cn(
                   "flex flex-col items-center gap-1.5 px-3.5 py-3 rounded-xl border transition-all duration-200 min-w-[76px] cursor-pointer",
                   isActive
-                    ? "bg-white border-primary/30 shadow-md shadow-primary/10 scale-105"
+                    ? "bg-white border-primary/40 shadow-lg shadow-primary/10 ring-1 ring-primary/20"
                     : "bg-white border-slate-200 hover:border-slate-300 hover:shadow-sm"
                 )}
               >
