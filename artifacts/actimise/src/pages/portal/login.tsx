@@ -45,32 +45,58 @@ export default function PortalLogin() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 flex">
+    <div className="min-h-screen flex" style={{ background: "hsl(234 38% 10%)" }}>
       {/* Left panel — branding */}
-      <div className="hidden lg:flex lg:w-1/2 flex-col justify-between p-12 bg-slate-900 border-r border-white/10">
-        <div className="flex items-center gap-2.5">
-          <div className="h-8 w-8 rounded-lg bg-primary flex items-center justify-center">
-            <span className="text-primary-foreground font-bold text-sm">A</span>
+      <div
+        className="hidden lg:flex lg:w-[52%] flex-col justify-between p-12 relative overflow-hidden"
+        style={{ background: "linear-gradient(145deg, hsl(234 38% 12%) 0%, hsl(242 42% 17%) 100%)" }}
+      >
+        {/* Decorative glow */}
+        <div className="absolute inset-0 pointer-events-none">
+          <div className="absolute -top-40 -left-20 w-80 h-80 rounded-full opacity-[0.08]"
+            style={{ background: "radial-gradient(circle, hsl(240 72% 57%) 0%, transparent 70%)" }} />
+          <div className="absolute bottom-0 right-0 w-64 h-64 rounded-full opacity-[0.05]"
+            style={{ background: "radial-gradient(circle, hsl(240 72% 57%) 0%, transparent 70%)" }} />
+        </div>
+
+        <div className="relative flex items-center gap-2.5">
+          <div className="h-8 w-8 rounded-lg flex items-center justify-center"
+            style={{ background: "hsl(240 72% 57%)" }}>
+            <span className="text-white font-bold text-sm">A</span>
           </div>
           <span className="text-white font-semibold text-base tracking-tight">Actimise</span>
         </div>
-        <div>
-          <p className="text-3xl font-semibold text-white leading-snug mb-4">
-            Your process<br />improvement journey<br />starts here.
+
+        <div className="relative space-y-5">
+          <div>
+            <p className="text-xs font-medium tracking-widest uppercase mb-4" style={{ color: "hsl(240 60% 70%)" }}>Client Portal</p>
+            <p className="text-4xl font-bold text-white leading-tight">
+              Your process<br />improvement<br />journey starts here.
+            </p>
+          </div>
+          <p className="text-white/45 text-sm leading-relaxed max-w-sm">
+            Real-time visibility into your programme — every phase, every finding, every decision.
           </p>
-          <p className="text-white/40 text-sm leading-relaxed max-w-sm">
-            The Actimise Client Portal gives you real-time visibility into your programme — every phase, every finding, every decision.
-          </p>
+
+          <div className="flex gap-8 pt-2">
+            {[["8", "Programme phases"], ["360°", "Process view"], ["Live", "Progress tracking"]].map(([val, desc]) => (
+              <div key={desc}>
+                <p className="text-white font-bold text-lg">{val}</p>
+                <p className="text-white/35 text-xs">{desc}</p>
+              </div>
+            ))}
+          </div>
         </div>
-        <p className="text-white/20 text-xs">© {new Date().getFullYear()} Actimise. All rights reserved.</p>
+
+        <p className="relative text-white/20 text-xs">© {new Date().getFullYear()} Actimise. All rights reserved.</p>
       </div>
 
       {/* Right panel — login form */}
-      <div className="flex-1 flex flex-col items-center justify-center px-6 py-12">
+      <div className="flex-1 flex flex-col items-center justify-center px-6 py-12" style={{ background: "hsl(234 35% 11%)" }}>
         {/* Mobile logo */}
         <div className="flex items-center gap-2 mb-10 lg:hidden">
-          <div className="h-8 w-8 rounded-lg bg-primary flex items-center justify-center">
-            <span className="text-primary-foreground font-bold text-sm">A</span>
+          <div className="h-8 w-8 rounded-lg flex items-center justify-center" style={{ background: "hsl(240 72% 57%)" }}>
+            <span className="text-white font-bold text-sm">A</span>
           </div>
           <span className="text-white font-semibold text-base tracking-tight">Actimise</span>
         </div>
