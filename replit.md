@@ -102,6 +102,16 @@ All engagement phase routes follow: `/console/engagement/:engId/<phase>`
 - **Engagement filters**: org, lead consultant, cancelled, not-started filters on console engagements page
 - **Report regeneration**: Refresh + "Regen Market" / "Regen Change Impact" buttons on portal report page (consultant-only regen buttons)
 
+## Capture Intelligence Layer (added — Phase 2 Capture)
+
+- **processContextTable** — one per engagement: process name, case object, trigger, end state, teams/systems, pain points, normal/exception path summaries, domain templates, readiness flags (hasExceptionPath, hasTimingEvidence, hasOwnershipConfirmed)
+- **processStepsTable extended** — added: `pathType` (normal|exception|rework|decision|wait|handoff), `evidenceStatus` (observed|transcript_supported|inferred|confirmed|contradicted|missing), `actionType` (create|review|search|check|update|approve|reject|send|upload|download|handoff|chase|wait|duplicate_entry|copy_paste|decide|exception_handle), `teamName`, `linkedSourceIds` (jsonb number[]), `reviewNotes`
+- **API**: `GET/POST/PATCH /api/capture/:engId/context` — upsert process context brief; `POST /api/capture/:engId/context/prefill` — 6 domain templates (client_onboarding, complaint_handling, invoice_approval, support_ticket, recruitment, case_intake)
+- **UI — Context tab**: Process definition form (name, trigger, end state, success outcome), case model picker (9 common objects + custom), people & systems, process knowledge (pain points, normal/exception paths), readiness signals checklist, 6 domain template quick-start cards
+- **UI — Capture Readiness Card** (Sessions tab): 9-item readiness checklist with progress bar (context complete, sessions, step count, confirmed steps, exceptions, ownership, timing, source classification, conflicts)
+- **UI — Enhanced Step Cards**: Evidence status badge (always visible), path type badge (non-normal only), action type badge, team name badge — all colour-coded by canonical vocabulary
+- **UI — Step Coverage Map** (Sources tab): Source-to-step coverage visualisation showing which steps have linked evidence sources with coverage percentage bar
+
 ## DB Tables (added)
 
 - `process_maps` — stores AS-IS and TO-BE Mermaid diagrams per engagement
@@ -109,6 +119,9 @@ All engagement phase routes follow: `/console/engagement/:engId/<phase>`
 - `capture_procedures` — AI-generated work procedures per step
 - `client_issues` — issues raised by portal clients (title, description, priority, status, resolution)
 - `settings` — platform-level config (platformName, aiModel, Slack/Telegram webhooks, notifyOnNewIssue)
+- `process_context` — one per engagement; process context brief for the Capture phase
+- `evidence_sources` — classified evidence sources (recordings, transcripts, notes, CSVs, etc.)
+- `evidence_conflicts` — detected contradictions between evidence sources
 
 ## Schema Naming Notes
 

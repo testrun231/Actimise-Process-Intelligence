@@ -3,6 +3,41 @@ import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { engagementsTable } from "./engagements";
 
+// ── Process Context Brief ──────────────────────────────────────────────────────
+// Foundational context collected before deep analysis
+export const processContextTable = pgTable("process_context", {
+  id: serial("id").primaryKey(),
+  engagementId: integer("engagement_id").notNull().references(() => engagementsTable.id).unique(),
+  // Core definition
+  processName: text("process_name"),
+  processDescription: text("process_description"),
+  // Case model
+  caseObject: text("case_object"), // e.g. "client", "invoice", "claim", "matter"
+  caseIdType: text("case_id_type"), // field that acts as case identifier
+  processTrigger: text("process_trigger"),
+  endState: text("end_state"),
+  successOutcome: text("success_outcome"),
+  // People & systems
+  teamsInvolved: text("teams_involved"), // comma-separated or free text
+  systemsInUse: text("systems_use"), // comma-separated or free text
+  // Process knowledge
+  knownPainPoints: text("known_pain_points"),
+  normalPathSummary: text("normal_path_summary"),
+  exceptionPathSummary: text("exception_path_summary"),
+  // Domain template
+  domainTemplate: text("domain_template").default("custom"), // client_onboarding | complaint_handling | invoice_approval | support_ticket | recruitment | case_intake | custom
+  // Readiness signals
+  hasExceptionPath: boolean("has_exception_path").notNull().default(false),
+  hasTimingEvidence: boolean("has_timing_evidence").notNull().default(false),
+  hasOwnershipConfirmed: boolean("has_ownership_confirmed").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
+});
+
+export type ProcessContext = typeof processContextTable.$inferSelect;
+export const insertProcessContextSchema = createInsertSchema(processContextTable).omit({ id: true, createdAt: true, updatedAt: true });
+export type InsertProcessContext = z.infer<typeof insertProcessContextSchema>;
+
 export const captureDataSourcesTable = pgTable("capture_data_sources", {
   id: serial("id").primaryKey(),
   engagementId: integer("engagement_id").notNull().references(() => engagementsTable.id),
@@ -72,8 +107,14 @@ export const processStepsTable = pgTable("process_steps", {
   evidenceSource: text("evidence_source"), // walkthrough | screen_recording | manual_entry | imported | interview
   frequency: text("frequency"), // always | often | sometimes | rarely | exceptional
   exceptions: text("exceptions"), // exception conditions for this step
-  stepStatus: text("step_status").notNull().default("confirmed"), // confirmed | inferred | needs_review | missing
+  stepStatus: text("step_status").notNull().default("confirmed"), // confirmed | inferred | needs_review | missing | contradicted
   pathType: text("path_type").notNull().default("normal"), // normal | exception | rework | decision | wait | handoff
+  // Evidence taxonomy fields
+  evidenceStatus: text("evidence_status").notNull().default("inferred"), // observed | transcript_supported | inferred | confirmed | contradicted | missing
+  actionType: text("action_type"), // create | review | search | check | update | approve | reject | send | upload | download | handoff | chase | wait | duplicate_entry | copy_paste | decide | exception_handle
+  teamName: text("team_name"),
+  linkedSourceIds: jsonb("linked_source_ids"), // integer[] of evidenceSourcesTable IDs
+  reviewNotes: text("review_notes"), // reviewer comments / amendments
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });

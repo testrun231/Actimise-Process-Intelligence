@@ -14,6 +14,7 @@ import {
   tobeIterationsTable,
   evidenceSourcesTable,
   evidenceConflictsTable,
+  processContextTable,
 } from "@workspace/db";
 import { eq, and, asc } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
@@ -34,7 +35,7 @@ const CreateSessionBody = z.object({
 
 const router = Router();
 
-const STEP_FIELDS = ["stepName","description","painPoints","inputs","outputs"] as const;
+const STEP_FIELDS = ["stepName","description","painPoints","inputs","outputs","reviewNotes"] as const;
 const SESSION_FIELDS = ["name","processAreaFocus","recordedByName","notes"] as const;
 const DS_FIELDS = ["description","aiSummary","keyInsights","warnings","fileName"] as const;
 const TRANSCRIPT_FIELDS = ["rawTranscript","processedStepsJson"] as const;
@@ -416,50 +417,93 @@ router.post("/capture/:engId/analyse-screenshots", requireAuth, async (req, res)
 
   const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
   const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
+  const rawProcContext = await db.select().from(processContextTable).where(eq(processContextTable.engagementId, engId)).limit(1);
+  const procCtx = rawProcContext[0] ? decryptFields(rawProcContext[0], PROC_CONTEXT_FIELDS) : null;
+
+  const procCtxBlock = procCtx ? `
+PROCESS CONTEXT (use this to improve accuracy):
+- Process name: ${procCtx.processName ?? "Unknown"}
+- Case object: ${procCtx.caseObject ?? "Unknown"} (identifier: ${procCtx.caseIdType ?? "not set"})
+- Trigger: ${procCtx.processTrigger ?? "Not specified"}
+- End state: ${procCtx.endState ?? "Not specified"}
+- Teams involved: ${procCtx.teamsInvolved ?? "Not specified"}
+- Systems in use: ${procCtx.systemsInUse ?? "Not specified"}
+- Known pain points: ${procCtx.knownPainPoints ?? "Not specified"}
+- Normal path summary: ${procCtx.normalPathSummary ?? "Not specified"}
+- Exception path summary: ${procCtx.exceptionPathSummary ?? "Not specified"}` : "";
 
   const content: any[] = [
     {
       type: "text",
-      text: `You are analysing screenshots from a screen recording of a business process walkthrough.
+      text: `You are a Process Intelligence analyst extracting structured evidence from a screen recording.
 
-${context ? `ENGAGEMENT CONTEXT:\n- Sector: ${context.sector ?? "N/A"}\n- Process under review: ${context.targetProcess ?? "N/A"}\n- Problem statement: ${context.problemStatement ?? "N/A"}` : ""}
-${processContext ? `\nUSER DESCRIPTION — What they told us they were recording:\n"${processContext}"\nUse this to correctly interpret each screen, infer the role performing each step, and name steps accurately.` : ""}
-${transcript ? `\nAUDIO TRANSCRIPT (what they said while recording):\n${transcript}` : ""}
+CANONICAL VOCABULARIES — use these exactly, do not invent values:
+- stepType: task | decision | wait | handoff | approval | exception | rework | communication | data_entry | review
+- actionType: create | review | search | check | update | approve | reject | send | upload | download | handoff | chase | wait | duplicate_entry | copy_paste | decide | exception_handle
+- pathType: normal | exception | rework | decision | wait | handoff
+- evidenceStatus: observed | transcript_supported | inferred | mentioned_not_shown
+- stepStatus: confirmed | inferred | needs_review
 
-Carefully analyse EVERY screenshot and extract ALL process steps shown. Look for:
-- Forms being filled in
-- System screens and navigation
-- Data being entered or retrieved
-- Approvals, signatures, or confirmations
-- System/tool names visible on screen
-- User roles visible (username, department)
-- Error messages or workarounds
-- Manual steps or paper documents
+${context ? `ENGAGEMENT CONTEXT:\n- Sector: ${context.sector ?? "N/A"}\n- Process: ${context.targetProcess ?? "N/A"}` : ""}
+${procCtxBlock}
+${processContext ? `\nRECORDING DESCRIPTION — what the user told us they were recording:\n"${processContext}"` : ""}
+${transcript ? `\nAUDIO TRANSCRIPT:\n${transcript}` : ""}
 
-Return valid JSON:
+Analyse EVERY screenshot carefully. For each distinct activity you observe, extract a step.
+
+ALSO detect these pain signals and flag them per step:
+- duplicate_entry: same data entered in multiple systems
+- manual_copy_paste: copying between apps or spreadsheets
+- system_switching: jumping between 3+ systems for one task
+- chasing: sending reminders or following up
+- workaround: using unofficial method (email, spreadsheet)
+- missing_information: waiting for info that should be available
+- rework: correcting or redoing work
+
+ALSO detect exception clues — phrases or patterns like:
+"sometimes", "if this fails", "unless", "then I chase", "only when", "if documents are missing", "if approval is needed"
+For these, set pathType to "exception" and evidenceStatus to "mentioned_not_shown".
+
+Return valid JSON (no markdown):
 {
   "steps": [
     {
-      "stepName": "Verb-noun step name (BPMN convention)",
-      "description": "What is happening on screen",
-      "ownerRole": "Who is performing this",
-      "systemTool": "System visible on screen",
+      "stepName": "Verb-noun step name e.g. Review client credit file",
+      "description": "Precise description of what is happening",
+      "ownerRole": "Role performing this step",
+      "teamName": "Team or department",
+      "systemTool": "Exact system name visible on screen",
+      "actionType": "one of the canonical actionType values",
+      "stepType": "one of the canonical stepType values",
       "stepClass": "manual|automated|decision|review",
-      "stepType": "task|decision|start|end|subprocess",
+      "pathType": "one of the canonical pathType values",
+      "evidenceStatus": "one of the canonical evidenceStatus values",
+      "stepStatus": "confirmed if clearly visible, inferred if deduced",
       "bpmnElementType": "userTask|serviceTask|businessRuleTask|gatewayExclusive|startEvent|endEvent",
       "isBottleneck": false,
       "isRework": false,
       "isValueAdd": true,
       "isAutomationCandidate": false,
-      "painPoints": "Any visible issues (error messages, workarounds, manual copying)",
-      "inputs": "What screen/data is needed",
-      "outputs": "What is produced",
-      "swimlane": "department or role"
+      "confidenceScore": 0.0,
+      "painPoints": "Observed issues for this step only",
+      "inputs": "What is needed to start this step",
+      "outputs": "What this step produces",
+      "swimlane": "department or role",
+      "exceptions": "Any exception path or condition mentioned",
+      "handleTimeMinutes": null,
+      "frequency": "always|often|sometimes|rarely|exceptional"
     }
   ],
-  "processName": "Overall process name",
-  "systemsIdentified": ["List of systems/tools seen on screen"],
-  "summary": "Brief summary of what was observed",
+  "processName": "Inferred process name",
+  "systemsIdentified": ["List of distinct systems or apps observed"],
+  "actorsIdentified": ["Roles or people identified"],
+  "painSignals": [
+    { "type": "duplicate_entry|manual_copy_paste|system_switching|chasing|workaround|missing_information|rework", "description": "What was observed", "step": "Which step" }
+  ],
+  "exceptionClues": ["Phrases or patterns suggesting exception paths"],
+  "summary": "One paragraph — what was observed, confidence, what is missing",
+  "captureGaps": ["What was NOT observed but would be needed for a complete picture"],
+  "overallConfidence": "high|medium|low",
   "observedPainPoints": "Overall pain points visible in the recording"
 }`
     }
@@ -486,7 +530,7 @@ Return valid JSON:
   });
 
   const raw = response.choices[0]?.message?.content ?? "";
-  let extracted: { steps: Record<string, unknown>[]; processName: string; summary: string; systemsIdentified?: string[]; observedPainPoints?: string } = { steps: [], processName: "", summary: "" };
+  let extracted: any = { steps: [], processName: "", summary: "" };
   try {
     const jsonMatch = raw.match(/\{[\s\S]*\}/);
     if (jsonMatch) extracted = JSON.parse(jsonMatch[0]);
@@ -502,8 +546,14 @@ Return valid JSON:
     const [s] = await db.insert(processStepsTable).values({
       ...buildStepInsertValues(step, engId, sessionId, sortOrder++, "asis"),
       aiGenerated: true,
-      confidenceScore: 0.85,
-    }).returning();
+      confidenceScore: typeof step.confidenceScore === "number" ? step.confidenceScore : 0.75,
+      evidenceStatus: step.evidenceStatus ?? "observed",
+      actionType: step.actionType ?? null,
+      teamName: step.teamName ?? null,
+      pathType: step.pathType ?? "normal",
+      stepStatus: step.stepStatus ?? "inferred",
+      evidenceSource: "screen_recording",
+    } as any).returning();
     inserted.push(decryptFields(s, STEP_FIELDS));
   }
 
@@ -521,6 +571,11 @@ Return valid JSON:
     summary: extracted.summary,
     processName: extracted.processName,
     systemsIdentified: extracted.systemsIdentified ?? [],
+    actorsIdentified: extracted.actorsIdentified ?? [],
+    painSignals: extracted.painSignals ?? [],
+    exceptionClues: extracted.exceptionClues ?? [],
+    captureGaps: extracted.captureGaps ?? [],
+    overallConfidence: extracted.overallConfidence ?? "medium",
     observedPainPoints: extracted.observedPainPoints ?? "",
     screenshotsAnalysed: screenshotSample.length,
   });
@@ -1671,6 +1726,75 @@ router.post("/design/:engId/tobe-map/iterations/:iterId/restore", requireAuth, a
     .orderBy(asc(tobeIterationsTable.versionNumber));
 
   res.json({ steps: decryptMany(newSteps, STEP_FIELDS), iterations: allIterations });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// PROCESS CONTEXT BRIEF — Foundational context before deep analysis
+// ═══════════════════════════════════════════════════════════════════════════════
+
+const PROC_CONTEXT_FIELDS = ["processName","processDescription","caseObject","caseIdType","processTrigger","endState","successOutcome","teamsInvolved","systemsInUse","knownPainPoints","normalPathSummary","exceptionPathSummary"] as const;
+
+// GET — retrieve context brief for engagement
+router.get("/capture/:engId/context", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(req.params.engId, 10);
+  const rows = await db.select().from(processContextTable).where(eq(processContextTable.engagementId, engId)).limit(1);
+  if (!rows.length) { res.json({ context: null }); return; }
+  res.json({ context: decryptFields(rows[0], PROC_CONTEXT_FIELDS) });
+});
+
+// POST — create or upsert context brief
+router.post("/capture/:engId/context", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(req.params.engId, 10);
+  const existing = await db.select().from(processContextTable).where(eq(processContextTable.engagementId, engId)).limit(1);
+  const payload = { engagementId: engId, ...req.body } as any;
+  const encrypted = encryptFields(payload, PROC_CONTEXT_FIELDS);
+  if (existing.length) {
+    const [updated] = await db.update(processContextTable).set(encrypted).where(eq(processContextTable.engagementId, engId)).returning();
+    res.json({ context: decryptFields(updated, PROC_CONTEXT_FIELDS) });
+  } else {
+    const [created] = await db.insert(processContextTable).values(encrypted).returning();
+    res.status(201).json({ context: decryptFields(created, PROC_CONTEXT_FIELDS) });
+  }
+});
+
+// PATCH — partial update of context
+router.patch("/capture/:engId/context", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(req.params.engId, 10);
+  const encrypted = encryptFields(req.body as any, PROC_CONTEXT_FIELDS);
+  const rows = await db.select().from(processContextTable).where(eq(processContextTable.engagementId, engId)).limit(1);
+  if (!rows.length) {
+    const [created] = await db.insert(processContextTable).values(encryptFields({ engagementId: engId, ...req.body } as any, PROC_CONTEXT_FIELDS)).returning();
+    res.json({ context: decryptFields(created, PROC_CONTEXT_FIELDS) });
+    return;
+  }
+  const [updated] = await db.update(processContextTable).set(encrypted).where(eq(processContextTable.engagementId, engId)).returning();
+  res.json({ context: decryptFields(updated, PROC_CONTEXT_FIELDS) });
+});
+
+// POST — AI-driven domain template prefill
+router.post("/capture/:engId/context/prefill", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(req.params.engId, 10);
+  const { template } = req.body as { template: string };
+  const TEMPLATES: Record<string, any> = {
+    client_onboarding: { processName: "Client Onboarding", caseObject: "client", processTrigger: "New client signup or referral received", endState: "Client is fully onboarded, account active, first transaction completed", teamsInvolved: "Sales, Compliance, Operations, Finance", systemsInUse: "CRM, KYC system, Core banking/ERP, Email", knownPainPoints: "Manual document collection, compliance delays, multiple system re-entry", normalPathSummary: "Client applies → ID verified → account created → client briefed → first transaction", exceptionPathSummary: "Missing documents, failed KYC, credit rejection, compliance hold" },
+    complaint_handling: { processName: "Complaint Handling", caseObject: "complaint", processTrigger: "Customer submits complaint via phone, email, or portal", endState: "Complaint resolved and closed, customer notified of outcome", teamsInvolved: "Customer Service, Compliance, Operations, Management", systemsInUse: "CRM, Ticketing system, Email, Complaints register", knownPainPoints: "Slow investigation, unclear ownership, regulatory time limits, repeat complaints", normalPathSummary: "Complaint received → acknowledged → investigated → resolved → closed", exceptionPathSummary: "Escalation to regulator, legal involvement, compensation required, re-opened complaints" },
+    invoice_approval: { processName: "Invoice Approval", caseObject: "invoice", processTrigger: "Invoice received from supplier", endState: "Invoice approved and paid, supplier notified", teamsInvolved: "Accounts Payable, Finance, Department Manager, Procurement", systemsInUse: "ERP/finance system, Email, Approval portal", knownPainPoints: "Missing PO numbers, late approvals, duplicate invoices, manual matching", normalPathSummary: "Invoice received → matched to PO → approved by manager → payment scheduled → paid", exceptionPathSummary: "No PO, disputed amount, wrong supplier, duplicate detected, payment blocked" },
+    support_ticket: { processName: "Support Ticket Handling", caseObject: "ticket", processTrigger: "Customer raises support request", endState: "Issue resolved and ticket closed", teamsInvolved: "Support L1, Support L2, Engineering, Customer Success", systemsInUse: "Helpdesk/ticketing, CRM, Internal knowledge base, Email", knownPainPoints: "Slow first response, re-assignment delays, missing context, repeat contacts", normalPathSummary: "Ticket raised → triaged → assigned → investigated → resolved → closed", exceptionPathSummary: "Escalation to L2/L3, product bug found, SLA breach, customer dissatisfied" },
+    recruitment: { processName: "Recruitment Pipeline", caseObject: "candidate", processTrigger: "Job requisition approved", endState: "Offer accepted and start date confirmed", teamsInvolved: "HR, Hiring Manager, Recruitment, Finance", systemsInUse: "ATS, LinkedIn, HR system, Email", knownPainPoints: "Long time-to-hire, interview scheduling, feedback delays, offer rejections", normalPathSummary: "JD published → applications screened → interviews → offer → background check → start", exceptionPathSummary: "Candidate withdraws, interviews rescheduled, offer rejected, role re-scoped" },
+    case_intake: { processName: "Case / Matter Intake", caseObject: "matter", processTrigger: "New matter enquiry or instruction received", endState: "Matter opened, client onboarded, work commenced", teamsInvolved: "Reception, Fee Earner, Compliance, Finance, Support", systemsInUse: "Practice management system, CRM, Email, Document management", knownPainPoints: "Conflict checks, AML compliance, missing client information, slow partner approval", normalPathSummary: "Enquiry received → conflict check → terms sent → client verified → matter opened", exceptionPathSummary: "Conflict detected, AML failure, client non-responsive, terms disputed" },
+  };
+  const prefill = TEMPLATES[template];
+  if (!prefill) { res.status(400).json({ error: "Unknown template" }); return; }
+  const existing = await db.select().from(processContextTable).where(eq(processContextTable.engagementId, engId)).limit(1);
+  const payload = { engagementId: engId, domainTemplate: template, ...prefill } as any;
+  const encrypted = encryptFields(payload, PROC_CONTEXT_FIELDS);
+  let result: any;
+  if (existing.length) {
+    [result] = await db.update(processContextTable).set(encrypted).where(eq(processContextTable.engagementId, engId)).returning();
+  } else {
+    [result] = await db.insert(processContextTable).values(encrypted).returning();
+  }
+  res.json({ context: decryptFields(result, PROC_CONTEXT_FIELDS) });
 });
 
 // ═══════════════════════════════════════════════════════════════════════════════

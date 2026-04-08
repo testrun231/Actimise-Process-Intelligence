@@ -33,7 +33,9 @@ import {
   Users, FolderOpen, Eye, EyeOff, LayoutList, Settings2, Upload, ImagePlus, X,
   Database, FileText, Link2, FileSpreadsheet, TrendingUp, ClipboardList, Info,
   Layers, ShieldAlert, Brain, MessageSquare, Search, GitBranch, HelpCircle,
-  List, ScanSearch, Wand2, ArrowRight, ExternalLink, Shield
+  List, ScanSearch, Wand2, ArrowRight, ExternalLink, Shield,
+  Tag, BookMarked, Target, Zap, Clock, Flag, CheckSquare, XCircle,
+  BarChart3, Activity, MapPin
 } from "lucide-react";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
@@ -75,7 +77,21 @@ interface Step {
   handleTimeMinutes?: number | null; sortOrder: number; captureSessionId?: number | null;
   dataSourceId?: number | null; aiGenerated?: boolean; confidenceScore?: number | null;
   evidenceSource?: string | null; frequency?: string | null; exceptions?: string | null;
-  stepStatus?: string | null;
+  stepStatus?: string | null; pathType?: string | null;
+  // Evidence taxonomy (new)
+  evidenceStatus?: string | null; actionType?: string | null; teamName?: string | null;
+  linkedSourceIds?: number[] | null; reviewNotes?: string | null;
+}
+
+interface ProcessContext {
+  id?: number; engagementId: number;
+  processName?: string | null; processDescription?: string | null;
+  caseObject?: string | null; caseIdType?: string | null;
+  processTrigger?: string | null; endState?: string | null; successOutcome?: string | null;
+  teamsInvolved?: string | null; systemsInUse?: string | null;
+  knownPainPoints?: string | null; normalPathSummary?: string | null; exceptionPathSummary?: string | null;
+  domainTemplate?: string | null;
+  hasExceptionPath?: boolean; hasTimingEvidence?: boolean; hasOwnershipConfirmed?: boolean;
 }
 
 interface DataSource {
@@ -282,6 +298,30 @@ function SortableStepRow({
                 <p className="text-xs text-muted-foreground mt-0.5 line-clamp-1">{step.description}</p>
               )}
               <div className="flex flex-wrap gap-1.5 mt-1.5">
+                {/* Evidence status — always shown */}
+                {(() => {
+                  const ES_COLORS: Record<string, string> = {
+                    observed: "bg-green-100 text-green-700 border border-green-200",
+                    transcript_supported: "bg-blue-100 text-blue-700 border border-blue-200",
+                    confirmed: "bg-green-100 text-green-800 border border-green-300 font-semibold",
+                    inferred: "bg-violet-100 text-violet-700 border border-violet-200",
+                    mentioned_not_shown: "bg-amber-100 text-amber-700 border border-amber-200",
+                    contradicted: "bg-red-100 text-red-700 border border-red-200",
+                    missing: "bg-slate-100 text-slate-600 border border-slate-300",
+                  };
+                  const es = step.evidenceStatus ?? "inferred";
+                  const label = es === "transcript_supported" ? "Transcript" : es === "mentioned_not_shown" ? "Mentioned" : es.charAt(0).toUpperCase() + es.slice(1);
+                  return <span className={cn("text-xs px-1.5 py-0.5 rounded font-medium", ES_COLORS[es] ?? ES_COLORS.inferred)}>{label}</span>;
+                })()}
+                {/* Path type */}
+                {step.pathType && step.pathType !== "normal" && (() => {
+                  const PT_COLORS: Record<string, string> = {
+                    exception: "bg-red-50 text-red-700 border border-red-200", rework: "bg-amber-50 text-amber-700 border border-amber-200",
+                    decision: "bg-orange-50 text-orange-700 border border-orange-200", wait: "bg-slate-50 text-slate-600 border border-slate-300",
+                    handoff: "bg-teal-50 text-teal-700 border border-teal-200",
+                  };
+                  return <span className={cn("text-xs px-1.5 py-0.5 rounded capitalize", PT_COLORS[step.pathType] ?? "bg-slate-100 text-slate-600")}>{step.pathType}</span>;
+                })()}
                 {step.stepClass && (
                   <span className={cn("text-xs px-1.5 py-0.5 rounded font-medium", STEP_CLASS_COLORS[step.stepClass] ?? "bg-slate-100 text-slate-700")}>
                     {step.stepClass}
@@ -292,11 +332,13 @@ function SortableStepRow({
                     {BPMN_LABELS[step.bpmnElementType] ?? step.bpmnElementType}
                   </span>
                 )}
+                {step.actionType && <span className="text-xs px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 capitalize">{step.actionType.replace("_", " ")}</span>}
                 {step.isBottleneck && <span className="text-xs px-1.5 py-0.5 rounded bg-red-100 text-red-700">⚠ Bottleneck</span>}
                 {step.isRework && <span className="text-xs px-1.5 py-0.5 rounded bg-amber-100 text-amber-700">↩ Rework</span>}
                 {step.isAutomationCandidate && <span className="text-xs px-1.5 py-0.5 rounded bg-blue-100 text-blue-700">⚡ Automate</span>}
                 {step.aiGenerated && <span className="text-xs px-1.5 py-0.5 rounded bg-violet-100 text-violet-700">✦ AI</span>}
                 {session && <span className="text-xs px-1.5 py-0.5 rounded bg-green-100 text-green-700">📁 {session.name}</span>}
+                {step.teamName && <span className="text-xs px-1.5 py-0.5 rounded bg-teal-100 text-teal-700">{step.teamName}</span>}
                 {step.assignedUserName && <span className="text-xs px-1.5 py-0.5 rounded bg-cyan-100 text-cyan-700">👤 {step.assignedUserName}</span>}
               </div>
             </div>
@@ -664,6 +706,13 @@ export default function CapturePage({ params }: Props) {
   const [marketResearch, setMarketResearch] = useState<any>(null);
   const [procedures, setProcedures] = useState<any[]>([]);
 
+  // Process Context Brief
+  const [processContext, setProcessContext] = useState<ProcessContext | null>(null);
+  const [contextDraft, setContextDraft] = useState<Partial<ProcessContext>>({});
+  const [savingContext, setSavingContext] = useState(false);
+  const [contextSaved, setContextSaved] = useState(false);
+  const [applyingTemplate, setApplyingTemplate] = useState(false);
+
   // Evidence sources
   const [evidenceSources, setEvidenceSources] = useState<EvidenceSource[]>([]);
   const [syncing, setSyncing] = useState(false);
@@ -713,6 +762,10 @@ export default function CapturePage({ params }: Props) {
       .then(r => setEvidenceSources(r?.sources ?? [])).catch(() => {});
     apiFetch<{ conflicts: EvidenceConflict[] }>(`/capture/${engId}/conflicts`, token)
       .then(r => setConflicts(r?.conflicts ?? [])).catch(() => {});
+    apiFetch<{ context: ProcessContext | null }>(`/capture/${engId}/context`, token)
+      .then(r => {
+        if (r?.context) { setProcessContext(r.context); setContextDraft(r.context); }
+      }).catch(() => {});
   }, [engId, token]);
 
   const asiSteps = steps.filter(s => filterSession === null || s.captureSessionId === filterSession);
@@ -810,6 +863,38 @@ export default function CapturePage({ params }: Props) {
     } catch (err: any) {
       toast({ title: "Detection failed", description: err.message, variant: "destructive" });
     } finally { setDetectingConflicts(false); }
+  };
+
+  // ── Process Context actions ───────────────────────────────────────────────
+
+  const saveContext = async () => {
+    setSavingContext(true);
+    try {
+      const r = await apiFetch<{ context: ProcessContext }>(`/capture/${engId}/context`, token, {
+        method: processContext?.id ? "PATCH" : "POST",
+        body: JSON.stringify(contextDraft),
+      });
+      setProcessContext(r?.context ?? null);
+      setContextSaved(true);
+      toast({ title: "Process context saved" });
+      setTimeout(() => setContextSaved(false), 3000);
+    } catch (err: any) {
+      toast({ title: "Save failed", description: err.message, variant: "destructive" });
+    } finally { setSavingContext(false); }
+  };
+
+  const applyTemplate = async (template: string) => {
+    setApplyingTemplate(true);
+    try {
+      const r = await apiFetch<{ context: ProcessContext }>(`/capture/${engId}/context/prefill`, token, {
+        method: "POST", body: JSON.stringify({ template }),
+      });
+      setProcessContext(r?.context ?? null);
+      setContextDraft(r?.context ?? {});
+      toast({ title: "Template applied", description: "Review and adjust the prefilled values to match your engagement" });
+    } catch (err: any) {
+      toast({ title: "Template failed", description: err.message, variant: "destructive" });
+    } finally { setApplyingTemplate(false); }
   };
 
   const resolveConflict = async (id: number, status: "resolved" | "dismissed", notes?: string) => {
@@ -1306,6 +1391,12 @@ export default function CapturePage({ params }: Props) {
         <Tabs value={tab} onValueChange={setTab}>
           <div className="overflow-x-auto">
             <TabsList>
+              <TabsTrigger value="context" className="gap-1.5">
+                <BookMarked className="h-3.5 w-3.5" />Context
+                {!processContext?.processName && (
+                  <span className="text-xs bg-amber-500 text-white rounded-full px-1.5 ml-0.5">!</span>
+                )}
+              </TabsTrigger>
               <TabsTrigger value="sessions" className="gap-1.5"><FolderOpen className="h-3.5 w-3.5" />Sessions</TabsTrigger>
               <TabsTrigger value="record" className="gap-1.5"><Video className="h-3.5 w-3.5" />Record</TabsTrigger>
               <TabsTrigger value="data" className="gap-1.5">
@@ -1635,8 +1726,270 @@ export default function CapturePage({ params }: Props) {
             )}
           </TabsContent>
 
+          {/* ── CONTEXT BRIEF ─────────────────────────────────────────────── */}
+          <TabsContent value="context" className="mt-4 space-y-5">
+            {(() => {
+              const TEMPLATES = [
+                { id: "client_onboarding", label: "Client Onboarding", icon: <Users className="h-4 w-4" />, color: "border-blue-200 hover:border-blue-400", activeColor: "border-blue-500 bg-blue-50" },
+                { id: "complaint_handling", label: "Complaint Handling", icon: <ShieldAlert className="h-4 w-4" />, color: "border-red-200 hover:border-red-400", activeColor: "border-red-500 bg-red-50" },
+                { id: "invoice_approval", label: "Invoice Approval", icon: <CheckSquare className="h-4 w-4" />, color: "border-green-200 hover:border-green-400", activeColor: "border-green-500 bg-green-50" },
+                { id: "support_ticket", label: "Support Tickets", icon: <MessageSquare className="h-4 w-4" />, color: "border-violet-200 hover:border-violet-400", activeColor: "border-violet-500 bg-violet-50" },
+                { id: "recruitment", label: "Recruitment", icon: <User className="h-4 w-4" />, color: "border-amber-200 hover:border-amber-400", activeColor: "border-amber-500 bg-amber-50" },
+                { id: "case_intake", label: "Case / Matter Intake", icon: <BookMarked className="h-4 w-4" />, color: "border-teal-200 hover:border-teal-400", activeColor: "border-teal-500 bg-teal-50" },
+              ];
+              const cd = contextDraft;
+              const setField = (k: keyof ProcessContext, v: any) => setContextDraft(prev => ({ ...prev, [k]: v }));
+              const isComplete = !!(cd.processName && cd.caseObject && cd.processTrigger && cd.endState);
+              return (
+                <>
+                  {/* Header */}
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <h3 className="font-semibold text-base">Process Context Brief</h3>
+                      <p className="text-sm text-muted-foreground mt-0.5">Complete this before deep analysis — it significantly improves AI accuracy and prevents misinterpretation of recordings and data files</p>
+                    </div>
+                    <Button onClick={saveContext} disabled={savingContext} size="sm" className={contextSaved ? "bg-green-600 hover:bg-green-700" : ""}>
+                      {savingContext ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : contextSaved ? <CheckCircle2 className="h-4 w-4 mr-2" /> : null}
+                      {contextSaved ? "Saved" : "Save Context"}
+                    </Button>
+                  </div>
+
+                  {/* Completeness banner */}
+                  {!isComplete && (
+                    <div className="flex items-start gap-3 bg-amber-50 border border-amber-200 rounded-lg px-4 py-3">
+                      <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                      <div>
+                        <p className="text-sm font-medium text-amber-800">Context brief is incomplete</p>
+                        <p className="text-xs text-amber-700 mt-0.5">Process name, case object, trigger, and end state are required for accurate AI analysis. AI will still work without them but results will be less accurate.</p>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Domain templates */}
+                  <Card>
+                    <CardHeader className="pb-3">
+                      <CardTitle className="text-sm flex items-center gap-2"><Zap className="h-4 w-4 text-amber-500" />Quick Start — Domain Templates</CardTitle>
+                      <CardDescription className="text-xs">Select a template to prefill with industry-standard values — then customise to match this engagement</CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                        {TEMPLATES.map(t => (
+                          <button
+                            key={t.id}
+                            type="button"
+                            disabled={applyingTemplate}
+                            onClick={() => applyTemplate(t.id)}
+                            className={cn(
+                              "text-left p-3 rounded-lg border-2 transition-all text-sm",
+                              cd.domainTemplate === t.id ? t.activeColor : cn("border-slate-200", t.color)
+                            )}
+                          >
+                            <div className="flex items-center gap-2 text-muted-foreground mb-1">
+                              {t.icon}
+                              {applyingTemplate && cd.domainTemplate === t.id && <Loader2 className="h-3 w-3 animate-spin" />}
+                            </div>
+                            <p className="font-medium text-xs">{t.label}</p>
+                          </button>
+                        ))}
+                      </div>
+                    </CardContent>
+                  </Card>
+
+                  {/* Core definition */}
+                  <Card>
+                    <CardHeader className="pb-3">
+                      <CardTitle className="text-sm flex items-center gap-2"><Target className="h-4 w-4 text-primary" />Process Definition</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div className="sm:col-span-2">
+                          <Label className="text-xs font-medium">Process Name <span className="text-red-500">*</span></Label>
+                          <Input className="mt-1.5 text-sm" placeholder="e.g. Client Onboarding — UK Retail" value={cd.processName ?? ""} onChange={e => setField("processName", e.target.value)} />
+                        </div>
+                        <div className="sm:col-span-2">
+                          <Label className="text-xs font-medium">Process Description</Label>
+                          <Textarea className="mt-1.5 text-sm" rows={2} placeholder="Briefly describe what this process does and why it exists..." value={cd.processDescription ?? ""} onChange={e => setField("processDescription", e.target.value)} />
+                        </div>
+                        <div>
+                          <Label className="text-xs font-medium">Process Trigger <span className="text-red-500">*</span></Label>
+                          <Input className="mt-1.5 text-sm" placeholder="e.g. Client submits application via portal" value={cd.processTrigger ?? ""} onChange={e => setField("processTrigger", e.target.value)} />
+                        </div>
+                        <div>
+                          <Label className="text-xs font-medium">End State <span className="text-red-500">*</span></Label>
+                          <Input className="mt-1.5 text-sm" placeholder="e.g. Client is fully onboarded and active" value={cd.endState ?? ""} onChange={e => setField("endState", e.target.value)} />
+                        </div>
+                        <div className="sm:col-span-2">
+                          <Label className="text-xs font-medium">Success Outcome</Label>
+                          <Input className="mt-1.5 text-sm" placeholder="e.g. Client placed their first trade within 48 hours of onboarding" value={cd.successOutcome ?? ""} onChange={e => setField("successOutcome", e.target.value)} />
+                        </div>
+                      </div>
+                    </CardContent>
+                  </Card>
+
+                  {/* Case model */}
+                  <Card>
+                    <CardHeader className="pb-3">
+                      <CardTitle className="text-sm flex items-center gap-2"><Tag className="h-4 w-4 text-violet-600" />Case Model</CardTitle>
+                      <CardDescription className="text-xs">Defining the case object helps the system avoid incorrectly merging data from different cases or processes</CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                          <Label className="text-xs font-medium">Case Object <span className="text-red-500">*</span></Label>
+                          <div className="mt-1.5 flex flex-wrap gap-1.5">
+                            {["client", "invoice", "claim", "matter", "order", "ticket", "candidate", "application", "complaint"].map(o => (
+                              <button key={o} type="button" onClick={() => setField("caseObject", o)} className={cn("text-xs px-2 py-1 rounded border transition-all capitalize", cd.caseObject === o ? "bg-primary text-primary-foreground border-primary" : "border-slate-200 hover:border-slate-400")}>{o}</button>
+                            ))}
+                            {cd.caseObject && !["client","invoice","claim","matter","order","ticket","candidate","application","complaint"].includes(cd.caseObject) && (
+                              <span className="text-xs px-2 py-1 rounded border bg-primary text-primary-foreground border-primary">{cd.caseObject}</span>
+                            )}
+                          </div>
+                          <Input className="mt-2 text-sm" placeholder="Or type a custom case object..." value={["client","invoice","claim","matter","order","ticket","candidate","application","complaint"].includes(cd.caseObject ?? "") ? "" : (cd.caseObject ?? "")} onChange={e => setField("caseObject", e.target.value)} />
+                        </div>
+                        <div>
+                          <Label className="text-xs font-medium">Case Identifier Field</Label>
+                          <Input className="mt-1.5 text-sm" placeholder="e.g. Client ID, Invoice Number, Matter Ref" value={cd.caseIdType ?? ""} onChange={e => setField("caseIdType", e.target.value)} />
+                          <p className="text-xs text-muted-foreground mt-1">The field used to uniquely identify each case — used to safely link evidence across sources</p>
+                        </div>
+                      </div>
+                    </CardContent>
+                  </Card>
+
+                  {/* People & Systems */}
+                  <Card>
+                    <CardHeader className="pb-3">
+                      <CardTitle className="text-sm flex items-center gap-2"><Users className="h-4 w-4 text-blue-600" />People & Systems</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                      <div>
+                        <Label className="text-xs font-medium">Teams / Roles Involved</Label>
+                        <Textarea className="mt-1.5 text-sm" rows={2} placeholder="e.g. Compliance, Operations, Finance, Client Services, IT" value={cd.teamsInvolved ?? ""} onChange={e => setField("teamsInvolved", e.target.value)} />
+                      </div>
+                      <div>
+                        <Label className="text-xs font-medium">Systems in Use</Label>
+                        <Textarea className="mt-1.5 text-sm" rows={2} placeholder="e.g. Salesforce (CRM), SAP (ERP), ServiceNow, SharePoint, Excel" value={cd.systemsInUse ?? ""} onChange={e => setField("systemsInUse", e.target.value)} />
+                        <p className="text-xs text-muted-foreground mt-1">Listing systems helps AI correctly identify them in recordings and data files</p>
+                      </div>
+                    </CardContent>
+                  </Card>
+
+                  {/* Process knowledge */}
+                  <Card>
+                    <CardHeader className="pb-3">
+                      <CardTitle className="text-sm flex items-center gap-2"><Activity className="h-4 w-4 text-green-600" />Process Knowledge</CardTitle>
+                      <CardDescription className="text-xs">Provide a brief summary of what you already know — AI will use this to validate and enrich extracted steps</CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                      <div>
+                        <Label className="text-xs font-medium">Known Pain Points</Label>
+                        <Textarea className="mt-1.5 text-sm" rows={3} placeholder="e.g. Manual re-entry between systems, approval delays, missing documents, chasing clients for information..." value={cd.knownPainPoints ?? ""} onChange={e => setField("knownPainPoints", e.target.value)} />
+                      </div>
+                      <div>
+                        <Label className="text-xs font-medium">Normal Path Summary</Label>
+                        <Textarea className="mt-1.5 text-sm" rows={3} placeholder="e.g. Application received → ID verified → credit check → account created → welcome letter sent → first login → first transaction" value={cd.normalPathSummary ?? ""} onChange={e => setField("normalPathSummary", e.target.value)} />
+                      </div>
+                      <div>
+                        <Label className="text-xs font-medium">Exception Path Summary</Label>
+                        <Textarea className="mt-1.5 text-sm" rows={3} placeholder="e.g. Missing documents cause rework. Failed KYC triggers compliance review. Approvals over £50k need Director sign-off..." value={cd.exceptionPathSummary ?? ""} onChange={e => setField("exceptionPathSummary", e.target.value)} />
+                      </div>
+                    </CardContent>
+                  </Card>
+
+                  {/* Readiness checklist */}
+                  <Card>
+                    <CardHeader className="pb-3">
+                      <CardTitle className="text-sm flex items-center gap-2"><Flag className="h-4 w-4 text-orange-500" />Capture Readiness Signals</CardTitle>
+                      <CardDescription className="text-xs">Tick what is already known or confirmed — this affects the capture readiness score</CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      {([
+                        { key: "hasExceptionPath" as const, label: "Exception paths are known and will be captured", desc: "At least one exception, rework, or escalation path is understood" },
+                        { key: "hasTimingEvidence" as const, label: "Timing data exists for key steps", desc: "You have SLA targets, observed durations, or timestamp data available" },
+                        { key: "hasOwnershipConfirmed" as const, label: "Step ownership is known and confirmed", desc: "You know which role or team performs each main step" },
+                      ]).map(item => (
+                        <div key={item.key} className="flex items-start gap-3">
+                          <button
+                            type="button"
+                            onClick={() => setField(item.key, !cd[item.key])}
+                            className={cn("w-5 h-5 rounded border-2 shrink-0 mt-0.5 flex items-center justify-center transition-all", cd[item.key] ? "bg-green-600 border-green-600" : "border-slate-300 hover:border-slate-500")}
+                          >
+                            {cd[item.key] && <CheckCircle2 className="h-3 w-3 text-white" />}
+                          </button>
+                          <div>
+                            <p className="text-sm font-medium">{item.label}</p>
+                            <p className="text-xs text-muted-foreground">{item.desc}</p>
+                          </div>
+                        </div>
+                      ))}
+                    </CardContent>
+                  </Card>
+
+                  {/* Save button */}
+                  <div className="flex justify-end gap-3 pt-2 border-t">
+                    <Button onClick={saveContext} disabled={savingContext} className={contextSaved ? "bg-green-600 hover:bg-green-700" : ""}>
+                      {savingContext ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Saving...</> : contextSaved ? <><CheckCircle2 className="h-4 w-4 mr-2" />Saved</> : <>Save Process Context</>}
+                    </Button>
+                  </div>
+                </>
+              );
+            })()}
+          </TabsContent>
+
           {/* ── SESSIONS ─────────────────────────────────────────────────── */}
           <TabsContent value="sessions" className="mt-4 space-y-4">
+            {/* Capture Readiness Card */}
+            {(() => {
+              const confirmed = steps.filter(s => s.stepStatus === "confirmed").length;
+              const inferred = steps.filter(s => s.stepStatus === "inferred").length;
+              const needsReview = steps.filter(s => s.stepStatus === "needs_review").length;
+              const classified = evidenceSources.filter(s => !s.reviewRequired).length;
+              const hasExceptions = steps.some(s => s.pathType === "exception" || s.isRework);
+              const hasTimingData = steps.some(s => s.handleTimeMinutes);
+              const hasOwners = steps.filter(s => s.ownerRole).length;
+              const openConflicts = conflicts.filter(c => c.status === "open").length;
+
+              const readinessItems = [
+                { label: "Context brief completed", done: !!(processContext?.processName && processContext?.caseObject), info: "Go to Context tab" },
+                { label: "At least one capture session", done: sessions.length > 0 },
+                { label: `Steps captured (${totalSteps})`, done: totalSteps >= 5 },
+                { label: `Confirmed steps (${confirmed})`, done: confirmed >= 3 },
+                { label: "Exception paths captured", done: hasExceptions || !!processContext?.hasExceptionPath },
+                { label: "Ownership data present", done: hasOwners >= 3 || !!processContext?.hasOwnershipConfirmed },
+                { label: "Timing data present", done: hasTimingData || !!processContext?.hasTimingEvidence },
+                { label: `Evidence sources classified (${classified}/${evidenceSources.length})`, done: evidenceSources.length > 0 && classified === evidenceSources.length },
+                { label: `No unresolved conflicts (${openConflicts})`, done: openConflicts === 0 },
+              ];
+              const score = readinessItems.filter(i => i.done).length;
+              const pct = Math.round((score / readinessItems.length) * 100);
+              const colour = pct >= 78 ? "text-green-600" : pct >= 44 ? "text-amber-600" : "text-red-600";
+              const barColour = pct >= 78 ? "bg-green-500" : pct >= 44 ? "bg-amber-500" : "bg-red-500";
+              return (
+                <Card className={cn("border-2", pct >= 78 ? "border-green-200" : pct >= 44 ? "border-amber-200" : "border-red-200")}>
+                  <CardHeader className="pb-2">
+                    <div className="flex items-center justify-between">
+                      <CardTitle className="text-sm flex items-center gap-2"><BarChart3 className="h-4 w-4" />Capture Readiness</CardTitle>
+                      <span className={cn("text-xl font-bold tabular-nums", colour)}>{score}<span className="text-sm font-normal text-muted-foreground">/{readinessItems.length}</span></span>
+                    </div>
+                    <div className="w-full bg-slate-100 rounded-full h-2 mt-2">
+                      <div className={cn("h-2 rounded-full transition-all", barColour)} style={{ width: `${pct}%` }} />
+                    </div>
+                    {pct < 55 && <p className="text-xs text-amber-700 mt-1.5">Capture is not yet complete enough to advance. Continue adding sessions, steps, and evidence sources.</p>}
+                    {pct >= 78 && <p className="text-xs text-green-700 mt-1.5">Capture is sufficiently mature — you can advance to Diagnose when ready.</p>}
+                  </CardHeader>
+                  <CardContent>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
+                      {readinessItems.map(item => (
+                        <div key={item.label} className="flex items-center gap-2 text-xs py-0.5">
+                          {item.done ? <CheckCircle2 className="h-3.5 w-3.5 text-green-600 shrink-0" /> : <XCircle className="h-3.5 w-3.5 text-slate-300 shrink-0" />}
+                          <span className={item.done ? "text-foreground" : "text-muted-foreground"}>{item.label}</span>
+                          {!item.done && item.info && <span className="text-xs text-amber-600 ml-auto">{item.info}</span>}
+                        </div>
+                      ))}
+                    </div>
+                  </CardContent>
+                </Card>
+              );
+            })()}
             <div className="grid gap-4 lg:grid-cols-2">
               <div className="space-y-3">
                 <h3 className="font-medium flex items-center gap-2"><FolderOpen className="h-4 w-4 text-primary" />Recording Sessions</h3>
@@ -2374,6 +2727,60 @@ export default function CapturePage({ params }: Props) {
                         );
                       })}
                     </div>
+                  )}
+
+                  {/* Step coverage map */}
+                  {steps.length > 0 && evidenceSources.length > 0 && (
+                    <Card>
+                      <CardHeader className="pb-3">
+                        <CardTitle className="text-sm flex items-center gap-2"><Link2 className="h-4 w-4 text-primary" />Step Coverage Map</CardTitle>
+                        <CardDescription className="text-xs">Shows which steps are backed by identified sources. Steps without source backing are gaps in your evidence chain.</CardDescription>
+                      </CardHeader>
+                      <CardContent>
+                        {(() => {
+                          const linkedSteps = steps.filter(s => s.linkedSourceIds && s.linkedSourceIds.length > 0);
+                          const unlinkedSteps = steps.filter(s => !s.linkedSourceIds || s.linkedSourceIds.length === 0);
+                          const coveragePct = steps.length > 0 ? Math.round((linkedSteps.length / steps.length) * 100) : 0;
+                          const ES_DOT: Record<string, string> = {
+                            observed: "bg-green-500", transcript_supported: "bg-blue-500", confirmed: "bg-green-600",
+                            inferred: "bg-violet-400", missing: "bg-slate-300", contradicted: "bg-red-400",
+                          };
+                          return (
+                            <div className="space-y-3">
+                              <div className="flex items-center gap-3">
+                                <div className="flex-1 bg-slate-100 rounded-full h-2">
+                                  <div className={cn("h-2 rounded-full transition-all", coveragePct >= 70 ? "bg-green-500" : coveragePct >= 40 ? "bg-amber-500" : "bg-red-500")} style={{ width: `${coveragePct}%` }} />
+                                </div>
+                                <span className={cn("text-sm font-semibold tabular-nums", coveragePct >= 70 ? "text-green-600" : coveragePct >= 40 ? "text-amber-600" : "text-red-600")}>{coveragePct}% covered</span>
+                              </div>
+                              <div className="space-y-1 max-h-48 overflow-y-auto">
+                                {steps.map(step => {
+                                  const hasSource = step.linkedSourceIds && step.linkedSourceIds.length > 0;
+                                  const sourcesForStep = hasSource ? evidenceSources.filter(s => step.linkedSourceIds!.includes(s.id)) : [];
+                                  const es = step.evidenceStatus ?? "inferred";
+                                  return (
+                                    <div key={step.id} className={cn("flex items-center gap-2 rounded px-2 py-1.5 text-xs", hasSource ? "bg-green-50" : "bg-slate-50")}>
+                                      <div className={cn("w-2 h-2 rounded-full shrink-0", ES_DOT[es] ?? "bg-slate-300")} title={es} />
+                                      <span className="flex-1 truncate font-medium">{step.stepName}</span>
+                                      {hasSource ? (
+                                        <span className="text-green-700 shrink-0">{sourcesForStep.length > 0 ? sourcesForStep.map(s => s.sourceName).join(", ").slice(0, 40) : `${step.linkedSourceIds!.length} source(s)`}</span>
+                                      ) : (
+                                        <span className="text-amber-600 shrink-0 flex items-center gap-1"><AlertTriangle className="h-3 w-3" />No source</span>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                              {unlinkedSteps.length > 0 && (
+                                <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-3 py-2">
+                                  <strong>{unlinkedSteps.length} step{unlinkedSteps.length > 1 ? "s" : ""}</strong> have no linked source. Run recording analysis to auto-link sources, or review the evidence status on individual steps.
+                                </p>
+                              )}
+                            </div>
+                          );
+                        })()}
+                      </CardContent>
+                    </Card>
                   )}
 
                   {/* Add text note source */}
