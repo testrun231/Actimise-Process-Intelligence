@@ -166,15 +166,15 @@ const STEP_CLASS_LABELS: Record<string, string> = {
   manual: "Manual", automated: "Automated", decision: "Decision", review: "Review",
 };
 
-const NEUTRAL_PILL = "text-xs px-2 py-0.5 rounded-full border border-slate-200 bg-slate-50 text-slate-500 shrink-0";
+const GRAY_PILL = "text-xs px-2 py-0.5 rounded-full border border-slate-200 bg-slate-50 text-slate-600 shrink-0";
 
 const OT_LABEL: Record<string, string> = {
-  issue_signal:       "issue",
-  change_observation: "change",
-  stakeholder_note:   "stakeholder",
-  process_label:      "label",
-  evidence_fragment:  "fragment",
-  unknown:            "unknown",
+  issue_signal:       "Issue",
+  change_observation: "Change",
+  stakeholder_note:   "Stakeholder",
+  process_label:      "Label",
+  evidence_fragment:  "Fragment",
+  unknown:            "Unknown",
 };
 
 function StepCard({
@@ -191,14 +191,12 @@ function StepCard({
   onDrop: () => void;
   onDragEnd: () => void;
 }) {
-  const stepClassLabel = STEP_CLASS_LABELS[step.stepClass]?.toLowerCase() ?? step.stepClass?.toLowerCase();
-
   return (
     <div>
-      {/* Drop insert indicator — shows above this step while dragging */}
+      {/* Drop insert indicator — animated line appears above the drop target */}
       <div className={cn(
-        "mx-3 rounded-full transition-all duration-150",
-        isDragOver && !isDragging ? "h-0.5 bg-primary my-1" : "h-0 my-0",
+        "rounded-full transition-all duration-150",
+        isDragOver && !isDragging ? "h-0.5 bg-primary my-1 mx-2" : "h-0 my-0 mx-2",
       )} />
 
       <div
@@ -208,13 +206,13 @@ function StepCard({
         onDrop={onDrop}
         onDragEnd={onDragEnd}
         className={cn(
-          "flex gap-3 items-start py-3 px-1 transition-all group rounded-lg",
-          isDragging ? "opacity-40" : "hover:bg-black/[0.03]",
+          "flex gap-2 items-start p-3 border rounded-lg bg-card transition-all",
+          isDragging ? "opacity-40 border-dashed border-primary/40 scale-[0.99]" : "hover:shadow-sm hover:border-border/80",
         )}
       >
-        {/* Drag handle — reveals on hover */}
-        <div className="shrink-0 mt-0.5 cursor-grab active:cursor-grabbing opacity-0 group-hover:opacity-30 transition-opacity touch-none pt-0.5">
-          <GripVertical className="h-4 w-4 text-muted-foreground" />
+        {/* Drag handle */}
+        <div className="shrink-0 mt-0.5 cursor-grab active:cursor-grabbing text-muted-foreground/30 hover:text-muted-foreground/60 transition-colors touch-none">
+          <GripVertical className="h-4 w-4" />
         </div>
 
         {/* Step number */}
@@ -227,26 +225,30 @@ function StepCard({
           <div className="flex items-center gap-1.5 flex-wrap">
             <p className="font-semibold text-sm leading-snug">{step.stepName}</p>
 
-            {stepClassLabel && (
-              <span className={NEUTRAL_PILL}>{stepClassLabel}</span>
-            )}
-
-            {step.aiGenerated && (
-              <span className={NEUTRAL_PILL}>ai</span>
-            )}
-
-            {step.objectType && step.objectType !== "process_step" && OT_LABEL[step.objectType] && (
-              <span title={step.classificationReason ?? undefined} className={NEUTRAL_PILL}>
-                {OT_LABEL[step.objectType]}
-              </span>
+            {step.stepClass && (
+              <span className={GRAY_PILL}>{STEP_CLASS_LABELS[step.stepClass] ?? step.stepClass}</span>
             )}
 
             {step.isBottleneck && (
-              <span className={NEUTRAL_PILL}>⚠ bottleneck</span>
+              <span className="text-xs px-2 py-0.5 rounded-full border border-amber-200 bg-amber-50 text-amber-700 inline-flex items-center gap-1 shrink-0">
+                <AlertTriangle className="h-2.5 w-2.5" />Bottleneck
+              </span>
             )}
 
             {step.isAutomationCandidate && (
-              <span className={NEUTRAL_PILL}>⚡ automate</span>
+              <span className="text-xs px-2 py-0.5 rounded-full border border-blue-200 bg-blue-50 text-blue-700 inline-flex items-center gap-1 shrink-0">
+                <Cpu className="h-2.5 w-2.5" />Can Automate
+              </span>
+            )}
+
+            {step.aiGenerated && (
+              <span className={GRAY_PILL}>AI</span>
+            )}
+
+            {step.objectType && step.objectType !== "process_step" && OT_LABEL[step.objectType] && (
+              <span title={step.classificationReason ?? undefined} className={GRAY_PILL}>
+                {OT_LABEL[step.objectType]}
+              </span>
             )}
           </div>
 
@@ -255,16 +257,16 @@ function StepCard({
             <p className="text-sm text-muted-foreground mt-0.5 leading-snug">{step.description}</p>
           )}
 
-          {/* Metadata line — system/owner/time */}
-          {(step.systemTool || step.ownerRole || step.swimlane || step.handleTimeMinutes || linkedStepName) && (
+          {/* Metadata line */}
+          {(step.ownerRole || step.systemTool || step.swimlane || step.handleTimeMinutes || linkedStepName) && (
             <div className="flex gap-3 mt-1 text-xs text-muted-foreground flex-wrap">
-              {step.systemTool && <span>🖥 {step.systemTool}</span>}
               {step.ownerRole && <span>👤 {step.ownerRole}</span>}
+              {step.systemTool && <span>🖥 {step.systemTool}</span>}
               {step.swimlane && step.swimlane !== step.ownerRole && <span>🏊 {step.swimlane}</span>}
               {step.handleTimeMinutes && <span>⏱ {step.handleTimeMinutes} min</span>}
               {linkedStepName && (
                 <span className="text-blue-600 font-medium flex items-center gap-1">
-                  <Link2 className="h-3 w-3" />links to: {linkedStepName}
+                  <Link2 className="h-3 w-3" />Links to: {linkedStepName}
                 </span>
               )}
             </div>
@@ -276,8 +278,8 @@ function StepCard({
           )}
         </div>
 
-        {/* Action buttons — reveal on hover */}
-        <div className="flex gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
+        {/* Action buttons */}
+        <div className="flex gap-0.5 shrink-0">
           <Button variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={onEdit}>
             <Pencil className="h-3.5 w-3.5" />
           </Button>
@@ -898,7 +900,7 @@ export default function PortalCapturePage({ params }: Props) {
                           </Button>
                         </div>
                       )}
-                      <div className="rounded-xl border overflow-hidden py-1 px-2">
+                      <div className="flex flex-col gap-2">
                         {showing.map((step: any, idx: number) => (
                           <StepCard
                             key={step.id}
