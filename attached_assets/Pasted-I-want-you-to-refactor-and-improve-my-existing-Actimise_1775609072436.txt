@@ -1,0 +1,365 @@
+I want you to refactor and improve my existing Actimise Process Intelligence product, not rebuild it from scratch.
+
+First, inspect the current codebase and existing UI structure. Preserve the overall product direction, branding, and phase-based layout, but fix the product logic and UX so it feels more trustworthy, evidence-driven, and SaaS-ready.
+
+The main issue:
+Right now the product feels like an AI-generated consulting programme inside a product shell. It needs to become a more credible evidence-backed SaaS workflow.
+
+Your goal is to improve the product around these priorities:
+
+==================================================
+CORE PRODUCT IMPROVEMENT GOALS
+==================================================
+
+1. Add evidence architecture to the UI
+For every phase, especially Capture and Diagnose, surface:
+- evidence source
+- confidence level
+- confirmation status
+- missing data
+- contradictions / conflicts
+- what is observed vs inferred vs confirmed
+
+This is the highest priority. The product must stop looking like it is inventing conclusions without proof.
+
+2. Make Capture the undeniable core of the product
+Capture is the strongest wedge and should feel like the most powerful, trustworthy part of the platform.
+
+Improve and deepen:
+- manual capture
+- screen walkthrough
+- file/event import
+- step review and editing
+- evidence view per step
+- gaps / unknowns view
+- exception path capture
+- confidence-backed step reconstruction
+
+3. Reduce AI certainty
+The product should stop sounding overly certain.
+Replace blunt score-led storytelling with:
+- confidence-backed findings
+- evidence coverage
+- known vs unknown
+- missing evidence
+- weakly-supported findings
+- assumptions requiring validation
+
+The UI and copy must feel more serious and credible.
+
+4. Connect the chain from problem to solution
+Every downstream design and planning element should clearly trace back to:
+- issue found
+- likely cause
+- evidence supporting it
+- fix proposed
+- expected benefit
+- effort / risk
+
+The product must show why a recommendation exists, not just generate it.
+
+5. Make Plan and Enable operational
+These pages should become more execution-oriented, not just polished write-ups.
+
+Add:
+- roadmap structure
+- owners
+- actions
+- dependencies
+- downloadable assets / previews
+- implementation checklist
+- workstream view if appropriate
+
+==================================================
+IMPORTANT PRODUCT PRINCIPLES
+==================================================
+
+Do not make the app pretend it “knows the truth”.
+The product must distinguish between:
+- observed
+- inferred
+- confirmed
+- missing
+- contradictory
+
+AI should draft and assist, but humans confirm.
+
+Do not over-index on flashy AI language.
+Keep the tone credible, operational, and calm.
+
+Do not remove the existing 8-phase structure.
+Keep the phases:
+1. Discovery
+2. Capture
+3. Diagnose
+4. Design
+5. Plan
+6. Enable
+7. Implement
+8. Measure
+
+But improve how they work and how they connect.
+
+==================================================
+WHAT TO CHANGE BY AREA
+==================================================
+
+A. DISCOVERY
+Current issue:
+It reads too much like a chat summary and not enough like a structured intake model.
+
+Improve it so it clearly shows:
+- process being analysed
+- case object
+- systems identified
+- stakeholders identified
+- pain points captured
+- baseline metrics captured
+- constraints captured
+- gaps / missing information
+
+Add structured cards or panels for:
+- user-provided facts
+- AI inferences
+- unconfirmed assumptions
+- missing discovery inputs
+
+Add a “Discovery Coverage” summary that shows what has and has not been captured.
+
+B. CAPTURE
+This should become the strongest area in the entire product.
+
+Current issue:
+Steps are visible, but the proof behind them is weak or hidden.
+
+Improve the Steps view so each step can show or expand into:
+- step name
+- actor
+- system
+- step type
+- evidence source(s)
+- confidence level
+- confirmation status
+- frequency
+- typical duration if known
+- bottleneck flag
+- rework flag
+- exception flag
+- automation opportunity
+- notes / pain points
+- contradictions or uncertainty
+
+Add an “Evidence” drawer, modal, or side panel for each step with:
+- source type (manual / import / transcript / recording / AI inference / confirmed by user)
+- transcript excerpts if available
+- linked evidence items
+- confidence explanation
+- what is still unknown
+
+Add a “Gaps / Unknowns” view that highlights:
+- unconfirmed steps
+- missing timings
+- unclear ownership
+- likely hidden steps
+- conflict between inputs
+- missing exception paths
+
+Add explicit support for:
+- normal path
+- exception path
+- rework loop
+- decision point
+- wait / delay state
+
+Improve the Record and Import views so they help the user understand:
+- what data is enough to continue
+- what was extracted
+- what still needs validation
+- how complete the capture currently is
+
+Add a “Capture Completeness” summary such as:
+- steps found
+- confirmed
+- inferred
+- weak evidence
+- missing durations
+- missing owners
+- exception paths not yet mapped
+
+C. DIAGNOSE
+Current issue:
+The phase looks polished but too certain.
+
+Reduce reliance on blunt scores unless the app can explain them.
+
+Improve Diagnose so it leads with:
+- top problems found
+- why they matter
+- confidence level
+- evidence used
+- what is known
+- what is uncertain
+
+Every finding should show:
+- finding title
+- problem description
+- evidence supporting it
+- confidence level
+- likely cause
+- impact area
+- whether more validation is needed
+
+If any score exists, explain:
+- what it is based on
+- what inputs were used
+- what gaps reduce confidence
+
+D. DESIGN
+Current issue:
+The future-state design looks good visually, but the reasoning chain is too weak.
+
+Improve this phase so each proposed future-state change clearly links back to:
+- issue found
+- root cause
+- evidence
+- proposed change
+- whether the change is automation / control / simplification / handoff redesign
+- expected benefit
+- effort / risk
+
+If there is a process map, clicking each node should show:
+- why this step exists
+- what problem it solves
+- what changed from AS-IS
+- expected benefit
+- owner / system
+- dependencies
+
+E. PLAN
+Current issue:
+It reads more like a readiness memo than an execution plan.
+
+Turn it into an actionable implementation phase with:
+- roadmap by workstream
+- priorities
+- owners
+- actions
+- dependencies
+- effort
+- risk
+- estimated timeline
+- quick wins vs larger projects
+
+F. ENABLE
+Current issue:
+It feels thin and too placeholder-like.
+
+Improve it with tangible implementation support such as:
+- SOP preview cards
+- governance matrix
+- training checklist
+- adoption / rollout guidance
+- role-based enablement items
+- downloadable implementation assets if possible
+
+==================================================
+UX / DESIGN REQUIREMENTS
+==================================================
+
+Keep the current premium B2B SaaS feel and general phase layout.
+Do not make the UI noisy.
+
+The main change is not “more content”.
+The main change is:
+- more proof
+- better traceability
+- clearer structure
+- better decision support
+- more honest confidence handling
+
+Use expandable cards, side panels, drawers, or tabs where needed so the UI stays clean.
+
+Wherever possible, avoid large blocks of generic AI-generated text.
+Prefer structured, scan-friendly components.
+
+==================================================
+DATA / STATE MODEL IMPROVEMENTS
+==================================================
+
+Introduce or improve the internal data structure so the app can support:
+- evidence items
+- evidence source types
+- step confidence
+- confirmation status
+- contradictions
+- missing fields
+- issue-to-solution traceability
+
+At minimum, steps and findings should support fields like:
+- evidence_sources
+- confidence_level
+- confirmation_status
+- missing_data
+- contradiction_flags
+- based_on_findings
+- linked_recommendations
+
+==================================================
+IMPLEMENTATION APPROACH
+==================================================
+
+Do this in order:
+
+Phase 1:
+Audit current code and UI and identify reusable components and pages.
+
+Phase 2:
+Refactor Capture and Diagnose first.
+These are the highest-priority pages.
+
+Phase 3:
+Refactor Design, Plan, and Enable so they connect clearly to the evidence chain.
+
+Phase 4:
+Tighten Discovery and add better coverage / structure.
+
+Do not break the current product flow while doing this.
+
+==================================================
+DELIVERABLES I WANT FROM YOU
+==================================================
+
+1. First, give me a concise audit of:
+- what you found in the current app
+- what is already working
+- what needs changing
+- your implementation plan
+
+2. Then implement the improvements in code.
+
+3. After implementation, provide:
+- a summary of what changed by phase
+- any new components created
+- any new data structures added
+- any areas that still need future work
+
+==================================================
+SUCCESS CRITERIA
+==================================================
+
+The product should feel:
+- more trustworthy
+- less AI-assumptive
+- more evidence-driven
+- more operational
+- more SaaS-like
+- more commercially credible
+
+The user should be able to understand:
+- where each step came from
+- how strong the evidence is
+- what is missing
+- why a recommendation exists
+- how to move from diagnosis into action
+
+Start by auditing the current project and then implement these changes carefully without losing the overall product direction.

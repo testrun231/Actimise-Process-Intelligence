@@ -3,8 +3,8 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import {
-  MessageSquare, X, Send, Bot, Loader2, Lock, Maximize2, Minimize2,
-  ChevronDown, Sparkles, RotateCcw, ShieldCheck
+  MessageSquare, X, Send, Loader2, Maximize2, Minimize2,
+  Sparkles, RotateCcw, ShieldCheck
 } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { apiUrl } from "@/lib/api";
@@ -21,7 +21,7 @@ interface GlobalChatProps {
   engagementId?: number;
 }
 
-type PanelSize = "default" | "large" | "fullscreen";
+type PanelSize = "default" | "large";
 
 const SUGGESTED_PROMPTS = [
   "What are the top process bottlenecks identified?",
@@ -187,16 +187,14 @@ export function GlobalChat({ engagementId }: GlobalChatProps) {
   };
 
   const toggleSize = () => {
-    setSize(s => s === "default" ? "large" : s === "large" ? "fullscreen" : "default");
+    setSize(s => s === "default" ? "large" : "default");
   };
 
   if (!engagementId) return null;
 
   const panelClasses = cn(
-    "fixed z-50 bg-background border border-border shadow-2xl flex flex-col overflow-hidden transition-all duration-200",
-    size === "default" && "bottom-6 right-6 w-[420px] h-[560px] max-h-[calc(100vh-80px)] rounded-2xl",
-    size === "large" && "bottom-6 right-6 w-[560px] h-[72vh] max-h-[calc(100vh-60px)] rounded-2xl",
-    size === "fullscreen" && "bottom-0 right-0 w-full max-w-[760px] h-[calc(100vh-48px)] rounded-tl-2xl"
+    "fixed z-50 bg-background border border-border shadow-2xl flex flex-col overflow-hidden transition-all duration-200 rounded-2xl bottom-6 right-6",
+    size === "default" ? "w-[420px] h-[560px] max-h-[calc(100vh-80px)]" : "w-[620px] h-[76vh] max-h-[calc(100vh-60px)]"
   );
 
   const unreadCount = messages.filter(m => m.role === "assistant" && m.content).length;
@@ -248,9 +246,9 @@ export function GlobalChat({ engagementId }: GlobalChatProps) {
               <button
                 onClick={toggleSize}
                 className="p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
-                title={size === "default" ? "Expand" : size === "large" ? "Full width" : "Restore"}
+                title={size === "default" ? "Expand" : "Restore"}
               >
-                {size === "fullscreen" ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+                {size === "large" ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
               </button>
               <button
                 onClick={() => setOpen(false)}
@@ -269,15 +267,15 @@ export function GlobalChat({ engagementId }: GlobalChatProps) {
           </div>
 
           {/* Messages area */}
-          <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4 scrollbar-thin">
+          <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
             {messages.length === 0 && (
-              <div className="flex flex-col items-center justify-center h-full text-center py-6 space-y-5">
-                <div className="w-14 h-14 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center">
-                  <Sparkles className="h-6 w-6 text-primary/60" />
+              <div className="flex flex-col items-center text-center pt-4 pb-2 gap-4">
+                <div className="w-12 h-12 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center shrink-0">
+                  <Sparkles className="h-5 w-5 text-primary/60" />
                 </div>
                 <div>
                   <p className="font-semibold text-sm">Ask me about this engagement</p>
-                  <p className="text-xs text-muted-foreground mt-1 max-w-[260px]">
+                  <p className="text-xs text-muted-foreground mt-1">
                     I have full context across all phases — discovery, capture, analysis, design, and plan.
                   </p>
                 </div>

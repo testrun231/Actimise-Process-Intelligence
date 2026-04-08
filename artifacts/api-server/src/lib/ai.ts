@@ -4,6 +4,7 @@ export async function generateText(systemPrompt: string, userPrompt: string, max
   const response = await openai.chat.completions.create({
     model: "gpt-5.2",
     max_completion_tokens: maxTokens,
+    store: false,
     messages: [
       { role: "system", content: systemPrompt },
       { role: "user", content: userPrompt },
@@ -20,6 +21,7 @@ export async function streamText(
   const stream = await openai.chat.completions.create({
     model: "gpt-5.2",
     max_completion_tokens: 8192,
+    store: false,
     messages: [{ role: "system", content: systemPrompt }, ...messages],
     stream: true,
   });
