@@ -179,6 +179,14 @@ function StepCard({
   onDrop: () => void;
   onDragEnd: () => void;
 }) {
+  const OT_BADGE: Record<string, { label: string; cls: string }> = {
+    issue_signal:       { label: "Issue",       cls: "border-red-200 bg-red-50 text-red-700" },
+    change_observation: { label: "Change",      cls: "border-sky-200 bg-sky-50 text-sky-700" },
+    stakeholder_note:   { label: "Stakeholder", cls: "border-purple-200 bg-purple-50 text-purple-700" },
+    process_label:      { label: "Label",       cls: "border-slate-200 bg-slate-50 text-slate-500" },
+    evidence_fragment:  { label: "Fragment",    cls: "border-orange-200 bg-orange-50 text-orange-600" },
+  };
+
   return (
     <div
       draggable
@@ -187,63 +195,99 @@ function StepCard({
       onDrop={onDrop}
       onDragEnd={onDragEnd}
       className={cn(
-        "flex gap-2 items-start p-3 border rounded-lg bg-card transition-all",
-        isDragging ? "opacity-40 scale-[0.98] border-dashed border-primary" : "hover:shadow-sm",
+        "flex gap-3 items-start py-3.5 border-b last:border-b-0 transition-colors group",
+        isDragging ? "opacity-40 bg-primary/5" : "hover:bg-muted/30",
       )}
     >
-      {/* Drag handle */}
-      <div className="shrink-0 mt-1 cursor-grab active:cursor-grabbing opacity-30 hover:opacity-70 transition-opacity touch-none">
+      {/* Drag handle — reveals on hover */}
+      <div className="shrink-0 mt-1 cursor-grab active:cursor-grabbing opacity-0 group-hover:opacity-40 transition-opacity touch-none">
         <GripVertical className="h-4 w-4 text-muted-foreground" />
       </div>
-      <div className="shrink-0 w-6 h-6 rounded-full bg-muted flex items-center justify-center text-xs font-bold text-muted-foreground mt-0.5">{idx + 1}</div>
+
+      {/* Step number */}
+      <div className="shrink-0 w-6 h-6 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary mt-0.5">
+        {idx + 1}
+      </div>
+
       <div className="flex-1 min-w-0">
-        <div className="flex items-start gap-2 flex-wrap">
-          <p className="font-medium">{step.stepName}</p>
-          <span className={cn("text-xs px-2 py-0.5 rounded-full border shrink-0", STEP_CLASS_COLORS[step.stepClass] ?? "bg-gray-100 text-gray-700 border-gray-200")}>
-            {STEP_CLASS_LABELS[step.stepClass] ?? step.stepClass}
-          </span>
-          {step.isBottleneck && <Badge variant="outline" className="text-amber-700 border-amber-200 text-xs shrink-0"><AlertTriangle className="h-2.5 w-2.5 mr-1" />Bottleneck</Badge>}
-          {step.isAutomationCandidate && <Badge variant="outline" className="text-blue-700 border-blue-200 text-xs shrink-0"><Cpu className="h-2.5 w-2.5 mr-1" />Can Automate</Badge>}
-          {step.aiGenerated && <Badge variant="secondary" className="text-xs shrink-0">AI</Badge>}
+        {/* Name + badges row */}
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <p className="font-semibold text-sm leading-snug">{step.stepName}</p>
+
+          {/* Step class — neutral pill */}
+          {step.stepClass && (
+            <span className="text-xs px-2 py-0.5 rounded-full border border-slate-200 bg-slate-50 text-slate-600 shrink-0">
+              {STEP_CLASS_LABELS[step.stepClass] ?? step.stepClass}
+            </span>
+          )}
+
+          {/* AI-generated — neutral pill */}
+          {step.aiGenerated && (
+            <span className="text-xs px-2 py-0.5 rounded-full border border-slate-200 bg-slate-50 text-slate-600 shrink-0">AI</span>
+          )}
+
+          {/* Object type badge — colour-coded only for non-process-step types */}
           {step.objectType && step.objectType !== "process_step" && (() => {
-            const OT: Record<string, string> = {
-              issue_signal: "bg-red-100 text-red-700",
-              change_observation: "bg-sky-100 text-sky-700",
-              stakeholder_note: "bg-purple-100 text-purple-700",
-              process_label: "bg-slate-100 text-slate-500",
-              evidence_fragment: "bg-orange-100 text-orange-600",
-            };
-            const label: Record<string, string> = {
-              issue_signal: "Issue",
-              change_observation: "Change",
-              stakeholder_note: "Stakeholder",
-              process_label: "Label",
-              evidence_fragment: "Fragment",
-            };
-            return (
-              <span title={step.classificationReason ?? undefined} className={cn("text-xs px-2 py-0.5 rounded-full font-medium shrink-0", OT[step.objectType] ?? "bg-gray-100 text-gray-500")}>
-                {label[step.objectType] ?? step.objectType}
+            const ot = OT_BADGE[step.objectType];
+            return ot ? (
+              <span
+                title={step.classificationReason ?? undefined}
+                className={cn("text-xs px-2 py-0.5 rounded-full border font-medium shrink-0", ot.cls)}
+              >
+                {ot.label}
               </span>
-            );
+            ) : null;
           })()}
-        </div>
-        {step.description && <p className="text-sm text-muted-foreground mt-1 line-clamp-2">{step.description}</p>}
-        <div className="flex gap-3 mt-1 text-xs text-muted-foreground flex-wrap">
-          {step.ownerRole && <span>👤 {step.ownerRole}</span>}
-          {step.systemTool && <span>🖥 {step.systemTool}</span>}
-          {step.swimlane && step.swimlane !== step.ownerRole && <span>🏊 {step.swimlane}</span>}
-          {step.handleTimeMinutes && <span>⏱ {step.handleTimeMinutes} min</span>}
-          {linkedStepName && (
-            <span className="text-blue-600 font-medium flex items-center gap-1">
-              <Link2 className="h-3 w-3" /> Links to: {linkedStepName}
+
+          {/* Bottleneck indicator */}
+          {step.isBottleneck && (
+            <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full border border-amber-200 bg-amber-50 text-amber-700 shrink-0">
+              <AlertTriangle className="h-2.5 w-2.5" />Bottleneck
+            </span>
+          )}
+
+          {/* Automation candidate indicator */}
+          {step.isAutomationCandidate && (
+            <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full border border-blue-200 bg-blue-50 text-blue-700 shrink-0">
+              <Cpu className="h-2.5 w-2.5" />Can Automate
             </span>
           )}
         </div>
-        {step.painPoints && <p className="text-xs text-amber-600 mt-1">⚠ {step.painPoints}</p>}
+
+        {/* Description */}
+        {step.description && (
+          <p className="text-sm text-muted-foreground mt-0.5 leading-snug">{step.description}</p>
+        )}
+
+        {/* Metadata line — system/owner/time */}
+        {(step.systemTool || step.ownerRole || step.swimlane || step.handleTimeMinutes || linkedStepName) && (
+          <div className="flex gap-3 mt-1 text-xs text-muted-foreground flex-wrap">
+            {step.systemTool && <span>🖥 {step.systemTool}</span>}
+            {step.ownerRole && <span>👤 {step.ownerRole}</span>}
+            {step.swimlane && step.swimlane !== step.ownerRole && <span>🏊 {step.swimlane}</span>}
+            {step.handleTimeMinutes && <span>⏱ {step.handleTimeMinutes} min</span>}
+            {linkedStepName && (
+              <span className="text-blue-600 font-medium flex items-center gap-1">
+                <Link2 className="h-3 w-3" />Links to: {linkedStepName}
+              </span>
+            )}
+          </div>
+        )}
+
+        {/* Pain points */}
+        {step.painPoints && (
+          <p className="text-xs text-amber-600 mt-0.5">⚠ {step.painPoints}</p>
+        )}
       </div>
-      <div className="flex gap-1 shrink-0">
-        <Button variant="ghost" size="sm" onClick={onEdit}><Pencil className="h-3.5 w-3.5" /></Button>
-        <Button variant="ghost" size="sm" onClick={onDelete}><Trash2 className="h-3.5 w-3.5 text-muted-foreground" /></Button>
+
+      {/* Action buttons — reveal on hover */}
+      <div className="flex gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
+        <Button variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={onEdit}>
+          <Pencil className="h-3.5 w-3.5" />
+        </Button>
+        <Button variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={onDelete}>
+          <Trash2 className="h-3.5 w-3.5 text-muted-foreground" />
+        </Button>
       </div>
     </div>
   );
@@ -805,7 +849,7 @@ export default function PortalCapturePage({ params }: Props) {
               </div>
 
               {/* Steps list */}
-              <div className="md:col-span-3 space-y-2">
+              <div className="md:col-span-3">
                 {(() => {
                   const showing = activeSessionId === -1
                     ? allSteps.filter(s => !s.captureSessionId)
@@ -846,7 +890,7 @@ export default function PortalCapturePage({ params }: Props) {
                   );
 
                   return (
-                    <>
+                    <div className="space-y-3">
                       {activeSessionId === -2 && (
                         <div className="flex items-center justify-between px-1">
                           <p className="text-xs text-muted-foreground">
@@ -857,27 +901,29 @@ export default function PortalCapturePage({ params }: Props) {
                           </Button>
                         </div>
                       )}
-                      {showing.map((step: any, idx: number) => (
-                        <StepCard
-                          key={step.id}
-                          step={step}
-                          idx={idx}
-                          onEdit={() => openEditStep(step)}
-                          onDelete={() => deleteStep(step.id)}
-                          isDragging={draggedStepId === step.id}
-                          onDragStart={() => setDraggedStepId(step.id)}
-                          onHoverDuringDrag={() => setDragOverStepId(step.id)}
-                          onDrop={() => { handleDragDrop(step.id); setDraggedStepId(null); setDragOverStepId(null); }}
-                          onDragEnd={() => { setDraggedStepId(null); setDragOverStepId(null); }}
-                          linkedStepName={step.linkedStepId ? allSteps.find(s => s.id === step.linkedStepId)?.stepName : undefined}
-                        />
-                      ))}
+                      <div className="rounded-xl border bg-white overflow-hidden px-4">
+                        {showing.map((step: any, idx: number) => (
+                          <StepCard
+                            key={step.id}
+                            step={step}
+                            idx={idx}
+                            onEdit={() => openEditStep(step)}
+                            onDelete={() => deleteStep(step.id)}
+                            isDragging={draggedStepId === step.id}
+                            onDragStart={() => setDraggedStepId(step.id)}
+                            onHoverDuringDrag={() => setDragOverStepId(step.id)}
+                            onDrop={() => { handleDragDrop(step.id); setDraggedStepId(null); setDragOverStepId(null); }}
+                            onDragEnd={() => { setDraggedStepId(null); setDragOverStepId(null); }}
+                            linkedStepName={step.linkedStepId ? allSteps.find(s => s.id === step.linkedStepId)?.stepName : undefined}
+                          />
+                        ))}
+                      </div>
                       {activeSessionId !== -2 && (
                         <Button variant="outline" size="sm" onClick={() => { resetStepForm(); setShowAddStep(true); }}>
                           <Plus className="h-4 w-4 mr-2" />Add Step
                         </Button>
                       )}
-                    </>
+                    </div>
                   );
                 })()}
               </div>
