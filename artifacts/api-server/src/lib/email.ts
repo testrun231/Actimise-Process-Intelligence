@@ -62,18 +62,18 @@ function inviteUrl(token: string) {
 // ── Shared HTML helpers ───────────────────────────────────────────────────────
 
 const baseStyles = `
-  body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f9fafb;margin:0;padding:0}
-  .wrap{max-width:560px;margin:40px auto;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.1)}
-  .header{background:linear-gradient(135deg,#1e1b4b 0%,#312e81 100%);padding:28px 36px;display:flex;align-items:center;gap:12px}
-  .logo{width:36px;height:36px;background:#4f46e5;border-radius:8px;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:18px;flex-shrink:0}
+  body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f0f2f5;margin:0;padding:0}
+  .wrap{max-width:560px;margin:40px auto;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,.08)}
+  .header{background:linear-gradient(135deg,#1c3967 0%,#274f8f 100%);padding:28px 36px;display:flex;align-items:center;gap:14px}
+  .logo{width:38px;height:38px;background:#ffd427;border-radius:8px;display:flex;align-items:center;justify-content:center;color:#1c3967;font-weight:700;font-size:20px;flex-shrink:0}
   .brand{color:#fff;font-size:18px;font-weight:600;letter-spacing:-.3px}
   .body{padding:36px}
   p{color:#374151;line-height:1.6;margin:12px 0;font-size:15px}
-  .cta{display:inline-block;margin:24px 0;padding:14px 28px;background:#4f46e5;color:#fff;text-decoration:none;border-radius:8px;font-weight:600;font-size:15px}
-  .cta-green{background:#16a34a}
+  .cta{display:inline-block;margin:24px 0;padding:14px 28px;background:#ffd427;color:#1c3967;text-decoration:none;border-radius:8px;font-weight:700;font-size:15px}
+  .cta-green{background:#16a34a;color:#fff}
   .foot{padding:16px 36px 28px;font-size:12px;color:#9ca3af;border-top:1px solid #f3f4f6}
   .link-box{margin:16px 0;padding:12px;background:#f3f4f6;border-radius:6px;word-break:break-all;font-family:monospace;font-size:12px;color:#4b5563}
-  .note{margin:16px 0;padding:12px 16px;background:#f8f9fa;border-left:3px solid #4f46e5;border-radius:4px;font-style:italic;color:#374151}
+  .note{margin:16px 0;padding:12px 16px;background:#fffbeb;border-left:3px solid #ffd427;border-radius:4px;font-style:italic;color:#374151}
   table{width:100%;border-collapse:collapse;margin:16px 0}
   td{padding:8px 12px;font-size:14px;border-bottom:1px solid #f3f4f6;color:#374151}
   td:first-child{font-weight:600;color:#6b7280;width:35%}

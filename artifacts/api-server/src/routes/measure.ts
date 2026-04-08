@@ -8,8 +8,10 @@ import {
   roadmapItemsTable,
   recommendationsTable,
   clientContextTable,
+  processStepsTable,
+  clientIssuesTable,
 } from "@workspace/db";
-import { eq, asc, desc } from "drizzle-orm";
+import { eq, asc, desc, count, and } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
 import { generateText, extractJsonObject } from "../lib/ai";
 import { CreatePostImplReviewBody } from "@workspace/api-zod";
@@ -27,13 +29,38 @@ const CTX_FIELDS = ["businessDescription","sector","companySize","geography","ta
 
 router.get("/measure/:engId", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
-  const reviews = await db.select().from(postImplReviewsTable).where(eq(postImplReviewsTable.engagementId, engId)).orderBy(asc(postImplReviewsTable.reviewDate));
-  const [roiSummary] = await db.select().from(roiSummaryTable).where(eq(roiSummaryTable.engagementId, engId));
-  const reports = await db.select().from(measureReportsTable).where(eq(measureReportsTable.engagementId, engId)).orderBy(desc(measureReportsTable.generatedAt));
+
+  const [reviews, [roiSummary], reports, baselineMetrics, roadmapItems] = await Promise.all([
+    db.select().from(postImplReviewsTable).where(eq(postImplReviewsTable.engagementId, engId)).orderBy(asc(postImplReviewsTable.reviewDate)),
+    db.select().from(roiSummaryTable).where(eq(roiSummaryTable.engagementId, engId)),
+    db.select().from(measureReportsTable).where(eq(measureReportsTable.engagementId, engId)).orderBy(desc(measureReportsTable.generatedAt)),
+    db.select().from(baselineMetricsTable).where(eq(baselineMetricsTable.engagementId, engId)),
+    db.select().from(roadmapItemsTable).where(eq(roadmapItemsTable.engagementId, engId)),
+  ]);
+
+  // Process stats — tangible counts from the actual captured process
+  const [stepCountRow] = await db.select({ count: count() }).from(processStepsTable).where(eq(processStepsTable.engagementId, engId));
+  const [resolvedIssueCountRow] = await db.select({ count: count() }).from(clientIssuesTable).where(and(eq(clientIssuesTable.engagementId, engId), eq(clientIssuesTable.status, "resolved")));
+  const [totalIssueCountRow] = await db.select({ count: count() }).from(clientIssuesTable).where(eq(clientIssuesTable.engagementId, engId));
+
+  const roadmapComplete = roadmapItems.filter(r => r.status === "complete").length;
+  const roadmapTotal = roadmapItems.length;
+
+  const processStats = {
+    stepsCaptured: Number(stepCountRow?.count ?? 0),
+    totalIssues: Number(totalIssueCountRow?.count ?? 0),
+    resolvedIssues: Number(resolvedIssueCountRow?.count ?? 0),
+    roadmapComplete,
+    roadmapTotal,
+    roadmapItems: decryptMany(roadmapItems, ROADMAP_FIELDS),
+  };
+
   res.json({
     reviews: decryptMany(reviews, REVIEW_FIELDS),
     roiSummary: roiSummary ? decryptFields(roiSummary, ROI_FIELDS) : null,
     reports: decryptMany(reports, REPORT_FIELDS),
+    baselineMetrics: decryptMany(baselineMetrics, METRIC_FIELDS),
+    processStats,
   });
 });
 

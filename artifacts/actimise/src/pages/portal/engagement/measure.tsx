@@ -1,12 +1,12 @@
 import { useState, useEffect } from "react";
 import { PortalEngagementLayout } from "@/components/PortalEngagementLayout";
-import { PageSectionNav } from "@/components/PageSectionNav";
 import { PhaseGuide } from "@/components/PhaseGuide";
 import { StalenessAlert } from "@/components/StalenessAlert";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Progress } from "@/components/ui/progress";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -17,7 +17,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
 import { MarkdownContent } from "@/components/MarkdownContent";
-import { RefreshCw, TrendingUp, BarChart2, Plus, Star } from "lucide-react";
+import { RefreshCw, TrendingUp, BarChart2, CheckCircle2, AlertCircle, Clock, Plus, Star, CheckSquare, Activity } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface Props { params: { engId: string } }
@@ -31,7 +31,15 @@ export default function PortalMeasurePage({ params }: Props) {
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [showReview, setShowReview] = useState(false);
-  const [reviewForm, setReviewForm] = useState({ title: "", executiveSummary: "", lessonsLearned: "", nextSteps: "", overallRating: "good" });
+  const [reviewForm, setReviewForm] = useState({
+    reviewPeriod: "30-day",
+    reviewDate: new Date().toISOString().split("T")[0],
+    actualMetrics: "",
+    whatIsWorking: "",
+    whatIsNotWorking: "",
+    adjustmentsRequired: "",
+    implementationFeedback: "",
+  });
   const [savingReview, setSavingReview] = useState(false);
 
   const load = async () => {
@@ -55,7 +63,10 @@ export default function PortalMeasurePage({ params }: Props) {
   };
 
   const submitReview = async () => {
-    if (!reviewForm.title.trim()) return;
+    if (!reviewForm.reviewPeriod || !reviewForm.reviewDate) {
+      toast({ title: "Review period and date are required", variant: "destructive" });
+      return;
+    }
     setSavingReview(true);
     try {
       await apiFetch(`/measure/${engId}/reviews`, token, {
@@ -64,113 +75,205 @@ export default function PortalMeasurePage({ params }: Props) {
       });
       toast({ title: "Review submitted", description: "Thank you for your feedback." });
       setShowReview(false);
+      setReviewForm({
+        reviewPeriod: "30-day",
+        reviewDate: new Date().toISOString().split("T")[0],
+        actualMetrics: "",
+        whatIsWorking: "",
+        whatIsNotWorking: "",
+        adjustmentsRequired: "",
+        implementationFeedback: "",
+      });
       await load();
     } catch (err: any) {
       toast({ title: "Failed", description: err.message, variant: "destructive" });
     } finally { setSavingReview(false); }
   };
 
-  const roi = data?.roi;
+  const roiSummary = data?.roiSummary;
   const reviews = data?.reviews ?? [];
-  const reports = data?.reports ?? [];
   const baselineMetrics = data?.baselineMetrics ?? [];
+  const processStats = data?.processStats;
 
   if (loading) return (
     <PortalEngagementLayout engagementId={engId} phaseKey="measure">
-      <div className="space-y-4">{[1, 2].map(i => <Skeleton key={i} className="h-32 w-full" />)}</div>
+      <div className="space-y-4">{[1, 2, 3].map(i => <Skeleton key={i} className="h-32 w-full" />)}</div>
     </PortalEngagementLayout>
   );
+
+  const roadmapPct = processStats?.roadmapTotal > 0
+    ? Math.round((processStats.roadmapComplete / processStats.roadmapTotal) * 100)
+    : 0;
+
+  const issuePct = processStats?.totalIssues > 0
+    ? Math.round((processStats.resolvedIssues / processStats.totalIssues) * 100)
+    : 0;
 
   return (
     <PortalEngagementLayout engagementId={engId} phaseKey="measure">
       <div className="space-y-5">
         <StalenessAlert engagementId={engId} phase="measure" />
         <PhaseGuide phaseKey="measure" />
+
         <div className="flex items-start justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold">Phase 8: Measure</h1>
             <p className="text-muted-foreground mt-1">
-              Track the benefits delivered by your improvements and capture the lessons learned.
+              Quantify the outcomes of your improvement programme — what changed, what it's worth, and what comes next.
             </p>
           </div>
           <div className="flex gap-2 shrink-0">
             <Button variant="outline" onClick={() => setShowReview(true)}>
-              <Star className="h-4 w-4 mr-2" /> Submit Review
+              <Plus className="h-4 w-4 mr-2" /> Add Check-in
             </Button>
             <Button onClick={generateRoi} disabled={generating}>
               <RefreshCw className={cn("h-4 w-4 mr-2", generating && "animate-spin")} />
-              {generating ? "Calculating..." : roi ? "Recalculate ROI" : "Calculate ROI"}
+              {generating ? "Calculating..." : roiSummary ? "Recalculate ROI" : "Calculate ROI"}
             </Button>
           </div>
         </div>
 
-        <PageSectionNav sections={[
-          { id: "measure-before-after", label: "Before & After" },
-          { id: "measure-roi", label: "ROI" },
-          { id: "measure-reviews", label: "Reviews" },
-        ]} />
+        {/* Programme Progress at a Glance */}
+        {processStats && (
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <Card>
+              <CardContent className="pt-4 pb-3 text-center">
+                <Activity className="h-5 w-5 mx-auto mb-1 text-blue-500" />
+                <p className="text-2xl font-bold">{processStats.stepsCaptured}</p>
+                <p className="text-xs text-muted-foreground">Process steps mapped</p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="pt-4 pb-3">
+                <div className="flex items-center justify-between mb-1">
+                  <p className="text-xs text-muted-foreground">Improvements delivered</p>
+                  <CheckSquare className="h-4 w-4 text-green-500" />
+                </div>
+                <p className="text-2xl font-bold">{processStats.roadmapComplete}<span className="text-base font-normal text-muted-foreground">/{processStats.roadmapTotal}</span></p>
+                <Progress value={roadmapPct} className="h-1.5 mt-1" />
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="pt-4 pb-3">
+                <div className="flex items-center justify-between mb-1">
+                  <p className="text-xs text-muted-foreground">Issues resolved</p>
+                  <CheckCircle2 className="h-4 w-4 text-green-500" />
+                </div>
+                <p className="text-2xl font-bold">{processStats.resolvedIssues}<span className="text-base font-normal text-muted-foreground">/{processStats.totalIssues}</span></p>
+                <Progress value={issuePct} className="h-1.5 mt-1" />
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="pt-4 pb-3 text-center">
+                <Star className="h-5 w-5 mx-auto mb-1 text-amber-500" />
+                <p className="text-2xl font-bold">{reviews.length}</p>
+                <p className="text-xs text-muted-foreground">Check-in reviews</p>
+              </CardContent>
+            </Card>
+          </div>
+        )}
 
-        {/* Baseline metrics comparison */}
+        {/* Before & After — baseline metrics */}
         {baselineMetrics.length > 0 && (
-          <Card id="measure-before-after" className="scroll-mt-4">
+          <Card>
             <CardHeader>
-              <CardTitle className="flex items-center gap-2"><BarChart2 className="h-5 w-5" /> Before & After</CardTitle>
-              <CardDescription>How your metrics have changed since the start of this engagement</CardDescription>
+              <CardTitle className="flex items-center gap-2"><BarChart2 className="h-5 w-5" /> Baseline Metrics</CardTitle>
+              <CardDescription>The metrics recorded at the start of this engagement — your benchmark for measuring improvement</CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
               {baselineMetrics.map((m: any) => (
                 <div key={m.id} className="flex items-center justify-between p-3 border rounded-lg">
                   <div>
                     <p className="font-medium">{m.metricName}</p>
-                    <p className="text-sm text-muted-foreground">Baseline: {m.currentValue} {m.unit}</p>
+                    {m.notes && <p className="text-xs text-muted-foreground mt-0.5">{m.notes}</p>}
                   </div>
-                  {m.targetValue ? (
-                    <div className="text-right">
-                      <p className="text-lg font-bold text-green-600">{m.targetValue}</p>
-                      <p className="text-xs text-muted-foreground">Target {m.unit}</p>
-                    </div>
+                  <div className="text-right shrink-0">
+                    <p className="text-lg font-bold text-primary">{m.currentValue ?? "—"}{m.unit ? ` ${m.unit}` : ""}</p>
+                    <p className="text-xs text-muted-foreground">Baseline</p>
+                  </div>
+                </div>
+              ))}
+              <p className="text-xs text-muted-foreground pt-1">
+                Use your post-implementation check-ins below to record actuals against these baselines.
+              </p>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Roadmap — what was implemented */}
+        {processStats?.roadmapItems?.length > 0 && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2"><CheckSquare className="h-5 w-5" /> Improvement Delivery</CardTitle>
+              <CardDescription>Planned changes and their current delivery status</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {processStats.roadmapItems.map((item: any) => (
+                <div key={item.id} className="flex items-start gap-3 p-3 border rounded-lg">
+                  {item.status === "complete" ? (
+                    <CheckCircle2 className="h-4 w-4 text-green-500 mt-0.5 shrink-0" />
+                  ) : item.status === "in_progress" ? (
+                    <Clock className="h-4 w-4 text-amber-500 mt-0.5 shrink-0" />
                   ) : (
-                    <Badge variant="outline" className="text-xs">No target set</Badge>
+                    <AlertCircle className="h-4 w-4 text-muted-foreground mt-0.5 shrink-0" />
                   )}
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-medium">{item.description || item.title}</p>
+                    {item.owner && <p className="text-xs text-muted-foreground mt-0.5">Owner: {item.owner}</p>}
+                  </div>
+                  <Badge
+                    variant="outline"
+                    className={cn("text-xs shrink-0 capitalize", {
+                      "border-green-400 text-green-700 bg-green-50": item.status === "complete",
+                      "border-amber-400 text-amber-700 bg-amber-50": item.status === "in_progress",
+                    })}
+                  >
+                    {item.status?.replace("_", " ") ?? "planned"}
+                  </Badge>
                 </div>
               ))}
             </CardContent>
           </Card>
         )}
 
-        {/* ROI */}
-        {roi ? (
-          <Card id="measure-roi" className="scroll-mt-4">
+        {/* ROI Summary */}
+        {roiSummary ? (
+          <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2"><TrendingUp className="h-5 w-5 text-green-500" /> Return on Investment</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
               <AiDraftBanner clientFacing />
               <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-                {roi.totalBenefitValue && (
-                  <div className="p-3 bg-green-50 rounded-lg text-center">
-                    <p className="text-2xl font-bold text-green-700">{roi.totalBenefitValue}</p>
-                    <p className="text-xs text-green-600 mt-1">Total Benefit</p>
+                {roiSummary.roiPercentage != null && (
+                  <div className="p-3 bg-green-50 dark:bg-green-950/30 rounded-lg text-center">
+                    <p className="text-2xl font-bold text-green-700 dark:text-green-400">{roiSummary.roiPercentage}%</p>
+                    <p className="text-xs text-green-600 dark:text-green-500 mt-1">ROI</p>
                   </div>
                 )}
-                {roi.roiPercentage && (
-                  <div className="p-3 bg-blue-50 rounded-lg text-center">
-                    <p className="text-2xl font-bold text-blue-700">{roi.roiPercentage}%</p>
-                    <p className="text-xs text-blue-600 mt-1">ROI</p>
+                {roiSummary.costAvoided != null && (
+                  <div className="p-3 bg-blue-50 dark:bg-blue-950/30 rounded-lg text-center">
+                    <p className="text-2xl font-bold text-blue-700 dark:text-blue-400">£{Number(roiSummary.costAvoided).toLocaleString()}</p>
+                    <p className="text-xs text-blue-600 dark:text-blue-500 mt-1">Cost avoided</p>
                   </div>
                 )}
-                {roi.paybackPeriod && (
-                  <div className="p-3 bg-purple-50 rounded-lg text-center">
-                    <p className="text-2xl font-bold text-purple-700">{roi.paybackPeriod}</p>
-                    <p className="text-xs text-purple-600 mt-1">Payback Period</p>
+                {roiSummary.timeSaved != null && (
+                  <div className="p-3 bg-amber-50 dark:bg-amber-950/30 rounded-lg text-center">
+                    <p className="text-2xl font-bold text-amber-700 dark:text-amber-400">{Number(roiSummary.timeSaved).toLocaleString()}</p>
+                    <p className="text-xs text-amber-600 dark:text-amber-500 mt-1">Hours/year saved</p>
                   </div>
                 )}
               </div>
-              {roi.summary && <MarkdownContent content={roi.summary} />}
-              {roi.qualitativeBenefits && (
+              {roiSummary.roiNarrative && (
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">Qualitative Benefits</p>
-                  <MarkdownContent content={roi.qualitativeBenefits} />
+                  <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">Summary</p>
+                  <MarkdownContent content={roiSummary.roiNarrative} />
+                </div>
+              )}
+              {roiSummary.actualImprovementAchieved && (
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">Improvements achieved</p>
+                  <MarkdownContent content={roiSummary.actualImprovementAchieved} />
                 </div>
               )}
             </CardContent>
@@ -180,33 +283,55 @@ export default function PortalMeasurePage({ params }: Props) {
             <CardContent className="py-10 text-center text-muted-foreground">
               <TrendingUp className="h-10 w-10 mx-auto mb-3 opacity-30" />
               <p className="font-medium">ROI not yet calculated</p>
-              <p className="text-sm mt-1">Click "Calculate ROI" to generate your benefits analysis</p>
+              <p className="text-sm mt-1">Once you have some check-in reviews, use the "Calculate ROI" button to generate your benefits analysis.</p>
             </CardContent>
           </Card>
         )}
 
-        {/* Reviews */}
+        {/* Post-implementation reviews */}
         {reviews.length > 0 && (
-          <Card id="measure-reviews" className="scroll-mt-4">
+          <Card>
             <CardHeader className="flex flex-row items-center justify-between space-y-0">
               <div>
-                <CardTitle className="flex items-center gap-2"><Star className="h-5 w-5 text-amber-500" /> Post-Implementation Reviews</CardTitle>
+                <CardTitle className="flex items-center gap-2"><Star className="h-5 w-5 text-amber-500" /> Check-in Reviews</CardTitle>
+                <CardDescription>30 / 60 / 90-day post-implementation snapshots</CardDescription>
               </div>
-              <Button variant="outline" size="sm" onClick={() => setShowReview(true)}><Plus className="h-4 w-4 mr-1" /> Add Review</Button>
+              <Button variant="outline" size="sm" onClick={() => setShowReview(true)}><Plus className="h-4 w-4 mr-1" /> Add</Button>
             </CardHeader>
             <CardContent className="space-y-3">
               {reviews.map((r: any) => (
-                <div key={r.id} className="p-4 border rounded-lg space-y-2">
+                <div key={r.id} className="p-4 border rounded-lg space-y-3">
                   <div className="flex items-start justify-between gap-2">
-                    <p className="font-semibold">{r.title}</p>
-                    {r.overallRating && <Badge variant="outline" className="capitalize text-xs shrink-0">{r.overallRating}</Badge>}
+                    <p className="font-semibold">{r.reviewPeriod} Review — {r.reviewDate}</p>
                   </div>
-                  {r.executiveSummary && <p className="text-sm text-muted-foreground">{r.executiveSummary}</p>}
-                  {r.lessonsLearned && (
-                    <div className="pt-2">
-                      <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1">Lessons Learned</p>
-                      <p className="text-sm">{r.lessonsLearned}</p>
+                  {r.actualMetrics && (
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1">Actual metrics measured</p>
+                      <p className="text-sm">{r.actualMetrics}</p>
                     </div>
+                  )}
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    {r.whatIsWorking && (
+                      <div className="p-2 bg-green-50 dark:bg-green-950/30 rounded">
+                        <p className="text-xs font-semibold text-green-700 dark:text-green-400 mb-1">Working well</p>
+                        <p className="text-xs text-green-700 dark:text-green-300">{r.whatIsWorking}</p>
+                      </div>
+                    )}
+                    {r.whatIsNotWorking && (
+                      <div className="p-2 bg-red-50 dark:bg-red-950/30 rounded">
+                        <p className="text-xs font-semibold text-red-700 dark:text-red-400 mb-1">Still a problem</p>
+                        <p className="text-xs text-red-700 dark:text-red-300">{r.whatIsNotWorking}</p>
+                      </div>
+                    )}
+                    {r.adjustmentsRequired && (
+                      <div className="p-2 bg-amber-50 dark:bg-amber-950/30 rounded">
+                        <p className="text-xs font-semibold text-amber-700 dark:text-amber-400 mb-1">Adjustments needed</p>
+                        <p className="text-xs text-amber-700 dark:text-amber-300">{r.adjustmentsRequired}</p>
+                      </div>
+                    )}
+                  </div>
+                  {r.implementationFeedback && (
+                    <p className="text-sm text-muted-foreground italic border-t pt-2">{r.implementationFeedback}</p>
                   )}
                 </div>
               ))}
@@ -214,46 +339,95 @@ export default function PortalMeasurePage({ params }: Props) {
           </Card>
         )}
 
+        {reviews.length === 0 && !loading && (
+          <Card>
+            <CardContent className="py-10 text-center text-muted-foreground">
+              <Star className="h-10 w-10 mx-auto mb-3 opacity-30" />
+              <p className="font-medium">No check-in reviews yet</p>
+              <p className="text-sm mt-1 mb-4">Record a 30-day review to start measuring whether the changes have made a difference.</p>
+              <Button variant="outline" onClick={() => setShowReview(true)}>
+                <Plus className="h-4 w-4 mr-2" /> Add first check-in
+              </Button>
+            </CardContent>
+          </Card>
+        )}
+
         {/* Submit Review Dialog */}
         <Dialog open={showReview} onOpenChange={setShowReview}>
-          <DialogContent>
+          <DialogContent className="max-w-lg">
             <DialogHeader>
-              <DialogTitle>Post-Implementation Review</DialogTitle>
+              <DialogTitle>Post-Implementation Check-in</DialogTitle>
             </DialogHeader>
-            <div className="space-y-3">
-              <div>
-                <Label>Review Title *</Label>
-                <Input placeholder="e.g. 3-Month Post-Implementation Review" value={reviewForm.title} onChange={e => setReviewForm(f => ({ ...f, title: e.target.value }))} className="mt-1" />
+            <div className="space-y-3 max-h-[60vh] overflow-y-auto pr-1">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <Label>Check-in period *</Label>
+                  <Select value={reviewForm.reviewPeriod} onValueChange={v => setReviewForm(f => ({ ...f, reviewPeriod: v }))}>
+                    <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="30-day">30-day</SelectItem>
+                      <SelectItem value="60-day">60-day</SelectItem>
+                      <SelectItem value="90-day">90-day</SelectItem>
+                      <SelectItem value="6-month">6-month</SelectItem>
+                      <SelectItem value="12-month">12-month</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <Label>Date *</Label>
+                  <Input type="date" value={reviewForm.reviewDate} onChange={e => setReviewForm(f => ({ ...f, reviewDate: e.target.value }))} className="mt-1" />
+                </div>
               </div>
               <div>
-                <Label>Overall Rating</Label>
-                <Select value={reviewForm.overallRating} onValueChange={v => setReviewForm(f => ({ ...f, overallRating: v }))}>
-                  <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="excellent">Excellent</SelectItem>
-                    <SelectItem value="good">Good</SelectItem>
-                    <SelectItem value="satisfactory">Satisfactory</SelectItem>
-                    <SelectItem value="needs_improvement">Needs Improvement</SelectItem>
-                  </SelectContent>
-                </Select>
+                <Label>Actual metrics measured</Label>
+                <Textarea
+                  placeholder="e.g. Processing time reduced from 4 hours to 1.5 hours. Error rate dropped from 12% to 3%."
+                  value={reviewForm.actualMetrics}
+                  onChange={e => setReviewForm(f => ({ ...f, actualMetrics: e.target.value }))}
+                  rows={3} className="mt-1 resize-none"
+                />
               </div>
               <div>
-                <Label>Executive Summary</Label>
-                <Textarea placeholder="How did the implementation go overall?" value={reviewForm.executiveSummary} onChange={e => setReviewForm(f => ({ ...f, executiveSummary: e.target.value }))} rows={3} className="mt-1 resize-none" />
+                <Label>What's working well</Label>
+                <Textarea
+                  placeholder="Which improvements have had the most positive impact?"
+                  value={reviewForm.whatIsWorking}
+                  onChange={e => setReviewForm(f => ({ ...f, whatIsWorking: e.target.value }))}
+                  rows={2} className="mt-1 resize-none"
+                />
               </div>
               <div>
-                <Label>Lessons Learned</Label>
-                <Textarea placeholder="What worked well? What would you do differently?" value={reviewForm.lessonsLearned} onChange={e => setReviewForm(f => ({ ...f, lessonsLearned: e.target.value }))} rows={3} className="mt-1 resize-none" />
+                <Label>What's still a problem</Label>
+                <Textarea
+                  placeholder="Any issues that haven't been fully resolved yet?"
+                  value={reviewForm.whatIsNotWorking}
+                  onChange={e => setReviewForm(f => ({ ...f, whatIsNotWorking: e.target.value }))}
+                  rows={2} className="mt-1 resize-none"
+                />
               </div>
               <div>
-                <Label>Next Steps</Label>
-                <Textarea placeholder="What are the recommended next steps?" value={reviewForm.nextSteps} onChange={e => setReviewForm(f => ({ ...f, nextSteps: e.target.value }))} rows={2} className="mt-1 resize-none" />
+                <Label>Adjustments required</Label>
+                <Textarea
+                  placeholder="Any tweaks or additional changes needed?"
+                  value={reviewForm.adjustmentsRequired}
+                  onChange={e => setReviewForm(f => ({ ...f, adjustmentsRequired: e.target.value }))}
+                  rows={2} className="mt-1 resize-none"
+                />
+              </div>
+              <div>
+                <Label>Overall feedback</Label>
+                <Textarea
+                  placeholder="Any general comments on how the improvement programme has gone?"
+                  value={reviewForm.implementationFeedback}
+                  onChange={e => setReviewForm(f => ({ ...f, implementationFeedback: e.target.value }))}
+                  rows={2} className="mt-1 resize-none"
+                />
               </div>
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setShowReview(false)}>Cancel</Button>
-              <Button onClick={submitReview} disabled={savingReview || !reviewForm.title.trim()}>
-                {savingReview ? "Submitting..." : "Submit Review"}
+              <Button onClick={submitReview} disabled={savingReview || !reviewForm.reviewPeriod || !reviewForm.reviewDate}>
+                {savingReview ? "Submitting..." : "Submit Check-in"}
               </Button>
             </DialogFooter>
           </DialogContent>
