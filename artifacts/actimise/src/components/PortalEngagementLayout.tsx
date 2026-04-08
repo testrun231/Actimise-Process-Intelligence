@@ -13,12 +13,13 @@ import {
   LogOut, ChevronLeft, CheckCircle2, Circle, Lock, Bot,
   ChevronRight, Shield, AlertTriangle, X, History,
   Users, Clock, UserCircle2, ArrowRightLeft, FileText, Flag, Loader2,
-  UserPlus, Mail, Copy, Check, MailCheck, MailX
+  UserPlus, Mail, Copy, Check, MailCheck, MailX, Sun, Moon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { GlobalChat } from "@/components/GlobalChat";
 import { Glossary, GlossarySidebarTrigger } from "@/components/Glossary";
 import { useToast } from "@/hooks/use-toast";
+import { useDarkMode } from "@/hooks/use-dark-mode";
 
 const PHASES = [
   { key: "discovery",  label: "Discovery",  num: 1, desc: "Understand your process",  nextHint: "Make sure you've completed the discovery questionnaire and the AI has generated your problem statement." },
@@ -89,6 +90,7 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
   const [, setLocation] = useLocation();
   const { user, token, logout } = useAuth();
   const { toast } = useToast();
+  const { isDark, toggle: toggleDark } = useDarkMode();
   const [engagement, setEngagement] = useState<Engagement | null>(null);
   const [advancing, setAdvancing] = useState(false);
   const [showAdvanceConfirm, setShowAdvanceConfirm] = useState(false);
@@ -318,6 +320,15 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
             {/* History button */}
             <Button variant="ghost" size="sm" onClick={() => setShowHistory(true)} title="View activity history">
               <History className="h-4 w-4" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={toggleDark}
+              title={isDark ? "Switch to light mode" : "Switch to dark mode"}
+              className="text-muted-foreground hover:text-foreground"
+            >
+              {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </Button>
             <Button variant="ghost" size="sm" onClick={handleLogout}>
               <LogOut className="h-4 w-4" />
@@ -687,7 +698,7 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
                   <Label className="text-xs">Personal message (optional)</Label>
                   <Textarea value={invMessage} onChange={e => setInvMessage(e.target.value)} placeholder="Add a note to include in their invitation email…" className="mt-1 resize-none h-16 text-sm" />
                 </div>
-                <div className="bg-violet-50 border border-violet-100 rounded-lg p-3 text-xs text-violet-700">
+                <div className="bg-teal-50 border border-teal-100 rounded-lg p-3 text-xs text-teal-700">
                   <p>They'll receive an invitation to set up their own account and access this engagement.</p>
                 </div>
               </div>

@@ -62,10 +62,10 @@ router.post("/engagements/:engId/issues", requireAuth, async (req, res): Promise
   }
 
   try {
-    const [user] = await db.select({ name: usersTable.name }).from(usersTable).where(eq(usersTable.id, authUser.id));
+    const [user] = await db.select({ name: usersTable.name }).from(usersTable).where(eq(usersTable.id, authUser.userId));
     const [issue] = await db.insert(clientIssuesTable).values({
       engagementId: engId,
-      raisedByUserId: authUser.id,
+      raisedByUserId: authUser.userId,
       raisedByName: user?.name ?? authUser.email,
       title: title.trim(),
       description: description.trim(),

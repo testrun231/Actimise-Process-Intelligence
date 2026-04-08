@@ -15,9 +15,10 @@ import {
   LogOut, Briefcase, ArrowRight, CheckCircle2, ChevronDown,
   Search, FileText, BarChart2, Lightbulb, Map, BookOpen,
   Rocket, TrendingUp, MessageCircle, Info, Lock, ShieldCheck, Eye,
-  Plus, Building2, Loader2, AlertCircle
+  Plus, Building2, Loader2, AlertCircle, Sun, Moon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useDarkMode } from "@/hooks/use-dark-mode";
 
 const PHASE_KEYS = ["", "discovery", "capture", "analysis", "design", "plan", "enable", "implement", "measure"];
 const PHASE_NAMES = ["", "Discovery", "Capture", "Diagnose", "Design", "Plan", "Enable", "Implement", "Measure"];
@@ -113,6 +114,7 @@ export default function PortalDashboard() {
   const [, setLocation] = useLocation();
   const { user, token, logout } = useAuth();
   const { toast } = useToast();
+  const { isDark, toggle: toggleDark } = useDarkMode();
   const [engagements, setEngagements] = useState<Engagement[]>([]);
   const [loading, setLoading] = useState(true);
   const [showHowItWorks, setShowHowItWorks] = useState(false);
@@ -205,11 +207,20 @@ export default function PortalDashboard() {
             <span className="font-semibold tracking-tight">Actimise</span>
             <span className="text-muted-foreground text-sm hidden sm:block">Client Portal</span>
           </div>
-          <div className="ml-auto flex items-center gap-3">
+          <div className="ml-auto flex items-center gap-2">
             <div className="text-right hidden sm:block">
               <p className="text-sm font-medium">{user?.name}</p>
               <p className="text-xs text-muted-foreground">{user?.email}</p>
             </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={toggleDark}
+              title={isDark ? "Switch to light mode" : "Switch to dark mode"}
+              className="text-muted-foreground hover:text-foreground"
+            >
+              {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </Button>
             <Button variant="ghost" size="sm" onClick={handleLogout}>
               <LogOut className="h-4 w-4" />
             </Button>
@@ -246,9 +257,9 @@ export default function PortalDashboard() {
         </div>
 
         {/* ── How this works (collapsible) ── */}
-        <div className="rounded-xl border bg-white overflow-hidden">
+        <div className="rounded-xl border bg-card overflow-hidden">
           <button
-            className="w-full flex items-center justify-between px-6 py-4 hover:bg-slate-50 transition-colors"
+            className="w-full flex items-center justify-between px-6 py-4 hover:bg-muted/40 transition-colors"
             onClick={() => setShowHowItWorks(v => !v)}
           >
             <div className="flex items-center gap-3">
@@ -270,7 +281,7 @@ export default function PortalDashboard() {
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {PHASES.map((phase) => (
-                  <div key={phase.num} className="flex items-start gap-3 p-3.5 rounded-xl border bg-slate-50/60">
+                  <div key={phase.num} className="flex items-start gap-3 p-3.5 rounded-xl border bg-muted/40">
                     <div className={cn("w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5", phase.color)}>
                       {phase.icon}
                     </div>

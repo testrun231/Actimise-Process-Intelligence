@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
+import { useDarkMode } from "@/hooks/use-dark-mode";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -21,6 +22,8 @@ import {
   Briefcase,
   AlertTriangle,
   FlaskConical,
+  Sun,
+  Moon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -41,6 +44,7 @@ const NAV_ITEMS = [
 export function ConsoleLayout({ children, title }: ConsoleLayoutProps) {
   const [location, setLocation] = useLocation();
   const { user, logout } = useAuth();
+  const { isDark, toggle: toggleDark } = useDarkMode();
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const handleLogout = () => {
@@ -55,7 +59,7 @@ export function ConsoleLayout({ children, title }: ConsoleLayoutProps) {
   return (
     <div className="min-h-screen bg-background flex flex-col">
       {/* Top Nav */}
-      <header className="sticky top-0 z-40 border-b bg-white shadow-sm">
+      <header className="sticky top-0 z-40 border-b bg-card shadow-sm">
         <div className="flex items-center h-14 px-5 gap-0">
 
           {/* Brand mark */}
@@ -63,15 +67,12 @@ export function ConsoleLayout({ children, title }: ConsoleLayoutProps) {
             className="flex items-center gap-2.5 cursor-pointer pr-6 mr-2 border-r border-border shrink-0"
             onClick={() => setLocation("/console")}
           >
-            <div
-              className="h-7 w-7 rounded-md flex items-center justify-center"
-              style={{ background: "hsl(240 72% 57%)" }}
-            >
-              <span className="text-white font-bold text-[13px] leading-none">A</span>
+            <div className="h-7 w-7 rounded-md bg-primary flex items-center justify-center">
+              <span className="text-primary-foreground font-bold text-[13px] leading-none">A</span>
             </div>
             <div className="hidden sm:block">
-              <span className="font-semibold text-sm tracking-tight text-slate-900">Actimise</span>
-              <span className="text-[10px] font-medium tracking-widest text-slate-400 uppercase ml-1.5">Console</span>
+              <span className="font-semibold text-sm tracking-tight text-foreground">Actimise</span>
+              <span className="text-[10px] font-medium tracking-widest text-muted-foreground uppercase ml-1.5">Console</span>
             </div>
             {title && (
               <span className="text-sm text-muted-foreground truncate max-w-40 hidden md:block">{title}</span>
@@ -81,7 +82,7 @@ export function ConsoleLayout({ children, title }: ConsoleLayoutProps) {
           {/* Mobile toggle */}
           <button
             onClick={() => setMobileOpen(!mobileOpen)}
-            className="md:hidden p-1.5 ml-2 rounded-md hover:bg-muted transition-colors"
+            className="md:hidden p-1.5 ml-2 rounded-md hover:bg-muted transition-colors text-foreground"
           >
             {mobileOpen ? <X className="h-4.5 w-4.5" /> : <Menu className="h-4.5 w-4.5" />}
           </button>
@@ -97,8 +98,8 @@ export function ConsoleLayout({ children, title }: ConsoleLayoutProps) {
                   className={cn(
                     "flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-medium transition-all duration-150",
                     active
-                      ? "text-primary bg-primary/8"
-                      : "text-slate-500 hover:text-slate-900 hover:bg-slate-100"
+                      ? "text-primary bg-primary/10"
+                      : "text-muted-foreground hover:text-foreground hover:bg-muted"
                   )}
                 >
                   <item.icon className={cn("h-3.5 w-3.5", active ? "text-primary" : "")} />
@@ -108,19 +109,26 @@ export function ConsoleLayout({ children, title }: ConsoleLayoutProps) {
             })}
           </nav>
 
-          {/* User menu */}
-          <div className="ml-auto flex items-center gap-2">
+          {/* Right side: dark mode toggle + user menu */}
+          <div className="ml-auto flex items-center gap-1.5">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={toggleDark}
+              className="h-8 w-8 px-0 text-muted-foreground hover:text-foreground"
+              title={isDark ? "Switch to light mode" : "Switch to dark mode"}
+            >
+              {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </Button>
+
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="sm" className="gap-2 h-8 px-2 hover:bg-slate-100">
-                  <div
-                    className="h-6 w-6 rounded-full flex items-center justify-center text-white text-[11px] font-semibold shrink-0"
-                    style={{ background: "hsl(240 72% 57%)" }}
-                  >
+                <Button variant="ghost" size="sm" className="gap-2 h-8 px-2 hover:bg-muted">
+                  <div className="h-6 w-6 rounded-full bg-primary flex items-center justify-center text-primary-foreground text-[11px] font-semibold shrink-0">
                     {initials}
                   </div>
-                  <span className="hidden sm:block text-sm font-medium text-slate-700">{user?.name ?? "User"}</span>
-                  <ChevronDown className="h-3 w-3 text-slate-400" />
+                  <span className="hidden sm:block text-sm font-medium text-foreground">{user?.name ?? "User"}</span>
+                  <ChevronDown className="h-3 w-3 text-muted-foreground" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-52">
@@ -147,7 +155,7 @@ export function ConsoleLayout({ children, title }: ConsoleLayoutProps) {
 
         {/* Mobile Nav */}
         {mobileOpen && (
-          <div className="md:hidden border-t bg-white">
+          <div className="md:hidden border-t bg-card">
             {NAV_ITEMS.map(item => {
               const active = location === item.path || (item.path !== "/console" && location.startsWith(item.path));
               return (
@@ -158,7 +166,7 @@ export function ConsoleLayout({ children, title }: ConsoleLayoutProps) {
                     "flex items-center gap-3 w-full px-5 py-3 text-sm font-medium transition-colors border-l-2",
                     active
                       ? "border-primary bg-primary/5 text-primary"
-                      : "border-transparent text-slate-500 hover:text-slate-900 hover:bg-slate-50"
+                      : "border-transparent text-muted-foreground hover:text-foreground hover:bg-muted"
                   )}
                 >
                   <item.icon className="h-4 w-4" />
