@@ -15,7 +15,7 @@ import {
 } from "@workspace/db";
 import { eq, asc } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
-import { generateText } from "../lib/ai";
+import { generateText, extractJsonObject, extractJsonArray } from "../lib/ai";
 import {
   CreateRecommendationBody,
   UpdateRecommendationBody,
@@ -112,8 +112,8 @@ Rules:
 
   let recs: Array<Record<string, unknown>> = [];
   try {
-    const jsonMatch = raw.match(/\[[\s\S]*\]/);
-    if (jsonMatch) recs = JSON.parse(jsonMatch[0]);
+    const jsonStr = extractJsonArray(raw);
+    if (jsonStr) recs = JSON.parse(jsonStr);
   } catch {
     res.status(500).json({ error: "Failed to parse AI response" });
     return;
@@ -222,8 +222,8 @@ Return valid JSON array only:
 
   let techs: Array<Record<string, unknown>> = [];
   try {
-    const jsonMatch = raw.match(/\[[\s\S]*\]/);
-    if (jsonMatch) techs = JSON.parse(jsonMatch[0]);
+    const jsonStr = extractJsonArray(raw);
+    if (jsonStr) techs = JSON.parse(jsonStr);
   } catch {
     res.status(500).json({ error: "Failed to parse AI response" });
     return;
@@ -306,8 +306,8 @@ Return valid JSON array:
 
   let raci: Array<Record<string, string>> = [];
   try {
-    const jsonMatch = raw.match(/\[[\s\S]*\]/);
-    if (jsonMatch) raci = JSON.parse(jsonMatch[0]);
+    const jsonStr = extractJsonArray(raw);
+    if (jsonStr) raci = JSON.parse(jsonStr);
   } catch {
     res.status(500).json({ error: "Failed to parse AI response" });
     return;
@@ -362,8 +362,8 @@ Return valid JSON array:
 
   let impacts: Array<Record<string, string>> = [];
   try {
-    const jsonMatch = raw.match(/\[[\s\S]*\]/);
-    if (jsonMatch) impacts = JSON.parse(jsonMatch[0]);
+    const jsonStr = extractJsonArray(raw);
+    if (jsonStr) impacts = JSON.parse(jsonStr);
   } catch {
     res.status(500).json({ error: "Failed to parse AI response" });
     return;
@@ -428,8 +428,8 @@ Return a JSON object with these exact keys:
 
   let parsed: Record<string, string> = {};
   try {
-    const jsonMatch = raw.match(/\{[\s\S]*\}/);
-    if (jsonMatch) parsed = JSON.parse(jsonMatch[0]);
+    const jsonStr = extractJsonObject(raw);
+    if (jsonStr) parsed = JSON.parse(jsonStr);
   } catch {
     res.status(500).json({ error: "Failed to parse AI response" });
     return;
@@ -547,11 +547,11 @@ Return ONLY valid JSON matching this schema:
 ${sopSchema}`;
 
   const raw = await generateText("You are an expert SOP writer. Return only valid JSON.", prompt, 4096);
-  const jsonMatch = raw.match(/\{[\s\S]*\}/);
-  if (!jsonMatch) { res.status(500).json({ error: "AI did not return a valid SOP" }); return; }
+  const jsonStr = extractJsonObject(raw);
+  if (!jsonStr) { res.status(500).json({ error: "AI did not return a valid SOP" }); return; }
 
   let parsedSop: any;
-  try { parsedSop = JSON.parse(jsonMatch[0]); }
+  try { parsedSop = JSON.parse(jsonStr); }
   catch { res.status(500).json({ error: "Failed to parse AI SOP response" }); return; }
 
   const [existing] = await db.select().from(sopDocumentsTable).where(eq(sopDocumentsTable.engagementId, engId));

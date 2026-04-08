@@ -11,7 +11,7 @@ import {
 } from "@workspace/db";
 import { eq, asc } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
-import { generateText } from "../lib/ai";
+import { generateText, extractJsonObject, extractJsonArray } from "../lib/ai";
 import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
 
 const router = Router();
@@ -85,8 +85,8 @@ Return a JSON array. Each SOP must be highly specific, role-named, and actionabl
   const sopRaw = await generateText("You are a process documentation expert. Use British English.", sopPrompt);
   let sops: Array<Record<string, unknown>> = [];
   try {
-    const m = sopRaw.match(/\[[\s\S]*\]/);
-    if (m) sops = JSON.parse(m[0]);
+    const m = extractJsonArray(sopRaw);
+    if (m) sops = JSON.parse(m);
   } catch { }
 
   await db.delete(sopEntriesTable).where(eq(sopEntriesTable.engagementId, engId));
@@ -139,9 +139,9 @@ Return valid JSON (not an array). Be specific, structured, and use named roles f
   const govRaw = await generateText("You are a process governance expert. Use British English.", govPrompt);
   let gov: Record<string, string | null> = {};
   try {
-    const m = govRaw.match(/\{[\s\S]*\}/);
-    if (m) gov = JSON.parse(m[0]);
-  } catch { gov = { governanceStructure: govRaw }; }
+    const m = extractJsonObject(govRaw);
+    if (m) gov = JSON.parse(m);
+  } catch { }
 
   const existingGov = await db.select().from(governanceModelTable).where(eq(governanceModelTable.engagementId, engId));
   if (existingGov[0]) {
@@ -177,8 +177,8 @@ Include at minimum: a quick_reference for each process role (audience: client), 
   const trainingRaw = await generateText("You are a training and organisational development expert. Use British English.", trainingPrompt);
   let materials: Array<Record<string, unknown>> = [];
   try {
-    const m = trainingRaw.match(/\[[\s\S]*\]/);
-    if (m) materials = JSON.parse(m[0]);
+    const m = extractJsonArray(trainingRaw);
+    if (m) materials = JSON.parse(m);
   } catch { }
 
   await db.delete(trainingMaterialsTable).where(eq(trainingMaterialsTable.engagementId, engId));
@@ -248,8 +248,8 @@ Be highly specific. Use exact role names from the context. Number all procedure 
 
   let sops: Array<Record<string, unknown>> = [];
   try {
-    const jsonMatch = raw.match(/\[[\s\S]*\]/);
-    if (jsonMatch) sops = JSON.parse(jsonMatch[0]);
+    const jsonStr = extractJsonArray(raw);
+    if (jsonStr) sops = JSON.parse(jsonStr);
   } catch {
     res.status(500).json({ error: "Failed to parse AI response" });
     return;
@@ -325,11 +325,9 @@ Return valid JSON (not an array):
 
   let gov: Record<string, string | null> = {};
   try {
-    const jsonMatch = raw.match(/\{[\s\S]*\}/);
-    if (jsonMatch) gov = JSON.parse(jsonMatch[0]);
-  } catch {
-    gov = { governanceStructure: raw };
-  }
+    const jsonStr = extractJsonObject(raw);
+    if (jsonStr) gov = JSON.parse(jsonStr);
+  } catch { }
 
   const existing = await db.select().from(governanceModelTable).where(eq(governanceModelTable.engagementId, engId));
   let result;
@@ -385,8 +383,8 @@ Include at minimum: a quick reference guide for each role, and a facilitator gui
 
   let materials: Array<Record<string, unknown>> = [];
   try {
-    const jsonMatch = raw.match(/\[[\s\S]*\]/);
-    if (jsonMatch) materials = JSON.parse(jsonMatch[0]);
+    const jsonStr = extractJsonArray(raw);
+    if (jsonStr) materials = JSON.parse(jsonStr);
   } catch {
     res.status(500).json({ error: "Failed to parse AI response" });
     return;

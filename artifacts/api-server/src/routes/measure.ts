@@ -11,7 +11,7 @@ import {
 } from "@workspace/db";
 import { eq, asc, desc } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
-import { generateText } from "../lib/ai";
+import { generateText, extractJsonObject } from "../lib/ai";
 import { CreatePostImplReviewBody } from "@workspace/api-zod";
 import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
 
@@ -104,11 +104,9 @@ Show your working. If costs are not provided, make reasonable assumptions and st
 
   let roi: Record<string, unknown> = {};
   try {
-    const jsonMatch = raw.match(/\{[\s\S]*\}/);
-    if (jsonMatch) roi = JSON.parse(jsonMatch[0]);
-  } catch {
-    roi = { roiNarrative: raw };
-  }
+    const jsonStr = extractJsonObject(raw);
+    if (jsonStr) roi = JSON.parse(jsonStr);
+  } catch { }
 
   const plainRoi = {
     ...roi,

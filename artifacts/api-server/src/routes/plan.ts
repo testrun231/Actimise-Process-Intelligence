@@ -14,7 +14,7 @@ import {
 
 import { eq, asc, and } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
-import { generateText } from "../lib/ai";
+import { generateText, extractJsonObject, extractJsonArray } from "../lib/ai";
 import { CreateRiskBody, UpdateRiskBody, CreateDecisionBody, CreateSuccessMetricBody } from "@workspace/api-zod";
 import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
 
@@ -171,11 +171,11 @@ Rules:
 
     const raw = await generateText("You are a change readiness and programme planning expert. Return only valid JSON.", prompt, 4096);
 
-    const jsonMatch = raw.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) { res.status(500).json({ error: "AI did not return valid JSON" }); return; }
+    const jsonStr = extractJsonObject(raw);
+    if (!jsonStr) { res.status(500).json({ error: "AI did not return valid JSON" }); return; }
 
     let parsed: any;
-    try { parsed = JSON.parse(jsonMatch[0]); }
+    try { parsed = JSON.parse(jsonStr); }
     catch { res.status(500).json({ error: "Failed to parse AI response" }); return; }
 
     const plainRecord = {
@@ -272,8 +272,8 @@ Generate 12-18 specific items. Each must:
 
   let items: Array<Record<string, unknown>> = [];
   try {
-    const jsonMatch = raw.match(/\[[\s\S]*\]/);
-    if (jsonMatch) items = JSON.parse(jsonMatch[0]);
+    const jsonStr = extractJsonArray(raw);
+    if (jsonStr) items = JSON.parse(jsonStr);
   } catch {
     res.status(500).json({ error: "Failed to parse AI response" });
     return;
@@ -383,8 +383,8 @@ Ensure a spread of risk types — do not cluster all risks around one theme.`;
 
   let items: Array<Record<string, unknown>> = [];
   try {
-    const jsonMatch = raw.match(/\[[\s\S]*\]/);
-    if (jsonMatch) items = JSON.parse(jsonMatch[0]);
+    const jsonStr = extractJsonArray(raw);
+    if (jsonStr) items = JSON.parse(jsonStr);
   } catch {
     res.status(500).json({ error: "Failed to parse AI response" });
     return;

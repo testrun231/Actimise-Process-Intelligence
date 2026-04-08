@@ -15,7 +15,7 @@ import {
 } from "@workspace/db";
 import { eq, asc } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
-import { generateText } from "../lib/ai";
+import { generateText, extractJsonObject } from "../lib/ai";
 import { CreateRootCauseBody, UpdateRootCauseBody } from "@workspace/api-zod";
 import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
 
@@ -206,14 +206,14 @@ Return valid JSON with this exact structure. All text must be clean British busi
   let analysisData: Record<string, unknown> = {};
   let rootCauses: Array<Record<string, string>> = [];
   try {
-    const jsonMatch = raw.match(/\{[\s\S]*\}/);
-    if (jsonMatch) {
-      analysisData = JSON.parse(jsonMatch[0]);
+    const jsonStr = extractJsonObject(raw);
+    if (jsonStr) {
+      analysisData = JSON.parse(jsonStr);
       rootCauses = (analysisData.rootCauses as Array<Record<string, string>>) ?? [];
       delete analysisData.rootCauses;
     }
   } catch {
-    analysisData = { keyObservations: raw };
+    // Leave analysisData empty — individual fields will be null
   }
 
   const rawObservations = analysisData.keyObservations;

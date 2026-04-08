@@ -1,5 +1,31 @@
 import { openai } from "@workspace/integrations-openai-ai-server";
 
+/**
+ * Strip markdown code fences (```json ... ```) from an AI response,
+ * then extract the first JSON object or array found.
+ * Returns the raw JSON string or null if nothing valid is found.
+ */
+export function stripCodeFences(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^```(?:json|JSON|js|typescript|ts)?\s*/m, "")
+    .replace(/\s*```\s*$/m, "")
+    .trim();
+}
+
+export function extractJsonObject(raw: string): string | null {
+  const cleaned = stripCodeFences(raw);
+  const m = cleaned.match(/\{[\s\S]*\}/);
+  return m ? m[0] : null;
+}
+
+export function extractJsonArray(raw: string): string | null {
+  const cleaned = stripCodeFences(raw);
+  // Prefer array at top-level, fall back to first array found
+  const m = cleaned.match(/^\s*\[[\s\S]*\]/) ?? cleaned.match(/\[[\s\S]*\]/);
+  return m ? m[0] : null;
+}
+
 type TextMessage = { role: "user" | "assistant"; content: string };
 type VisionImageUrl = { type: "image_url"; image_url: { url: string; detail?: "auto" | "low" | "high" } };
 type VisionText = { type: "text"; text: string };
