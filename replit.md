@@ -140,4 +140,23 @@ All engagement phase routes follow: `/console/engagement/:engId/<phase>`
 - `PUT /api/settings` — update settings (admin only)
 - `POST /api/settings/test-slack` — test Slack webhook (admin only)
 
+## Workspace Roles (§23)
+
+- **Role tiers**: `owner | admin | editor | reviewer | viewer` (legacy `client_owner→owner`, `client_member→editor` mapped in UI)
+- **Team management page**: `/console/engagement/:engId/team` — role hierarchy cards, permissions matrix, per-member role selector with inline save
+- **API**: `GET /api/engagements/:id/team` — all members with roles; `PATCH /api/engagements/:id/team/:userId/role` — update workspace role
+- **EngagementLayout**: "Team" button in header on all engagement phase pages links to the team management page
+
+## AI Evaluation Framework (§31)
+
+- **Eval page**: `/console/eval` (linked from console nav "AI Eval") — test case browser, Run All Tests button, inline results with category accuracy bars, run history with expand/collapse
+- **API**: `GET/DELETE /api/eval/test-cases`, `GET /api/eval/runs`, `GET /api/eval/runs/:runId/results`, `POST /api/eval/run`
+- **Seeded**: 6 demo cases across step_extraction, actor_detection, system_detection, exception_recall, confidence_honesty
+
+## Normalised Events
+
+- **DB tables**: `normalised_events` + `evidence_items` with confidence scores, flags (isRework/isException/isWaitState/isDecision), sequenceHint
+- **Events tab** in console Capture page (after Gaps tab): refresh + "Extract from Steps" AI button, summary grid (total/exceptions/rework/waits), event cards with flags, actor, system, confidence
+- **API**: `GET/POST/PATCH/DELETE /api/engagements/:engId/normalised-events`, `POST /api/engagements/:engId/normalised-events/extract`
+
 See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and package details.

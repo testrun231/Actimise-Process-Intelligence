@@ -384,4 +384,49 @@ router.delete("/engagements/:id/presence", requireAuth, async (req, res): Promis
   res.sendStatus(204);
 });
 
+// ── Workspace Team & Roles ───────────────────────────────────────────────────
+
+const VALID_WORKSPACE_ROLES = ["owner", "admin", "editor", "reviewer", "viewer"] as const;
+
+// GET /engagements/:id/team — list all members with their workspace roles
+router.get("/engagements/:id/team", requireConsultant, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  const members = await db
+    .select({
+      id: engagementAccessTable.id,
+      userId: engagementAccessTable.userId,
+      engagementId: engagementAccessTable.engagementId,
+      role: engagementAccessTable.role,
+      email: usersTable.email,
+      name: usersTable.name,
+      globalRole: usersTable.role,
+    })
+    .from(engagementAccessTable)
+    .innerJoin(usersTable, eq(engagementAccessTable.userId, usersTable.id))
+    .where(eq(engagementAccessTable.engagementId, engId))
+    .orderBy(usersTable.name);
+  res.json({ members });
+});
+
+// PATCH /engagements/:id/team/:userId/role — update workspace role
+router.patch("/engagements/:id/team/:userId/role", requireConsultant, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  const userId = parseInt(Array.isArray(req.params.userId) ? req.params.userId[0] : req.params.userId, 10);
+  const { role } = req.body as { role: string };
+  if (!VALID_WORKSPACE_ROLES.includes(role as any)) {
+    res.status(400).json({ error: `Invalid role. Must be one of: ${VALID_WORKSPACE_ROLES.join(", ")}` });
+    return;
+  }
+  const [updated] = await db
+    .update(engagementAccessTable)
+    .set({ role })
+    .where(and(eq(engagementAccessTable.engagementId, engId), eq(engagementAccessTable.userId, userId)))
+    .returning({ id: engagementAccessTable.id });
+  if (!updated) {
+    res.status(404).json({ error: "Team member not found in this engagement" });
+    return;
+  }
+  res.json({ success: true, role });
+});
+
 export default router;

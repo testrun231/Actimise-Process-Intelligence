@@ -62,6 +62,15 @@ interface EvidenceConflict {
   resolutionNotes?: string | null; createdAt: string;
 }
 
+interface NormalisedEvent {
+  id: number; engagementId: number; captureSessionId?: number | null; eventName: string;
+  stepType?: string | null; actionType?: string | null; pathType?: string | null;
+  actorRole?: string | null; systemTool?: string | null; confidence?: number | null;
+  isRework: boolean; isException: boolean; isWaitState: boolean; isDecision: boolean;
+  sequenceHint?: number | null; durationMinutes?: number | null; inputs?: string | null;
+  outputs?: string | null; notes?: string | null; sourceStepId?: number | null; createdAt: string;
+}
+
 interface Session {
   id: number; name: string; type: string; status: string; sortOrder: number;
   processAreaFocus?: string | null; recordedByName?: string | null; notes?: string | null;
@@ -726,6 +735,11 @@ export default function CapturePage({ params }: Props) {
   const [conflicts, setConflicts] = useState<EvidenceConflict[]>([]);
   const [detectingConflicts, setDetectingConflicts] = useState(false);
 
+  // Normalised events
+  const [normalisedEvents, setNormalisedEvents] = useState<NormalisedEvent[]>([]);
+  const [eventsLoading, setEventsLoading] = useState(false);
+  const [extractingEvents, setExtractingEvents] = useState(false);
+
   // Guided capture
   const [guidedMode, setGuidedMode] = useState<"structured" | "interview" | "exception">("interview");
   const [interviewAnswers, setInterviewAnswers] = useState<Record<string, string>>({});
@@ -850,6 +864,29 @@ export default function CapturePage({ params }: Props) {
     } catch (err: any) {
       toast({ title: "Generation failed", description: err.message, variant: "destructive" });
     } finally { setGeneratingGuided(false); }
+  };
+
+  // ── Normalised events ────────────────────────────────────────────────────
+
+  const loadNormalisedEvents = async () => {
+    setEventsLoading(true);
+    try {
+      const res = await apiFetch<{ events: NormalisedEvent[] }>(`/engagements/${engId}/normalised-events`, token);
+      setNormalisedEvents(res.events ?? []);
+    } catch { } finally { setEventsLoading(false); }
+  };
+
+  const extractEvents = async () => {
+    setExtractingEvents(true);
+    try {
+      const res = await apiFetch<{ events: NormalisedEvent[]; count: number }>(`/engagements/${engId}/normalised-events/extract`, token, {
+        method: "POST", body: "{}",
+      });
+      setNormalisedEvents(res.events ?? []);
+      toast({ title: `Extracted ${res.count ?? 0} normalised event${res.count !== 1 ? "s" : ""}`, description: "Events have been derived from captured process steps" });
+    } catch (err: any) {
+      toast({ title: "Extraction failed", description: err.message, variant: "destructive" });
+    } finally { setExtractingEvents(false); }
   };
 
   // ── Conflict detection ────────────────────────────────────────────────────
@@ -1427,6 +1464,10 @@ export default function CapturePage({ params }: Props) {
                 {conflicts.filter(c => c.status === "open").length > 0 && (
                   <span className="text-xs bg-red-500 text-white rounded-full px-1.5 ml-0.5">{conflicts.filter(c => c.status === "open").length}</span>
                 )}
+              </TabsTrigger>
+              <TabsTrigger value="events" className="gap-1.5">
+                <Activity className="h-3.5 w-3.5" />Events
+                {normalisedEvents.length > 0 && <Badge variant="secondary" className="ml-1 px-1.5 py-0 text-xs">{normalisedEvents.length}</Badge>}
               </TabsTrigger>
             </TabsList>
           </div>
@@ -3088,6 +3129,130 @@ export default function CapturePage({ params }: Props) {
                 </>
               );
             })()}
+          </TabsContent>
+
+          {/* ── NORMALISED EVENTS ───────────────────────────────────────── */}
+          <TabsContent value="events" className="mt-4 space-y-4">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h3 className="font-medium">Normalised Event Log</h3>
+                <p className="text-sm text-muted-foreground">Canonical process events derived from your captured steps — each event carries a standardised type, actor, system, and confidence score.</p>
+              </div>
+              <div className="flex gap-2 shrink-0">
+                <Button size="sm" variant="outline" onClick={loadNormalisedEvents} disabled={eventsLoading}>
+                  {eventsLoading ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : <RefreshCw className="h-4 w-4 mr-1" />}Refresh
+                </Button>
+                <Button size="sm" onClick={extractEvents} disabled={extractingEvents || totalSteps === 0}>
+                  {extractingEvents ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : <Sparkles className="h-4 w-4 mr-1" />}
+                  {extractingEvents ? "Extracting..." : "Extract from Steps"}
+                </Button>
+              </div>
+            </div>
+
+            {normalisedEvents.length === 0 && !eventsLoading && (
+              <Card className="border-dashed">
+                <CardContent className="p-8 text-center">
+                  <Activity className="h-8 w-8 text-muted-foreground mx-auto mb-3 opacity-40" />
+                  <p className="text-sm font-medium text-muted-foreground">No normalised events yet</p>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    {totalSteps === 0 ? "Capture some process steps first, then use Extract from Steps to generate normalised events." : "Click Extract from Steps to derive normalised events from your captured steps using AI."}
+                  </p>
+                  {totalSteps > 0 && (
+                    <Button size="sm" className="mt-4 gap-2" onClick={extractEvents} disabled={extractingEvents}>
+                      <Sparkles className="h-4 w-4" />Extract from {totalSteps} step{totalSteps !== 1 ? "s" : ""}
+                    </Button>
+                  )}
+                </CardContent>
+              </Card>
+            )}
+
+            {eventsLoading && (
+              <div className="space-y-2">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <Skeleton key={i} className="h-20 rounded-lg" />
+                ))}
+              </div>
+            )}
+
+            {normalisedEvents.length > 0 && (
+              <>
+                {/* Summary row */}
+                <div className="grid grid-cols-4 gap-3">
+                  {[
+                    { label: "Total Events", value: normalisedEvents.length, colour: "text-blue-600 bg-blue-50" },
+                    { label: "Exceptions", value: normalisedEvents.filter(e => e.isException).length, colour: "text-orange-600 bg-orange-50" },
+                    { label: "Rework Loops", value: normalisedEvents.filter(e => e.isRework).length, colour: "text-red-600 bg-red-50" },
+                    { label: "Wait States", value: normalisedEvents.filter(e => e.isWaitState).length, colour: "text-amber-600 bg-amber-50" },
+                  ].map(m => (
+                    <Card key={m.label}>
+                      <CardContent className="p-3 text-center">
+                        <p className={cn("text-xl font-bold", m.colour.split(" ")[0])}>{m.value}</p>
+                        <p className="text-xs text-muted-foreground mt-0.5">{m.label}</p>
+                      </CardContent>
+                    </Card>
+                  ))}
+                </div>
+
+                {/* Event list */}
+                <div className="space-y-2">
+                  {normalisedEvents
+                    .sort((a, b) => (a.sequenceHint ?? 9999) - (b.sequenceHint ?? 9999))
+                    .map((ev, idx) => {
+                      const confPct = Math.round((ev.confidence ?? 0) * 100);
+                      const confColour = confPct >= 80 ? "text-green-600" : confPct >= 60 ? "text-amber-600" : "text-red-600";
+                      return (
+                        <Card key={ev.id} className={cn("border", ev.isException && "border-orange-200 bg-orange-50/20", ev.isRework && "border-red-200 bg-red-50/20")}>
+                          <CardContent className="p-3">
+                            <div className="flex items-start gap-3">
+                              <span className="text-xs font-mono text-muted-foreground w-5 shrink-0 mt-0.5">{ev.sequenceHint ?? idx + 1}</span>
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <p className="text-sm font-medium">{ev.eventName}</p>
+                                  {ev.stepType && (
+                                    <span className="text-xs bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded">{ev.stepType.replace(/_/g, " ")}</span>
+                                  )}
+                                  {ev.pathType && ev.pathType !== "normal" && (
+                                    <span className="text-xs bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">{ev.pathType}</span>
+                                  )}
+                                  {ev.isRework && <span className="text-xs bg-red-100 text-red-700 px-1.5 py-0.5 rounded font-medium">↺ rework</span>}
+                                  {ev.isException && <span className="text-xs bg-orange-100 text-orange-700 px-1.5 py-0.5 rounded font-medium">⚠ exception</span>}
+                                  {ev.isWaitState && <span className="text-xs bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded font-medium">⏳ wait</span>}
+                                  {ev.isDecision && <span className="text-xs bg-violet-100 text-violet-700 px-1.5 py-0.5 rounded font-medium">⬦ decision</span>}
+                                </div>
+                                <div className="flex items-center gap-3 mt-1.5 flex-wrap text-xs text-muted-foreground">
+                                  {ev.actorRole && (
+                                    <span className="flex items-center gap-1"><User className="h-3 w-3" />{ev.actorRole}</span>
+                                  )}
+                                  {ev.systemTool && (
+                                    <span className="flex items-center gap-1"><Cpu className="h-3 w-3" />{ev.systemTool}</span>
+                                  )}
+                                  {ev.durationMinutes && (
+                                    <span className="flex items-center gap-1"><Clock className="h-3 w-3" />{ev.durationMinutes} min</span>
+                                  )}
+                                  {ev.actionType && (
+                                    <span className="flex items-center gap-1"><Tag className="h-3 w-3" />{ev.actionType.replace(/_/g, " ")}</span>
+                                  )}
+                                </div>
+                                {(ev.inputs || ev.outputs) && (
+                                  <div className="flex gap-3 mt-1.5 text-xs">
+                                    {ev.inputs && <span className="text-slate-500"><span className="font-medium">In:</span> {ev.inputs}</span>}
+                                    {ev.outputs && <span className="text-slate-500"><span className="font-medium">Out:</span> {ev.outputs}</span>}
+                                  </div>
+                                )}
+                                {ev.notes && <p className="text-xs text-muted-foreground mt-1 italic">{ev.notes}</p>}
+                              </div>
+                              <div className="text-right shrink-0">
+                                <span className={cn("text-sm font-bold", confColour)}>{confPct}%</span>
+                                <p className="text-xs text-muted-foreground">confidence</p>
+                              </div>
+                            </div>
+                          </CardContent>
+                        </Card>
+                      );
+                    })}
+                </div>
+              </>
+            )}
           </TabsContent>
 
         </Tabs>

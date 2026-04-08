@@ -5,7 +5,7 @@ import { GlobalChat } from "@/components/GlobalChat";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft, Users } from "lucide-react";
 
 interface EngagementLayoutProps {
   engagementId: number;
@@ -35,6 +35,15 @@ export function EngagementLayout({ engagementId, phaseName, phaseKey, children }
               </>
             )}
           </div>
+          <Button
+            variant="ghost" size="sm"
+            className="gap-1.5 text-muted-foreground hover:text-foreground shrink-0"
+            onClick={() => setLocation(`/console/engagement/${engagementId}/team`)}
+            title="Manage team & roles"
+          >
+            <Users className="h-4 w-4" />
+            <span className="hidden sm:inline text-xs">Team</span>
+          </Button>
         </div>
 
         {!isLoading && engagement && (

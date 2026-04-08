@@ -18,6 +18,8 @@ import chatRouter from "./chat";
 import reportRouter from "./report";
 import assistRouter from "./assist";
 import issuesRouter from "./issues";
+import normalisedEventsRouter from "./normalised-events";
+import evalRouter from "./eval";
 
 const router: IRouter = Router();
 
@@ -40,5 +42,7 @@ router.use(chatRouter);
 router.use(reportRouter);
 router.use(assistRouter);
 router.use(issuesRouter);
+router.use(normalisedEventsRouter);
+router.use(evalRouter);
 
 export default router;

@@ -13,3 +13,5 @@ export * from "./measure";
 export * from "./settings";
 export * from "./process-maps";
 export * from "./issues";
+export * from "./normalised-events";
+export * from "./eval";
