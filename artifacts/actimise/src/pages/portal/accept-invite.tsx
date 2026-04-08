@@ -40,12 +40,13 @@ export default function AcceptInvitePage() {
     setError(null);
     setSubmitting(true);
     try {
-      await apiFetch(`/invitations/${token}/accept`, undefined, {
+      const result = await apiFetch<any>(`/invitations/${token}/accept`, undefined, {
         method: "POST",
         body: JSON.stringify({ name: name.trim(), password }),
       });
       setDone(true);
-      setTimeout(() => setLocation("/portal/login"), 2500);
+      // Whether new account or already existed, redirect to login
+      setTimeout(() => setLocation("/portal/login"), result?.alreadyExists ? 1500 : 2500);
     } catch (err: any) {
       setError(err.message ?? "Something went wrong. Please try again.");
     } finally {

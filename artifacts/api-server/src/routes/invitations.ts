@@ -100,45 +100,72 @@ router.get("/invitations/:token", async (req, res): Promise<void> => {
 
 // ── Accept invitation (public) ─────────────────────────────────────────────
 router.post("/invitations/:token/accept", async (req, res): Promise<void> => {
-  const token = req.params.token;
-  const [inv] = await db.select().from(invitationsTable).where(eq(invitationsTable.token, token));
-  if (!inv) { res.status(404).json({ error: "Invitation not found" }); return; }
-  if (inv.status !== "pending") { res.status(400).json({ error: "Invitation already used" }); return; }
-  if (inv.expiresAt < new Date()) { res.status(400).json({ error: "Invitation expired" }); return; }
+  try {
+    const token = req.params.token;
+    const [inv] = await db.select().from(invitationsTable).where(eq(invitationsTable.token, token));
+    if (!inv) { res.status(404).json({ error: "This invitation link is invalid." }); return; }
+    if (inv.status !== "pending") { res.status(400).json({ error: "This invitation has already been used. If you already have an account, please sign in." }); return; }
+    if (inv.expiresAt < new Date()) { res.status(400).json({ error: "This invitation has expired. Please ask your consultant to send a new one." }); return; }
 
-  const { name, password, jobTitle } = req.body as { name: string; password: string; jobTitle?: string };
-  if (!name || !password) { res.status(400).json({ error: "Name and password are required" }); return; }
+    const { name, password, jobTitle } = req.body as { name: string; password: string; jobTitle?: string };
+    if (!name || !name.trim()) { res.status(400).json({ error: "Please enter your full name." }); return; }
+    if (!password || password.length < 8) { res.status(400).json({ error: "Password must be at least 8 characters." }); return; }
 
-  const passwordHash = await hashPassword(password);
-  const [user] = await db.insert(usersTable).values({
-    email: inv.email,
-    name,
-    passwordHash,
-    role: inv.role,
-    jobTitle: jobTitle ?? null,
-    onboarded: false,
-  }).returning({
-    id: usersTable.id,
-    email: usersTable.email,
-    name: usersTable.name,
-    role: usersTable.role,
-    organisationId: usersTable.organisationId,
-    jobTitle: usersTable.jobTitle,
-    onboarded: usersTable.onboarded,
-    createdAt: usersTable.createdAt,
-  });
+    // Check if a user with this email already exists
+    const [existing] = await db.select({ id: usersTable.id }).from(usersTable).where(eq(usersTable.email, inv.email));
+    if (existing) {
+      // If the user already exists just mark the invite accepted and return their info
+      if (inv.engagementId) {
+        await db.insert(engagementAccessTable).values({
+          engagementId: inv.engagementId,
+          userId: existing.id,
+          role: "client",
+        }).onConflictDoNothing();
+      }
+      await db.update(invitationsTable).set({ status: "accepted" }).where(eq(invitationsTable.token, token));
+      res.json({ engagementId: inv.engagementId, alreadyExists: true });
+      return;
+    }
 
-  if (inv.engagementId) {
-    await db.insert(engagementAccessTable).values({
-      engagementId: inv.engagementId,
-      userId: user.id,
-      role: "client",
-    }).onConflictDoNothing();
+    const passwordHash = await hashPassword(password);
+    const [user] = await db.insert(usersTable).values({
+      email: inv.email,
+      name: name.trim(),
+      passwordHash,
+      role: inv.role,
+      jobTitle: jobTitle ?? null,
+      onboarded: false,
+    }).returning({
+      id: usersTable.id,
+      email: usersTable.email,
+      name: usersTable.name,
+      role: usersTable.role,
+      organisationId: usersTable.organisationId,
+      jobTitle: usersTable.jobTitle,
+      onboarded: usersTable.onboarded,
+      createdAt: usersTable.createdAt,
+    });
+
+    if (inv.engagementId) {
+      await db.insert(engagementAccessTable).values({
+        engagementId: inv.engagementId,
+        userId: user.id,
+        role: "client",
+      }).onConflictDoNothing();
+    }
+
+    await db.update(invitationsTable).set({ status: "accepted" }).where(eq(invitationsTable.token, token));
+
+    res.json({ user, engagementId: inv.engagementId });
+  } catch (err: any) {
+    console.error("[accept-invite] Error:", err);
+    // Catch unique constraint violations (duplicate email race condition)
+    if (err?.code === "23505" || err?.message?.includes("unique")) {
+      res.status(409).json({ error: "An account with this email address already exists. Please sign in instead." });
+      return;
+    }
+    res.status(500).json({ error: "Something went wrong creating your account. Please try again or contact support." });
   }
-
-  await db.update(invitationsTable).set({ status: "accepted" }).where(eq(invitationsTable.token, token));
-
-  res.json({ user, engagementId: inv.engagementId });
 });
 
 // ── List invitations (consultant) ──────────────────────────────────────────
