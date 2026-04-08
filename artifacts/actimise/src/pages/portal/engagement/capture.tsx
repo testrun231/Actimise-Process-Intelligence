@@ -23,7 +23,8 @@ import {
   Monitor, Mic, Square, RefreshCw, Upload, GitMerge,
   ArrowRight, FileSpreadsheet, Info, CheckCircle2, Sparkles,
   ChevronUp, ChevronDown, Link2, X, Loader2, User, Server, FileText,
-  GripVertical, ListFilter, Check
+  GripVertical, ListFilter, Check, Database, Hash, BarChart3,
+  Layers, Activity, Zap, ShieldAlert, Tag
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -1054,20 +1055,119 @@ export default function PortalCapturePage({ params }: Props) {
                           </div>
                         )}
 
-                        {item.status === "done" && item.result && (
-                          <div className="space-y-1.5">
-                            <p className="text-sm font-medium text-green-800">{item.result.steps?.length ?? 0} steps imported{item.result.processName ? ` · ${item.result.processName}` : ""}</p>
-                            {item.result.stats && (
-                              <div className="flex gap-3 text-xs text-muted-foreground">
-                                {item.result.stats.totalCases > 0 && <span>{Number(item.result.stats.totalCases).toLocaleString()} cases</span>}
-                                {item.result.stats.totalEvents > 0 && <span>{Number(item.result.stats.totalEvents).toLocaleString()} events</span>}
-                                {item.result.stats.uniqueActivities > 0 && <span>{item.result.stats.uniqueActivities} unique activities</span>}
+                        {item.status === "done" && item.result && (() => {
+                          const r = item.result;
+                          const stepCount = r.steps?.length ?? 0;
+                          const stats = r.stats ?? {};
+                          const cols = r.columnsDetected ?? {};
+                          const colNames = Object.keys(cols).filter(Boolean);
+                          const rowsAnalysed = r.rowsAnalysed ?? 0;
+                          const totalRows = r.totalRowsInFile ?? 0;
+                          const truncated = r.truncated ?? false;
+                          const parseBullets = (text: string) =>
+                            text.split(/\n|(?<=\.)\s+(?=[•\-\d])/).map(l => l.replace(/^[•\-]\s*/, "").trim()).filter(Boolean);
+                          return (
+                            <div className="space-y-3 pt-1">
+                              {/* Process name + step count */}
+                              <div className="flex items-start gap-3">
+                                <div className="flex-1 min-w-0">
+                                  {r.processName && <p className="font-semibold text-sm text-green-900 leading-snug">{r.processName}</p>}
+                                  <div className="flex flex-wrap items-center gap-2 mt-1">
+                                    <span className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-green-100 text-green-800 border border-green-200">
+                                      <CheckCircle2 className="h-3 w-3" />{stepCount} steps extracted
+                                    </span>
+                                    {truncated && (
+                                      <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+                                        <Info className="h-3 w-3" />{rowsAnalysed.toLocaleString()} of {totalRows.toLocaleString()} rows sampled
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
                               </div>
-                            )}
-                            {item.result.summary && <p className="text-xs text-muted-foreground">{item.result.summary}</p>}
-                            {item.result.warnings && <p className="text-xs text-amber-600">⚠ {item.result.warnings}</p>}
-                          </div>
-                        )}
+
+                              {/* Stats chips */}
+                              {(stats.totalCases > 0 || stats.totalEvents > 0 || stats.uniqueActivities > 0) && (
+                                <div className="flex flex-wrap gap-2">
+                                  {stats.totalCases > 0 && (
+                                    <div className="flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-md bg-blue-50 border border-blue-200 text-blue-800">
+                                      <Layers className="h-3.5 w-3.5 shrink-0" />
+                                      <span className="font-semibold">{Number(stats.totalCases).toLocaleString()}</span><span className="text-blue-600">cases</span>
+                                    </div>
+                                  )}
+                                  {stats.totalEvents > 0 && (
+                                    <div className="flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-md bg-violet-50 border border-violet-200 text-violet-800">
+                                      <Activity className="h-3.5 w-3.5 shrink-0" />
+                                      <span className="font-semibold">{Number(stats.totalEvents).toLocaleString()}</span><span className="text-violet-600">events</span>
+                                    </div>
+                                  )}
+                                  {stats.uniqueActivities > 0 && (
+                                    <div className="flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-md bg-teal-50 border border-teal-200 text-teal-800">
+                                      <Tag className="h-3.5 w-3.5 shrink-0" />
+                                      <span className="font-semibold">{stats.uniqueActivities}</span><span className="text-teal-600">activity types</span>
+                                    </div>
+                                  )}
+                                  {stats.avgCycleDays && (
+                                    <div className="flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-md bg-orange-50 border border-orange-200 text-orange-800">
+                                      <BarChart3 className="h-3.5 w-3.5 shrink-0" />
+                                      <span className="font-semibold">{stats.avgCycleDays}d</span><span className="text-orange-600">avg cycle</span>
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+
+                              {/* Detected columns */}
+                              {colNames.length > 0 && (
+                                <div className="space-y-1">
+                                  <p className="text-xs font-medium text-muted-foreground flex items-center gap-1"><Database className="h-3 w-3" />Columns detected</p>
+                                  <div className="flex flex-wrap gap-1">
+                                    {colNames.slice(0, 10).map(col => (
+                                      <span key={col} className="text-xs px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-700 font-mono">{col}</span>
+                                    ))}
+                                    {colNames.length > 10 && <span className="text-xs px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">+{colNames.length - 10} more</span>}
+                                  </div>
+                                </div>
+                              )}
+
+                              {/* Summary */}
+                              {r.summary && (
+                                <div className="space-y-1">
+                                  <p className="text-xs font-semibold text-foreground flex items-center gap-1.5"><Zap className="h-3.5 w-3.5 text-amber-500" />AI Summary</p>
+                                  <p className="text-xs text-muted-foreground leading-relaxed">{r.summary}</p>
+                                </div>
+                              )}
+
+                              {/* Key insights */}
+                              {r.keyInsights && (
+                                <div className="space-y-1.5">
+                                  <p className="text-xs font-semibold text-foreground flex items-center gap-1.5"><BarChart3 className="h-3.5 w-3.5 text-blue-500" />Key Findings</p>
+                                  <ul className="space-y-1">
+                                    {parseBullets(r.keyInsights).map((line, i) => (
+                                      <li key={i} className="flex items-start gap-1.5 text-xs text-muted-foreground">
+                                        <span className="w-1.5 h-1.5 rounded-full bg-blue-400 shrink-0 mt-1.5" />
+                                        <span className="leading-relaxed">{line}</span>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              )}
+
+                              {/* Warnings */}
+                              {r.warnings && (
+                                <div className="rounded-md bg-amber-50 border border-amber-200 px-3 py-2.5 space-y-1.5">
+                                  <p className="text-xs font-semibold text-amber-800 flex items-center gap-1.5"><ShieldAlert className="h-3.5 w-3.5" />Data Quality Notices</p>
+                                  <ul className="space-y-1">
+                                    {parseBullets(r.warnings).map((line, i) => (
+                                      <li key={i} className="flex items-start gap-1.5 text-xs text-amber-700">
+                                        <AlertTriangle className="h-3 w-3 shrink-0 mt-0.5" />
+                                        <span className="leading-relaxed">{line}</span>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
 
                         {item.status === "error" && (
                           <p className="text-xs text-red-600">{item.error ?? "Import failed"}</p>

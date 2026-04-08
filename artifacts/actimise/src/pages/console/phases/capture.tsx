@@ -1594,38 +1594,66 @@ export default function CapturePage({ params }: Props) {
 
                       {isExpanded && (
                         <CardContent className="px-4 pb-4 space-y-3 border-t pt-3">
-                          {ds.aiSummary && (
-                            <div>
-                              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1">AI Summary</p>
-                              <p className="text-sm">{ds.aiSummary}</p>
-                            </div>
-                          )}
-                          {ds.keyInsights && (
-                            <div>
-                              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1">Key Insights</p>
-                              <p className="text-sm whitespace-pre-line">{ds.keyInsights}</p>
-                            </div>
-                          )}
-                          {ds.warnings && (
-                            <div className="bg-amber-50 border border-amber-200 rounded p-3">
-                              <p className="text-xs font-medium text-amber-800 mb-1 flex items-center gap-1">
-                                <AlertTriangle className="h-3 w-3" />Data Quality Warnings
-                              </p>
-                              <p className="text-xs text-amber-700 whitespace-pre-line">{ds.warnings}</p>
-                            </div>
-                          )}
-                          {ds.columnsDetected && Object.values(ds.columnsDetected).some(Boolean) && (
-                            <div>
-                              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1">Columns Detected</p>
-                              <div className="flex flex-wrap gap-1.5">
-                                {Object.entries(ds.columnsDetected).filter(([, v]) => v).map(([k, v]) => (
-                                  <span key={k} className="text-xs bg-muted px-2 py-0.5 rounded">
-                                    <span className="text-muted-foreground">{k}:</span> {v}
-                                  </span>
-                                ))}
-                              </div>
-                            </div>
-                          )}
+                          {(() => {
+                            const parseBullets = (text: string) =>
+                              text.split(/\n/).map(l => l.replace(/^[•\-\*]\s*/, "").trim()).filter(Boolean);
+                            return (
+                              <>
+                                {ds.aiSummary && (
+                                  <div>
+                                    <p className="text-xs font-semibold text-foreground flex items-center gap-1.5 mb-1.5">
+                                      <Zap className="h-3.5 w-3.5 text-amber-500" />AI Summary
+                                    </p>
+                                    <p className="text-sm text-muted-foreground leading-relaxed">{ds.aiSummary}</p>
+                                  </div>
+                                )}
+                                {ds.keyInsights && (
+                                  <div>
+                                    <p className="text-xs font-semibold text-foreground flex items-center gap-1.5 mb-1.5">
+                                      <BarChart3 className="h-3.5 w-3.5 text-blue-500" />Key Findings
+                                    </p>
+                                    <ul className="space-y-1">
+                                      {parseBullets(ds.keyInsights).map((line, i) => (
+                                        <li key={i} className="flex items-start gap-1.5 text-sm text-muted-foreground">
+                                          <span className="w-1.5 h-1.5 rounded-full bg-blue-400 shrink-0 mt-2" />
+                                          <span className="leading-relaxed">{line}</span>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  </div>
+                                )}
+                                {ds.warnings && (
+                                  <div className="bg-amber-50 border border-amber-200 rounded-lg p-3">
+                                    <p className="text-xs font-semibold text-amber-800 mb-1.5 flex items-center gap-1.5">
+                                      <ShieldAlert className="h-3.5 w-3.5" />Data Quality Notices
+                                    </p>
+                                    <ul className="space-y-1">
+                                      {parseBullets(ds.warnings).map((line, i) => (
+                                        <li key={i} className="flex items-start gap-1.5 text-xs text-amber-700">
+                                          <AlertTriangle className="h-3 w-3 shrink-0 mt-0.5" />
+                                          <span className="leading-relaxed">{line}</span>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  </div>
+                                )}
+                                {ds.columnsDetected && Object.values(ds.columnsDetected).some(Boolean) && (
+                                  <div>
+                                    <p className="text-xs font-semibold text-foreground flex items-center gap-1.5 mb-1.5">
+                                      <Database className="h-3.5 w-3.5 text-slate-500" />Columns Detected
+                                    </p>
+                                    <div className="flex flex-wrap gap-1.5">
+                                      {Object.entries(ds.columnsDetected).filter(([, v]) => v).map(([k, v]) => (
+                                        <span key={k} className="text-xs bg-slate-50 border border-slate-200 px-2 py-0.5 rounded font-mono">
+                                          <span className="text-muted-foreground">{k}:</span> {v}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  </div>
+                                )}
+                              </>
+                            );
+                          })()}
                           {dsSteps.length > 0 && (
                             <div>
                               <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-2">
