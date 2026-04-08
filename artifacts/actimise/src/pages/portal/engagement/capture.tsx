@@ -166,128 +166,125 @@ const STEP_CLASS_LABELS: Record<string, string> = {
   manual: "Manual", automated: "Automated", decision: "Decision", review: "Review",
 };
 
+const NEUTRAL_PILL = "text-xs px-2 py-0.5 rounded-full border border-slate-200 bg-slate-50 text-slate-500 shrink-0";
+
+const OT_LABEL: Record<string, string> = {
+  issue_signal:       "issue",
+  change_observation: "change",
+  stakeholder_note:   "stakeholder",
+  process_label:      "label",
+  evidence_fragment:  "fragment",
+  unknown:            "unknown",
+};
+
 function StepCard({
   step, idx, onEdit, onDelete, linkedStepName,
-  isDragging, onDragStart, onHoverDuringDrag, onDrop, onDragEnd
+  isDragging, isDragOver, onDragStart, onHoverDuringDrag, onDrop, onDragEnd
 }: {
   step: any; idx: number;
   onEdit: () => void; onDelete: () => void;
   linkedStepName?: string;
   isDragging: boolean;
+  isDragOver: boolean;
   onDragStart: () => void;
   onHoverDuringDrag: () => void;
   onDrop: () => void;
   onDragEnd: () => void;
 }) {
-  const OT_BADGE: Record<string, { label: string; cls: string }> = {
-    issue_signal:       { label: "Issue",       cls: "border-red-200 bg-red-50 text-red-700" },
-    change_observation: { label: "Change",      cls: "border-sky-200 bg-sky-50 text-sky-700" },
-    stakeholder_note:   { label: "Stakeholder", cls: "border-purple-200 bg-purple-50 text-purple-700" },
-    process_label:      { label: "Label",       cls: "border-slate-200 bg-slate-50 text-slate-500" },
-    evidence_fragment:  { label: "Fragment",    cls: "border-orange-200 bg-orange-50 text-orange-600" },
-  };
+  const stepClassLabel = STEP_CLASS_LABELS[step.stepClass]?.toLowerCase() ?? step.stepClass?.toLowerCase();
 
   return (
-    <div
-      draggable
-      onDragStart={onDragStart}
-      onDragOver={e => { e.preventDefault(); onHoverDuringDrag(); }}
-      onDrop={onDrop}
-      onDragEnd={onDragEnd}
-      className={cn(
-        "flex gap-3 items-start py-3.5 border-b last:border-b-0 transition-colors group",
-        isDragging ? "opacity-40 bg-primary/5" : "hover:bg-muted/30",
-      )}
-    >
-      {/* Drag handle — reveals on hover */}
-      <div className="shrink-0 mt-1 cursor-grab active:cursor-grabbing opacity-0 group-hover:opacity-40 transition-opacity touch-none">
-        <GripVertical className="h-4 w-4 text-muted-foreground" />
-      </div>
+    <div>
+      {/* Drop insert indicator — shows above this step while dragging */}
+      <div className={cn(
+        "mx-3 rounded-full transition-all duration-150",
+        isDragOver && !isDragging ? "h-0.5 bg-primary my-1" : "h-0 my-0",
+      )} />
 
-      {/* Step number */}
-      <div className="shrink-0 w-6 h-6 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary mt-0.5">
-        {idx + 1}
-      </div>
+      <div
+        draggable
+        onDragStart={onDragStart}
+        onDragOver={e => { e.preventDefault(); onHoverDuringDrag(); }}
+        onDrop={onDrop}
+        onDragEnd={onDragEnd}
+        className={cn(
+          "flex gap-3 items-start py-3 px-1 transition-all group rounded-lg",
+          isDragging ? "opacity-40" : "hover:bg-black/[0.03]",
+        )}
+      >
+        {/* Drag handle — reveals on hover */}
+        <div className="shrink-0 mt-0.5 cursor-grab active:cursor-grabbing opacity-0 group-hover:opacity-30 transition-opacity touch-none pt-0.5">
+          <GripVertical className="h-4 w-4 text-muted-foreground" />
+        </div>
 
-      <div className="flex-1 min-w-0">
-        {/* Name + badges row */}
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <p className="font-semibold text-sm leading-snug">{step.stepName}</p>
+        {/* Step number */}
+        <div className="shrink-0 w-6 h-6 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary mt-0.5">
+          {idx + 1}
+        </div>
 
-          {/* Step class — neutral pill */}
-          {step.stepClass && (
-            <span className="text-xs px-2 py-0.5 rounded-full border border-slate-200 bg-slate-50 text-slate-600 shrink-0">
-              {STEP_CLASS_LABELS[step.stepClass] ?? step.stepClass}
-            </span>
-          )}
+        <div className="flex-1 min-w-0">
+          {/* Name + badges row */}
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <p className="font-semibold text-sm leading-snug">{step.stepName}</p>
 
-          {/* AI-generated — neutral pill */}
-          {step.aiGenerated && (
-            <span className="text-xs px-2 py-0.5 rounded-full border border-slate-200 bg-slate-50 text-slate-600 shrink-0">AI</span>
-          )}
+            {stepClassLabel && (
+              <span className={NEUTRAL_PILL}>{stepClassLabel}</span>
+            )}
 
-          {/* Object type badge — colour-coded only for non-process-step types */}
-          {step.objectType && step.objectType !== "process_step" && (() => {
-            const ot = OT_BADGE[step.objectType];
-            return ot ? (
-              <span
-                title={step.classificationReason ?? undefined}
-                className={cn("text-xs px-2 py-0.5 rounded-full border font-medium shrink-0", ot.cls)}
-              >
-                {ot.label}
+            {step.aiGenerated && (
+              <span className={NEUTRAL_PILL}>ai</span>
+            )}
+
+            {step.objectType && step.objectType !== "process_step" && OT_LABEL[step.objectType] && (
+              <span title={step.classificationReason ?? undefined} className={NEUTRAL_PILL}>
+                {OT_LABEL[step.objectType]}
               </span>
-            ) : null;
-          })()}
+            )}
 
-          {/* Bottleneck indicator */}
-          {step.isBottleneck && (
-            <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full border border-amber-200 bg-amber-50 text-amber-700 shrink-0">
-              <AlertTriangle className="h-2.5 w-2.5" />Bottleneck
-            </span>
+            {step.isBottleneck && (
+              <span className={NEUTRAL_PILL}>⚠ bottleneck</span>
+            )}
+
+            {step.isAutomationCandidate && (
+              <span className={NEUTRAL_PILL}>⚡ automate</span>
+            )}
+          </div>
+
+          {/* Description */}
+          {step.description && (
+            <p className="text-sm text-muted-foreground mt-0.5 leading-snug">{step.description}</p>
           )}
 
-          {/* Automation candidate indicator */}
-          {step.isAutomationCandidate && (
-            <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full border border-blue-200 bg-blue-50 text-blue-700 shrink-0">
-              <Cpu className="h-2.5 w-2.5" />Can Automate
-            </span>
+          {/* Metadata line — system/owner/time */}
+          {(step.systemTool || step.ownerRole || step.swimlane || step.handleTimeMinutes || linkedStepName) && (
+            <div className="flex gap-3 mt-1 text-xs text-muted-foreground flex-wrap">
+              {step.systemTool && <span>🖥 {step.systemTool}</span>}
+              {step.ownerRole && <span>👤 {step.ownerRole}</span>}
+              {step.swimlane && step.swimlane !== step.ownerRole && <span>🏊 {step.swimlane}</span>}
+              {step.handleTimeMinutes && <span>⏱ {step.handleTimeMinutes} min</span>}
+              {linkedStepName && (
+                <span className="text-blue-600 font-medium flex items-center gap-1">
+                  <Link2 className="h-3 w-3" />links to: {linkedStepName}
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* Pain points */}
+          {step.painPoints && (
+            <p className="text-xs text-amber-600 mt-0.5">⚠ {step.painPoints}</p>
           )}
         </div>
 
-        {/* Description */}
-        {step.description && (
-          <p className="text-sm text-muted-foreground mt-0.5 leading-snug">{step.description}</p>
-        )}
-
-        {/* Metadata line — system/owner/time */}
-        {(step.systemTool || step.ownerRole || step.swimlane || step.handleTimeMinutes || linkedStepName) && (
-          <div className="flex gap-3 mt-1 text-xs text-muted-foreground flex-wrap">
-            {step.systemTool && <span>🖥 {step.systemTool}</span>}
-            {step.ownerRole && <span>👤 {step.ownerRole}</span>}
-            {step.swimlane && step.swimlane !== step.ownerRole && <span>🏊 {step.swimlane}</span>}
-            {step.handleTimeMinutes && <span>⏱ {step.handleTimeMinutes} min</span>}
-            {linkedStepName && (
-              <span className="text-blue-600 font-medium flex items-center gap-1">
-                <Link2 className="h-3 w-3" />Links to: {linkedStepName}
-              </span>
-            )}
-          </div>
-        )}
-
-        {/* Pain points */}
-        {step.painPoints && (
-          <p className="text-xs text-amber-600 mt-0.5">⚠ {step.painPoints}</p>
-        )}
-      </div>
-
-      {/* Action buttons — reveal on hover */}
-      <div className="flex gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
-        <Button variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={onEdit}>
-          <Pencil className="h-3.5 w-3.5" />
-        </Button>
-        <Button variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={onDelete}>
-          <Trash2 className="h-3.5 w-3.5 text-muted-foreground" />
-        </Button>
+        {/* Action buttons — reveal on hover */}
+        <div className="flex gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
+          <Button variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={onEdit}>
+            <Pencil className="h-3.5 w-3.5" />
+          </Button>
+          <Button variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={onDelete}>
+            <Trash2 className="h-3.5 w-3.5 text-muted-foreground" />
+          </Button>
+        </div>
       </div>
     </div>
   );
@@ -901,7 +898,7 @@ export default function PortalCapturePage({ params }: Props) {
                           </Button>
                         </div>
                       )}
-                      <div className="rounded-xl border bg-white overflow-hidden px-4">
+                      <div className="rounded-xl border overflow-hidden py-1 px-2">
                         {showing.map((step: any, idx: number) => (
                           <StepCard
                             key={step.id}
@@ -910,6 +907,7 @@ export default function PortalCapturePage({ params }: Props) {
                             onEdit={() => openEditStep(step)}
                             onDelete={() => deleteStep(step.id)}
                             isDragging={draggedStepId === step.id}
+                            isDragOver={dragOverStepId === step.id && draggedStepId !== step.id}
                             onDragStart={() => setDraggedStepId(step.id)}
                             onHoverDuringDrag={() => setDragOverStepId(step.id)}
                             onDrop={() => { handleDragDrop(step.id); setDraggedStepId(null); setDragOverStepId(null); }}
