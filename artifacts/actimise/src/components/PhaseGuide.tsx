@@ -105,7 +105,7 @@ const PHASE_GUIDES: Record<string, {
   enable: {
     title: "Phase 6: Enable",
     tagline: "Preparing your team for the new way of working",
-    colour: "border-teal-300 bg-teal-50",
+    colour: "border-blue-300 bg-blue-50",
     whatItMeans: "Before changes go live, your team needs to be fully prepared. This phase covers training, updated procedures, and governance so nobody is caught off guard.",
     whatHappens: [
       "New Standard Operating Procedures (SOPs) are written — clear step-by-step guides for the new process.",

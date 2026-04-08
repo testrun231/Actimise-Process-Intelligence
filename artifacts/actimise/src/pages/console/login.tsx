@@ -54,20 +54,20 @@ export default function ConsoleLogin() {
     <div className="min-h-screen flex">
       {/* Left — branded panel */}
       <div className="hidden lg:flex lg:w-[52%] flex-col justify-between p-12 relative overflow-hidden"
-        style={{ background: "linear-gradient(145deg, hsl(220 28% 10%) 0%, hsl(220 24% 15%) 100%)" }}>
+        style={{ background: "linear-gradient(145deg, hsl(217 57% 12%) 0%, hsl(217 50% 19%) 100%)" }}>
 
         {/* Subtle geometric accent */}
         <div className="absolute inset-0 pointer-events-none">
           <div className="absolute -top-32 -right-32 w-96 h-96 rounded-full opacity-[0.06]"
-            style={{ background: "radial-gradient(circle, hsl(174 72% 36%) 0%, transparent 70%)" }} />
+            style={{ background: "radial-gradient(circle, hsl(217 57% 36%) 0%, transparent 70%)" }} />
           <div className="absolute bottom-0 left-0 right-0 h-64 opacity-[0.04]"
-            style={{ background: "linear-gradient(to top, hsl(174 72% 36%), transparent)" }} />
+            style={{ background: "linear-gradient(to top, hsl(217 57% 36%), transparent)" }} />
         </div>
 
         {/* Logo */}
         <div className="relative flex items-center gap-3">
           <div className="h-9 w-9 rounded-lg flex items-center justify-center"
-            style={{ background: "hsl(174 72% 36%)" }}>
+            style={{ background: "hsl(217 57% 36%)" }}>
             <span className="text-white font-bold text-base leading-none">A</span>
           </div>
           <span className="text-white font-semibold text-lg tracking-tight">Actimise</span>
@@ -113,7 +113,7 @@ export default function ConsoleLogin() {
           {/* Mobile logo */}
           <div className="flex items-center gap-2 mb-10 lg:hidden">
             <div className="h-8 w-8 rounded-lg flex items-center justify-center"
-              style={{ background: "hsl(174 72% 36%)" }}>
+              style={{ background: "hsl(217 57% 36%)" }}>
               <span className="text-white font-bold text-sm">A</span>
             </div>
             <span className="font-semibold">Actimise Console</span>
@@ -157,7 +157,7 @@ export default function ConsoleLogin() {
               type="submit"
               className="w-full h-10 font-semibold gap-2"
               disabled={loading}
-              style={{ background: "hsl(174 72% 36%)" }}
+              style={{ background: "hsl(217 57% 36%)" }}
             >
               {loading ? (
                 <><Loader2 className="h-4 w-4 animate-spin" />Signing in…</>

@@ -45,23 +45,23 @@ export default function PortalLogin() {
   };
 
   return (
-    <div className="min-h-screen flex" style={{ background: "hsl(220 28% 10%)" }}>
+    <div className="min-h-screen flex" style={{ background: "hsl(217 57% 12%)" }}>
       {/* Left panel — branding */}
       <div
         className="hidden lg:flex lg:w-[52%] flex-col justify-between p-12 relative overflow-hidden"
-        style={{ background: "linear-gradient(145deg, hsl(220 28% 10%) 0%, hsl(220 24% 15%) 100%)" }}
+        style={{ background: "linear-gradient(145deg, hsl(217 57% 12%) 0%, hsl(217 50% 19%) 100%)" }}
       >
         {/* Decorative glow */}
         <div className="absolute inset-0 pointer-events-none">
           <div className="absolute -top-40 -left-20 w-80 h-80 rounded-full opacity-[0.08]"
-            style={{ background: "radial-gradient(circle, hsl(174 72% 36%) 0%, transparent 70%)" }} />
+            style={{ background: "radial-gradient(circle, hsl(217 57% 36%) 0%, transparent 70%)" }} />
           <div className="absolute bottom-0 right-0 w-64 h-64 rounded-full opacity-[0.05]"
-            style={{ background: "radial-gradient(circle, hsl(174 72% 36%) 0%, transparent 70%)" }} />
+            style={{ background: "radial-gradient(circle, hsl(217 57% 36%) 0%, transparent 70%)" }} />
         </div>
 
         <div className="relative flex items-center gap-2.5">
           <div className="h-8 w-8 rounded-lg flex items-center justify-center"
-            style={{ background: "hsl(174 72% 36%)" }}>
+            style={{ background: "hsl(217 57% 36%)" }}>
             <span className="text-white font-bold text-sm">A</span>
           </div>
           <span className="text-white font-semibold text-base tracking-tight">Actimise</span>
@@ -69,7 +69,7 @@ export default function PortalLogin() {
 
         <div className="relative space-y-5">
           <div>
-            <p className="text-xs font-medium tracking-widest uppercase mb-4" style={{ color: "hsl(174 60% 65%)" }}>Client Portal</p>
+            <p className="text-xs font-medium tracking-widest uppercase mb-4" style={{ color: "hsl(48 95% 65%)" }}>Client Portal</p>
             <p className="text-4xl font-bold text-white leading-tight">
               Your process<br />improvement<br />journey starts here.
             </p>
@@ -92,10 +92,10 @@ export default function PortalLogin() {
       </div>
 
       {/* Right panel — login form */}
-      <div className="flex-1 flex flex-col items-center justify-center px-6 py-12" style={{ background: "hsl(220 28% 10%)" }}>
+      <div className="flex-1 flex flex-col items-center justify-center px-6 py-12" style={{ background: "hsl(217 57% 12%)" }}>
         {/* Mobile logo */}
         <div className="flex items-center gap-2 mb-10 lg:hidden">
-          <div className="h-8 w-8 rounded-lg flex items-center justify-center" style={{ background: "hsl(174 72% 36%)" }}>
+          <div className="h-8 w-8 rounded-lg flex items-center justify-center" style={{ background: "hsl(217 57% 36%)" }}>
             <span className="text-white font-bold text-sm">A</span>
           </div>
           <span className="text-white font-semibold text-base tracking-tight">Actimise</span>

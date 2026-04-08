@@ -3,7 +3,7 @@
  * printing the entire app (sidebar, nav, AI chat etc.).
  */
 
-const BRAND_COLOUR = "#0d9488"; // teal-600
+const BRAND_COLOUR = "#274f8f"; // navy primary
 
 function pageStyle(): string {
   return `
