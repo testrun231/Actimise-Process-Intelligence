@@ -9,8 +9,8 @@ interface AiDraftBannerProps {
 export function AiDraftBanner({ message, clientFacing }: AiDraftBannerProps) {
   if (clientFacing) {
     return (
-      <Alert className="border-blue-200 bg-blue-50 text-blue-800 dark:bg-blue-950 dark:text-blue-200 dark:border-blue-700">
-        <Sparkles className="h-4 w-4 text-blue-600" />
+      <Alert className="border-violet-200 bg-violet-50 text-violet-800 dark:bg-violet-950 dark:text-violet-200 dark:border-violet-700">
+        <Sparkles className="h-4 w-4 text-violet-600" />
         <AlertDescription className="font-medium">
           {message ?? "AI-assisted — generated from your captured data. Review and adjust as needed."}
         </AlertDescription>

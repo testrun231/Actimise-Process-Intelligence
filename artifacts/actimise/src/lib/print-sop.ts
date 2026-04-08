@@ -3,7 +3,7 @@
  * printing the entire app (sidebar, nav, AI chat etc.).
  */
 
-const BRAND_COLOUR = "#4f46e5"; // indigo-600
+const BRAND_COLOUR = "#7c3aed"; // violet-600
 
 function pageStyle(): string {
   return `

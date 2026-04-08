@@ -687,7 +687,7 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
                   <Label className="text-xs">Personal message (optional)</Label>
                   <Textarea value={invMessage} onChange={e => setInvMessage(e.target.value)} placeholder="Add a note to include in their invitation email…" className="mt-1 resize-none h-16 text-sm" />
                 </div>
-                <div className="bg-blue-50 border border-blue-100 rounded-lg p-3 text-xs text-blue-700">
+                <div className="bg-violet-50 border border-violet-100 rounded-lg p-3 text-xs text-violet-700">
                   <p>They'll receive an invitation to set up their own account and access this engagement.</p>
                 </div>
               </div>

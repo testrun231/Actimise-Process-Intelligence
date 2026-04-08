@@ -90,8 +90,8 @@
   --popover-foreground: 228 35% 13%;
   --popover-border: 218 22% 88%;
 
-  /* Primary: rich indigo — confident, modern, professional */
-  --primary: 240 72% 57%;
+  /* Primary: rich violet — confident, modern, professional */
+  --primary: 262 68% 54%;
   --primary-foreground: 0 0% 100%;
 
   --secondary: 220 16% 93%;
@@ -100,32 +100,32 @@
   --muted: 220 16% 93%;
   --muted-foreground: 220 12% 50%;
 
-  --accent: 240 72% 96%;
-  --accent-foreground: 240 72% 42%;
+  --accent: 262 60% 95%;
+  --accent-foreground: 262 68% 40%;
 
   --destructive: 0 78% 57%;
   --destructive-foreground: 0 0% 100%;
 
   --border: 218 20% 88%;
   --input: 218 20% 88%;
-  --ring: 240 72% 57%;
+  --ring: 262 68% 54%;
 
-  /* Charts: indigo family + complementary colours */
-  --chart-1: 240 72% 57%;
+  /* Charts: violet family + complementary colours */
+  --chart-1: 262 68% 54%;
   --chart-2: 198 85% 42%;
   --chart-3: 168 72% 38%;
   --chart-4: 32 90% 52%;
   --chart-5: 325 70% 52%;
 
-  /* Sidebar: deep navy-indigo for a strong, trustworthy feel */
-  --sidebar: 234 38% 12%;
+  /* Sidebar: deep violet-slate for a strong, trustworthy feel */
+  --sidebar: 252 32% 12%;
   --sidebar-foreground: 220 30% 88%;
-  --sidebar-border: 234 30% 18%;
-  --sidebar-primary: 240 72% 57%;
+  --sidebar-border: 252 26% 18%;
+  --sidebar-primary: 262 68% 54%;
   --sidebar-primary-foreground: 0 0% 100%;
-  --sidebar-accent: 234 30% 19%;
+  --sidebar-accent: 252 26% 19%;
   --sidebar-accent-foreground: 220 30% 95%;
-  --sidebar-ring: 240 72% 65%;
+  --sidebar-ring: 262 68% 63%;
 
   --app-font-sans: 'Plus Jakarta Sans', sans-serif;
   --app-font-serif: Georgia, serif;
@@ -160,39 +160,39 @@
   --popover-foreground: 220 30% 93%;
   --popover-border: 234 25% 20%;
 
-  --primary: 240 72% 65%;
+  --primary: 262 68% 64%;
   --primary-foreground: 0 0% 100%;
 
-  --secondary: 234 25% 20%;
+  --secondary: 252 22% 20%;
   --secondary-foreground: 220 30% 93%;
 
-  --muted: 234 25% 20%;
+  --muted: 252 22% 20%;
   --muted-foreground: 220 16% 58%;
 
-  --accent: 240 50% 22%;
-  --accent-foreground: 240 72% 80%;
+  --accent: 262 45% 22%;
+  --accent-foreground: 262 68% 82%;
 
   --destructive: 0 62% 48%;
   --destructive-foreground: 0 0% 100%;
 
-  --border: 234 25% 20%;
-  --input: 234 25% 20%;
-  --ring: 240 72% 65%;
+  --border: 252 22% 20%;
+  --input: 252 22% 20%;
+  --ring: 262 68% 64%;
 
-  --chart-1: 240 72% 65%;
+  --chart-1: 262 68% 64%;
   --chart-2: 198 80% 52%;
   --chart-3: 168 65% 48%;
   --chart-4: 32 85% 58%;
   --chart-5: 325 65% 58%;
 
-  --sidebar: 234 38% 10%;
+  --sidebar: 252 32% 10%;
   --sidebar-foreground: 220 30% 88%;
-  --sidebar-border: 234 30% 16%;
-  --sidebar-primary: 240 72% 65%;
+  --sidebar-border: 252 26% 16%;
+  --sidebar-primary: 262 68% 64%;
   --sidebar-primary-foreground: 0 0% 100%;
-  --sidebar-accent: 234 28% 17%;
+  --sidebar-accent: 252 26% 17%;
   --sidebar-accent-foreground: 220 30% 95%;
-  --sidebar-ring: 240 72% 65%;
+  --sidebar-ring: 262 68% 64%;
 }
 
 @layer base {
@@ -271,8 +271,8 @@
   50% { box-shadow: 0 0 0 5px rgba(245, 158, 11, 0), 0 0 0 10px rgba(245, 158, 11, 0); }
 }
 @keyframes guide-pulse-primary {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(99, 102, 241, 0.5), 0 0 0 0 rgba(99, 102, 241, 0.3); }
-  50% { box-shadow: 0 0 0 5px rgba(99, 102, 241, 0), 0 0 0 10px rgba(99, 102, 241, 0); }
+  0%, 100% { box-shadow: 0 0 0 0 rgba(120, 65, 225, 0.5), 0 0 0 0 rgba(120, 65, 225, 0.3); }
+  50% { box-shadow: 0 0 0 5px rgba(120, 65, 225, 0), 0 0 0 10px rgba(120, 65, 225, 0); }
 }
 .guide-pulse {
   animation: guide-pulse-amber 2.2s ease-in-out infinite;
