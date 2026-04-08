@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { EngagementLayout } from "@/components/EngagementLayout";
 import { SmartNextStep } from "@/components/SmartNextStep";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
+import { StalenessAlert } from "@/components/StalenessAlert";
 import { MarkdownContent } from "@/components/MarkdownContent";
 import { ProcessMapDiagram } from "@/components/ProcessMapDiagram";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -191,6 +192,7 @@ export default function DesignPage({ params }: Props) {
   return (
     <EngagementLayout engagementId={engId} phaseName="Phase 4: Design" phaseKey="design">
       <div className="space-y-4">
+        <StalenessAlert engagementId={engId} phase="design" />
         <SmartNextStep
           phaseKey="design"
           steps={[

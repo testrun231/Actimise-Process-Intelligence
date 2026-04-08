@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useGetPlan, useGetEngagement } from "@workspace/api-client-react";
 import { EngagementLayout } from "@/components/EngagementLayout";
 import { SmartNextStep } from "@/components/SmartNextStep";
+import { StalenessAlert } from "@/components/StalenessAlert";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -154,6 +155,7 @@ export default function PlanPage({ params }: Props) {
   return (
     <EngagementLayout engagementId={engId} phaseName="Phase 5: Plan" phaseKey="plan">
       <div className="space-y-4">
+        <StalenessAlert engagementId={engId} phase="plan" />
         <SmartNextStep
           phaseKey="plan"
           steps={[

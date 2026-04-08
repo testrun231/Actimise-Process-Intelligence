@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { SmartNextStep } from "@/components/SmartNextStep";
+import { StalenessAlert } from "@/components/StalenessAlert";
 import { useGetImplement, useGetEngagement } from "@workspace/api-client-react";
 import { EngagementLayout } from "@/components/EngagementLayout";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -126,6 +127,7 @@ export default function ImplementPage({ params }: Props) {
   return (
     <EngagementLayout engagementId={engId} phaseName="Phase 7: Implement" phaseKey="implement">
       <div className="space-y-4">
+        <StalenessAlert engagementId={engId} phase="implement" />
         <SmartNextStep
           phaseKey="implement"
           steps={[

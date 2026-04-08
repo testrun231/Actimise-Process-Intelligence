@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { PortalEngagementLayout } from "@/components/PortalEngagementLayout";
 import { PhaseGuide } from "@/components/PhaseGuide";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
+import { StalenessAlert } from "@/components/StalenessAlert";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -589,6 +590,7 @@ export default function PortalAnalysisPage({ params }: Props) {
   return (
     <PortalEngagementLayout engagementId={engId} phaseKey="analysis">
       <div className="space-y-6">
+        <StalenessAlert engagementId={engId} phase="analysis" />
         <PhaseGuide phaseKey="analysis" />
 
         {/* Page header */}

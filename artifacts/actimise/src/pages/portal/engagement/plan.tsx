@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { PortalEngagementLayout } from "@/components/PortalEngagementLayout";
 import { PhaseGuide } from "@/components/PhaseGuide";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
+import { StalenessAlert } from "@/components/StalenessAlert";
 import { PageSectionNav } from "@/components/PageSectionNav";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -145,6 +146,7 @@ export default function PortalPlanPage({ params }: Props) {
   return (
     <PortalEngagementLayout engagementId={engId} phaseKey="plan">
       <div className="space-y-5">
+        <StalenessAlert engagementId={engId} phase="plan" />
         <PhaseGuide phaseKey="plan" />
 
         <div className="flex items-start justify-between gap-4">

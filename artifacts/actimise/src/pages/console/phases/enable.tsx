@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { SmartNextStep } from "@/components/SmartNextStep";
+import { StalenessAlert } from "@/components/StalenessAlert";
 import { useGetEnable, useGetEngagement } from "@workspace/api-client-react";
 import { EngagementLayout } from "@/components/EngagementLayout";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
@@ -387,6 +388,7 @@ export default function EnablePage({ params }: Props) {
   return (
     <EngagementLayout engagementId={engId} phaseName="Phase 6: Enable" phaseKey="enable">
       <div className="space-y-4">
+        <StalenessAlert engagementId={engId} phase="enable" />
         <SmartNextStep
           phaseKey="enable"
           steps={[

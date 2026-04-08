@@ -3,6 +3,7 @@ import { useGetAnalysis, useGetEngagement } from "@workspace/api-client-react";
 import { EngagementLayout } from "@/components/EngagementLayout";
 import { SmartNextStep } from "@/components/SmartNextStep";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
+import { StalenessAlert } from "@/components/StalenessAlert";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -137,6 +138,7 @@ export default function AnalysisPage({ params }: Props) {
   return (
     <EngagementLayout engagementId={engId} phaseName="Phase 3: Diagnose" phaseKey="analysis">
       <div className="space-y-4">
+        <StalenessAlert engagementId={engId} phase="analysis" onRerun={runAnalysis} rerunLabel="Re-run diagnostic analysis" />
         <SmartNextStep
           phaseKey="analysis"
           steps={[

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { SmartNextStep } from "@/components/SmartNextStep";
+import { StalenessAlert } from "@/components/StalenessAlert";
 import { useGetMeasure, useGetEngagement } from "@workspace/api-client-react";
 import { EngagementLayout } from "@/components/EngagementLayout";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
@@ -93,6 +94,7 @@ export default function MeasurePage({ params }: Props) {
   return (
     <EngagementLayout engagementId={engId} phaseName="Phase 8: Measure" phaseKey="measure">
       <div className="space-y-4">
+        <StalenessAlert engagementId={engId} phase="measure" />
         <SmartNextStep
           phaseKey="measure"
           steps={[
