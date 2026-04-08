@@ -108,7 +108,11 @@ router.post("/discovery/:engId/session/:sessionId/message", requireAuth, async (
   const parsed = SendDiscoveryMessageBody.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
 
-  await db.insert(discoveryMessagesTable).values({ sessionId, role: "user", content: encrypt(parsed.data.content)! });
+  const images: string[] = Array.isArray(req.body.images) ? req.body.images.slice(0, 4) : [];
+  const hasImages = images.length > 0;
+  const storedContent = hasImages ? `${parsed.data.content}${parsed.data.content.trim() ? "" : " "}\n[${images.length} image${images.length > 1 ? "s" : ""} attached]` : parsed.data.content;
+
+  await db.insert(discoveryMessagesTable).values({ sessionId, role: "user", content: encrypt(storedContent)! });
 
   const allMessages = await db.select().from(discoveryMessagesTable).where(eq(discoveryMessagesTable.sessionId, sessionId)).orderBy(asc(discoveryMessagesTable.createdAt));
   const chatMessages = decryptMany(allMessages, MSG_FIELDS).map(m => ({ role: m.role as "user" | "assistant", content: m.content }));
@@ -119,7 +123,7 @@ router.post("/discovery/:engId/session/:sessionId/message", requireAuth, async (
 
   const fullResponse = await streamText(DISCOVERY_SYSTEM_PROMPT, chatMessages, (chunk) => {
     res.write(`data: ${JSON.stringify({ content: chunk })}\n\n`);
-  });
+  }, hasImages ? images : undefined);
 
   await db.insert(discoveryMessagesTable).values({ sessionId, role: "assistant", content: encrypt(fullResponse)! });
   res.write(`data: ${JSON.stringify({ done: true })}\n\n`);

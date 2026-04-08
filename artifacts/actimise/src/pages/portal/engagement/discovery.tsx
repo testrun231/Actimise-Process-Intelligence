@@ -25,7 +25,7 @@ import { apiFetch, apiUrl } from "@/lib/api";
 import {
   MessageSquare, Users, RefreshCw, Plus, Trash2,
   Mic, MicOff, Volume2, VolumeX, Send, Sparkles, CheckCircle2,
-  Brain, Loader2, RotateCcw, Info
+  Brain, Loader2, RotateCcw, Info, Paperclip, X, ImageIcon
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -174,6 +174,8 @@ export default function PortalDiscoveryPage({ params }: Props) {
   const [resetDialogOpen, setResetDialogOpen] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [msgCountAtLastSave, setMsgCountAtLastSave] = useState<number | null>(null);
+  const [attachedImages, setAttachedImages] = useState<{ dataUrl: string; name: string }[]>([]);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Stakeholder dialog
   const [stakeholderDialog, setStakeholderDialog] = useState(false);
@@ -286,18 +288,32 @@ export default function PortalDiscoveryPage({ params }: Props) {
 
   // ── Send message ──────────────────────────────────────────────────────────
 
-  const sendMessageText = async (text: string) => {
-    if (!text.trim() || !session) return;
-    // Stop any TTS audio immediately when the user sends a new message
+  const handleImageFiles = (files: FileList | null) => {
+    if (!files) return;
+    const allowed = Array.from(files).filter(f => f.type.startsWith("image/")).slice(0, 4 - attachedImages.length);
+    allowed.forEach(file => {
+      const reader = new FileReader();
+      reader.onload = e => {
+        const dataUrl = e.target?.result as string;
+        if (dataUrl) setAttachedImages(prev => [...prev, { dataUrl, name: file.name }].slice(0, 4));
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
+  const sendMessageText = async (text: string, images?: { dataUrl: string; name: string }[]) => {
+    if (!text.trim() && (!images || images.length === 0)) return;
+    if (!session) return;
     stopSpeaking();
-    setChatMessages(prev => [...prev, { role: "user", content: text }]);
+    setChatMessages(prev => [...prev, { role: "user", content: text, images: images?.map(i => i.dataUrl) } as any]);
     setSending(true);
     setStreamedResponse("");
+    setAttachedImages([]);
     try {
       const res = await fetch(apiUrl(`/discovery/${engId}/session/${session.id}/message`), {
         method: "POST",
         headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
-        body: JSON.stringify({ content: text }),
+        body: JSON.stringify({ content: text, images: images?.map(i => i.dataUrl) ?? [] }),
       });
       if (!res.ok) throw new Error("Failed to send");
       const reader = res.body!.getReader();
@@ -326,12 +342,14 @@ export default function PortalDiscoveryPage({ params }: Props) {
   };
 
   const sendMessage = () => {
-    if (!message.trim() || !session) return;
+    if (!message.trim() && attachedImages.length === 0) return;
+    if (!session) return;
     const text = message.trim();
+    const imgs = attachedImages.length > 0 ? [...attachedImages] : undefined;
     setMessage("");
     accumulatedRef.current = "";
     setInterimTranscript("");
-    sendMessageText(text);
+    sendMessageText(text, imgs);
   };
 
   // ── Extract context ────────────────────────────────────────────────────────
@@ -629,30 +647,50 @@ export default function PortalDiscoveryPage({ params }: Props) {
 
                 {/* Messages */}
                 <div className="h-[460px] overflow-y-auto px-5 py-5 space-y-5 bg-slate-50/40">
-                  {chatMessages.map((msg, i) => (
-                    <div key={i} className={cn("flex gap-3", msg.role === "user" ? "justify-end" : "justify-start")}>
-                      {msg.role === "assistant" && (
-                        <div className="w-8 h-8 rounded-full bg-gradient-to-br from-blue-600 to-indigo-700 flex items-center justify-center text-white text-xs font-bold shrink-0 mt-0.5 shadow-sm">
-                          A
+                  {chatMessages.map((msg, i) => {
+                    const msgAny = msg as any;
+                    const msgImages: string[] = msgAny.images ?? [];
+                    return (
+                      <div key={i} className={cn("flex gap-3", msg.role === "user" ? "justify-end" : "justify-start")}>
+                        {msg.role === "assistant" && (
+                          <div className="w-8 h-8 rounded-full bg-gradient-to-br from-blue-600 to-indigo-700 flex items-center justify-center text-white text-xs font-bold shrink-0 mt-0.5 shadow-sm">
+                            A
+                          </div>
+                        )}
+                        <div className={cn(
+                          "max-w-[78%] rounded-2xl px-4 py-3 text-sm leading-relaxed",
+                          msg.role === "user"
+                            ? "bg-primary text-primary-foreground rounded-tr-sm shadow-sm"
+                            : "bg-white border rounded-tl-sm shadow-sm text-slate-700"
+                        )}>
+                          {msg.role === "assistant" ? (
+                            <div className="space-y-1">{renderMessage(msg.content)}</div>
+                          ) : (
+                            <div className="space-y-2">
+                              {msgImages.length > 0 && (
+                                <div className={cn("flex flex-wrap gap-1.5", msg.content.trim() && "mb-2")}>
+                                  {msgImages.map((src, idx) => (
+                                    <img
+                                      key={idx}
+                                      src={src}
+                                      alt={`Attachment ${idx + 1}`}
+                                      className="h-28 w-auto max-w-[160px] rounded-lg object-cover border border-white/20 shadow"
+                                    />
+                                  ))}
+                                </div>
+                              )}
+                              {msg.content.trim() && <span>{msg.content}</span>}
+                            </div>
+                          )}
                         </div>
-                      )}
-                      <div className={cn(
-                        "max-w-[78%] rounded-2xl px-4 py-3 text-sm leading-relaxed",
-                        msg.role === "user"
-                          ? "bg-primary text-primary-foreground rounded-tr-sm shadow-sm"
-                          : "bg-white border rounded-tl-sm shadow-sm text-slate-700"
-                      )}>
-                        {msg.role === "assistant" ? (
-                          <div className="space-y-1">{renderMessage(msg.content)}</div>
-                        ) : msg.content}
+                        {msg.role === "user" && (
+                          <div className="w-8 h-8 rounded-full bg-slate-200 flex items-center justify-center text-slate-600 text-xs font-bold shrink-0 mt-0.5">
+                            You
+                          </div>
+                        )}
                       </div>
-                      {msg.role === "user" && (
-                        <div className="w-8 h-8 rounded-full bg-slate-200 flex items-center justify-center text-slate-600 text-xs font-bold shrink-0 mt-0.5">
-                          You
-                        </div>
-                      )}
-                    </div>
-                  ))}
+                    );
+                  })}
 
                   {streamedResponse && (
                     <div className="flex gap-3 justify-start">
@@ -677,6 +715,30 @@ export default function PortalDiscoveryPage({ params }: Props) {
 
                 {/* Input area */}
                 <div className="border-t px-4 py-3 bg-white">
+                  {/* Image thumbnails strip */}
+                  {attachedImages.length > 0 && (
+                    <div className="flex flex-wrap gap-2 mb-2">
+                      {attachedImages.map((img, idx) => (
+                        <div key={idx} className="relative group">
+                          <img
+                            src={img.dataUrl}
+                            alt={img.name}
+                            className="h-16 w-auto max-w-[100px] rounded-lg object-cover border border-slate-200 shadow-sm"
+                          />
+                          <button
+                            onClick={() => setAttachedImages(prev => prev.filter((_, i) => i !== idx))}
+                            className="absolute -top-1.5 -right-1.5 bg-slate-700 text-white rounded-full w-4 h-4 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                          >
+                            <X className="h-2.5 w-2.5" />
+                          </button>
+                        </div>
+                      ))}
+                      <p className="self-center text-xs text-muted-foreground">
+                        {attachedImages.length}/4 image{attachedImages.length !== 1 ? "s" : ""} — Alex will see {attachedImages.length === 1 ? "this" : "these"}
+                      </p>
+                    </div>
+                  )}
+
                   <div className="flex gap-2 items-end">
                     <div className="relative flex-1">
                       <Textarea
@@ -699,6 +761,16 @@ export default function PortalDiscoveryPage({ params }: Props) {
                     <div className="flex flex-col gap-2">
                       <Button
                         size="icon"
+                        variant="outline"
+                        onClick={() => fileInputRef.current?.click()}
+                        disabled={sending || attachedImages.length >= 4}
+                        title="Attach images (up to 4)"
+                        className={cn("h-10 w-10 shrink-0", attachedImages.length > 0 && "border-blue-400 text-blue-600 bg-blue-50")}
+                      >
+                        <Paperclip className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        size="icon"
                         variant={isRecording ? "destructive" : "outline"}
                         onClick={handleMicButton}
                         disabled={sending}
@@ -710,7 +782,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
                       <Button
                         size="icon"
                         onClick={sendMessage}
-                        disabled={sending || !message.trim()}
+                        disabled={sending || (!message.trim() && attachedImages.length === 0)}
                         className="h-10 w-10 shrink-0"
                       >
                         <Send className="h-4 w-4" />
@@ -723,7 +795,23 @@ export default function PortalDiscoveryPage({ params }: Props) {
                       Listening — tap mic again when you've finished, then review and send
                     </div>
                   )}
+                  {attachedImages.length === 0 && !isRecording && (
+                    <p className="text-xs text-muted-foreground mt-1.5 flex items-center gap-1">
+                      <ImageIcon className="h-3 w-3" />
+                      You can attach screenshots, process diagrams, or documents to help Alex understand your process
+                    </p>
+                  )}
                 </div>
+
+                {/* Hidden file input */}
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  className="hidden"
+                  onChange={e => { handleImageFiles(e.target.files); e.target.value = ""; }}
+                />
 
                 {/* Action bar */}
                 {chatMessages.length > 4 && (
