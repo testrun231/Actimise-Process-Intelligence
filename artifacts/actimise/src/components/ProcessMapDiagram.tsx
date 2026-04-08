@@ -67,9 +67,21 @@ const C = {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
+function toTitleCase(text: string): string {
+  if (!text) return text;
+  return text.replace(/\b\w/g, c => c.toUpperCase());
+}
+
+function truncateTool(tool: string, maxChars = 22): string {
+  if (!tool) return "";
+  if (tool.length <= maxChars) return tool;
+  return tool.slice(0, maxChars - 1) + "…";
+}
+
 function wrapText(text: string, maxChars = 18): string[] {
-  if (text.length <= maxChars) return [text];
-  const words = text.split(" ");
+  const t = toTitleCase(text);
+  if (t.length <= maxChars) return [t];
+  const words = t.split(" ");
   const lines: string[] = [];
   let line = "";
   for (const word of words) {
@@ -255,9 +267,14 @@ function TaskNode({ x, y, step, idx }: { x: number; y: number; step: ProcessStep
   const lines = wrapText(step.stepName);
   const strokeColor = step.isBottleneck ? C.bottleneck : col.border;
   const strokeW = step.isBottleneck ? 2.5 : 1.5;
+  const clipId = `clip-task-${step.id}`;
 
   return (
     <g transform={`translate(${x - STEP_W / 2}, ${y - STEP_H / 2})`}>
+      {/* Clip path — keeps system tool text inside the box */}
+      <clipPath id={clipId}>
+        <rect x="3" y="3" width={STEP_W - 6} height={STEP_H - 6} rx="5" />
+      </clipPath>
       {/* Drop shadow */}
       <rect x="2" y="3" width={STEP_W} height={STEP_H} rx="7" fill="rgba(0,0,0,0.07)" />
       {/* Body */}
@@ -273,10 +290,11 @@ function TaskNode({ x, y, step, idx }: { x: number; y: number; step: ProcessStep
           textAnchor="middle" fontSize={FONT_MD} fontWeight="600"
           fill={col.text} fontFamily="Inter,system-ui,sans-serif">{ln}</text>
       ))}
-      {/* System tool label */}
+      {/* System tool label — clipped and truncated to stay within the box */}
       {step.systemTool && (
-        <text x={STEP_W / 2} y={STEP_H - 7} textAnchor="middle" fontSize={FONT_SM - 1} fill={col.border}
-          fontFamily="Inter,system-ui,sans-serif" opacity="0.85">{step.systemTool}</text>
+        <text x={STEP_W / 2} y={STEP_H - 9} textAnchor="middle" fontSize={FONT_SM - 1} fill={col.border}
+          fontFamily="Inter,system-ui,sans-serif" opacity="0.85"
+          clipPath={`url(#${clipId})`}>{truncateTool(step.systemTool)}</text>
       )}
       {/* Bottleneck badge */}
       {step.isBottleneck && (
@@ -421,7 +439,7 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
     <div className="flex items-center justify-end">
       <button
         onClick={() => setShowLegend(v => !v)}
-        className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border bg-white hover:bg-slate-50 transition-colors shadow-sm font-medium text-slate-600"
+        className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border bg-card hover:bg-muted transition-colors shadow-sm font-medium text-muted-foreground"
       >
         <svg width="14" height="14" viewBox="0 0 14 14" fill="none" className="shrink-0">
           <polygon points="7,1 13,7 7,13 1,7" fill="#FFF7ED" stroke="#F59E0B" strokeWidth="1.5"/>
@@ -432,7 +450,7 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
     </div>
 
     <div className="flex gap-3 items-start">
-    <div className="overflow-auto rounded-lg border bg-white shadow-sm flex-1 min-w-0">
+    <div className="overflow-auto rounded-lg border bg-card shadow-sm flex-1 min-w-0">
       <svg width={totalW} height={totalH}
         style={{ display: "block", background: C.bg, minWidth: 480 }}
         fontFamily="Inter, system-ui, sans-serif">
@@ -575,7 +593,7 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
     </div>
 
     {/* ── HTML legend panel ──────────────────────────────────────────────────── */}
-    {showLegend && <div className="shrink-0 w-52 rounded-lg border bg-white shadow-sm p-3 space-y-3 self-start sticky top-2 text-xs">
+    {showLegend && <div className="shrink-0 w-52 rounded-lg border bg-card shadow-sm p-3 space-y-3 self-start sticky top-2 text-xs">
       <p className="font-semibold text-[11px] uppercase tracking-wider text-muted-foreground pb-1 border-b">
         {layer === "tobe" ? "BPMN 2.0 Notation" : "Map Symbols"}
       </p>
