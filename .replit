@@ -27,3 +27,12 @@ timeoutMs = 20000
 
 [nix]
 channel = "stable-25_05"
+
+[userenv]
+
+[userenv.shared]
+ZOHO_SMTP_USER = "info@actimise.co.uk"
+ZOHO_SMTP_HOST = "smtp.zoho.eu"
+ZOHO_SMTP_PORT = "465"
+EMAIL_FROM = "Actimise <info@actimise.co.uk>"
+APP_URL = "https://actimise.replit.app"
