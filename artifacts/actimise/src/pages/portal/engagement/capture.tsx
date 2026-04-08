@@ -1064,8 +1064,11 @@ export default function PortalCapturePage({ params }: Props) {
                           const rowsAnalysed = r.rowsAnalysed ?? 0;
                           const totalRows = r.totalRowsInFile ?? 0;
                           const truncated = r.truncated ?? false;
-                          const parseBullets = (text: string) =>
-                            text.split(/\n|(?<=\.)\s+(?=[•\-\d])/).map(l => l.replace(/^[•\-]\s*/, "").trim()).filter(Boolean);
+                          const parseBullets = (text: unknown): string[] => {
+                            if (Array.isArray(text)) return text.map(String).filter(Boolean);
+                            if (typeof text !== "string") return text != null ? [String(text)] : [];
+                            return text.split(/\n|(?<=\.)\s+(?=[•\-\d])/).map(l => l.replace(/^[•\-]\s*/, "").trim()).filter(Boolean);
+                          };
                           return (
                             <div className="space-y-3 pt-1">
                               {/* Process name + step count */}
