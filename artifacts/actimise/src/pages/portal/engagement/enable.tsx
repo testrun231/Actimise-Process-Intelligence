@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PageSectionNav } from "@/components/PageSectionNav";
+import { printEnableSop, printAllEnableSops } from "@/lib/print-sop";
 
 interface Props { params: { engId: string } }
 
@@ -116,8 +117,8 @@ function SopDetailPanel({ sop, idx, total, accent, onClose }: {
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <Button size="sm" variant="outline" className="bg-white/10 border-white/20 text-white hover:bg-white/20 h-8 gap-1.5"
-            onClick={() => window.print()}>
-            <Printer className="h-3.5 w-3.5" /> Print
+            onClick={() => printEnableSop(sop, idx, total)}>
+            <Printer className="h-3.5 w-3.5" /> Print / PDF
           </Button>
           <button onClick={onClose}
             className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors">
@@ -779,6 +780,12 @@ export default function PortalEnablePage({ params }: Props) {
                 badge={<Badge variant="outline" className="text-xs ml-1">{sops.length} procedure{sops.length !== 1 ? "s" : ""}</Badge>}
                 description="Each card shows what the procedure covers. Click any card to expand the full step-by-step instructions inline."
               >
+                <div className="flex justify-end mb-3">
+                  <Button size="sm" variant="outline" className="gap-1.5 text-xs" onClick={() => printAllEnableSops(sops)}>
+                    <Printer className="h-3.5 w-3.5" />
+                    Print All SOPs
+                  </Button>
+                </div>
                 <SopGrid sops={sops} />
               </SectionBlock>
             )}

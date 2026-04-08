@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { Link } from "wouter";
 import { cn } from "@/lib/utils";
+import { printDesignSop } from "@/lib/print-sop";
 
 interface Props { params: { engId: string } }
 
@@ -165,7 +166,7 @@ export default function PortalDesignPage({ params }: Props) {
     } finally { setGeneratingSop(false); }
   };
 
-  const printSop = () => { window.print(); };
+  const printSop = () => { if (sop) printDesignSop(sop); };
 
   const recommendations = data?.recommendations ?? [];
   const techRecommendations = data?.techRecommendations ?? [];
@@ -754,18 +755,8 @@ export default function PortalDesignPage({ params }: Props) {
           {/* ── SOP TAB ─────────────────────────────────────────────────────── */}
           <TabsContent value="sop" className="mt-4 space-y-4">
 
-            {/* Print styles — hidden during normal view, applied when printing */}
-            <style>{`
-              @media print {
-                body * { visibility: hidden !important; }
-                #sop-print-root, #sop-print-root * { visibility: visible !important; }
-                #sop-print-root { position: fixed !important; top: 0; left: 0; width: 100%; overflow: visible; }
-                .no-print { display: none !important; }
-              }
-            `}</style>
-
-            {/* Toolbar — hidden when printing */}
-            <div className="flex items-center justify-between no-print">
+            {/* Toolbar */}
+            <div className="flex items-center justify-between">
               <div>
                 <h2 className="font-semibold">Standard Operating Procedure</h2>
                 <p className="text-sm text-muted-foreground">
