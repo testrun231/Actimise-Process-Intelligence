@@ -112,7 +112,7 @@ function FormattedMarketText({ text, numbered = false, vendorStyle = false, text
 function Section({ id, title, children, className }: { id?: string; title: string; children: React.ReactNode; className?: string }) {
   return (
     <section id={id} className={cn("print-section mb-10", className)}>
-      <h2 className="text-xl font-bold text-slate-800 border-b-2 border-primary pb-2 mb-5">{title}</h2>
+      <h2 className="text-xl font-bold text-foreground border-b-2 border-primary pb-2 mb-5">{title}</h2>
       {children}
     </section>
   );
@@ -120,10 +120,10 @@ function Section({ id, title, children, className }: { id?: string; title: strin
 
 function StatBox({ label, value, sub, color }: { label: string; value: string | number; sub?: string; color?: string }) {
   return (
-    <div className="bg-white rounded-lg border p-4 text-center shadow-sm">
+    <div className="bg-card rounded-lg border p-4 text-center shadow-sm">
       <p className={cn("text-3xl font-bold", color ?? "text-primary")}>{value}</p>
-      <p className="text-sm font-medium text-slate-700 mt-1">{label}</p>
-      {sub && <p className="text-xs text-slate-400 mt-0.5">{sub}</p>}
+      <p className="text-sm font-medium text-foreground mt-1">{label}</p>
+      {sub && <p className="text-xs text-muted-foreground mt-0.5">{sub}</p>}
     </div>
   );
 }
@@ -202,7 +202,7 @@ export default function EngagementReportPage({ params }: Props) {
       `}</style>
 
       {/* Toolbar */}
-      <div className="no-print sticky top-0 z-10 bg-white border-b px-6 py-3 flex items-center justify-between shadow-sm gap-3 flex-wrap">
+      <div className="no-print sticky top-0 z-10 bg-card border-b px-6 py-3 flex items-center justify-between shadow-sm gap-3 flex-wrap">
         <Button variant="ghost" size="sm" onClick={() => setLocation(`/portal/engagement/${engId}/design`)}>
           <ArrowLeft className="h-4 w-4 mr-2" /> Back to Design
         </Button>
@@ -257,15 +257,15 @@ export default function EngagementReportPage({ params }: Props) {
         {/* ── COVER PAGE ───────────────────────────────────────────────────── */}
         <div className="pb-8 border-b-4 border-primary mb-10">
           <div className="inline-block bg-primary text-white text-xs font-bold px-3 py-1 rounded-full mb-5 tracking-wider">CONFIDENTIAL</div>
-          <h1 className="text-4xl font-bold text-slate-900 leading-tight mb-2">
+          <h1 className="text-4xl font-bold text-foreground leading-tight mb-2">
             Process Improvement Report
           </h1>
-          <p className="text-2xl text-slate-400 font-light mb-6">{engagementName}</p>
-          <div className="grid grid-cols-2 gap-x-8 gap-y-1.5 text-sm text-slate-600 max-w-md">
-            {context?.targetProcess && <p><span className="font-semibold text-slate-800">Process:</span> {context.targetProcess}</p>}
-            {context?.sector && <p><span className="font-semibold text-slate-800">Sector:</span> {context.sector}</p>}
-            <p><span className="font-semibold text-slate-800">Report Date:</span> {reportDate}</p>
-            <p><span className="font-semibold text-slate-800">Prepared by:</span> Actimise Process Intelligence</p>
+          <p className="text-2xl text-muted-foreground font-light mb-6">{engagementName}</p>
+          <div className="grid grid-cols-2 gap-x-8 gap-y-1.5 text-sm text-muted-foreground max-w-md">
+            {context?.targetProcess && <p><span className="font-semibold text-foreground">Process:</span> {context.targetProcess}</p>}
+            {context?.sector && <p><span className="font-semibold text-foreground">Sector:</span> {context.sector}</p>}
+            <p><span className="font-semibold text-foreground">Report Date:</span> {reportDate}</p>
+            <p><span className="font-semibold text-foreground">Prepared by:</span> Actimise Process Intelligence</p>
           </div>
         </div>
 
@@ -287,16 +287,16 @@ export default function EngagementReportPage({ params }: Props) {
           )}
 
           {context?.problemStatement && (
-            <div className="bg-slate-50 border rounded-lg p-4">
-              <p className="text-sm font-semibold text-slate-700 mb-1">Problem Statement</p>
-              <p className="text-slate-600 leading-relaxed">{context.problemStatement}</p>
+            <div className="bg-muted/40 border rounded-lg p-4">
+              <p className="text-sm font-semibold text-foreground mb-1">Problem Statement</p>
+              <p className="text-muted-foreground leading-relaxed">{context.problemStatement}</p>
             </div>
           )}
 
           {context?.successCriteria && (
-            <div className="bg-green-50 border border-green-200 rounded-lg p-4 mt-3">
-              <p className="text-sm font-semibold text-green-800 mb-1">Success Criteria</p>
-              <p className="text-green-700 leading-relaxed">{context.successCriteria}</p>
+            <div className="bg-emerald-500/10 border border-emerald-500/25 rounded-lg p-4 mt-3">
+              <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-400 mb-1">Success Criteria</p>
+              <p className="text-emerald-700 dark:text-emerald-300 leading-relaxed">{context.successCriteria}</p>
             </div>
           )}
         </Section>
@@ -313,18 +313,18 @@ export default function EngagementReportPage({ params }: Props) {
                 { label: "Systems in Use", value: context.systemsInUse },
                 { label: "Constraints", value: context.constraints },
               ].filter(x => x.value).map(({ label, value }) => (
-                <div key={label} className="bg-white border rounded-lg p-4">
-                  <p className="text-xs font-semibold text-slate-400 uppercase tracking-wide mb-1">{label}</p>
-                  <p className="text-slate-700 text-sm leading-relaxed">{value}</p>
+                <div key={label} className="bg-card border rounded-lg p-4">
+                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-1">{label}</p>
+                  <p className="text-foreground text-sm leading-relaxed">{value}</p>
                 </div>
               ))}
             </div>
             {context.painPoints && (
-              <div className="mt-4 bg-amber-50 border border-amber-200 rounded-lg p-4">
-                <p className="text-sm font-semibold text-amber-800 mb-1 flex items-center gap-1.5">
+              <div className="mt-4 bg-amber-500/10 border border-amber-500/25 rounded-lg p-4">
+                <p className="text-sm font-semibold text-amber-700 dark:text-amber-400 mb-1 flex items-center gap-1.5">
                   <AlertTriangle className="h-4 w-4" /> Reported Pain Points
                 </p>
-                <p className="text-amber-700 text-sm leading-relaxed">{context.painPoints}</p>
+                <p className="text-amber-700 dark:text-amber-300 text-sm leading-relaxed">{context.painPoints}</p>
               </div>
             )}
           </Section>
@@ -333,7 +333,7 @@ export default function EngagementReportPage({ params }: Props) {
         {/* ── AS-IS PROCESS ────────────────────────────────────────────────── */}
         {asiSteps.length > 0 && (
           <Section id="asis-process" title="Current Process (AS-IS)">
-            <p className="text-slate-500 text-sm mb-4 leading-relaxed">
+            <p className="text-muted-foreground text-sm mb-4 leading-relaxed">
               The following process map shows the current state of the process as documented during the capture phase.
               Each step has been categorised and reviewed for bottlenecks, rework loops, and automation potential.
             </p>
@@ -343,14 +343,14 @@ export default function EngagementReportPage({ params }: Props) {
             <div className="mt-6 space-y-4">
               {asiSteps.filter((s: any) => s.isBottleneck).length > 0 && (
                 <div>
-                  <h3 className="text-sm font-bold text-red-700 mb-2 flex items-center gap-1.5">
+                  <h3 className="text-sm font-bold text-red-700 dark:text-red-400 mb-2 flex items-center gap-1.5">
                     <AlertTriangle className="h-4 w-4" /> Bottlenecks ({asiSteps.filter((s: any) => s.isBottleneck).length})
                   </h3>
                   <div className="space-y-1.5">
                     {asiSteps.filter((s: any) => s.isBottleneck).map((s: any) => (
-                      <div key={s.id} className="flex items-start gap-3 text-sm border rounded-lg p-3 bg-red-50">
-                        <span className="font-semibold text-red-700 shrink-0">{s.stepName}</span>
-                        <span className="text-red-600">{s.painPoints || s.description || "Causes delays or queues in the process"}</span>
+                      <div key={s.id} className="flex items-start gap-3 text-sm border rounded-lg p-3 bg-red-500/10">
+                        <span className="font-semibold text-red-700 dark:text-red-400 shrink-0">{s.stepName}</span>
+                        <span className="text-red-600 dark:text-red-400">{s.painPoints || s.description || "Causes delays or queues in the process"}</span>
                       </div>
                     ))}
                   </div>
@@ -359,14 +359,14 @@ export default function EngagementReportPage({ params }: Props) {
 
               {asiSteps.filter((s: any) => s.isRework).length > 0 && (
                 <div>
-                  <h3 className="text-sm font-bold text-orange-700 mb-2 flex items-center gap-1.5">
+                  <h3 className="text-sm font-bold text-orange-700 dark:text-orange-400 mb-2 flex items-center gap-1.5">
                     ↺ Rework Loops ({asiSteps.filter((s: any) => s.isRework).length})
                   </h3>
                   <div className="space-y-1.5">
                     {asiSteps.filter((s: any) => s.isRework).map((s: any) => (
-                      <div key={s.id} className="flex items-start gap-3 text-sm border rounded-lg p-3 bg-orange-50">
-                        <span className="font-semibold text-orange-700 shrink-0">{s.stepName}</span>
-                        <span className="text-orange-600">{s.painPoints || s.description || "Work is frequently corrected or repeated"}</span>
+                      <div key={s.id} className="flex items-start gap-3 text-sm border rounded-lg p-3 bg-orange-500/10">
+                        <span className="font-semibold text-orange-700 dark:text-orange-400 shrink-0">{s.stepName}</span>
+                        <span className="text-orange-600 dark:text-orange-400">{s.painPoints || s.description || "Work is frequently corrected or repeated"}</span>
                       </div>
                     ))}
                   </div>
@@ -375,12 +375,12 @@ export default function EngagementReportPage({ params }: Props) {
 
               {asiSteps.filter((s: any) => s.isAutomationCandidate).length > 0 && (
                 <div>
-                  <h3 className="text-sm font-bold text-purple-700 mb-2 flex items-center gap-1.5">
+                  <h3 className="text-sm font-bold text-purple-700 dark:text-purple-400 mb-2 flex items-center gap-1.5">
                     <Zap className="h-4 w-4" /> Automation Opportunities ({asiSteps.filter((s: any) => s.isAutomationCandidate).length})
                   </h3>
                   <div className="flex flex-wrap gap-2">
                     {asiSteps.filter((s: any) => s.isAutomationCandidate).map((s: any) => (
-                      <span key={s.id} className="text-xs px-2.5 py-1 rounded-full bg-purple-100 text-purple-800 border border-purple-200 font-medium">
+                      <span key={s.id} className="text-xs px-2.5 py-1 rounded-full bg-purple-500/15 text-purple-700 dark:text-purple-300 border border-purple-500/25 font-medium">
                         {s.stepName}
                       </span>
                     ))}
@@ -394,46 +394,46 @@ export default function EngagementReportPage({ params }: Props) {
         {/* ── MARKET RESEARCH ──────────────────────────────────────────────── */}
         {marketResearch && (
           <Section id="market-research" title="Market Research & Benchmarks" className="page-break">
-            <p className="text-slate-500 text-sm mb-5 leading-relaxed">
+            <p className="text-muted-foreground text-sm mb-5 leading-relaxed">
               The following market intelligence has been gathered to contextualise this engagement — providing sector benchmarks,
               regulatory context, and technology landscape to inform our recommendations.
             </p>
             <div className="space-y-4">
               {marketResearch.sectorBenchmarks && (
-                <div className="bg-blue-50 border border-blue-200 rounded-lg p-5">
-                  <h3 className="font-bold text-blue-900 mb-3 flex items-center gap-2">
+                <div className="bg-blue-500/10 border border-blue-500/25 rounded-lg p-5">
+                  <h3 className="font-bold text-blue-800 dark:text-blue-300 mb-3 flex items-center gap-2">
                     <TrendingUp className="h-4 w-4" /> Sector Benchmarks
                   </h3>
-                  <div className="text-blue-800">
-                    <FormattedMarketText text={marketResearch.sectorBenchmarks} textClass="text-sm leading-relaxed text-blue-800" />
+                  <div className="text-blue-800 dark:text-blue-200">
+                    <FormattedMarketText text={marketResearch.sectorBenchmarks} textClass="text-sm leading-relaxed" />
                   </div>
                 </div>
               )}
               {marketResearch.bestPractices && (
-                <div className="bg-green-50 border border-green-200 rounded-lg p-5">
-                  <h3 className="font-bold text-green-900 mb-3 flex items-center gap-2">
+                <div className="bg-emerald-500/10 border border-emerald-500/25 rounded-lg p-5">
+                  <h3 className="font-bold text-emerald-800 dark:text-emerald-300 mb-3 flex items-center gap-2">
                     <CheckCircle2 className="h-4 w-4" /> Industry Best Practices
                   </h3>
-                  <div className="text-green-800">
-                    <FormattedMarketText text={marketResearch.bestPractices} numbered textClass="text-sm leading-relaxed text-green-800" />
+                  <div className="text-emerald-800 dark:text-emerald-200">
+                    <FormattedMarketText text={marketResearch.bestPractices} numbered textClass="text-sm leading-relaxed" />
                   </div>
                 </div>
               )}
               {marketResearch.regulatoryContext && (
-                <div className="bg-amber-50 border border-amber-200 rounded-lg p-5">
-                  <h3 className="font-bold text-amber-900 mb-3 flex items-center gap-2">
+                <div className="bg-amber-500/10 border border-amber-500/25 rounded-lg p-5">
+                  <h3 className="font-bold text-amber-800 dark:text-amber-300 mb-3 flex items-center gap-2">
                     <Target className="h-4 w-4" /> Regulatory Context
                   </h3>
-                  <div className="text-amber-800">
-                    <FormattedMarketText text={marketResearch.regulatoryContext} textClass="text-sm leading-relaxed text-amber-800" />
+                  <div className="text-amber-800 dark:text-amber-200">
+                    <FormattedMarketText text={marketResearch.regulatoryContext} textClass="text-sm leading-relaxed" />
                   </div>
                 </div>
               )}
               {marketResearch.technologyLandscape && (
-                <div className="bg-slate-50 border rounded-lg p-5">
-                  <h3 className="font-bold text-slate-800 mb-3">Technology Landscape</h3>
-                  <div className="text-slate-700">
-                    <FormattedMarketText text={marketResearch.technologyLandscape} vendorStyle textClass="text-sm leading-relaxed text-slate-700" />
+                <div className="bg-muted/40 border rounded-lg p-5">
+                  <h3 className="font-bold text-foreground mb-3">Technology Landscape</h3>
+                  <div className="text-muted-foreground">
+                    <FormattedMarketText text={marketResearch.technologyLandscape} vendorStyle textClass="text-sm leading-relaxed" />
                   </div>
                 </div>
               )}
@@ -444,7 +444,7 @@ export default function EngagementReportPage({ params }: Props) {
         {/* ── ROOT CAUSES ──────────────────────────────────────────────────── */}
         {rootCauses.length > 0 && (
           <Section id="root-causes" title="Root Cause Analysis">
-            <p className="text-slate-500 text-sm mb-4 leading-relaxed">
+            <p className="text-muted-foreground text-sm mb-4 leading-relaxed">
               The following root causes have been identified through structured analysis of the process data and stakeholder input.
             </p>
             <div className="space-y-3">
@@ -452,9 +452,9 @@ export default function EngagementReportPage({ params }: Props) {
                 <div key={rc.id} className="flex gap-4 border rounded-lg p-4">
                   <div className="w-8 h-8 rounded-full bg-primary/10 text-primary flex items-center justify-center font-bold shrink-0 text-sm">{i + 1}</div>
                   <div>
-                    <p className="font-semibold text-slate-800">{rc.title ?? rc.description}</p>
-                    {rc.description && rc.title && <p className="text-sm text-slate-500 mt-1">{rc.description}</p>}
-                    {rc.category && <span className="inline-block mt-1.5 text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 capitalize">{rc.category}</span>}
+                    <p className="font-semibold text-foreground">{rc.title ?? rc.description}</p>
+                    {rc.description && rc.title && <p className="text-sm text-muted-foreground mt-1">{rc.description}</p>}
+                    {rc.category && <span className="inline-block mt-1.5 text-xs px-2 py-0.5 rounded-full bg-muted text-muted-foreground capitalize">{rc.category}</span>}
                   </div>
                 </div>
               ))}
@@ -465,7 +465,7 @@ export default function EngagementReportPage({ params }: Props) {
         {/* ── RECOMMENDATIONS ──────────────────────────────────────────────── */}
         {recommendations.length > 0 && (
           <Section id="recommendations" title="Recommended Improvements" className="page-break">
-            <p className="text-slate-500 text-sm mb-5 leading-relaxed">
+            <p className="text-muted-foreground text-sm mb-5 leading-relaxed">
               These recommendations are ranked by priority and impact. Each is directly linked to an identified issue
               and includes the expected benefit and the steps it addresses.
             </p>
@@ -491,30 +491,30 @@ export default function EngagementReportPage({ params }: Props) {
                               {i + 1}
                             </span>
                             <div className="flex-1">
-                              <p className="font-semibold text-slate-800">{rec.title}</p>
-                              <p className="text-sm text-slate-500 mt-1 leading-relaxed">{rec.description}</p>
+                              <p className="font-semibold text-foreground">{rec.title}</p>
+                              <p className="text-sm text-muted-foreground mt-1 leading-relaxed">{rec.description}</p>
                               <div className="flex gap-2 flex-wrap mt-2">
                                 {rec.category && (
-                                  <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-medium">
+                                  <span className="text-xs px-2 py-0.5 rounded-full bg-muted text-muted-foreground font-medium">
                                     {CATEGORY_LABELS[rec.category] ?? rec.category}
                                   </span>
                                 )}
-                                <span className="text-xs px-2 py-0.5 rounded-full bg-orange-50 text-orange-700">
+                                <span className="text-xs px-2 py-0.5 rounded-full bg-orange-500/10 text-orange-700 dark:text-orange-300">
                                   <Clock className="h-3 w-3 inline mr-1" />{rec.effort} effort
                                 </span>
-                                <span className="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700">
+                                <span className="text-xs px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-700 dark:text-blue-300">
                                   <TrendingUp className="h-3 w-3 inline mr-1" />{rec.impact} impact
                                 </span>
                               </div>
                               {rec.expectedBenefit && (
-                                <div className="mt-2.5 flex items-start gap-1.5 bg-green-50 rounded-md px-3 py-2 text-sm text-green-700 font-medium">
+                                <div className="mt-2.5 flex items-start gap-1.5 bg-emerald-500/10 rounded-md px-3 py-2 text-sm text-emerald-700 dark:text-emerald-300 font-medium">
                                   <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
                                   <span>{rec.expectedBenefit}</span>
                                 </div>
                               )}
                               {rec.affectedSteps && (
-                                <p className="text-xs text-slate-400 mt-2">
-                                  <span className="font-medium text-slate-500">Affects:</span> {rec.affectedSteps}
+                                <p className="text-xs text-muted-foreground mt-2">
+                                  <span className="font-medium">Affects:</span> {rec.affectedSteps}
                                 </p>
                               )}
                             </div>
@@ -531,16 +531,16 @@ export default function EngagementReportPage({ params }: Props) {
         {/* ── BEFORE vs AFTER COMPARISON ──────────────────────────────────── */}
         {recommendations.length > 0 && (
           <Section id="comparison" title="Before & After — Improvement by Improvement">
-            <p className="text-slate-500 text-sm mb-6 leading-relaxed">
+            <p className="text-muted-foreground text-sm mb-6 leading-relaxed">
               Each improvement is shown side-by-side: the current problem on the left, and what changes — and the
               specific benefit gained — on the right.
             </p>
             <div className="space-y-5">
               {recommendations.map((rec: any, i: number) => {
                 const priorityColor =
-                  rec.priority === "high" ? { bar: "#dc2626", bg: "bg-red-50", border: "border-red-200", text: "text-red-700", badge: "bg-red-100 text-red-800" } :
-                  rec.priority === "medium" ? { bar: "#d97706", bg: "bg-amber-50", border: "border-amber-200", text: "text-amber-700", badge: "bg-amber-100 text-amber-800" } :
-                  { bar: "#16a34a", bg: "bg-green-50", border: "border-green-200", text: "text-green-700", badge: "bg-green-100 text-green-800" };
+                  rec.priority === "high" ? { bar: "#dc2626", bg: "bg-red-500/10", border: "border-red-500/25", text: "text-red-700 dark:text-red-400", badge: "bg-red-500/15 text-red-700 dark:text-red-300" } :
+                  rec.priority === "medium" ? { bar: "#d97706", bg: "bg-amber-500/10", border: "border-amber-500/25", text: "text-amber-700 dark:text-amber-400", badge: "bg-amber-500/15 text-amber-700 dark:text-amber-300" } :
+                  { bar: "#16a34a", bg: "bg-emerald-500/10", border: "border-emerald-500/25", text: "text-emerald-700 dark:text-emerald-400", badge: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" };
 
                 // Match affected steps from both AS-IS and TO-BE lists
                 const affectedNames = rec.affectedSteps
@@ -557,61 +557,61 @@ export default function EngagementReportPage({ params }: Props) {
                   <div key={rec.id} className="rounded-xl border overflow-hidden shadow-sm">
                     {/* Header bar */}
                     <div className="h-1.5" style={{ background: priorityColor.bar }} />
-                    <div className="px-4 pt-3 pb-2 bg-slate-50 border-b flex items-center gap-3 flex-wrap">
+                    <div className="px-4 pt-3 pb-2 bg-muted/30 border-b flex items-center gap-3 flex-wrap">
                       <span className="text-xs px-2 py-0.5 rounded-full font-bold capitalize" style={{ background: priorityColor.bar + "22", color: priorityColor.bar }}>
                         {rec.priority} priority
                       </span>
                       {rec.category && (
-                        <span className="text-xs px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 font-medium">
+                        <span className="text-xs px-2 py-0.5 rounded-full bg-muted text-muted-foreground font-medium">
                           {CATEGORY_LABELS[rec.category] ?? rec.category}
                         </span>
                       )}
-                      <span className="text-sm font-bold text-slate-800">#{i + 1} {rec.title}</span>
+                      <span className="text-sm font-bold text-foreground">#{i + 1} {rec.title}</span>
                     </div>
 
                     {/* Before / After columns */}
                     <div className="grid grid-cols-2 divide-x">
                       {/* BEFORE */}
-                      <div className="p-4 bg-red-50/40">
+                      <div className="p-4 bg-red-500/10">
                         <div className="flex items-center gap-1.5 mb-3">
                           <span className="w-5 h-5 rounded-full bg-red-500 text-white flex items-center justify-center text-xs font-bold shrink-0">✕</span>
-                          <span className="text-xs font-bold text-red-700 uppercase tracking-wide">Before (Current State)</span>
+                          <span className="text-xs font-bold text-red-700 dark:text-red-400 uppercase tracking-wide">Before (Current State)</span>
                         </div>
-                        <p className="text-sm text-slate-600 leading-relaxed">{rec.description}</p>
+                        <p className="text-sm text-muted-foreground leading-relaxed">{rec.description}</p>
                         {(matchedAsis.length > 0 || rec.affectedSteps) && (
                           <div className="mt-3">
-                            <p className="text-xs font-semibold text-slate-400 uppercase tracking-wide mb-1.5">Affected steps today</p>
+                            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-1.5">Affected steps today</p>
                             {matchedAsis.length > 0 ? (
                               <div className="space-y-1">
                                 {matchedAsis.map((s: any) => (
-                                  <div key={s.id} className="text-xs flex items-start gap-1.5 text-slate-600">
+                                  <div key={s.id} className="text-xs flex items-start gap-1.5 text-muted-foreground">
                                     <span className="w-1.5 h-1.5 rounded-full bg-red-400 mt-1.5 shrink-0" />
                                     <span>
                                       <span className="font-medium">{s.stepName}</span>
                                       {(s.isBottleneck || s.isRework) && (
-                                        <span className="ml-1 text-red-500">{s.isBottleneck ? "⚡ bottleneck" : ""}{s.isRework ? " ↺ rework" : ""}</span>
+                                        <span className="ml-1 text-red-500 dark:text-red-400">{s.isBottleneck ? "⚡ bottleneck" : ""}{s.isRework ? " ↺ rework" : ""}</span>
                                       )}
-                                      {s.painPoints && <span className="text-slate-400 ml-1">— {s.painPoints}</span>}
+                                      {s.painPoints && <span className="text-muted-foreground ml-1">— {s.painPoints}</span>}
                                     </span>
                                   </div>
                                 ))}
                               </div>
                             ) : rec.affectedSteps ? (
-                              <p className="text-xs text-slate-500 italic">{rec.affectedSteps}</p>
+                              <p className="text-xs text-muted-foreground italic">{rec.affectedSteps}</p>
                             ) : null}
                           </div>
                         )}
                       </div>
 
                       {/* AFTER */}
-                      <div className="p-4 bg-green-50/40">
+                      <div className="p-4 bg-emerald-500/10">
                         <div className="flex items-center gap-1.5 mb-3">
                           <span className="w-5 h-5 rounded-full bg-green-500 text-white flex items-center justify-center text-xs font-bold shrink-0">✓</span>
-                          <span className="text-xs font-bold text-green-700 uppercase tracking-wide">After (Future State)</span>
+                          <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wide">After (Future State)</span>
                         </div>
 
                         {/* What changes */}
-                        <p className="text-sm text-slate-600 leading-relaxed">
+                        <p className="text-sm text-muted-foreground leading-relaxed">
                           {CATEGORY_LABELS[rec.category] === "Automation"
                             ? `This step will be automated — removing manual effort and eliminating the potential for human error.`
                             : CATEGORY_LABELS[rec.category] === "Elimination"
@@ -630,14 +630,14 @@ export default function EngagementReportPage({ params }: Props) {
 
                         {matchedTobe.length > 0 && (
                           <div className="mt-3">
-                            <p className="text-xs font-semibold text-slate-400 uppercase tracking-wide mb-1.5">In the new process</p>
+                            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-1.5">In the new process</p>
                             <div className="space-y-1">
                               {matchedTobe.map((s: any) => (
-                                <div key={s.id} className="text-xs flex items-start gap-1.5 text-slate-600">
+                                <div key={s.id} className="text-xs flex items-start gap-1.5 text-muted-foreground">
                                   <span className="w-1.5 h-1.5 rounded-full bg-green-400 mt-1.5 shrink-0" />
                                   <span>
                                     <span className="font-medium">{s.stepName}</span>
-                                    {s.isAutomationCandidate && <span className="ml-1 text-purple-600">⚡ automated</span>}
+                                    {s.isAutomationCandidate && <span className="ml-1 text-purple-600 dark:text-purple-400">⚡ automated</span>}
                                   </span>
                                 </div>
                               ))}
@@ -647,21 +647,21 @@ export default function EngagementReportPage({ params }: Props) {
 
                         {/* Expected benefit */}
                         {rec.expectedBenefit && (
-                          <div className="mt-3 flex items-start gap-2 bg-green-100 border border-green-300 rounded-lg px-3 py-2.5">
-                            <CheckCircle2 className="h-4 w-4 text-green-600 shrink-0 mt-0.5" />
+                          <div className="mt-3 flex items-start gap-2 bg-emerald-500/15 border border-emerald-500/30 rounded-lg px-3 py-2.5">
+                            <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                             <div>
-                              <p className="text-xs font-bold text-green-800 mb-0.5">Expected Benefit</p>
-                              <p className="text-xs text-green-700 leading-relaxed">{rec.expectedBenefit}</p>
+                              <p className="text-xs font-bold text-emerald-800 dark:text-emerald-200 mb-0.5">Expected Benefit</p>
+                              <p className="text-xs text-emerald-700 dark:text-emerald-300 leading-relaxed">{rec.expectedBenefit}</p>
                             </div>
                           </div>
                         )}
 
                         {/* Effort / Impact chips */}
                         <div className="flex gap-2 mt-3">
-                          <span className="text-xs px-2 py-1 rounded-md bg-white border text-slate-600">
+                          <span className="text-xs px-2 py-1 rounded-md bg-card border text-muted-foreground">
                             <Clock className="h-3 w-3 inline mr-1" />{rec.effort} effort
                           </span>
-                          <span className="text-xs px-2 py-1 rounded-md bg-white border text-slate-600">
+                          <span className="text-xs px-2 py-1 rounded-md bg-card border text-muted-foreground">
                             <TrendingUp className="h-3 w-3 inline mr-1" />{rec.impact} impact
                           </span>
                         </div>
@@ -677,23 +677,23 @@ export default function EngagementReportPage({ params }: Props) {
         {/* ── TO-BE PROCESS ────────────────────────────────────────────────── */}
         {tobeSteps.length > 0 && (
           <Section id="tobe-process" title="Future State Process (TO-BE)" className="page-break">
-            <p className="text-slate-500 text-sm mb-4 leading-relaxed">
+            <p className="text-muted-foreground text-sm mb-4 leading-relaxed">
               The optimised future-state process incorporates all recommended improvements — removing waste, automating
               repetitive steps, and resequencing for efficiency. This is the target state to implement.
             </p>
 
             <div className="grid grid-cols-3 gap-3 mb-5">
-              <div className="text-center bg-green-50 rounded-lg p-3 border border-green-200">
-                <p className="text-2xl font-bold text-green-700">{tobeSteps.length}</p>
-                <p className="text-xs text-green-600 mt-0.5">Optimised steps</p>
+              <div className="text-center bg-emerald-500/10 rounded-lg p-3 border border-emerald-500/25">
+                <p className="text-2xl font-bold text-emerald-700 dark:text-emerald-400">{tobeSteps.length}</p>
+                <p className="text-xs text-emerald-600 dark:text-emerald-400 mt-0.5">Optimised steps</p>
               </div>
-              <div className="text-center bg-purple-50 rounded-lg p-3 border border-purple-200">
-                <p className="text-2xl font-bold text-purple-700">{stats.tobeAutoCount}</p>
-                <p className="text-xs text-purple-600 mt-0.5">Automated steps</p>
+              <div className="text-center bg-purple-500/10 rounded-lg p-3 border border-purple-500/25">
+                <p className="text-2xl font-bold text-purple-700 dark:text-purple-400">{stats.tobeAutoCount}</p>
+                <p className="text-xs text-purple-600 dark:text-purple-400 mt-0.5">Automated steps</p>
               </div>
-              <div className="text-center bg-blue-50 rounded-lg p-3 border border-blue-200">
-                <p className="text-2xl font-bold text-blue-700">{Math.max(0, stats.asiStepCount - stats.tobeStepCount)}</p>
-                <p className="text-xs text-blue-600 mt-0.5">Steps simplified</p>
+              <div className="text-center bg-blue-500/10 rounded-lg p-3 border border-blue-500/25">
+                <p className="text-2xl font-bold text-blue-700 dark:text-blue-400">{Math.max(0, stats.asiStepCount - stats.tobeStepCount)}</p>
+                <p className="text-xs text-blue-600 dark:text-blue-400 mt-0.5">Steps simplified</p>
               </div>
             </div>
 
@@ -702,29 +702,29 @@ export default function EngagementReportPage({ params }: Props) {
             {/* Step-by-step comparison table */}
             {tobeSteps.length > 0 && (
               <div className="mt-6">
-                <h3 className="text-sm font-bold text-slate-700 mb-3">TO-BE Step Summary</h3>
+                <h3 className="text-sm font-bold text-foreground mb-3">TO-BE Step Summary</h3>
                 <div className="overflow-x-auto rounded-lg border">
                   <table className="w-full text-sm">
-                    <thead className="bg-slate-50">
+                    <thead className="bg-muted/50">
                       <tr>
-                        <th className="text-left p-3 font-semibold text-slate-600">#</th>
-                        <th className="text-left p-3 font-semibold text-slate-600">Step</th>
-                        <th className="text-left p-3 font-semibold text-slate-600">Who</th>
-                        <th className="text-left p-3 font-semibold text-slate-600">System</th>
-                        <th className="text-left p-3 font-semibold text-slate-600">Type</th>
+                        <th className="text-left p-3 font-semibold text-muted-foreground">#</th>
+                        <th className="text-left p-3 font-semibold text-muted-foreground">Step</th>
+                        <th className="text-left p-3 font-semibold text-muted-foreground">Who</th>
+                        <th className="text-left p-3 font-semibold text-muted-foreground">System</th>
+                        <th className="text-left p-3 font-semibold text-muted-foreground">Type</th>
                       </tr>
                     </thead>
                     <tbody>
                       {tobeSteps.map((s: any, i: number) => (
                         <tr key={s.id} className="border-t">
-                          <td className="p-3 text-slate-400">{i + 1}</td>
-                          <td className="p-3 font-medium text-slate-800">{s.stepName}</td>
-                          <td className="p-3 text-slate-500">{s.ownerRole ?? s.swimlane ?? "—"}</td>
-                          <td className="p-3 text-slate-500">{s.systemTool ?? "—"}</td>
+                          <td className="p-3 text-muted-foreground">{i + 1}</td>
+                          <td className="p-3 font-medium text-foreground">{s.stepName}</td>
+                          <td className="p-3 text-muted-foreground">{s.ownerRole ?? s.swimlane ?? "—"}</td>
+                          <td className="p-3 text-muted-foreground">{s.systemTool ?? "—"}</td>
                           <td className="p-3">
                             {s.isAutomationCandidate
-                              ? <span className="text-xs px-2 py-0.5 rounded-full bg-purple-100 text-purple-700">⚡ Automated</span>
-                              : <span className="text-xs text-slate-400 capitalize">{s.stepClass ?? s.stepType}</span>
+                              ? <span className="text-xs px-2 py-0.5 rounded-full bg-purple-500/15 text-purple-700 dark:text-purple-400">⚡ Automated</span>
+                              : <span className="text-xs text-muted-foreground capitalize">{s.stepClass ?? s.stepType}</span>
                             }
                           </td>
                         </tr>
@@ -740,21 +740,21 @@ export default function EngagementReportPage({ params }: Props) {
         {/* ── TECHNOLOGY RECOMMENDATIONS ───────────────────────────────────── */}
         {techRecommendations.length > 0 && (
           <Section id="tech-tools" title="Technology Recommendations">
-            <p className="text-slate-500 text-sm mb-4 leading-relaxed">
+            <p className="text-muted-foreground text-sm mb-4 leading-relaxed">
               These tools and platforms have been selected specifically for this organisation's sector, size, and existing systems.
             </p>
             <div className="space-y-3">
               {techRecommendations.map((t: any, i: number) => (
                 <div key={t.id} className="flex gap-4 border rounded-lg p-4">
-                  <div className="w-8 h-8 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-bold shrink-0 text-sm">{i + 1}</div>
+                  <div className="w-8 h-8 rounded-full bg-blue-500/15 text-blue-700 dark:text-blue-400 flex items-center justify-center font-bold shrink-0 text-sm">{i + 1}</div>
                   <div className="flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <p className="font-semibold text-slate-800">{t.toolName ?? t.productName}</p>
-                      {t.category && <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 capitalize">{t.category}</span>}
+                      <p className="font-semibold text-foreground">{t.toolName ?? t.productName}</p>
+                      {t.category && <span className="text-xs px-2 py-0.5 rounded-full bg-muted text-muted-foreground capitalize">{t.category}</span>}
                     </div>
-                    {t.purpose && <p className="text-sm text-slate-500 mt-1">{t.purpose}</p>}
-                    {t.rationale && <p className="text-sm mt-1 text-slate-600">{t.rationale}</p>}
-                    {t.estimatedCost && <p className="text-xs text-slate-400 mt-2">Estimated cost: {t.estimatedCost}</p>}
+                    {t.purpose && <p className="text-sm text-muted-foreground mt-1">{t.purpose}</p>}
+                    {t.rationale && <p className="text-sm mt-1 text-muted-foreground">{t.rationale}</p>}
+                    {t.estimatedCost && <p className="text-xs text-muted-foreground mt-2">Estimated cost: {t.estimatedCost}</p>}
                   </div>
                 </div>
               ))}
@@ -765,7 +765,7 @@ export default function EngagementReportPage({ params }: Props) {
         {/* ── CHANGE IMPACT ────────────────────────────────────────────────── */}
         {changeImpacts.length > 0 && (
           <Section id="change-impact" title="Change Impact Assessment">
-            <p className="text-slate-500 text-sm mb-4 leading-relaxed">
+            <p className="text-muted-foreground text-sm mb-4 leading-relaxed">
               Implementing these changes will have the following impacts across the organisation. Mitigation actions are provided for each.
             </p>
             <div className="space-y-3">
@@ -773,23 +773,23 @@ export default function EngagementReportPage({ params }: Props) {
                 <div key={ci.id} className="border rounded-lg p-4">
                   <div className="flex items-start gap-3">
                     <span className={cn("text-xs px-2 py-1 rounded-full font-semibold shrink-0 capitalize",
-                      ci.impactLevel === "high" ? "bg-red-100 text-red-700" :
-                      ci.impactLevel === "medium" ? "bg-amber-100 text-amber-700" : "bg-green-100 text-green-700"
+                      ci.impactLevel === "high" ? "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300" :
+                      ci.impactLevel === "medium" ? "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300" : "bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300"
                     )}>{ci.impactLevel}</span>
                     <div className="min-w-0 flex-1">
-                      <p className="font-medium text-slate-800">{ci.area}</p>
-                      <p className="text-sm text-slate-600 mt-1 leading-relaxed">{ci.description}</p>
+                      <p className="font-medium text-foreground">{ci.area}</p>
+                      <p className="text-sm text-muted-foreground mt-1 leading-relaxed">{ci.description}</p>
                       {ci.affectedRoles && (
                         <div className="flex flex-wrap gap-1.5 mt-2">
                           {parseListField(ci.affectedRoles).map((r, i) => (
-                            <span key={i} className="px-2 py-0.5 bg-slate-100 text-slate-600 text-xs rounded-full font-medium">{r}</span>
+                            <span key={i} className="px-2 py-0.5 bg-muted text-muted-foreground text-xs rounded-full font-medium">{r}</span>
                           ))}
                         </div>
                       )}
                       {ci.mitigationActions && (
-                        <div className="mt-3 px-3 pt-2.5 pb-1 bg-green-50 border border-green-100 rounded-lg">
-                          <p className="text-xs font-semibold text-green-700 uppercase tracking-wide mb-1.5">Mitigation Actions</p>
-                          <div className="text-green-800">
+                        <div className="mt-3 px-3 pt-2.5 pb-1 bg-emerald-500/10 border border-emerald-500/20 rounded-lg">
+                          <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 uppercase tracking-wide mb-1.5">Mitigation Actions</p>
+                          <div className="text-emerald-800 dark:text-emerald-300">
                             <MarkdownContent content={normaliseMitigations(ci.mitigationActions)} className="text-xs" />
                           </div>
                         </div>
@@ -803,7 +803,7 @@ export default function EngagementReportPage({ params }: Props) {
         )}
 
         {/* ── FOOTER ───────────────────────────────────────────────────────── */}
-        <div className="pt-8 border-t mt-12 text-xs text-slate-400 flex items-center justify-between">
+        <div className="pt-8 border-t mt-12 text-xs text-muted-foreground flex items-center justify-between">
           <p>Generated by Actimise Process Intelligence · {reportDate}</p>
           <p>CONFIDENTIAL — Not for redistribution</p>
         </div>
