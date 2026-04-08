@@ -188,48 +188,129 @@ export default function PortalPlanPage({ params }: Props) {
             } />
 
             {/* ── Overview ──────────────────────────────────────────────────── */}
-            <div id="plan-overview" className="scroll-mt-4">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {/* Score card */}
-                <Card className="flex flex-col items-center justify-center py-4">
-                  <CardHeader className="pb-1 pt-4 text-center">
-                    <CardTitle className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
-                      Overall Readiness Score
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="pt-0 flex flex-col items-center gap-2">
-                    {score !== null ? (
-                      <>
-                        <ScoreArc score={score} />
-                        <p className={cn("text-sm font-semibold",
-                          score >= 70 ? "text-green-600" : score >= 50 ? "text-amber-600" : "text-red-600")}>
-                          {score >= 70 ? "Good to proceed" : score >= 50 ? "Proceed with caution" : "Significant preparation needed"}
-                        </p>
-                      </>
-                    ) : (
-                      <p className="text-muted-foreground text-sm">Not assessed</p>
-                    )}
-                    {preconditions.length > 0 && (
-                      <p className="text-xs text-muted-foreground mt-1">
-                        {doneCount}/{preconditions.length} pre-conditions met
-                      </p>
-                    )}
-                  </CardContent>
-                </Card>
+            <div id="plan-overview" className="scroll-mt-4 space-y-4">
 
-                {/* Summary */}
-                <Card className="md:col-span-2">
-                  <CardHeader className="pb-2">
-                    <CardTitle className="text-base">Readiness Summary</CardTitle>
-                    <CardDescription className="text-xs">Consultant assessment of your change position</CardDescription>
-                  </CardHeader>
-                  <CardContent>
-                    <p className="text-sm leading-relaxed text-foreground/90">
-                      {readiness.readinessSummary ?? "No summary available."}
-                    </p>
-                  </CardContent>
-                </Card>
-              </div>
+              {/* Score + dimension snapshot row */}
+              <Card>
+                <CardContent className="p-0">
+                  <div className="flex flex-col sm:flex-row items-stretch divide-y sm:divide-y-0 sm:divide-x">
+                    {/* Arc + verdict */}
+                    <div className="flex flex-col items-center justify-center px-8 py-6 shrink-0 gap-1">
+                      <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">
+                        Readiness Score
+                      </p>
+                      {score !== null ? (
+                        <>
+                          <ScoreArc score={score} />
+                          <span className={cn(
+                            "mt-2 inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-full",
+                            score >= 70
+                              ? "bg-green-100 text-green-800"
+                              : score >= 50
+                              ? "bg-amber-100 text-amber-800"
+                              : "bg-red-100 text-red-800"
+                          )}>
+                            <span className={cn("w-1.5 h-1.5 rounded-full shrink-0",
+                              score >= 70 ? "bg-green-500" : score >= 50 ? "bg-amber-400" : "bg-red-500"
+                            )} />
+                            {score >= 70 ? "Good to proceed" : score >= 50 ? "Proceed with caution" : "Significant preparation needed"}
+                          </span>
+                        </>
+                      ) : (
+                        <p className="text-muted-foreground text-sm">Not assessed</p>
+                      )}
+                    </div>
+
+                    {/* Dimension snapshot */}
+                    <div className="flex-1 grid grid-cols-2 divide-x divide-y sm:divide-y-0">
+                      {dimensions.slice(0, 4).map((dim: any) => {
+                        const cfg = DIM_CONFIG[dim.area] ?? { icon: <Target className="h-4 w-4" />, color: "text-slate-600", bg: "bg-slate-50" };
+                        const st = STATUS_CONFIG[dim.status as keyof typeof STATUS_CONFIG] ?? STATUS_CONFIG.needs_work;
+                        const pct = Math.min(100, Math.max(0, dim.score ?? 0));
+                        return (
+                          <div key={dim.area} className="px-5 py-4 flex flex-col gap-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className={cn("flex items-center gap-1.5 text-xs font-semibold", cfg.color)}>
+                                {cfg.icon}{dim.area}
+                              </span>
+                              <span className={cn("text-xs px-1.5 py-0.5 rounded-full font-medium", st.bg)}>
+                                {st.label}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <div className="flex-1 h-1.5 bg-muted rounded-full overflow-hidden">
+                                <div
+                                  className={cn("h-full rounded-full transition-all",
+                                    pct >= 70 ? "bg-green-500" : pct >= 50 ? "bg-amber-400" : "bg-red-500"
+                                  )}
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                              <span className="text-xs font-medium text-muted-foreground tabular-nums w-8 text-right">
+                                {pct}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                      {/* Pre-conditions stat if no dimensions yet */}
+                      {dimensions.length === 0 && preconditions.length > 0 && (
+                        <div className="col-span-2 flex items-center justify-center px-6 py-4 text-sm text-muted-foreground">
+                          <span className="font-medium text-foreground mr-1">{doneCount}/{preconditions.length}</span> pre-conditions met
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Pre-conditions stat (when dimensions also shown) */}
+                    {dimensions.length > 0 && preconditions.length > 0 && (
+                      <div className="flex flex-col items-center justify-center px-6 py-4 shrink-0 gap-0.5">
+                        <p className="text-2xl font-bold tabular-nums">
+                          {doneCount}<span className="text-base font-normal text-muted-foreground">/{preconditions.length}</span>
+                        </p>
+                        <p className="text-xs text-muted-foreground text-center">pre-conditions<br />met</p>
+                      </div>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+
+              {/* Summary card — full width, formatted */}
+              {readiness.readinessSummary && (() => {
+                const raw: string = readiness.readinessSummary;
+                // Split into sentences for better rendering
+                const sentences = raw.match(/[^.!?]+[.!?]+/g)?.map(s => s.trim()).filter(Boolean) ?? [raw];
+                const lead = sentences[0] ?? "";
+                const rest = sentences.slice(1);
+                return (
+                  <Card>
+                    <CardContent className="p-6">
+                      <div className="flex items-center gap-2 mb-4">
+                        <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                          Consultant's Assessment
+                        </span>
+                        <div className="flex-1 h-px bg-border" />
+                      </div>
+                      {/* Lead sentence */}
+                      <p className="text-base font-medium leading-relaxed text-foreground border-l-2 border-primary/40 pl-4 mb-4">
+                        {lead}
+                      </p>
+                      {/* Remaining sentences in two-column grid if long enough */}
+                      {rest.length > 0 && (
+                        <div className={cn(
+                          "text-sm leading-relaxed text-foreground/80 space-y-2",
+                          rest.length >= 3 ? "sm:columns-2 sm:gap-6 sm:space-y-0" : ""
+                        )}>
+                          {rest.map((s, i) => (
+                            <p key={i} className={cn(rest.length >= 3 ? "break-inside-avoid mb-2" : "")}>
+                              {s}
+                            </p>
+                          ))}
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+                );
+              })()}
             </div>
 
             {/* ── Dimensions ────────────────────────────────────────────────── */}
