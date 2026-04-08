@@ -1888,7 +1888,7 @@ router.patch("/capture/:engId/evidence-sources/:id", requireAuth, async (req, re
   if (userConfirmedMapping !== undefined) updateObj.userConfirmedMapping = userConfirmedMapping;
   if (rawContent !== undefined) updateObj.rawContent = rawContent;
 
-  const [src] = await db.update(evidenceSourcesTable).set(updateObj as any).where(eq(evidenceSourcesTable.id, id)).returning();
+  const [src] = await db.update(evidenceSourcesTable).set(encryptFields(updateObj as any, ES_FIELDS)).where(eq(evidenceSourcesTable.id, id)).returning();
   if (!src) { res.status(404).json({ error: "Not found" }); return; }
   res.json(decryptFields(src, ES_FIELDS));
 });

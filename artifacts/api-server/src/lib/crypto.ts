@@ -6,10 +6,17 @@ const PREFIX = "enc:v1:";
 function getKey(): Buffer {
   const hex = process.env.ENCRYPTION_KEY ?? "";
   if (hex.length !== 64) {
+    const msg =
+      "[SECURITY] ENCRYPTION_KEY is missing or invalid. " +
+      "All sensitive data at rest will be UNENCRYPTED. " +
+      "Set ENCRYPTION_KEY to a 64-character hex string (32 bytes).";
+    console.error(msg);
     if (process.env.NODE_ENV === "production") {
       throw new Error("ENCRYPTION_KEY must be 64 hex characters (32 bytes)");
     }
-    return Buffer.alloc(32, 0);
+    // In development: use a fixed non-secret key so at least it's consistent.
+    // This is intentionally weak — never deploy without the real key.
+    return Buffer.from("0000000000000000000000000000000000000000000000000000000000000000", "hex");
   }
   return Buffer.from(hex, "hex");
 }
