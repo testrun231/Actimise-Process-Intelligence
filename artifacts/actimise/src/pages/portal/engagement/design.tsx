@@ -233,6 +233,29 @@ export default function PortalDesignPage({ params }: Props) {
               </Button>
             </div>
 
+            {recommendations.length > 0 && (
+              <div className="rounded-xl border bg-blue-50 dark:bg-blue-500/10 border-blue-100 dark:border-blue-500/20 px-4 py-3 mb-2">
+                <p className="text-xs font-bold uppercase tracking-widest text-blue-700 dark:text-blue-400 mb-1">How to use these recommendations</p>
+                <p className="text-sm text-blue-900 dark:text-blue-200 leading-relaxed">
+                  Each recommendation below is a proposed response to a root cause identified in the Diagnose phase. They are ordered by priority — start with the High priority items, as these typically deliver the most value and unblock everything else. For each one, consider: does this feel right for your team? Too complex to implement now? A better alternative exists? Your feedback shapes the implementation plan.
+                </p>
+                <div className="mt-2 grid grid-cols-3 gap-2 text-xs">
+                  <div className="rounded-lg bg-white dark:bg-muted/50 border px-2.5 py-2">
+                    <p className="font-semibold text-red-600 mb-0.5">High priority</p>
+                    <p className="text-muted-foreground">Address first — these have the greatest impact on the core problem.</p>
+                  </div>
+                  <div className="rounded-lg bg-white dark:bg-muted/50 border px-2.5 py-2">
+                    <p className="font-semibold text-amber-600 mb-0.5">Medium priority</p>
+                    <p className="text-muted-foreground">Important but can be sequenced after the high-priority items are underway.</p>
+                  </div>
+                  <div className="rounded-lg bg-white dark:bg-muted/50 border px-2.5 py-2">
+                    <p className="font-semibold text-green-600 mb-0.5">Low priority</p>
+                    <p className="text-muted-foreground">Good-to-have improvements — valuable once the foundations are stable.</p>
+                  </div>
+                </div>
+              </div>
+            )}
+
             {recommendations.length === 0 ? (
               <Card>
                 <CardContent className="py-16 text-center text-muted-foreground">

@@ -48,6 +48,49 @@ const ORG_SIZES = [
   { value: "1000+", label: "1,000+ employees" },
 ];
 
+const PHASE_NARRATIVES: Record<number, { headline: string; body: string; action: string }> = {
+  1: {
+    headline: "Getting started — defining the scope",
+    body: "Your consultant is learning about your organisation and the process you want to improve. The Discovery questionnaire helps establish the context, stakeholders, and success criteria that will shape the entire programme.",
+    action: "Check the Discovery questionnaire and complete any open questions.",
+  },
+  2: {
+    headline: "Mapping your process in detail",
+    body: "Capture sessions are underway, documenting every step, decision point, system, and handoff in your current process. Your participation in these sessions is the single most important contribution you can make at this stage.",
+    action: "Attend scheduled Capture sessions and review mapped steps for accuracy.",
+  },
+  3: {
+    headline: "Analysing what was captured",
+    body: "Your process data has been recorded and is now being analysed. The AI engine is identifying bottlenecks, inefficiencies, and root causes. You'll be notified when findings are ready for you to review and challenge.",
+    action: "Review the Diagnose findings and confirm whether each root cause resonates.",
+  },
+  4: {
+    headline: "Designing a better way of working",
+    body: "The analysis is complete. Your consultant is now designing the future-state process — specific improvements, automation opportunities, and a visual map of how the work should flow once changes are in place.",
+    action: "Review the proposed improvements in the Design tab and note any concerns.",
+  },
+  5: {
+    headline: "Building the implementation roadmap",
+    body: "A future-state design has been agreed. The Plan phase turns that design into a structured roadmap: sequencing changes, assigning ownership, and setting realistic timelines so the improvement can actually happen.",
+    action: "Review the implementation plan and confirm resource availability.",
+  },
+  6: {
+    headline: "Preparing your team for change",
+    body: "The roadmap is ready. This phase focuses on everything needed before go-live: training, tool setup, updated documentation, and making sure the right people know what's coming and why.",
+    action: "Review the enablement checklist and flag any gaps in readiness.",
+  },
+  7: {
+    headline: "Rolling out the changes",
+    body: "Preparation is complete and changes are now being implemented according to the agreed plan. Your consultant is monitoring progress, clearing blockers, and adjusting where needed to keep delivery on track.",
+    action: "Track implementation progress and escalate any blockers promptly.",
+  },
+  8: {
+    headline: "Measuring the impact",
+    body: "The new process is live. This final phase validates whether the improvements are delivering the expected benefits — tracking KPIs, capturing feedback, and drawing out lessons for future improvement cycles.",
+    action: "Review measurement results and confirm the benefits are being realised.",
+  },
+};
+
 const PHASES = [
   {
     num: 1, key: "discovery", name: "Discovery",
@@ -430,6 +473,24 @@ export default function PortalDashboard() {
                         </div>
                         <Progress value={progressPct} className="h-2 [&>div]:bg-amber-400" />
                       </div>
+
+                      {/* Progress narrative */}
+                      {PHASE_NARRATIVES[eng.currentPhase] && eng.status !== "complete" && (
+                        <div className="mb-4 rounded-xl border bg-slate-50 dark:bg-muted/30 px-4 py-3 space-y-2">
+                          <p className="text-xs font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">
+                            {PHASE_NARRATIVES[eng.currentPhase].headline}
+                          </p>
+                          <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                            {PHASE_NARRATIVES[eng.currentPhase].body}
+                          </p>
+                          <div className="flex items-start gap-2 pt-1">
+                            <div className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0 mt-1.5" />
+                            <p className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                              {PHASE_NARRATIVES[eng.currentPhase].action}
+                            </p>
+                          </div>
+                        </div>
+                      )}
 
                       <div className="flex gap-1.5 flex-wrap">
                         {PHASE_NAMES.slice(1).map((phase, idx) => {

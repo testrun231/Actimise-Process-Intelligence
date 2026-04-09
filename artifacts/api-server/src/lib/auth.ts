@@ -2,7 +2,20 @@ import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
 import type { Request, Response, NextFunction } from "express";
 
-const JWT_SECRET = process.env.SESSION_SECRET || "actimise-dev-secret-key-change-in-production";
+const JWT_SECRET = (() => {
+  const secret = process.env.SESSION_SECRET;
+  if (!secret) {
+    const msg =
+      "[SECURITY] SESSION_SECRET is not set. JWTs are signed with a weak hardcoded fallback key. " +
+      "Set SESSION_SECRET to a strong random string (32+ chars) before deploying.";
+    console.error(msg);
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("SESSION_SECRET must be set in production");
+    }
+    return "actimise-dev-secret-key-change-in-production";
+  }
+  return secret;
+})();
 
 export interface JwtPayload {
   userId: number;
@@ -36,12 +49,14 @@ declare global {
 }
 
 export function requireAuth(req: Request, res: Response, next: NextFunction): void {
+  // Prefer httpOnly cookie (XSS-safe); fall back to Authorization header for API clients.
+  const cookieToken: string | undefined = (req as any).cookies?.actimise_token;
   const authHeader = req.headers.authorization;
-  if (!authHeader?.startsWith("Bearer ")) {
+  const token = cookieToken ?? (authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : undefined);
+  if (!token) {
     res.status(401).json({ error: "Unauthorized" });
     return;
   }
-  const token = authHeader.slice(7);
   try {
     const payload = verifyToken(token);
     req.user = payload;

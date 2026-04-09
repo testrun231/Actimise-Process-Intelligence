@@ -7,6 +7,19 @@ import { LoginBody } from "@workspace/api-zod";
 
 const router = Router();
 
+const COOKIE_NAME = "actimise_token";
+const COOKIE_MAX_AGE = 7 * 24 * 60 * 60 * 1000; // 7 days
+
+function setAuthCookie(res: any, token: string) {
+  res.cookie(COOKIE_NAME, token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: process.env.NODE_ENV === "production" ? "strict" : "lax",
+    maxAge: COOKIE_MAX_AGE,
+    path: "/",
+  });
+}
+
 router.post("/auth/login", async (req, res): Promise<void> => {
   const parsed = LoginBody.safeParse(req.body);
   if (!parsed.success) {
@@ -26,6 +39,11 @@ router.post("/auth/login", async (req, res): Promise<void> => {
     return;
   }
   const token = signToken({ userId: user.id, role: user.role, email: user.email, name: user.name });
+
+  // Set httpOnly cookie (XSS-safe) — also return token in body for
+  // backward-compatibility with localStorage-based clients during transition.
+  setAuthCookie(res, token);
+
   res.json({
     token,
     user: { id: user.id, email: user.email, name: user.name, role: user.role, organisationId: user.organisationId, jobTitle: user.jobTitle, onboarded: user.onboarded, createdAt: user.createdAt },
@@ -39,6 +57,7 @@ router.get("/auth/me", requireAuth, async (req, res): Promise<void> => {
 });
 
 router.post("/auth/logout", (_req, res): void => {
+  res.clearCookie(COOKIE_NAME, { path: "/" });
   res.json({ ok: true });
 });
 

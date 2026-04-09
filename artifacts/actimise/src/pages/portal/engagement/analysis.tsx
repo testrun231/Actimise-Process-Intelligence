@@ -217,6 +217,18 @@ function OverviewView({ result, rootCauses }: { result: any; rootCauses: any[] }
             {result.inefficiencyExplanation && (
               <p className="text-sm leading-relaxed text-muted-foreground">{result.inefficiencyExplanation}</p>
             )}
+            {result.inefficiencyScore != null && (
+              <div className="rounded-xl border-l-4 border-blue-400 bg-blue-50 dark:bg-blue-500/10 px-4 py-3">
+                <p className="text-xs font-bold uppercase tracking-widest text-blue-700 dark:text-blue-400 mb-1">What this score means for you</p>
+                <p className="text-sm text-blue-900 dark:text-blue-200 leading-relaxed">
+                  {result.inefficiencyScore >= 70
+                    ? "A score above 70 indicates significant process friction. Problems are compounding — each inefficiency creates downstream delays and workarounds. The root causes below point to where structural change will have the greatest impact."
+                    : result.inefficiencyScore >= 40
+                    ? "A score in the moderate range means your process has functional elements, but specific steps are creating disproportionate friction. Targeted fixes — rather than a full overhaul — are likely the right approach."
+                    : "A score below 40 is a positive sign. Your process is relatively well-structured. The analysis below focuses on specific optimisations rather than broad reform — incremental gains will add up quickly here."}
+                </p>
+              </div>
+            )}
           </CardContent>
         </Card>
       </ReportSection>
@@ -249,6 +261,12 @@ function OverviewView({ result, rootCauses }: { result: any; rootCauses: any[] }
       {rootCauses.length > 0 && (
         <ReportSection id="analysis-causes" number={n()} icon={<TrendingDown className="h-4 w-4 text-slate-500 dark:text-slate-400" />} title="Root Causes">
           <div className="space-y-3">
+            <div className="rounded-xl border bg-amber-50 dark:bg-amber-500/10 border-amber-100 dark:border-amber-500/20 px-4 py-3">
+              <p className="text-xs font-bold uppercase tracking-widest text-amber-700 dark:text-amber-400 mb-1">Why root causes matter</p>
+              <p className="text-sm text-amber-900 dark:text-amber-200 leading-relaxed">
+                Fixing a symptom without addressing its root cause typically leads to the same problem recurring. Your consultant has prioritised these to focus improvement effort where it will have the most lasting impact. The Design phase will address each one directly.
+              </p>
+            </div>
             {rootCauses.map((rc: any, i: number) => {
               const cat = CATEGORY_META[rc.category?.toLowerCase()] ?? null;
               return (
@@ -304,7 +322,15 @@ function OverviewView({ result, rootCauses }: { result: any; rootCauses: any[] }
       {/* Business case */}
       {result.businessCaseEstimate && (
         <ReportSection id="analysis-bizcase" number={n()} icon={<DollarSign className="h-4 w-4 text-slate-500 dark:text-slate-400" />} title="Business Case">
-          <BusinessCaseCard text={result.businessCaseEstimate} />
+          <div className="space-y-3">
+            <div className="rounded-xl border bg-emerald-50 dark:bg-emerald-500/10 border-emerald-100 dark:border-emerald-500/20 px-4 py-3">
+              <p className="text-xs font-bold uppercase tracking-widest text-emerald-700 dark:text-emerald-400 mb-1">How to read these figures</p>
+              <p className="text-sm text-emerald-900 dark:text-emerald-200 leading-relaxed">
+                These are estimates based on your process data, sector benchmarks, and typical improvement rates from comparable engagements. They represent potential value over 12 months once improvements are fully embedded. Your consultant will refine them as the Design and Plan phases progress — treat them as a direction of travel, not a guarantee.
+              </p>
+            </div>
+            <BusinessCaseCard text={result.businessCaseEstimate} />
+          </div>
         </ReportSection>
       )}
 

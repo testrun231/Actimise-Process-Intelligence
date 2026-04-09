@@ -16,7 +16,7 @@ Full-stack SaaS consulting platform. pnpm monorepo with TypeScript. Two React UI
 - **API codegen**: Orval (from OpenAPI spec in `lib/api-spec`)
 - **Build**: esbuild (CJS bundle)
 - **Frontend**: React + Vite (port 25213, path `/`)
-- **Auth**: JWT (`jsonwebtoken` + `bcryptjs`). Token in localStorage (`actimise_token`, `actimise_user`)
+- **Auth**: JWT (`jsonwebtoken` + `bcryptjs`). Token stored in httpOnly cookie (`actimise_token`) set at login; also returned in response body for localStorage fallback (`actimise_user`). `requireAuth` middleware accepts cookie-first, then Authorization header.
 - **AI**: Replit AI Integrations for OpenAI (model: `gpt-5.2`, imported from `@workspace/integrations-openai-ai-server`)
 
 ## Key Packages
