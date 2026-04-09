@@ -11,6 +11,7 @@ const SignBody = z.object({
   engagementId: z.number().optional().nullable(),
   signerName: z.string().min(2, "Please enter your full name"),
   disclaimerVersion: z.string().default("1.0"),
+  disclaimerType: z.enum(["engagement", "automation"]).default("engagement"),
 });
 
 // POST /disclaimers — sign the disclaimer (called before or at engagement creation)
@@ -22,7 +23,7 @@ router.post("/disclaimers", requireAuth, async (req, res): Promise<void> => {
     return;
   }
 
-  const { engagementId, signerName, disclaimerVersion } = body.data;
+  const { engagementId, signerName, disclaimerVersion, disclaimerType } = body.data;
   const ipAddress = (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() ?? req.socket?.remoteAddress ?? null;
   const userAgent = req.headers["user-agent"] ?? null;
 
@@ -33,6 +34,7 @@ router.post("/disclaimers", requireAuth, async (req, res): Promise<void> => {
     signerEmail: user.email,
     signerRole: user.role,
     disclaimerVersion,
+    disclaimerType,
     ipAddress,
     userAgent,
   }).returning();
@@ -66,6 +68,7 @@ router.get("/disclaimers", requireConsultant, async (_req, res): Promise<void> =
       signerEmail: disclaimerSignaturesTable.signerEmail,
       signerRole: disclaimerSignaturesTable.signerRole,
       disclaimerVersion: disclaimerSignaturesTable.disclaimerVersion,
+      disclaimerType: disclaimerSignaturesTable.disclaimerType,
       ipAddress: disclaimerSignaturesTable.ipAddress,
       signedAt: disclaimerSignaturesTable.signedAt,
     })
@@ -102,9 +105,11 @@ router.get("/disclaimers/engagement/:engId", requireConsultant, async (req, res)
 });
 
 // GET /disclaimers/check/:engId — check if the current user has signed for this engagement
+// Optional query param: ?type=engagement|automation (defaults to "engagement")
 router.get("/disclaimers/check/:engId", requireAuth, async (req, res): Promise<void> => {
   const user = req.user!;
   const engId = parseInt(req.params.engId, 10);
+  const type = (req.query.type as string) || "engagement";
 
   const userSig = await db
     .select({ id: disclaimerSignaturesTable.id, signedAt: disclaimerSignaturesTable.signedAt })
@@ -112,6 +117,7 @@ router.get("/disclaimers/check/:engId", requireAuth, async (req, res): Promise<v
     .where(and(
       eq(disclaimerSignaturesTable.engagementId, engId),
       eq(disclaimerSignaturesTable.userId, user.userId),
+      eq(disclaimerSignaturesTable.disclaimerType, type),
     ))
     .limit(1);
 

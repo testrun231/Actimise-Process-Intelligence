@@ -114,12 +114,10 @@ Return ONLY a valid JSON object:
 Include all 5 platforms: make, zapier, n8n, powerautomate, workato.`;
 
   try {
-    const raw = await generateText({
-      model: "gpt-4o",
-      messages: [{ role: "user", content: prompt }],
-      temperature: 0.3,
-      store: false,
-    });
+    const raw = await generateText(
+      "You are an automation platform expert advising a process improvement consultancy client. Return only valid JSON — no markdown, no commentary.",
+      prompt,
+    );
     const result = extractJsonObject(raw);
     res.json(result);
   } catch (err: any) {
@@ -206,12 +204,10 @@ Return ONLY a valid JSON object:
 Make the setupGuide very practical and specific to ${platformName ?? platform}. Assume the user knows their business process but is not a developer.`;
 
   try {
-    const raw = await generateText({
-      model: "gpt-4o",
-      messages: [{ role: "user", content: prompt }],
-      temperature: 0.3,
-      store: false,
-    });
+    const raw = await generateText(
+      `You are an automation expert building a ${platformName ?? platform} blueprint for a process improvement project. Return only valid JSON — no markdown, no commentary.`,
+      prompt,
+    );
     const result = extractJsonObject(raw);
     res.json(result);
   } catch (err: any) {

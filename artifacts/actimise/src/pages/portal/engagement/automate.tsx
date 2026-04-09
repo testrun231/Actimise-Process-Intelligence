@@ -1,20 +1,26 @@
 import { useState, useEffect } from "react";
+import { useLocation } from "wouter";
 import { PortalEngagementLayout } from "@/components/PortalEngagementLayout";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
 import {
   Zap, AlertTriangle, Info, ChevronDown, ChevronRight, Check,
   Sparkles, Loader2, Copy, ExternalLink, CheckCircle2, Shield,
-  Clock, Layers, Settings, ListChecks, BookOpen, FlaskConical,
-  ArrowRight, Star, CircleDot, X,
+  Clock, Layers, Settings, ListChecks, BookOpen, FileText,
+  ArrowRight, Star, CircleDot,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { AUTOMATION_DISCLAIMER_TEXT, AUTOMATION_DISCLAIMER_VERSION } from "@/components/DisclaimerModal";
 
 interface Props { params: { engId: string } }
 
@@ -108,48 +114,113 @@ const COMPLEXITY_COLOUR: Record<string, string> = {
   complex: "bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-400 border-red-200 dark:border-red-500/30",
 };
 
-// ── Beta disclaimer ─────────────────────────────────────────────────────────
+// ── Automation disclaimer gate ───────────────────────────────────────────────
 
-const DISCLAIMER_DISMISSED_KEY = "actimise_automate_disclaimer_dismissed";
+function AutomationDisclaimerGate({
+  open,
+  onAccept,
+  onCancel,
+  loading,
+}: {
+  open: boolean;
+  onAccept: (name: string) => void;
+  onCancel: () => void;
+  loading: boolean;
+}) {
+  const [scrolledToBottom, setScrolledToBottom] = useState(false);
+  const [agreed, setAgreed] = useState(false);
+  const [signerName, setSignerName] = useState("");
 
-function BetaDisclaimer({ onDismiss }: { onDismiss: () => void }) {
+  const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 20) setScrolledToBottom(true);
+  };
+
+  const canProceed = scrolledToBottom && agreed && signerName.trim().length >= 2 && !loading;
+
   return (
-    <div className="rounded-xl border-2 border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/20 p-4 space-y-3">
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <FlaskConical className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0" />
-          <div>
-            <span className="font-bold text-amber-800 dark:text-amber-200 text-sm">Beta Feature</span>
-            <span className="ml-2 text-xs px-1.5 py-0.5 rounded-full bg-amber-200 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 font-semibold">BETA</span>
+    <Dialog open={open} onOpenChange={() => {}}>
+      <DialogContent
+        className="max-w-3xl max-h-[90vh] flex flex-col gap-0 p-0 overflow-hidden"
+        onPointerDownOutside={e => e.preventDefault()}
+        onEscapeKeyDown={e => e.preventDefault()}
+      >
+        <div className="px-6 pt-6 pb-4 border-b shrink-0">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2.5 text-lg">
+              <div className="h-8 w-8 rounded-lg bg-violet-500/10 flex items-center justify-center shrink-0">
+                <Zap className="h-4 w-4 text-violet-600 dark:text-violet-400" />
+              </div>
+              Automation Builder — Liability Waiver
+            </DialogTitle>
+            <DialogDescription className="mt-1">
+              Before using the Automation Builder you must read and sign this disclaimer. AI-generated blueprints require expert review before implementation — please read carefully.
+            </DialogDescription>
+          </DialogHeader>
+        </div>
+
+        <div className="flex-1 overflow-hidden px-6 py-4">
+          <div
+            className="h-72 overflow-y-auto rounded-lg border bg-muted/30 p-4 text-xs font-mono leading-relaxed text-muted-foreground whitespace-pre-wrap"
+            onScroll={handleScroll}
+          >
+            {AUTOMATION_DISCLAIMER_TEXT}
+          </div>
+          {!scrolledToBottom ? (
+            <p className="text-xs text-amber-600 dark:text-amber-400 mt-2 flex items-center gap-1.5">
+              <FileText className="h-3.5 w-3.5 shrink-0" />
+              Please scroll to the bottom to read the full disclaimer before proceeding.
+            </p>
+          ) : (
+            <p className="text-xs text-emerald-600 dark:text-emerald-400 mt-2 flex items-center gap-1.5">
+              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+              You have read the full disclaimer.
+            </p>
+          )}
+        </div>
+
+        <div className="px-6 pb-6 space-y-4 border-t pt-4 shrink-0">
+          <div className="flex items-start gap-3">
+            <Checkbox
+              id="auto-agree"
+              checked={agreed}
+              onCheckedChange={v => setAgreed(v === true)}
+              disabled={!scrolledToBottom}
+              className="mt-0.5"
+            />
+            <Label htmlFor="auto-agree" className={cn("text-sm leading-relaxed cursor-pointer", !scrolledToBottom && "text-muted-foreground")}>
+              I confirm I have read and understood this disclaimer, I agree to be bound by its terms, and I will not implement any automation in a production environment without thorough expert review and testing.
+            </Label>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="auto-signer-name" className="text-sm font-medium">
+              Full Legal Name <span className="text-destructive">*</span>
+            </Label>
+            <Input
+              id="auto-signer-name"
+              value={signerName}
+              onChange={e => setSignerName(e.target.value)}
+              placeholder="Type your full legal name to sign"
+              disabled={!agreed}
+              className={cn(!agreed && "opacity-50")}
+            />
+            <p className="text-xs text-muted-foreground">
+              Your typed name constitutes a valid electronic signature. This will be permanently recorded with your email, role, timestamp, and IP address.
+            </p>
+          </div>
+
+          <div className="flex gap-3 pt-1">
+            <Button variant="outline" onClick={onCancel} disabled={loading} className="flex-1">
+              Cancel — go back
+            </Button>
+            <Button onClick={() => onAccept(signerName.trim())} disabled={!canProceed} className="flex-1">
+              {loading ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Signing…</> : "I Agree & Continue"}
+            </Button>
           </div>
         </div>
-        <button onClick={onDismiss} className="text-amber-500 hover:text-amber-800 dark:hover:text-amber-200 transition-colors shrink-0">
-          <X className="h-4 w-4" />
-        </button>
-      </div>
-      <div className="text-sm text-amber-800 dark:text-amber-300 space-y-2 leading-relaxed">
-        <p>
-          <strong>This is a beta feature — use it as a starting point, not a final solution.</strong> The blueprints generated here are AI-assisted guides to help you get started on your automation platform. They are not tested configurations and will require review and adjustment by someone familiar with your systems.
-        </p>
-        <p>
-          <strong>Actimise accepts no responsibility or liability</strong> for any errors, data loss, system disruption, or unintended consequences arising from implementing automations based on this output. By using this feature you acknowledge you are responsible for testing thoroughly in a safe environment before going live.
-        </p>
-        <div className="flex items-start gap-2 pt-1">
-          <Shield className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
-          <p className="text-xs">
-            <strong>Best practice reminder:</strong> Always test automations in a sandbox or staging environment. Ensure you have a rollback plan before making live changes. Back up any data that could be affected. Never automate critical processes without thorough human review and sign-off.
-          </p>
-        </div>
-      </div>
-      <Button
-        size="sm"
-        variant="outline"
-        onClick={onDismiss}
-        className="border-amber-400 text-amber-800 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-800/20 w-full"
-      >
-        I understand — continue
-      </Button>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -159,10 +230,14 @@ export default function PortalAutomatePage({ params }: Props) {
   const engId = parseInt(params.engId, 10);
   const { token } = useAuth();
   const { toast } = useToast();
+  const [, navigate] = useLocation();
 
   const [context, setContext] = useState<any>(null);
   const [loadingContext, setLoadingContext] = useState(true);
-  const [showDisclaimer, setShowDisclaimer] = useState(true);
+
+  // null = checking, false = gate open (unsigned), true = signed
+  const [disclaimerSigned, setDisclaimerSigned] = useState<boolean | null>(null);
+  const [signingDisclaimer, setSigningDisclaimer] = useState(false);
 
   const [recommendations, setRecommendations] = useState<any>(null);
   const [loadingRecs, setLoadingRecs] = useState(false);
@@ -175,10 +250,12 @@ export default function PortalAutomatePage({ params }: Props) {
   const [expandedSetupStep, setExpandedSetupStep] = useState<number | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
 
+  // Check whether the user has already signed the automation disclaimer
   useEffect(() => {
-    const dismissed = sessionStorage.getItem(DISCLAIMER_DISMISSED_KEY);
-    if (dismissed === "true") setShowDisclaimer(false);
-  }, []);
+    apiFetch<{ signed: boolean }>(`/disclaimers/check/${engId}?type=automation`, token)
+      .then(r => setDisclaimerSigned(r.signed))
+      .catch(() => setDisclaimerSigned(false));
+  }, [engId, token]);
 
   useEffect(() => {
     apiFetch<any>(`/automate/${engId}`, token)
@@ -187,9 +264,24 @@ export default function PortalAutomatePage({ params }: Props) {
       .finally(() => setLoadingContext(false));
   }, [engId, token]);
 
-  const handleDismissDisclaimer = () => {
-    sessionStorage.setItem(DISCLAIMER_DISMISSED_KEY, "true");
-    setShowDisclaimer(false);
+  const handleSignDisclaimer = async (signerName: string) => {
+    setSigningDisclaimer(true);
+    try {
+      await apiFetch("/disclaimers", token, {
+        method: "POST",
+        body: JSON.stringify({
+          engagementId: engId,
+          signerName,
+          disclaimerVersion: AUTOMATION_DISCLAIMER_VERSION,
+          disclaimerType: "automation",
+        }),
+      });
+      setDisclaimerSigned(true);
+    } catch (err: any) {
+      toast({ title: "Could not sign disclaimer", description: err.message, variant: "destructive" });
+    } finally {
+      setSigningDisclaimer(false);
+    }
   };
 
   const handleGetRecommendations = async () => {
@@ -236,6 +328,16 @@ export default function PortalAutomatePage({ params }: Props) {
 
   return (
     <PortalEngagementLayout engagementId={engId} phaseKey="automate">
+      {/* Blocking disclaimer gate — shown until signed */}
+      {disclaimerSigned === false && (
+        <AutomationDisclaimerGate
+          open={true}
+          onAccept={handleSignDisclaimer}
+          onCancel={() => navigate(`/portal/engagement/${engId}`)}
+          loading={signingDisclaimer}
+        />
+      )}
+
       <div className="space-y-5 max-w-4xl">
 
         {/* Header */}
@@ -243,7 +345,7 @@ export default function PortalAutomatePage({ params }: Props) {
           <div className="flex items-center gap-2 mb-1">
             <h1 className="text-2xl font-bold">Automation Builder</h1>
             <Badge variant="outline" className="border-amber-400 text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10 gap-1">
-              <FlaskConical className="h-3 w-3" /> Beta
+              <Zap className="h-3 w-3" /> Beta
             </Badge>
           </div>
           <p className="text-muted-foreground">
@@ -251,8 +353,12 @@ export default function PortalAutomatePage({ params }: Props) {
           </p>
         </div>
 
-        {/* Beta disclaimer */}
-        {showDisclaimer && <BetaDisclaimer onDismiss={handleDismissDisclaimer} />}
+        {/* Disclaimer checking state */}
+        {disclaimerSigned === null && (
+          <div className="flex items-center gap-2 text-sm text-muted-foreground py-4">
+            <Loader2 className="h-4 w-4 animate-spin" /> Checking authorisation…
+          </div>
+        )}
 
         {/* Context summary */}
         {loadingContext ? (

@@ -7,9 +7,9 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Shield, Search, FileText, Download, User, Calendar, Globe, Briefcase, CheckCircle2 } from "lucide-react";
+import { Shield, Search, FileText, Download, User, Calendar, Globe, Briefcase, CheckCircle2, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { DISCLAIMER_TEXT, DISCLAIMER_VERSION } from "@/components/DisclaimerModal";
+import { DISCLAIMER_TEXT, AUTOMATION_DISCLAIMER_TEXT } from "@/components/DisclaimerModal";
 
 interface DisclaimerRecord {
   id: number;
@@ -21,6 +21,7 @@ interface DisclaimerRecord {
   signerEmail: string;
   signerRole: string | null;
   disclaimerVersion: string;
+  disclaimerType: string | null;
   ipAddress: string | null;
   signedAt: string;
 }
@@ -67,7 +68,7 @@ export default function DisclaimersPage() {
   });
 
   const handleExportCsv = () => {
-    const cols = ["ID", "Signed At", "Signer Name", "Signer Email", "Account Name", "Role", "Engagement", "Disclaimer Version", "IP Address"];
+    const cols = ["ID", "Signed At", "Signer Name", "Signer Email", "Account Name", "Role", "Engagement", "Type", "Disclaimer Version", "IP Address"];
     const rows = filtered.map(r => [
       r.id,
       formatDate(r.signedAt),
@@ -76,6 +77,7 @@ export default function DisclaimersPage() {
       r.userName ?? "",
       roleLabel(r.signerRole),
       r.engagementTitle ?? "(unlinked)",
+      r.disclaimerType === "automation" ? "Automation Builder" : "Engagement",
       r.disclaimerVersion,
       r.ipAddress ?? "",
     ].map(v => `"${String(v).replace(/"/g, '""')}"`).join(","));
@@ -112,19 +114,25 @@ export default function DisclaimersPage() {
         </div>
 
         {/* Stats */}
-        <div className="grid grid-cols-3 gap-4">
+        <div className="grid grid-cols-4 gap-4">
           <div className="rounded-lg border bg-card p-4 text-center">
             <p className="text-2xl font-bold text-primary">{records.length}</p>
             <p className="text-xs text-muted-foreground mt-0.5">Total signatures</p>
           </div>
           <div className="rounded-lg border bg-card p-4 text-center">
-            <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
-              {records.filter(r => r.engagementId !== null).length}
+            <p className="text-2xl font-bold text-blue-600 dark:text-blue-400">
+              {records.filter(r => r.disclaimerType !== "automation").length}
             </p>
-            <p className="text-xs text-muted-foreground mt-0.5">Linked to engagements</p>
+            <p className="text-xs text-muted-foreground mt-0.5">Engagement waivers</p>
           </div>
           <div className="rounded-lg border bg-card p-4 text-center">
-            <p className="text-2xl font-bold text-blue-600 dark:text-blue-400">
+            <p className="text-2xl font-bold text-violet-600 dark:text-violet-400">
+              {records.filter(r => r.disclaimerType === "automation").length}
+            </p>
+            <p className="text-xs text-muted-foreground mt-0.5">Automation waivers</p>
+          </div>
+          <div className="rounded-lg border bg-card p-4 text-center">
+            <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
               {new Set(records.map(r => r.signerEmail)).size}
             </p>
             <p className="text-xs text-muted-foreground mt-0.5">Unique signatories</p>
@@ -160,9 +168,9 @@ export default function DisclaimersPage() {
                 <tr>
                   <th className="text-left p-3 font-semibold text-muted-foreground">Signatory</th>
                   <th className="text-left p-3 font-semibold text-muted-foreground">Engagement</th>
+                  <th className="text-left p-3 font-semibold text-muted-foreground">Type</th>
                   <th className="text-left p-3 font-semibold text-muted-foreground">Role</th>
                   <th className="text-left p-3 font-semibold text-muted-foreground">Signed</th>
-                  <th className="text-left p-3 font-semibold text-muted-foreground">Ver.</th>
                   <th className="p-3" />
                 </tr>
               </thead>
@@ -184,15 +192,23 @@ export default function DisclaimersPage() {
                       )}
                     </td>
                     <td className="p-3">
+                      {r.disclaimerType === "automation" ? (
+                        <Badge variant="outline" className="text-xs gap-1 border-violet-300 dark:border-violet-700 text-violet-700 dark:text-violet-400 bg-violet-50 dark:bg-violet-500/10">
+                          <Zap className="h-3 w-3" /> Automation
+                        </Badge>
+                      ) : (
+                        <Badge variant="outline" className="text-xs gap-1 border-blue-300 dark:border-blue-700 text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-500/10">
+                          <Shield className="h-3 w-3" /> Engagement
+                        </Badge>
+                      )}
+                    </td>
+                    <td className="p-3">
                       <Badge variant="outline" className="text-xs font-normal capitalize">
                         {roleLabel(r.signerRole)}
                       </Badge>
                     </td>
                     <td className="p-3 text-muted-foreground whitespace-nowrap">
                       {formatDate(r.signedAt)}
-                    </td>
-                    <td className="p-3">
-                      <Badge variant="secondary" className="text-xs">v{r.disclaimerVersion}</Badge>
                     </td>
                     <td className="p-3">
                       <Button variant="ghost" size="sm" onClick={() => setSelected(r)} className="h-7 text-xs gap-1">
@@ -259,7 +275,7 @@ export default function DisclaimersPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-3 gap-3">
                 <div className="rounded-lg border bg-card p-3">
                   <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-1">Account Role</p>
                   <p className="font-medium text-foreground">{roleLabel(selected.signerRole)}</p>
@@ -268,13 +284,23 @@ export default function DisclaimersPage() {
                   <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-1">Disclaimer Version</p>
                   <p className="font-medium text-foreground">v{selected.disclaimerVersion}</p>
                 </div>
+                <div className="rounded-lg border bg-card p-3">
+                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-1">Disclaimer Type</p>
+                  <p className="font-medium text-foreground capitalize flex items-center gap-1.5">
+                    {selected.disclaimerType === "automation" ? (
+                      <><Zap className="h-3.5 w-3.5 text-violet-600" /> Automation Builder</>
+                    ) : (
+                      <><Shield className="h-3.5 w-3.5 text-blue-600" /> Engagement</>
+                    )}
+                  </p>
+                </div>
               </div>
 
               {/* The disclaimer text they agreed to */}
               <div>
                 <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">Disclaimer Text (as presented)</p>
                 <div className="rounded-lg border bg-muted/30 p-4 text-xs font-mono leading-relaxed text-muted-foreground whitespace-pre-wrap max-h-48 overflow-y-auto">
-                  {DISCLAIMER_TEXT}
+                  {selected.disclaimerType === "automation" ? AUTOMATION_DISCLAIMER_TEXT : DISCLAIMER_TEXT}
                 </div>
               </div>
             </div>

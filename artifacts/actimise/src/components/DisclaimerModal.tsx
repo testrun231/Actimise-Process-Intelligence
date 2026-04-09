@@ -9,6 +9,82 @@ import { Shield, FileText, CheckCircle2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export const DISCLAIMER_VERSION = "1.0";
+export const AUTOMATION_DISCLAIMER_VERSION = "automation-1.0";
+
+export const AUTOMATION_DISCLAIMER_TEXT = `ACTIMISE PROCESS INTELLIGENCE
+AUTOMATION BUILDER — AI-GENERATED CONTENT DISCLAIMER AND LIABILITY WAIVER
+
+Version automation-1.0 — Effective April 2026
+
+PLEASE READ THIS DISCLAIMER CAREFULLY BEFORE USING THE AUTOMATION BUILDER. BY SIGNING BELOW, YOU CONFIRM THAT YOU HAVE READ, UNDERSTOOD, AND AGREED TO BE BOUND BY ITS TERMS ON BEHALF OF YOURSELF AND ANY ORGANISATION YOU REPRESENT.
+
+────────────────────────────────────────────────────────────────
+
+1. NATURE OF AI-GENERATED CONTENT
+
+The Automation Builder is a beta feature that uses artificial intelligence ("AI") to generate automation blueprints, platform recommendations, setup guides, and related content ("AI Outputs"). AI Outputs are generated programmatically and have not been reviewed, tested, or validated by Actimise staff.
+
+AI Outputs are provided for informational and guidance purposes only. They do not constitute professional technical advice, certified implementation specifications, or production-ready automation configurations.
+
+2. BETA STATUS
+
+The Automation Builder is designated as a beta feature. It may contain errors, produce inaccurate or incomplete information, and may change or be withdrawn at any time without notice. Actimise makes no representation that AI Outputs are accurate, complete, up to date, or fit for any particular purpose.
+
+3. CLIENT RESPONSIBILITY
+
+The Client is solely and exclusively responsible for:
+
+(a) Evaluating AI Outputs and determining their suitability for the Client's specific systems, environment, and use case;
+(b) Engaging qualified technical personnel to review, test, and implement any automation based on AI Outputs;
+(c) Testing all automations in a non-production (sandbox or staging) environment before any live deployment;
+(d) Ensuring that adequate data backups exist before implementing any automation;
+(e) Complying with all applicable laws, regulations, licensing terms, and third-party terms of service in connection with any automation implemented;
+(f) Implementing appropriate change management, rollback plans, and human oversight before any automation goes live.
+
+4. EXCLUSION OF LIABILITY
+
+To the maximum extent permitted by applicable law, Actimise shall not be liable for any loss, damage, or harm arising from or in connection with AI Outputs or the Automation Builder, including but not limited to:
+
+(a) Data loss, corruption, or unauthorised access resulting from implementing an automation;
+(b) System downtime, disruption, or failure caused by automated processes;
+(c) Financial loss, including loss of revenue, contracts, or savings, arising from automation errors;
+(d) Indirect or consequential loss of any kind;
+(e) Any loss arising from the Client's failure to test, validate, or review AI Outputs before implementation;
+(f) Any loss arising from third-party platform behaviour, API changes, or service interruptions.
+
+This exclusion applies whether such loss arises in contract, tort (including negligence), breach of statutory duty, or otherwise.
+
+5. NO WARRANTY
+
+AI Outputs are provided "as is" without any warranty, express or implied. Actimise makes no warranty of accuracy, reliability, completeness, or fitness for a particular purpose in respect of any AI Output.
+
+6. LIMITATION OF LIABILITY
+
+To the maximum extent permitted by applicable law, Actimise's aggregate liability in connection with the Automation Builder — whether arising in contract, tort, or otherwise — shall not exceed £100 (one hundred pounds sterling). This reflects the experimental, no-cost nature of this feature.
+
+Nothing in this disclaimer shall limit or exclude liability for death or personal injury caused by negligence, fraud or fraudulent misrepresentation, or any other liability that cannot be excluded or limited by applicable law.
+
+7. THIRD-PARTY PLATFORMS
+
+AI Outputs may reference third-party automation platforms (such as Make, Zapier, n8n, Microsoft Power Automate, and Workato). Actimise is not affiliated with, endorsed by, or responsible for any third-party platform. Use of third-party platforms is subject to the respective platform's own terms of service, pricing, and data policies. Actimise accepts no liability for any third-party platform's behaviour, availability, or charges.
+
+8. GOVERNING LAW AND JURISDICTION
+
+This disclaimer shall be governed by and construed in accordance with the laws of England and Wales. The parties irrevocably agree that the courts of England and Wales shall have exclusive jurisdiction.
+
+────────────────────────────────────────────────────────────────
+
+SIGNATURE
+
+By typing your full legal name in the field below and clicking "I Agree & Continue", you:
+
+• Confirm that you have read and understood this disclaimer in full;
+• Acknowledge that AI-generated blueprints are guides only and require expert review before implementation;
+• Agree that you will not implement any automation in a production environment without thorough testing;
+• Agree to be bound by the terms of this disclaimer; and
+• Acknowledge that your typed name constitutes a valid electronic signature for the purposes of this agreement.
+
+A record of this signature — including your name, email address, account role, date, time, and IP address — will be stored securely and made available to Actimise administrators.`;
 
 export const DISCLAIMER_TEXT = `ACTIMISE PROCESS INTELLIGENCE
 CONSULTANCY ENGAGEMENT DISCLAIMER AND LIABILITY WAIVER

@@ -55,6 +55,7 @@ export const disclaimerSignaturesTable = pgTable("disclaimer_signatures", {
   signerEmail: text("signer_email").notNull(),
   signerRole: text("signer_role"),
   disclaimerVersion: text("disclaimer_version").notNull().default("1.0"),
+  disclaimerType: text("disclaimer_type").notNull().default("engagement"),
   ipAddress: text("ip_address"),
   userAgent: text("user_agent"),
   signedAt: timestamp("signed_at", { withTimezone: true }).notNull().defaultNow(),
