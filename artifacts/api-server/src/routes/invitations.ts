@@ -191,12 +191,14 @@ router.post("/access-requests", async (req, res): Promise<void> => {
     name, email, company, jobTitle, message: message ?? null, status: "pending",
   }).returning();
 
-  // Notify consultants/admins
+  // Notify consultants/admins — always include primary contact
+  const PRIMARY_NOTIFY = "info@actimise.co.uk";
   const admins = await db.select({ email: usersTable.email }).from(usersTable)
     .where(eq(usersTable.role, "actimise_admin"));
-  for (const admin of admins) {
+  const recipients = new Set([PRIMARY_NOTIFY, ...admins.map(a => a.email)]);
+  for (const toEmail of recipients) {
     await sendAccessRequestNotification({
-      toEmail: admin.email,
+      toEmail,
       requesterName: name,
       requesterEmail: email,
       company,
