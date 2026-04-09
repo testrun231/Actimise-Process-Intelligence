@@ -300,22 +300,24 @@ JSON SCHEMA — use this exact structure. Do not add extra top-level keys:
       "id": 1,
       "module": "gateway:CustomWebHook",
       "version": 1,
+      "label": "<App Name> — <trigger description e.g. 'Zoho CRM — New record received'>",
       "parameters": { "hook": 0, "maxResults": 1 },
       "mapper": {},
-      "metadata": { "designer": { "x": 0, "y": 0 }, "restore": { "parameters": { "hook": { "label": "Scenario Webhook (configure after import)" } } } }
+      "metadata": { "designer": { "x": 0, "y": 0 }, "restore": { "parameters": { "hook": { "label": "Scenario Webhook" } } } }
     },
     {
       "id": 2,
       "module": "http:ActionSendData",
       "version": 3,
+      "label": "<Descriptive action name e.g. 'Zoho CRM — Get record' or 'Slack — Post notification'>",
       "parameters": { "handleErrors": false, "useNewZLibDecompression": true },
       "mapper": {
-        "url": "<API endpoint URL>",
+        "url": "<real API endpoint URL for this action>",
         "method": "POST",
-        "headers": [{ "name": "Authorization", "value": "Bearer {{1.token}}" }, { "name": "Content-Type", "value": "application/json" }],
+        "headers": [{ "name": "Authorization", "value": "Bearer <token>" }, { "name": "Content-Type", "value": "application/json" }],
         "bodyType": "raw",
         "contentType": "application/json",
-        "body": "{\"field\": \"{{1.value}}\"}"
+        "body": "{\"field\": \"{{1.body.field}}\"}"
       },
       "metadata": { "designer": { "x": 300, "y": 0 }, "restore": {} }
     }
@@ -323,9 +325,10 @@ JSON SCHEMA — use this exact structure. Do not add extra top-level keys:
   "metadata": { "instant": true, "version": 1, "scenario": { "roundtrips": 1, "maxErrors": 3, "autoCommit": true, "autoCommitTriggerLast": true, "sequential": false, "confidential": false, "dataloss": false, "dlq": false, "freshVariables": false }, "designer": { "orphans": [] }, "zone": "eu1.make.com" }
 }
 
+CRITICAL LABELLING RULE: Every module MUST have a descriptive "label" field at the top level of the module object (same level as "module" and "version"). Labels must clearly name the app and action being performed (e.g. "Zoho CRM — Watch new leads", "Google Drive — Create client folder", "DocuSign — Send engagement letter", "Slack — Notify team"). These labels appear on the Make.com canvas so the scenario is immediately understandable.
 POSITIONING: Space each module 300px apart on x-axis (x: 0, 300, 600, 900...). Set y: 0 for all.
-DATA REFERENCES: Reference output of module N using {{N.fieldName}} syntax (e.g. {{1.body.id}} for the id field from module 1's response body).
-NOTE for setup instructions: In platformSpecific fields, explain that the user must add the relevant OAuth connection (Zoho, Slack, etc.) in Make's Connections panel and replace "Bearer {{1.token}}" with the Make OAuth2 connection token mapped from their credential store. Each http:ActionSendData step's Authorization header should reference the OAuth token from the appropriate Make connection.`,
+DATA REFERENCES: Reference output of module N using {{N.body.fieldName}} syntax for HTTP response bodies (e.g. {{2.body.id}} for the id field from module 2's response).
+NOTE for setup instructions: In platformSpecific fields for each module, explain which API token/credential to paste into the Authorization header for that specific service (Zoho OAuth token, Slack Bot token xoxb-..., DocuSign access token, etc.).`,
     n8n: `"platformImportJson": Generate a valid n8n workflow JSON ready for import. Use ONLY these confirmed node types with typeVersion 1 (universally compatible) — do not invent node types:
 CONFIRMED NODES (all use typeVersion: 1):
 - "n8n-nodes-base.webhook" — trigger (entry point). Set parameters: { "httpMethod": "POST", "path": "<unique-slug>", "responseMode": "onReceived" }

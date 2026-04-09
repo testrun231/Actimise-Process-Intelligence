@@ -354,7 +354,7 @@ export default function BlueprintViewPage() {
               {blueprint.trigger.platformSpecific && (
                 <div className={cn("p-3 rounded-md border mt-2 space-y-1.5", platformMeta?.accentBg ?? "bg-muted/20")}>
                   <p className={cn("text-xs font-semibold mb-2", platformMeta?.accentText)}>{data.platformName} — how to set up the trigger:</p>
-                  {blueprint.trigger.platformSpecific.split(/[\n→]|\d+\.\s+/).filter(Boolean).map((part: string, pi: number) => (
+                  {blueprint.trigger.platformSpecific.split(/[\n→]|\d+\.\s+/).filter((p: string) => p.trim().length > 0).map((part: string, pi: number) => (
                     <div key={pi} className="flex items-start gap-2">
                       <span className="h-4 w-4 rounded-full bg-primary/10 text-primary text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">{pi + 1}</span>
                       <span className="text-xs text-foreground leading-relaxed"><BoldText text={part.trim()} /></span>
