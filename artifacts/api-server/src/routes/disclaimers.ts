@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { disclaimerSignaturesTable, engagementsTable, usersTable } from "@workspace/db";
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, and } from "drizzle-orm";
 import { requireAuth, requireConsultant } from "../lib/auth";
 import { z } from "zod";
 
@@ -77,16 +77,45 @@ router.get("/disclaimers", requireConsultant, async (_req, res): Promise<void> =
   res.json(rows);
 });
 
-// GET /disclaimers/engagement/:engId — get disclaimers for a specific engagement
-router.get("/disclaimers/engagement/:engId", requireAuth, async (req, res): Promise<void> => {
+// GET /disclaimers/engagement/:engId — get all disclaimers for an engagement (consultant only)
+router.get("/disclaimers/engagement/:engId", requireConsultant, async (req, res): Promise<void> => {
   const engId = parseInt(req.params.engId, 10);
   const rows = await db
-    .select()
+    .select({
+      id: disclaimerSignaturesTable.id,
+      engagementId: disclaimerSignaturesTable.engagementId,
+      userId: disclaimerSignaturesTable.userId,
+      userName: usersTable.name,
+      signerName: disclaimerSignaturesTable.signerName,
+      signerEmail: disclaimerSignaturesTable.signerEmail,
+      signerRole: disclaimerSignaturesTable.signerRole,
+      disclaimerVersion: disclaimerSignaturesTable.disclaimerVersion,
+      ipAddress: disclaimerSignaturesTable.ipAddress,
+      signedAt: disclaimerSignaturesTable.signedAt,
+    })
     .from(disclaimerSignaturesTable)
+    .leftJoin(usersTable, eq(disclaimerSignaturesTable.userId, usersTable.id))
     .where(eq(disclaimerSignaturesTable.engagementId, engId))
     .orderBy(desc(disclaimerSignaturesTable.signedAt));
 
   res.json(rows);
+});
+
+// GET /disclaimers/check/:engId — check if the current user has signed for this engagement
+router.get("/disclaimers/check/:engId", requireAuth, async (req, res): Promise<void> => {
+  const user = req.user!;
+  const engId = parseInt(req.params.engId, 10);
+
+  const userSig = await db
+    .select({ id: disclaimerSignaturesTable.id, signedAt: disclaimerSignaturesTable.signedAt })
+    .from(disclaimerSignaturesTable)
+    .where(and(
+      eq(disclaimerSignaturesTable.engagementId, engId),
+      eq(disclaimerSignaturesTable.userId, user.userId),
+    ))
+    .limit(1);
+
+  res.json({ signed: userSig.length > 0, signedAt: userSig[0]?.signedAt ?? null });
 });
 
 export default router;

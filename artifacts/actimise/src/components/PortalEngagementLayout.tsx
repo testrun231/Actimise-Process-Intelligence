@@ -20,6 +20,7 @@ import { GlobalChat } from "@/components/GlobalChat";
 import { Glossary, GlossarySidebarTrigger } from "@/components/Glossary";
 import { useToast } from "@/hooks/use-toast";
 import { useDarkMode } from "@/hooks/use-dark-mode";
+import { DisclaimerModal, DISCLAIMER_VERSION } from "@/components/DisclaimerModal";
 
 const PHASES = [
   { key: "discovery",  label: "Discovery",  num: 1, desc: "Understand your process",  nextHint: "Make sure you've completed the discovery questionnaire and the AI has generated your problem statement." },
@@ -102,6 +103,11 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
   const [lockDismissed, setLockDismissed] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
 
+  // Disclaimer gate state
+  const [disclaimerChecked, setDisclaimerChecked] = useState(false);
+  const [showDisclaimerGate, setShowDisclaimerGate] = useState(false);
+  const [disclaimerSigning, setDisclaimerSigning] = useState(false);
+
   // Raise issue state
   const [showIssueDialog, setShowIssueDialog] = useState(false);
   const [issueTitle, setIssueTitle] = useState("");
@@ -161,6 +167,22 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
 
   useEffect(() => { loadEngagement(); }, [engagementId, token]);
 
+  // Check if this user has signed the disclaimer for this engagement
+  useEffect(() => {
+    if (!token || !engagementId) return;
+    apiFetch<{ signed: boolean }>(`/disclaimers/check/${engagementId}`, token)
+      .then(result => {
+        setDisclaimerChecked(true);
+        if (!result.signed) {
+          setShowDisclaimerGate(true);
+        }
+      })
+      .catch(() => {
+        // If check fails, still allow access (fail-open for robustness)
+        setDisclaimerChecked(true);
+      });
+  }, [engagementId, token]);
+
   useEffect(() => {
     if (!token) return;
     // Immediate heartbeat + presence fetch
@@ -187,6 +209,25 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
   }, [clearPresence]);
 
   const handleLogout = () => { logout(); setLocation("/portal/login"); };
+
+  const handleDisclaimerAccept = async (signerName: string) => {
+    setDisclaimerSigning(true);
+    try {
+      await apiFetch("/disclaimers", token, {
+        method: "POST",
+        body: JSON.stringify({
+          engagementId,
+          signerName,
+          disclaimerVersion: DISCLAIMER_VERSION,
+        }),
+      });
+      setShowDisclaimerGate(false);
+    } catch (err: any) {
+      toast({ title: "Could not record signature", description: err.message, variant: "destructive" });
+    } finally {
+      setDisclaimerSigning(false);
+    }
+  };
 
   const handleSendCollaboratorInvite = async () => {
     if (!invEmail.trim()) return;
@@ -248,6 +289,14 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
 
   return (
     <div className="min-h-screen bg-background flex flex-col">
+      {/* Disclaimer gate — shown to every user before they can access this engagement */}
+      <DisclaimerModal
+        open={showDisclaimerGate}
+        onAccept={handleDisclaimerAccept}
+        onCancel={() => setLocation("/portal")}
+        loading={disclaimerSigning}
+      />
+
       {/* Top header */}
       <header className="border-b bg-card sticky top-0 z-40">
         <div className="flex items-center h-14 px-4 gap-3">
