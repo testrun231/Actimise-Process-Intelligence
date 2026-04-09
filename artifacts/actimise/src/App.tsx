@@ -51,6 +51,7 @@ import PortalReportPage from "@/pages/portal/engagement/report";
 import PortalAssistPage from "@/pages/portal/engagement/assist";
 import PortalAutomatePage from "@/pages/portal/engagement/automate";
 import BlueprintViewPage from "@/pages/BlueprintView";
+import GuidePage from "@/pages/guide";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -76,6 +77,7 @@ function Router() {
       <Route path="/portal/login" component={PortalLogin} />
       <Route path="/portal/accept-invite" component={AcceptInvitePage} />
       <Route path="/request-access" component={RequestAccessPage} />
+      <Route path="/guide" component={GuidePage} />
 
       {/* Console */}
       <ProtectedRoute path="/console" component={ConsoleDashboard} allowedRoles={CONSULTANT_ROLES} />
