@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useDarkMode } from "@/hooks/use-dark-mode";
+import { DisclaimerModal, DISCLAIMER_VERSION } from "@/components/DisclaimerModal";
 
 const PHASE_KEYS = ["", "discovery", "capture", "analysis", "design", "plan", "enable", "implement", "measure"];
 const PHASE_NAMES = ["", "Discovery", "Capture", "Diagnose", "Design", "Plan", "Enable", "Implement", "Measure"];
@@ -119,7 +120,9 @@ export default function PortalDashboard() {
   const [loading, setLoading] = useState(true);
   const [showHowItWorks, setShowHowItWorks] = useState(false);
 
-  // Create engagement dialog
+  // Disclaimer + create engagement dialog
+  const [showDisclaimer, setShowDisclaimer] = useState(false);
+  const [disclaimerSigning, setDisclaimerSigning] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [companyName, setCompanyName] = useState("");
   const [sector, setSector] = useState("none");
@@ -161,7 +164,27 @@ export default function PortalDashboard() {
     setOrgSize("none");
     setEngTitle("");
     setCreateError(null);
-    setShowCreate(true);
+    // Always show disclaimer first before the create form
+    setShowDisclaimer(true);
+  };
+
+  const handleDisclaimerAccept = async (signerName: string) => {
+    setDisclaimerSigning(true);
+    try {
+      // Pre-sign without an engagementId — will link after creation
+      const sig = await apiFetch<{ id: number }>("/disclaimers", token, {
+        method: "POST",
+        body: JSON.stringify({ signerName, disclaimerVersion: DISCLAIMER_VERSION }),
+      });
+      // Store sig ID in sessionStorage for linking after engagement creation
+      sessionStorage.setItem("pendingDisclaimerId", String(sig.id));
+      setShowDisclaimer(false);
+      setShowCreate(true);
+    } catch (err: any) {
+      toast({ title: "Could not record signature", description: err.message, variant: "destructive" });
+    } finally {
+      setDisclaimerSigning(false);
+    }
   };
 
   const handleCreate = async (e: React.FormEvent) => {
@@ -181,6 +204,15 @@ export default function PortalDashboard() {
       });
       setEngagements(prev => [newEng, ...prev]);
       setShowCreate(false);
+      // Link the pre-signed disclaimer to this engagement
+      const pendingSigId = sessionStorage.getItem("pendingDisclaimerId");
+      if (pendingSigId) {
+        sessionStorage.removeItem("pendingDisclaimerId");
+        apiFetch(`/disclaimers/${pendingSigId}/link`, token, {
+          method: "PATCH",
+          body: JSON.stringify({ engagementId: newEng.id }),
+        }).catch(() => {});
+      }
       toast({ title: "Engagement created", description: "Your programme workspace is ready." });
       openEngagement(newEng);
     } catch (err: any) {
@@ -484,6 +516,14 @@ export default function PortalDashboard() {
         </div>
 
       </main>
+
+      {/* ── Disclaimer Modal ── */}
+      <DisclaimerModal
+        open={showDisclaimer}
+        onAccept={handleDisclaimerAccept}
+        onCancel={() => setShowDisclaimer(false)}
+        loading={disclaimerSigning}
+      />
 
       {/* ── Create Engagement Dialog ── */}
       <Dialog open={showCreate} onOpenChange={setShowCreate}>

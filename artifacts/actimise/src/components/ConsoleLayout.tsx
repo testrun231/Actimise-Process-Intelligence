@@ -24,6 +24,7 @@ import {
   FlaskConical,
   Sun,
   Moon,
+  Shield,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -38,6 +39,7 @@ const NAV_ITEMS = [
   { label: "Organisations", path: "/console/organisations", icon: Building2 },
   { label: "Users", path: "/console/users", icon: Users },
   { label: "Issues", path: "/console/issues", icon: AlertTriangle },
+  { label: "Disclaimers", path: "/console/disclaimers", icon: Shield },
   { label: "AI Eval", path: "/console/eval", icon: FlaskConical },
 ];
 

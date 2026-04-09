@@ -16,6 +16,7 @@ import {
   Layers, ChevronRight, Loader2
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { DisclaimerModal, DISCLAIMER_VERSION } from "@/components/DisclaimerModal";
 
 interface Organisation { id: number; name: string; sector: string | null; }
 interface Engagement { id: number; title: string; organisationName: string | null; currentPhase: number; }
@@ -40,6 +41,8 @@ export default function NewEngagementPage() {
   const { toast } = useToast();
 
   const [loading, setLoading] = useState(false);
+  const [showDisclaimer, setShowDisclaimer] = useState(false);
+  const [disclaimerSigning, setDisclaimerSigning] = useState(false);
   const [orgs, setOrgs] = useState<Organisation[]>([]);
   const [engagements, setEngagements] = useState<Engagement[]>([]);
   const [allUsers, setAllUsers] = useState<User[]>([]);
@@ -109,12 +112,17 @@ export default function NewEngagementPage() {
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.title.trim() || !form.organisationId) {
       toast({ title: "Title and organisation are required", variant: "destructive" }); return;
     }
-    setLoading(true);
+    // Show disclaimer modal before creating
+    setShowDisclaimer(true);
+  };
+
+  const handleDisclaimerAccept = async (signerName: string) => {
+    setDisclaimerSigning(true);
     try {
       const eng = await apiFetch<{ id: number }>("/engagements", token, {
         method: "POST",
@@ -126,17 +134,34 @@ export default function NewEngagementPage() {
           userIds: assignedUsers.map(u => ({ userId: u.userId, role: u.accessRole })),
         }),
       });
-      toast({ title: "Engagement created", description: "Starting in Discovery phase." });
+      // Save the disclaimer signature linked to this engagement
+      await apiFetch("/disclaimers", token, {
+        method: "POST",
+        body: JSON.stringify({
+          engagementId: eng.id,
+          signerName,
+          disclaimerVersion: DISCLAIMER_VERSION,
+        }),
+      });
+      toast({ title: "Engagement created", description: "Disclaimer signed and recorded." });
       setLocation(`/console/engagement/${eng.id}/discovery`);
     } catch (err: any) {
       toast({ title: "Failed to create", description: err.message, variant: "destructive" });
     } finally {
+      setDisclaimerSigning(false);
+      setShowDisclaimer(false);
       setLoading(false);
     }
   };
 
   return (
     <ConsoleLayout title="New Engagement">
+      <DisclaimerModal
+        open={showDisclaimer}
+        onAccept={handleDisclaimerAccept}
+        onCancel={() => setShowDisclaimer(false)}
+        loading={disclaimerSigning}
+      />
       <div className="max-w-2xl mx-auto">
         <div className="mb-6">
           <h1 className="text-2xl font-bold">New Engagement</h1>

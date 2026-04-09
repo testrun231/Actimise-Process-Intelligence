@@ -21,6 +21,7 @@ import issuesRouter from "./issues";
 import normalisedEventsRouter from "./normalised-events";
 import evalRouter from "./eval";
 import freshnessRouter from "./freshness";
+import disclaimersRouter from "./disclaimers";
 
 const router: IRouter = Router();
 
@@ -46,5 +47,6 @@ router.use(issuesRouter);
 router.use(normalisedEventsRouter);
 router.use(evalRouter);
 router.use(freshnessRouter);
+router.use(disclaimersRouter);
 
 export default router;

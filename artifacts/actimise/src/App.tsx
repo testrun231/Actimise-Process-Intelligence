@@ -18,6 +18,7 @@ import OrganisationsPage from "@/pages/console/organisations";
 import UsersPage from "@/pages/console/users";
 import SettingsPage from "@/pages/console/settings";
 import IssuesPage from "@/pages/console/issues";
+import DisclaimersPage from "@/pages/console/disclaimers";
 import EvalPage from "@/pages/console/eval";
 import TeamPage from "@/pages/console/team";
 
@@ -82,6 +83,7 @@ function Router() {
       <ProtectedRoute path="/console/users" component={UsersPage} allowedRoles={CONSULTANT_ROLES} />
       <ProtectedRoute path="/console/settings" component={SettingsPage} allowedRoles={CONSULTANT_ROLES} />
       <ProtectedRoute path="/console/issues" component={IssuesPage} allowedRoles={CONSULTANT_ROLES} />
+      <ProtectedRoute path="/console/disclaimers" component={DisclaimersPage} allowedRoles={CONSULTANT_ROLES} />
       <ProtectedRoute path="/console/eval" component={EvalPage} allowedRoles={CONSULTANT_ROLES} />
       <ProtectedRoute path="/console/engagement/:engId/team" component={TeamPage} allowedRoles={CONSULTANT_ROLES} />
 

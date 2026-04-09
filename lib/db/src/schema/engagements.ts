@@ -46,9 +46,24 @@ export const engagementActivityTable = pgTable("engagement_activity", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+// ── Disclaimer signatures — one row per signed disclaimer ──────────────────
+export const disclaimerSignaturesTable = pgTable("disclaimer_signatures", {
+  id: serial("id").primaryKey(),
+  engagementId: integer("engagement_id").references(() => engagementsTable.id, { onDelete: "cascade" }),
+  userId: integer("user_id").notNull().references(() => usersTable.id),
+  signerName: text("signer_name").notNull(),
+  signerEmail: text("signer_email").notNull(),
+  signerRole: text("signer_role"),
+  disclaimerVersion: text("disclaimer_version").notNull().default("1.0"),
+  ipAddress: text("ip_address"),
+  userAgent: text("user_agent"),
+  signedAt: timestamp("signed_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const insertEngagementSchema = createInsertSchema(engagementsTable).omit({ id: true, createdAt: true, updatedAt: true });
 export type InsertEngagement = z.infer<typeof insertEngagementSchema>;
 export type Engagement = typeof engagementsTable.$inferSelect;
 export type EngagementAccess = typeof engagementAccessTable.$inferSelect;
 export type EngagementPresence = typeof engagementPresenceTable.$inferSelect;
 export type EngagementActivity = typeof engagementActivityTable.$inferSelect;
+export type DisclaimerSignature = typeof disclaimerSignaturesTable.$inferSelect;
