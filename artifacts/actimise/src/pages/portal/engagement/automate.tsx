@@ -348,7 +348,14 @@ export default function PortalAutomatePage({ params }: Props) {
         <AutomationDisclaimerGate
           open={true}
           onAccept={handleSignDisclaimer}
-          onCancel={() => navigate(`/portal/engagement/${engId}`)}
+          onCancel={() => {
+            // Go back to wherever they came from; fall back to portal dashboard
+            if (window.history.length > 1) {
+              window.history.back();
+            } else {
+              navigate("/portal");
+            }
+          }}
           loading={signingDisclaimer}
         />
       )}

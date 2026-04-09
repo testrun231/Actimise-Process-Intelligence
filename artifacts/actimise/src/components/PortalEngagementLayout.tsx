@@ -167,7 +167,9 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
 
   useEffect(() => { loadEngagement(); }, [engagementId, token]);
 
-  // Check if this user has signed the disclaimer for this engagement
+  // Check if this user has signed the disclaimer for this engagement.
+  // Fail-closed: if the check errors, show the gate — this ensures every user
+  // (including invited collaborators) must sign before accessing any engagement content.
   useEffect(() => {
     if (!token || !engagementId) return;
     apiFetch<{ signed: boolean }>(`/disclaimers/check/${engagementId}`, token)
@@ -178,8 +180,9 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
         }
       })
       .catch(() => {
-        // If check fails, still allow access (fail-open for robustness)
+        // Show gate on error — do not grant access without a confirmed signature
         setDisclaimerChecked(true);
+        setShowDisclaimerGate(true);
       });
   }, [engagementId, token]);
 
@@ -289,11 +292,18 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
 
   return (
     <div className="min-h-screen bg-background flex flex-col">
-      {/* Disclaimer gate — shown to every user before they can access this engagement */}
+      {/* Disclaimer gate — shown to every user (including invited collaborators) before they can access this engagement */}
       <DisclaimerModal
         open={showDisclaimerGate}
         onAccept={handleDisclaimerAccept}
-        onCancel={() => setLocation("/portal")}
+        onCancel={() => {
+          // Go back to wherever the user came from; fall back to portal dashboard
+          if (window.history.length > 1) {
+            window.history.back();
+          } else {
+            setLocation("/portal");
+          }
+        }}
         loading={disclaimerSigning}
       />
 
