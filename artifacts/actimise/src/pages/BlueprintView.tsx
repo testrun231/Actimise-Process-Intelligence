@@ -32,97 +32,172 @@ function BoldText({ text }: { text: string }) {
   );
 }
 
-function buildMarkdown(data: any): string {
+async function downloadPdf(data: any) {
+  const { jsPDF } = await import("jspdf");
   const b = data.blueprint;
   const p = data.platformName ?? "Unknown Platform";
-  const lines: string[] = [];
+  const doc = new jsPDF({ orientation: "p", unit: "mm", format: "a4" });
 
-  lines.push(`# ${b.workflowName}`);
-  lines.push(`**Platform:** ${p}  `);
-  if (b.complexity) lines.push(`**Complexity:** ${b.complexity}  `);
-  if (b.estimatedSetupTime) lines.push(`**Estimated setup time:** ${b.estimatedSetupTime}  `);
-  if (data.engagementTitle) lines.push(`**Engagement:** ${data.engagementTitle}  `);
-  lines.push("");
-  lines.push("## Overview");
-  lines.push(b.description ?? "");
-  lines.push("");
+  const PW = 210, PH = 297;
+  const ML = 15, MR = 15, MT = 15;
+  const CW = PW - ML - MR;
+  const NAVY: [number, number, number] = [39, 79, 143];
+  const YELLOW: [number, number, number] = [255, 212, 39];
+  const DARK: [number, number, number] = [30, 30, 40];
+  const MID: [number, number, number] = [80, 90, 110];
+  const LIGHT_BG: [number, number, number] = [245, 247, 252];
+  const TIP_BG: [number, number, number] = [255, 248, 220];
+  let y = MT;
 
+  function checkPage(needed = 10) {
+    if (y + needed > PH - 15) { doc.addPage(); y = MT; }
+  }
+  function strip(text: string) {
+    return (text ?? "").replace(/\*\*([^*]+)\*\*/g, "$1");
+  }
+  function sectionHeader(title: string) {
+    checkPage(14);
+    doc.setFillColor(...NAVY);
+    doc.rect(ML, y, CW, 9, "F");
+    doc.setFont("helvetica", "bold"); doc.setFontSize(10);
+    doc.setTextColor(255, 255, 255);
+    doc.text(title.toUpperCase(), ML + 4, y + 6);
+    doc.setTextColor(...DARK); y += 13;
+  }
+  function bodyText(text: string, indent = 0, size = 9, color: [number,number,number] = DARK) {
+    doc.setFont("helvetica", "normal"); doc.setFontSize(size); doc.setTextColor(...color);
+    const wrapped = doc.splitTextToSize(strip(text), CW - indent);
+    wrapped.forEach((line: string) => { checkPage(5); doc.text(line, ML + indent, y); y += 5; });
+  }
+  function bulletItem(text: string, indent = 4) {
+    doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(...DARK);
+    const wrapped = doc.splitTextToSize(strip(text), CW - indent - 5);
+    checkPage(5);
+    doc.text("\u2022", ML + indent, y);
+    wrapped.forEach((line: string) => { checkPage(5); doc.text(line, ML + indent + 5, y); y += 5; });
+  }
+
+  // Cover header
+  doc.setFillColor(...NAVY); doc.rect(0, 0, PW, 42, "F");
+  doc.setFillColor(...YELLOW); doc.rect(0, 42, PW, 2, "F");
+  doc.setFont("helvetica", "bold"); doc.setFontSize(7); doc.setTextColor(...YELLOW);
+  doc.text("ACTIMISE PROCESS INTELLIGENCE", ML, 12);
+  doc.setFontSize(16); doc.setTextColor(255, 255, 255);
+  const titleLines = doc.splitTextToSize(strip(b.workflowName ?? "Automation Blueprint"), CW - 10);
+  doc.text(titleLines, ML, 23);
+  doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(180, 200, 230);
+  const sub = [p, b.complexity ? `${b.complexity} complexity` : null, b.estimatedSetupTime ? `Est. setup: ${b.estimatedSetupTime}` : null, data.engagementTitle ? `Engagement: ${data.engagementTitle}` : null].filter(Boolean).join("  \u2022  ");
+  doc.text(sub, ML, 38);
+  y = 52;
+
+  // Overview
+  sectionHeader("Overview");
+  if (b.description) bodyText(b.description, 4); y += 4;
+
+  // Trigger
   if (b.trigger) {
-    lines.push("## Trigger — What Starts the Automation");
-    lines.push(b.trigger.description ?? "");
+    sectionHeader("Trigger");
+    if (b.trigger.description) bodyText(b.trigger.description, 4);
     if (b.trigger.platformSpecific) {
-      lines.push("");
-      lines.push(`**In ${p}:** ${b.trigger.platformSpecific}`);
+      y += 2;
+      doc.setFont("helvetica", "bold"); doc.setFontSize(8); doc.setTextColor(...NAVY);
+      doc.text(`How to set this up in ${p}:`, ML + 4, y); y += 5;
+      strip(b.trigger.platformSpecific).split(/(?=\d+\.\s)/).forEach(s => { if (s.trim()) bodyText(s.trim(), 8, 8, MID); });
     }
-    lines.push("");
+    y += 4;
   }
 
+  // Prerequisites
   if (b.prerequisiteAccess?.length) {
-    lines.push("## Prerequisites — Get These Before You Start");
-    b.prerequisiteAccess.forEach((req: string) => lines.push(`- ${req}`));
-    lines.push("");
+    sectionHeader("Before You Start \u2014 Prerequisites");
+    b.prerequisiteAccess.forEach((req: string) => { bulletItem(req); y += 1; }); y += 4;
   }
 
+  // Modules
+  if (b.modules?.length) {
+    sectionHeader("Automation Modules");
+    b.modules.forEach((mod: any, i: number) => {
+      checkPage(20);
+      doc.setFillColor(...LIGHT_BG); doc.rect(ML, y - 1, CW, 1, "F");
+      doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setTextColor(...NAVY);
+      doc.text(`${mod.step ?? i + 1}. ${strip(mod.name)}`, ML + 4, y + 5); y += 8;
+      if (mod.app) { doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(...NAVY); doc.text("App:", ML + 4, y); doc.setFont("helvetica", "normal"); doc.setTextColor(...DARK); doc.text(strip(mod.app), ML + 20, y); y += 5; }
+      if (mod.action) { doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(...NAVY); doc.text("Action:", ML + 4, y); doc.setFont("helvetica", "normal"); doc.setTextColor(...DARK); doc.text(strip(mod.action), ML + 20, y); y += 5; }
+      if (mod.description) bodyText(mod.description, 4, 9, MID);
+      y += 3;
+    }); y += 2;
+  }
+
+  // Setup guide
   if (b.setupGuide?.length) {
-    lines.push("## Step-by-Step Setup Guide");
+    sectionHeader("Step-by-Step Setup Guide");
     b.setupGuide.forEach((step: any, i: number) => {
-      lines.push(`### Step ${step.step ?? i + 1}: ${step.title}`);
-      if (step.instruction) lines.push(step.instruction);
+      checkPage(20);
+      doc.setFillColor(...LIGHT_BG); doc.rect(ML, y - 1, CW, 8, "F");
+      doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setTextColor(...NAVY);
+      doc.text(`Step ${step.step ?? i + 1}: ${strip(step.title)}`, ML + 4, y + 5); y += 10;
+      if (step.instruction) bodyText(step.instruction, 4, 9, MID);
       if (step.substeps?.length) {
-        lines.push("");
-        step.substeps.forEach((sub: string) => lines.push(`${sub}`));
+        step.substeps.forEach((sub: string) => {
+          const clean = strip(sub).replace(/^\d+\.\s*/, "");
+          const num = sub.match(/^(\d+)\./)?.[1] ?? "";
+          if (num) {
+            checkPage(6);
+            doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(...NAVY);
+            doc.text(`${num}.`, ML + 8, y);
+            doc.setFont("helvetica", "normal"); doc.setTextColor(...DARK);
+            doc.splitTextToSize(clean, CW - 20).forEach((line: string) => { checkPage(5); doc.text(line, ML + 14, y); y += 5; });
+          } else { bodyText(clean, 8, 9); }
+          y += 1;
+        });
       }
       if (step.tip) {
-        lines.push("");
-        lines.push(`> 💡 **Tip:** ${step.tip}`);
+        checkPage(12);
+        const tipLines = doc.splitTextToSize("Tip: " + strip(step.tip), CW - 12);
+        doc.setFillColor(...TIP_BG); doc.rect(ML + 4, y, CW - 4, tipLines.length * 5 + 4, "F");
+        doc.setFont("helvetica", "italic"); doc.setFontSize(8); doc.setTextColor(120, 80, 0);
+        tipLines.forEach((line: string) => { y += 5; doc.text(line, ML + 8, y); }); y += 4;
       }
-      lines.push("");
+      y += 5;
     });
   }
 
-  if (b.modules?.length) {
-    lines.push("## Automation Modules");
-    b.modules.forEach((mod: any, i: number) => {
-      lines.push(`### Module ${mod.step ?? i + 1}: ${mod.name}`);
-      lines.push(`- **App:** ${mod.app}`);
-      lines.push(`- **Action:** ${mod.action}`);
-      lines.push(mod.description ?? "");
-      if (mod.platformSpecific) lines.push(`- **${p} setup:** ${mod.platformSpecific}`);
-      if (mod.dataMapping) lines.push(`- **Data:** ${mod.dataMapping}`);
-      lines.push("");
-    });
-  }
-
+  // Testing checklist
   if (b.testingChecklist?.length) {
-    lines.push("## Testing Checklist");
-    lines.push("_Complete all tests with dummy data before going live._");
-    lines.push("");
-    b.testingChecklist.forEach((item: string) => lines.push(`- [ ] ${item}`));
-    lines.push("");
+    sectionHeader("Go-Live Testing Checklist");
+    b.testingChecklist.forEach((item: string) => {
+      checkPage(7);
+      doc.setFillColor(230, 240, 255); doc.rect(ML + 4, y - 3, 5, 5, "F");
+      doc.setDrawColor(...NAVY); doc.rect(ML + 4, y - 3, 5, 5);
+      bodyText(item, 12); y += 1;
+    }); y += 4;
   }
 
+  // Common pitfalls
   if (b.commonPitfalls?.length) {
-    lines.push("## Common Pitfalls to Avoid");
-    b.commonPitfalls.forEach((pitfall: string) => lines.push(`- ⚠️ ${pitfall}`));
-    lines.push("");
+    sectionHeader("Common Pitfalls to Avoid");
+    b.commonPitfalls.forEach((pit: string) => {
+      checkPage(8);
+      const lines = doc.splitTextToSize(strip(pit), CW - 14);
+      doc.setFillColor(255, 240, 240); doc.rect(ML + 4, y - 3, CW - 4, lines.length * 5 + 4, "F");
+      doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(180, 30, 30);
+      doc.text("!", ML + 7, y + 1);
+      doc.setFont("helvetica", "normal"); doc.setTextColor(...DARK);
+      lines.forEach((line: string) => { checkPage(5); doc.text(line, ML + 14, y); y += 5; }); y += 4;
+    });
   }
 
-  lines.push("---");
-  lines.push("*Generated by Actimise Process Intelligence Platform · actimise.co.uk*");
-  return lines.join("\n");
-}
+  // Footer on every page
+  const totalPages = doc.internal.pages.length - 1;
+  for (let pg = 1; pg <= totalPages; pg++) {
+    doc.setPage(pg);
+    doc.setFillColor(...NAVY); doc.rect(0, PH - 10, PW, 10, "F");
+    doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.setTextColor(180, 200, 230);
+    doc.text("Actimise Process Intelligence  \u2022  actimise.co.uk  \u2022  Confidential", ML, PH - 4);
+    doc.text(`Page ${pg} of ${totalPages}`, PW - MR - 20, PH - 4);
+  }
 
-function downloadMarkdown(data: any) {
-  const md = buildMarkdown(data);
-  const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `${(data.blueprint?.workflowName ?? "blueprint").replace(/[^a-z0-9]/gi, "_").toLowerCase()}.md`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  doc.save(`${strip(b.workflowName ?? "blueprint").replace(/[^a-z0-9]/gi, "_").toLowerCase()}_guide.pdf`);
 }
 
 export default function BlueprintViewPage() {
@@ -217,9 +292,9 @@ export default function BlueprintViewPage() {
                 Import file
               </Button>
             )}
-            <Button size="sm" variant="outline" className="gap-2" onClick={() => downloadMarkdown(data)}>
+            <Button size="sm" variant="outline" className="gap-2" onClick={() => downloadPdf(data)}>
               <FileText className="h-3.5 w-3.5" />
-              Guide
+              Guide (PDF)
             </Button>
           </div>
         </div>
@@ -471,9 +546,9 @@ export default function BlueprintViewPage() {
 
         {/* Footer */}
         <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2">
-          <Button variant="outline" className="gap-2 w-full sm:w-auto" onClick={() => downloadMarkdown(data)}>
+          <Button variant="outline" className="gap-2 w-full sm:w-auto" onClick={() => downloadPdf(data)}>
             <Download className="h-4 w-4" />
-            Download as Markdown
+            Download Guide (PDF)
           </Button>
           <p className="text-xs text-muted-foreground text-center">
             Generated by <a href="https://actimise.co.uk" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline font-medium">Actimise Process Intelligence</a>

@@ -264,21 +264,40 @@ router.post("/automate/:engId/generate", requireAuth, async (req, res): Promise<
 
   // Build platform-specific import JSON instructions
   const importJsonInstructions: Record<string, string> = {
-    make: `"platformImportJson": Generate a valid Make.com scenario blueprint JSON that the client can import directly. Use real Make module identifiers (e.g. "zohocrm:TriggerNewRecords", "slack:createMessage", "gmail:ActionSendEmail", "googledrive:createFolder", "docusign:sendEnvelope"). Include ALL modules from the flow. Connections use null (user reconnects after import). Use this exact schema:
+    make: `"platformImportJson": Generate a valid Make.com scenario blueprint JSON that the client can import directly via Scenarios → ⋮ → Import Blueprint.
+
+CRITICAL: You MUST use ONLY these verified, real Make.com module identifiers — never invent names:
+TRIGGERS: zohocrm:watchRecords | gmail:watchEmails | googlesheets:watchRows | airtable:watchRecords | webhook:CustomWebHook | salesforce:watchRecords | hubspot:watchContactEvents | msoffice365email:watchEmails | googledrive:watchFiles | slack:watchPublicMessages
+ZOHO CRM: zohocrm:watchRecords | zohocrm:getRecord | zohocrm:searchRecords | zohocrm:createRecord | zohocrm:updateRecord | zohocrm:deleteRecord
+GMAIL: gmail:watchEmails | gmail:sendAnEmail | gmail:createDraft
+GOOGLE SHEETS: googlesheets:watchRows | googlesheets:getASpreadsheetRow | googlesheets:addARow | googlesheets:updateARow | googlesheets:searchRows
+GOOGLE DRIVE: googledrive:watchFiles | googledrive:createFolder | googledrive:uploadAFile | googledrive:listFiles | googledrive:copyAFile
+SLACK: slack:watchPublicMessages | slack:createAMessage | slack:updateAMessage
+MICROSOFT: msoffice365email:sendAnEmail | msoffice365email:watchEmails | sharepoint:getItems | sharepoint:createItem | msdynamicscrm:getRecord | msteams:createAMessage
+DOCUSIGN: docusign:watchEnvelopes | docusign:sendAnEnvelope
+SALESFORCE: salesforce:watchRecords | salesforce:getRecord | salesforce:createRecord | salesforce:updateRecord
+HUBSPOT: hubspot:watchContactEvents | hubspot:getAContact | hubspot:createAContact | hubspot:updateAContact
+TOOLS/UTILS: tools:setVariable | tools:getVariable | json:CreateJSON | json:ParseJSON | flow:router | flow:sleep
+HTTP (use for any app NOT in the list above): http:ActionSendData
+
+RULE: If a required app is not in the list above, use "http:ActionSendData" as the module with the API endpoint in the mapper. NEVER invent a module name.
+
+Use this exact JSON schema:
 {
   "name": "<workflowName>",
   "flow": [
     {
       "id": 1,
-      "module": "<app:ActionIdentifier>",
+      "module": "<VERIFIED_MODULE_FROM_LIST_ABOVE>",
       "version": 1,
       "parameters": { "__IMTCONN__": null },
       "mapper": { "<field>": "<value or {{1.fieldName}}>" },
-      "metadata": { "designer": { "x": <0,300,600...>, "y": 0 }, "restore": { "parameters": { "__IMTCONN__": { "label": "<App Name> (reconnect after import)" } } } }
+      "metadata": { "designer": { "x": 0, "y": 0 }, "restore": { "parameters": { "__IMTCONN__": { "label": "<App Name> (reconnect after import)" } } } }
     }
   ],
   "metadata": { "instant": false, "version": 1, "scenario": { "roundtrips": 1, "maxErrors": 3, "autoCommit": true, "autoCommitTriggerLast": true, "sequential": false, "confidential": false, "dataloss": false, "dlq": false, "freshVariables": false }, "designer": { "orphans": [] }, "zone": "eu1.make.com" }
-}`,
+}
+Space each module 300px apart on x-axis (x: 0, 300, 600, 900...). Set y: 0 for all.`,
     n8n: `"platformImportJson": Generate a valid n8n workflow JSON ready for import. Use real n8n node types (e.g. "n8n-nodes-base.webhook", "n8n-nodes-base.zoho", "n8n-nodes-base.slack", "n8n-nodes-base.gmail", "n8n-nodes-base.googleDrive", "n8n-nodes-base.httpRequest"). Include nodes array with positions and connections object mapping data flow between nodes. Credentials will be added by the user after import. Schema: { "name": "<name>", "nodes": [{ "parameters": {}, "name": "<NodeName>", "type": "<type>", "typeVersion": 1, "position": [x, y] }], "connections": { "<NodeName>": { "main": [[{ "node": "<NextNode>", "type": "main", "index": 0 }]] } }, "active": false, "settings": {} }`,
     powerautomate: `"platformImportJson": Generate a Power Automate flow definition JSON. Use real connector IDs (e.g. "/providers/Microsoft.PowerApps/apis/shared_zohocrm", "/providers/Microsoft.PowerApps/apis/shared_office365", "/providers/Microsoft.PowerApps/apis/shared_teams"). Schema: { "definition": { "$schema": "https://schema.management.azure.com/schemas/2016-06-01/Microsoft.Logic.json", "contentVersion": "1.0.0.0", "triggers": { "trigger": { "type": "ApiConnection", "inputs": { "host": { "connectionName": "<conn>", "operationId": "<op>" }, "parameters": {} } } }, "actions": { "<ActionName>": { "type": "ApiConnection", "inputs": { "host": { "connectionName": "<conn>", "operationId": "<op>" }, "parameters": {}, "authentication": "@parameters('$authentication')" }, "runAfter": {} } } }, "connectionReferences": {}, "parameters": { "$authentication": { "defaultValue": {}, "type": "SecureObject" } } }`,
     workato: `"platformImportJson": Generate a Workato recipe JSON export. Include trigger and action steps with app slugs and action slugs from Workato's connector library (e.g. "zoho_crm", "slack", "google_drive", "docusign"). Schema: { "name": "<recipeName>", "description": "<description>", "trigger": { "app": "<app_slug>", "trigger": "<trigger_slug>", "input": { "<field>": "<value>" } }, "steps": [{ "app": "<app_slug>", "action": "<action_slug>", "input": { "<field>": "<value or {{trigger.field_name}}>" } }] }`,
