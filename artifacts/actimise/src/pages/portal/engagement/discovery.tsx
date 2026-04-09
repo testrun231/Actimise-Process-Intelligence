@@ -539,12 +539,12 @@ export default function PortalDiscoveryPage({ params }: Props) {
 
         {/* Interview progress */}
         {session && chatMessages.length > 0 && (
-          <div className="bg-white border rounded-xl p-4 shadow-sm">
+          <div className="bg-white dark:bg-card border rounded-xl p-4 shadow-sm">
             <div className="flex items-center justify-between mb-3">
-              <p className="text-sm font-semibold text-slate-700">Interview Progress</p>
+              <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">Interview Progress</p>
               <span className="text-sm font-bold text-primary">{progressPct}%</span>
             </div>
-            <div className="h-2 bg-slate-100 rounded-full mb-3 overflow-hidden">
+            <div className="h-2 bg-slate-100 dark:bg-muted/50 rounded-full mb-3 overflow-hidden">
               <div className="h-2 bg-primary rounded-full transition-all duration-500" style={{ width: `${progressPct}%` }} />
             </div>
             <div className="flex flex-wrap gap-2">
@@ -552,8 +552,8 @@ export default function PortalDiscoveryPage({ params }: Props) {
                 <span key={t.key} className={cn(
                   "text-xs px-2 py-1 rounded-full flex items-center gap-1 transition-colors",
                   covered.has(t.key)
-                    ? "bg-green-100 text-green-700 border border-green-200"
-                    : "bg-slate-100 text-slate-400 border border-slate-200"
+                    ? "bg-green-100 text-green-700 dark:text-green-400 border border-green-200 dark:border-green-500/30"
+                    : "bg-slate-100 dark:bg-muted/50 text-slate-400 border border-slate-200 dark:border-slate-700"
                 )}>
                   {covered.has(t.key) && <CheckCircle2 className="h-3 w-3" />}
                   {t.label}
@@ -580,7 +580,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
           {/* ── INTERVIEW ─────────────────────────────────────────────────── */}
           <TabsContent value="interview" className="mt-4">
             {!session ? (
-              <div className="text-center py-16 bg-white border rounded-xl shadow-sm">
+              <div className="text-center py-16 bg-white dark:bg-card border rounded-xl shadow-sm">
                 <div className="w-16 h-16 rounded-full bg-gradient-to-br from-blue-600 to-indigo-700 flex items-center justify-center mx-auto mb-4 shadow-lg">
                   <span className="text-white font-bold text-2xl">A</span>
                 </div>
@@ -605,15 +605,15 @@ export default function PortalDiscoveryPage({ params }: Props) {
                 <p className="text-xs text-muted-foreground mt-4">Voice mode: Alex will speak responses aloud. You can reply by voice or text.</p>
               </div>
             ) : (
-              <div className="bg-white border rounded-xl shadow-sm overflow-hidden">
+              <div className="bg-white dark:bg-card border rounded-xl shadow-sm overflow-hidden">
                 {/* Chat header */}
-                <div className="border-b px-5 py-3 flex items-center justify-between bg-slate-50">
+                <div className="border-b px-5 py-3 flex items-center justify-between bg-slate-50 dark:bg-muted/30">
                   <div className="flex items-center gap-3">
                     <div className="w-9 h-9 rounded-full bg-gradient-to-br from-blue-600 to-indigo-700 flex items-center justify-center text-white text-sm font-bold shadow-sm">
                       A
                     </div>
                     <div>
-                      <p className="font-semibold text-slate-800 text-sm">Alex — AI Business Analyst</p>
+                      <p className="font-semibold text-slate-800 dark:text-slate-200 text-sm">Alex — AI Business Analyst</p>
                       <p className="text-xs text-slate-400">{sending ? "Thinking..." : isSpeaking ? "Speaking..." : "Ready"}</p>
                     </div>
                   </div>
@@ -646,7 +646,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
                 </div>
 
                 {/* Messages */}
-                <div className="h-[460px] overflow-y-auto px-5 py-5 space-y-5 bg-slate-50/40">
+                <div className="h-[460px] overflow-y-auto px-5 py-5 space-y-5 bg-slate-50 dark:bg-muted/30/40">
                   {chatMessages.map((msg, i) => {
                     const msgAny = msg as any;
                     const msgImages: string[] = msgAny.images ?? [];
@@ -661,7 +661,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
                           "max-w-[78%] rounded-2xl px-4 py-3 text-sm leading-relaxed",
                           msg.role === "user"
                             ? "bg-primary text-primary-foreground rounded-tr-sm shadow-sm"
-                            : "bg-white border rounded-tl-sm shadow-sm text-slate-700"
+                            : "bg-white dark:bg-card border rounded-tl-sm shadow-sm text-slate-700 dark:text-slate-300"
                         )}>
                           {msg.role === "assistant" ? (
                             <div className="space-y-1">{renderMessage(msg.content)}</div>
@@ -695,7 +695,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
                   {streamedResponse && (
                     <div className="flex gap-3 justify-start">
                       <div className="w-8 h-8 rounded-full bg-gradient-to-br from-blue-600 to-indigo-700 flex items-center justify-center text-white text-xs font-bold shrink-0 mt-0.5 shadow-sm">A</div>
-                      <div className="max-w-[78%] bg-white border rounded-2xl rounded-tl-sm px-4 py-3 text-sm leading-relaxed text-slate-700 shadow-sm">
+                      <div className="max-w-[78%] bg-white dark:bg-card border rounded-2xl rounded-tl-sm px-4 py-3 text-sm leading-relaxed text-slate-700 dark:text-slate-300 shadow-sm">
                         <div className="space-y-1">{renderMessage(streamedResponse)}</div>
                         <span className="inline-block w-1.5 h-4 bg-primary/60 ml-1 animate-pulse rounded-sm" />
                       </div>
@@ -705,7 +705,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
                   {sending && !streamedResponse && (
                     <div className="flex gap-3 justify-start">
                       <div className="w-8 h-8 rounded-full bg-gradient-to-br from-blue-600 to-indigo-700 flex items-center justify-center text-white text-xs font-bold shrink-0 shadow-sm">A</div>
-                      <div className="bg-white border rounded-2xl rounded-tl-sm px-4 py-3 shadow-sm flex items-center gap-2 text-slate-400 text-sm">
+                      <div className="bg-white dark:bg-card border rounded-2xl rounded-tl-sm px-4 py-3 shadow-sm flex items-center gap-2 text-slate-400 text-sm">
                         <Loader2 className="h-4 w-4 animate-spin" /> Thinking...
                       </div>
                     </div>
@@ -714,7 +714,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
                 </div>
 
                 {/* Input area */}
-                <div className="border-t px-4 py-3 bg-white">
+                <div className="border-t px-4 py-3 bg-white dark:bg-card">
                   {/* Image thumbnails strip */}
                   {attachedImages.length > 0 && (
                     <div className="flex flex-wrap gap-2 mb-2">
@@ -723,7 +723,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
                           <img
                             src={img.dataUrl}
                             alt={img.name}
-                            className="h-16 w-auto max-w-[100px] rounded-lg object-cover border border-slate-200 shadow-sm"
+                            className="h-16 w-auto max-w-[100px] rounded-lg object-cover border border-slate-200 dark:border-slate-700 shadow-sm"
                           />
                           <button
                             onClick={() => setAttachedImages(prev => prev.filter((_, i) => i !== idx))}
@@ -752,8 +752,8 @@ export default function PortalDiscoveryPage({ params }: Props) {
                         readOnly={isRecording}
                       />
                       {isRecording && (
-                        <span className="absolute top-2 right-2 flex items-center gap-1 text-xs text-red-500 bg-white/80 rounded px-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
+                        <span className="absolute top-2 right-2 flex items-center gap-1 text-xs text-red-500 bg-white dark:bg-card/80 rounded px-1">
+                          <span className="w-1.5 h-1.5 rounded-full bg-red-50 dark:bg-red-500/100 animate-pulse" />
                           Live
                         </span>
                       )}
@@ -765,7 +765,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
                         onClick={() => fileInputRef.current?.click()}
                         disabled={sending || attachedImages.length >= 4}
                         title="Attach images (up to 4)"
-                        className={cn("h-10 w-10 shrink-0", attachedImages.length > 0 && "border-blue-400 text-blue-600 bg-blue-50")}
+                        className={cn("h-10 w-10 shrink-0", attachedImages.length > 0 && "border-blue-400 text-blue-600 bg-blue-50 dark:bg-blue-500/10")}
                       >
                         <Paperclip className="h-4 w-4" />
                       </Button>
@@ -791,7 +791,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
                   </div>
                   {isRecording && (
                     <div className="flex items-center gap-2 mt-2 text-xs text-red-600">
-                      <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
+                      <span className="w-2 h-2 rounded-full bg-red-50 dark:bg-red-500/100 animate-pulse" />
                       Listening — tap mic again when you've finished, then review and send
                     </div>
                   )}
@@ -815,9 +815,9 @@ export default function PortalDiscoveryPage({ params }: Props) {
 
                 {/* Action bar */}
                 {chatMessages.length > 4 && (
-                  <div className="border-t px-4 py-3 bg-slate-50 space-y-2">
+                  <div className="border-t px-4 py-3 bg-slate-50 dark:bg-muted/30 space-y-2">
                     {summaryStale && (
-                      <div className="flex items-center gap-2 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                      <div className="flex items-center gap-2 text-xs text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-lg px-3 py-2">
                         <RefreshCw className="h-3.5 w-3.5 shrink-0 text-amber-500" />
                         <span>Your conversation has changed since the last summary. Click <strong>Update Summary</strong> to reflect any corrections.</span>
                       </div>
@@ -873,8 +873,8 @@ export default function PortalDiscoveryPage({ params }: Props) {
                 ) : (
                   <div className="space-y-3">
                     {summaryStale && (
-                      <div className="flex items-center justify-between gap-3 p-3 bg-amber-50 border border-amber-200 rounded-lg">
-                        <div className="flex items-center gap-2 text-sm text-amber-700">
+                      <div className="flex items-center justify-between gap-3 p-3 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-lg">
+                        <div className="flex items-center gap-2 text-sm text-amber-700 dark:text-amber-400">
                           <RefreshCw className="h-4 w-4 shrink-0 text-amber-500" />
                           <span>This summary may not reflect recent corrections or updates from your conversation.</span>
                         </div>
@@ -899,9 +899,9 @@ export default function PortalDiscoveryPage({ params }: Props) {
                         ["Success Criteria", context.successCriteria],
                         ["Pain Points", context.painPoints],
                       ].filter(([, v]) => v).map(([label, value]) => (
-                        <div key={label as string} className="p-3 bg-slate-50 rounded-lg border space-y-1">
+                        <div key={label as string} className="p-3 bg-slate-50 dark:bg-muted/30 rounded-lg border space-y-1">
                           <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">{label}</p>
-                          <div className="text-sm text-slate-700">{renderContextValue(value as string)}</div>
+                          <div className="text-sm text-slate-700 dark:text-slate-300">{renderContextValue(value as string)}</div>
                         </div>
                       ))}
                     </div>
@@ -934,7 +934,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
               <CardContent>
                 {/* Explanation of AI assessment */}
                 {stakeholders.length > 0 && (
-                  <div className="flex gap-2 p-3 bg-blue-50 border border-blue-100 rounded-lg mb-4 text-sm text-blue-700">
+                  <div className="flex gap-2 p-3 bg-blue-50 dark:bg-blue-500/10 border border-blue-100 dark:border-blue-500/20 rounded-lg mb-4 text-sm text-blue-700 dark:text-blue-400">
                     <Info className="h-4 w-4 mt-0.5 shrink-0 text-blue-500" />
                     <p>
                       <span className="font-semibold">About influence and stance: </span>
@@ -956,22 +956,22 @@ export default function PortalDiscoveryPage({ params }: Props) {
                 ) : (
                   <div className="space-y-2">
                     {stakeholders.map((s: any) => (
-                      <div key={s.id} className="flex items-center justify-between p-3 border rounded-lg bg-white hover:bg-slate-50 transition-colors">
+                      <div key={s.id} className="flex items-center justify-between p-3 border rounded-lg bg-white dark:bg-card hover:bg-slate-50 dark:hover:bg-muted/30 dark:bg-muted/30 transition-colors">
                         <div className="flex items-center gap-3">
-                          <div className="w-9 h-9 rounded-full bg-slate-100 border flex items-center justify-center text-slate-600 font-bold text-sm shrink-0">
+                          <div className="w-9 h-9 rounded-full bg-slate-100 dark:bg-muted/50 border flex items-center justify-center text-slate-600 font-bold text-sm shrink-0">
                             {s.name.charAt(0).toUpperCase()}
                           </div>
                           <div>
-                            <p className="font-medium text-slate-800">{s.name}</p>
+                            <p className="font-medium text-slate-800 dark:text-slate-200">{s.name}</p>
                             <p className="text-sm text-muted-foreground">{s.role}</p>
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
                           <Badge variant="outline" className={cn("capitalize text-xs",
-                            s.stance === "champion" ? "border-green-400 text-green-700 bg-green-50" :
-                            s.stance === "blocker" ? "border-red-400 text-red-700 bg-red-50" :
-                            s.stance === "sceptic" ? "border-amber-400 text-amber-700 bg-amber-50" :
-                            s.stance === "supporter" ? "border-blue-400 text-blue-700 bg-blue-50" : ""
+                            s.stance === "champion" ? "border-green-400 text-green-700 dark:text-green-400 bg-green-50 dark:bg-green-500/10" :
+                            s.stance === "blocker" ? "border-red-400 text-red-700 dark:text-red-400 bg-red-50 dark:bg-red-500/10" :
+                            s.stance === "sceptic" ? "border-amber-400 text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10" :
+                            s.stance === "supporter" ? "border-blue-400 text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-500/10" : ""
                           )}>
                             {s.stance}
                           </Badge>

@@ -208,21 +208,21 @@ export default function MeasurePage({ params }: Props) {
                       )}
                       <div className="grid grid-cols-3 gap-3">
                         {review.whatIsWorking && (
-                          <div className="p-2 bg-green-50 rounded">
-                            <p className="text-xs font-medium text-green-800 mb-1">Working</p>
-                            <p className="text-xs text-green-700">{review.whatIsWorking}</p>
+                          <div className="p-2 bg-green-50 dark:bg-green-500/10 rounded">
+                            <p className="text-xs font-medium text-green-800 dark:text-green-300 mb-1">Working</p>
+                            <p className="text-xs text-green-700 dark:text-green-400">{review.whatIsWorking}</p>
                           </div>
                         )}
                         {review.whatIsNotWorking && (
-                          <div className="p-2 bg-red-50 rounded">
-                            <p className="text-xs font-medium text-red-800 mb-1">Not Working</p>
-                            <p className="text-xs text-red-700">{review.whatIsNotWorking}</p>
+                          <div className="p-2 bg-red-50 dark:bg-red-500/10 rounded">
+                            <p className="text-xs font-medium text-red-800 dark:text-red-300 mb-1">Not Working</p>
+                            <p className="text-xs text-red-700 dark:text-red-400">{review.whatIsNotWorking}</p>
                           </div>
                         )}
                         {review.adjustmentsRequired && (
-                          <div className="p-2 bg-amber-50 rounded">
-                            <p className="text-xs font-medium text-amber-800 mb-1">Adjustments</p>
-                            <p className="text-xs text-amber-700">{review.adjustmentsRequired}</p>
+                          <div className="p-2 bg-amber-50 dark:bg-amber-500/10 rounded">
+                            <p className="text-xs font-medium text-amber-800 dark:text-amber-300 mb-1">Adjustments</p>
+                            <p className="text-xs text-amber-700 dark:text-amber-400">{review.adjustmentsRequired}</p>
                           </div>
                         )}
                       </div>

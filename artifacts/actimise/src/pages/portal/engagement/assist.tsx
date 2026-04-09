@@ -145,9 +145,9 @@ export default function PortalAssistPage({ params }: Props) {
         </div>
 
         {/* Safety notice */}
-        <div className="flex items-start gap-2 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2.5 mb-4 shrink-0">
+        <div className="flex items-start gap-2 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-lg px-3 py-2.5 mb-4 shrink-0">
           <ShieldCheck className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
-          <p className="text-xs text-amber-800">
+          <p className="text-xs text-amber-800 dark:text-amber-300">
             <span className="font-semibold">Safety first:</span> Always back up your data before making system changes. Test changes in a non-production environment first where possible. Your AI assistant will remind you of important precautions throughout.
           </p>
         </div>
@@ -159,7 +159,7 @@ export default function PortalAssistPage({ params }: Props) {
               {/* Avatar */}
               <div className={cn(
                 "h-8 w-8 rounded-full flex items-center justify-center shrink-0 mt-0.5",
-                msg.role === "assistant" ? "bg-primary/10" : "bg-slate-100"
+                msg.role === "assistant" ? "bg-primary/10" : "bg-slate-100 dark:bg-muted/50"
               )}>
                 {msg.role === "assistant"
                   ? <Bot className="h-4 w-4 text-primary" />
@@ -170,7 +170,7 @@ export default function PortalAssistPage({ params }: Props) {
               <div className={cn(
                 "max-w-[85%] rounded-2xl px-4 py-3 shadow-sm",
                 msg.role === "assistant"
-                  ? "bg-white border border-slate-200 rounded-tl-sm"
+                  ? "bg-white dark:bg-card border border-slate-200 dark:border-slate-700 rounded-tl-sm"
                   : "bg-primary text-primary-foreground rounded-tr-sm"
               )}>
                 {msg.imageUrl && (
@@ -192,7 +192,7 @@ export default function PortalAssistPage({ params }: Props) {
               <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
                 <Bot className="h-4 w-4 text-primary" />
               </div>
-              <div className="bg-white border border-slate-200 rounded-2xl rounded-tl-sm px-4 py-3 shadow-sm">
+              <div className="bg-white dark:bg-card border border-slate-200 dark:border-slate-700 rounded-2xl rounded-tl-sm px-4 py-3 shadow-sm">
                 <div className="flex items-center gap-2 text-muted-foreground">
                   <Loader2 className="h-4 w-4 animate-spin" />
                   <span className="text-sm">Thinking...</span>
@@ -216,7 +216,7 @@ export default function PortalAssistPage({ params }: Props) {
                   key={i}
                   onClick={() => sendMessage(prompt)}
                   disabled={sending}
-                  className="text-xs px-3 py-1.5 rounded-full border border-slate-200 bg-white hover:bg-slate-50 hover:border-primary/40 transition-colors text-slate-700 text-left"
+                  className="text-xs px-3 py-1.5 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-card hover:bg-slate-50 dark:hover:bg-muted/30 dark:bg-muted/30 hover:border-primary/40 transition-colors text-slate-700 dark:text-slate-300 text-left"
                 >
                   {prompt}
                 </button>
@@ -227,20 +227,20 @@ export default function PortalAssistPage({ params }: Props) {
 
         {/* Image preview */}
         {image && (
-          <div className="flex items-center gap-2 p-2 bg-blue-50 border border-blue-200 rounded-lg mb-2 shrink-0">
+          <div className="flex items-center gap-2 p-2 bg-blue-50 dark:bg-blue-500/10 border border-blue-200 dark:border-blue-500/30 rounded-lg mb-2 shrink-0">
             <img src={image.preview} alt="Preview" className="h-12 w-12 rounded object-cover border" />
             <div className="flex-1 min-w-0">
-              <p className="text-xs font-medium text-blue-800">Image attached</p>
+              <p className="text-xs font-medium text-blue-800 dark:text-blue-300">Image attached</p>
               <p className="text-xs text-blue-600">Will be analysed with your message</p>
             </div>
-            <button onClick={() => setImage(null)} className="text-blue-600 hover:text-blue-800">
+            <button onClick={() => setImage(null)} className="text-blue-600 hover:text-blue-800 dark:text-blue-300">
               <X className="h-4 w-4" />
             </button>
           </div>
         )}
 
         {/* Input area */}
-        <div className="border rounded-xl bg-white shadow-sm shrink-0 mt-2">
+        <div className="border rounded-xl bg-white dark:bg-card shadow-sm shrink-0 mt-2">
           <Textarea
             ref={textareaRef}
             value={input}
@@ -255,7 +255,7 @@ export default function PortalAssistPage({ params }: Props) {
               <button
                 onClick={() => fileRef.current?.click()}
                 disabled={sending}
-                className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors px-2 py-1 rounded-md hover:bg-slate-100"
+                className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors px-2 py-1 rounded-md hover:bg-slate-100 dark:hover:bg-muted/50 dark:bg-muted/50"
               >
                 <Paperclip className="h-3.5 w-3.5" />
                 <span>Attach screenshot</span>

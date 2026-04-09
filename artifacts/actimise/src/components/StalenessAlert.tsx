@@ -105,7 +105,7 @@ export function StalenessAlert({ engagementId, phase, onRerun, rerunLabel, class
 
   return (
     <div className={cn(
-      "flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm",
+      "flex items-start gap-3 rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 px-4 py-3 text-sm",
       className
     )}>
       <AlertTriangle className="h-4 w-4 text-amber-600 mt-0.5 flex-shrink-0" />
@@ -113,7 +113,7 @@ export function StalenessAlert({ engagementId, phase, onRerun, rerunLabel, class
         <p className="font-semibold text-amber-900">
           {sourceLabel} data updated {sourceRelative}
         </p>
-        <p className="text-amber-700 mt-0.5 leading-snug">
+        <p className="text-amber-700 dark:text-amber-400 mt-0.5 leading-snug">
           Changes to the {sourceLabel.toLowerCase()} phase may affect the accuracy of{" "}
           <span className="font-medium">{PHASE_LABELS[phase]}</span>.
           {onRerun
@@ -123,7 +123,7 @@ export function StalenessAlert({ engagementId, phase, onRerun, rerunLabel, class
         {onRerun && (
           <button
             onClick={onRerun}
-            className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800 hover:text-amber-950 underline underline-offset-2 transition-colors"
+            className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800 dark:text-amber-300 hover:text-amber-950 underline underline-offset-2 transition-colors"
           >
             <RefreshCw className="h-3 w-3" />
             {rerunLabel ?? "Re-run analysis"}

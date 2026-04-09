@@ -19,21 +19,21 @@ import {
 import { cn } from "@/lib/utils";
 
 const PHASE_NAMES = ["", "Discovery", "Capture", "Diagnose", "Design", "Plan", "Enable", "Implement", "Measure"];
-const PHASE_COLORS = ["", "bg-slate-100", "bg-blue-100", "bg-amber-100", "bg-violet-100", "bg-green-100", "bg-orange-100", "bg-rose-100", "bg-emerald-100"];
+const PHASE_COLORS = ["", "bg-slate-100 dark:bg-muted/50", "bg-blue-100", "bg-amber-100", "bg-violet-100", "bg-green-100", "bg-orange-100", "bg-rose-100", "bg-emerald-100"];
 
 const STATUS_COLORS: Record<string, string> = {
-  active: "bg-green-100 text-green-800",
-  complete: "bg-blue-100 text-blue-800",
-  paused: "bg-amber-100 text-amber-800",
-  cancelled: "bg-red-100 text-red-800",
+  active: "bg-green-100 text-green-800 dark:text-green-300",
+  complete: "bg-blue-100 text-blue-800 dark:text-blue-300",
+  paused: "bg-amber-100 text-amber-800 dark:text-amber-300",
+  cancelled: "bg-red-100 dark:bg-red-500/15 text-red-800 dark:text-red-300",
 };
 
 const ROLE_ICONS: Record<string, any> = {
   actimise_admin: Shield, actimise_consultant: UserCheck, client_owner: Building2, client_viewer: Eye,
 };
 const ROLE_COLORS: Record<string, string> = {
-  actimise_admin: "bg-red-100 text-red-700", actimise_consultant: "bg-blue-100 text-blue-700",
-  client_owner: "bg-green-100 text-green-700", client_viewer: "bg-slate-100 text-slate-600",
+  actimise_admin: "bg-red-100 dark:bg-red-500/15 text-red-700 dark:text-red-400", actimise_consultant: "bg-blue-100 text-blue-700 dark:text-blue-400",
+  client_owner: "bg-green-100 text-green-700 dark:text-green-400", client_viewer: "bg-slate-100 dark:bg-muted/50 text-slate-600",
 };
 const ACCESS_ROLE_OPTIONS = [
   { value: "lead_consultant", label: "Lead Consultant" },
@@ -248,10 +248,10 @@ export default function EngagementsPage() {
             </Select>
           )}
           <div className="flex gap-1 border rounded-lg p-1 bg-muted/20 shrink-0">
-            <button type="button" onClick={() => setViewMode("all")} className={cn("px-3 py-1 text-xs rounded-md font-medium transition-colors", viewMode === "all" ? "bg-white shadow-sm" : "text-muted-foreground")}>
+            <button type="button" onClick={() => setViewMode("all")} className={cn("px-3 py-1 text-xs rounded-md font-medium transition-colors", viewMode === "all" ? "bg-white dark:bg-card shadow-sm" : "text-muted-foreground")}>
               All ({engagements.length})
             </button>
-            <button type="button" onClick={() => setViewMode("parent")} className={cn("px-3 py-1 text-xs rounded-md font-medium transition-colors", viewMode === "parent" ? "bg-white shadow-sm" : "text-muted-foreground")}>
+            <button type="button" onClick={() => setViewMode("parent")} className={cn("px-3 py-1 text-xs rounded-md font-medium transition-colors", viewMode === "parent" ? "bg-white dark:bg-card shadow-sm" : "text-muted-foreground")}>
               Top-level ({parentEngagements.length})
             </button>
           </div>
@@ -278,7 +278,7 @@ export default function EngagementsPage() {
                 <Card key={eng.id} className="group hover:shadow-md transition-all cursor-pointer" onClick={() => setLocation(`/console/engagement/${eng.id}/discovery`)}>
                   <CardContent className="p-4">
                     <div className="flex items-start gap-3">
-                      <div className={cn("h-10 w-10 rounded-lg flex items-center justify-center text-sm font-bold shrink-0 mt-0.5", PHASE_COLORS[eng.currentPhase] ?? "bg-slate-100")}>
+                      <div className={cn("h-10 w-10 rounded-lg flex items-center justify-center text-sm font-bold shrink-0 mt-0.5", PHASE_COLORS[eng.currentPhase] ?? "bg-slate-100 dark:bg-muted/50")}>
                         {eng.currentPhase}
                       </div>
                       <div className="flex-1 min-w-0">
@@ -329,7 +329,7 @@ export default function EngagementsPage() {
                         {children.length > 0 && (
                           <div className="mt-2 flex flex-wrap gap-1.5">
                             {children.map(c => (
-                              <button key={c.id} type="button" onClick={e => { e.stopPropagation(); setLocation(`/console/engagement/${c.id}/discovery`); }} className={cn("flex items-center gap-1.5 text-xs px-2 py-1 rounded-md border hover:shadow-sm transition-shadow", PHASE_COLORS[c.currentPhase] ?? "bg-slate-50")}>
+                              <button key={c.id} type="button" onClick={e => { e.stopPropagation(); setLocation(`/console/engagement/${c.id}/discovery`); }} className={cn("flex items-center gap-1.5 text-xs px-2 py-1 rounded-md border hover:shadow-sm transition-shadow", PHASE_COLORS[c.currentPhase] ?? "bg-slate-50 dark:bg-muted/30")}>
                                 <Layers className="h-3 w-3" />{c.title} <span className="opacity-60">(Phase {c.currentPhase})</span>
                               </button>
                             ))}
@@ -362,7 +362,7 @@ export default function EngagementsPage() {
             ) : accessUsers.map(u => (
               <div key={u.id} className="flex items-center justify-between p-2.5 border rounded-lg hover:bg-muted/30">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className={cn("h-8 w-8 rounded-full flex items-center justify-center text-xs font-semibold shrink-0", ROLE_COLORS[u.role] ?? "bg-slate-100 text-slate-600")}>
+                  <div className={cn("h-8 w-8 rounded-full flex items-center justify-center text-xs font-semibold shrink-0", ROLE_COLORS[u.role] ?? "bg-slate-100 dark:bg-muted/50 text-slate-600")}>
                     {u.name.charAt(0).toUpperCase()}
                   </div>
                   <div className="min-w-0">
@@ -372,7 +372,7 @@ export default function EngagementsPage() {
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <Badge variant="outline" className="text-xs">{u.accessRole.replace(/_/g, " ")}</Badge>
-                  <button type="button" onClick={() => handleRemoveUser(u.id)} disabled={removingUserId === u.id} className="h-6 w-6 flex items-center justify-center rounded hover:bg-red-100 text-red-500 disabled:opacity-50">
+                  <button type="button" onClick={() => handleRemoveUser(u.id)} disabled={removingUserId === u.id} className="h-6 w-6 flex items-center justify-center rounded hover:bg-red-100 dark:bg-red-500/15 text-red-500 disabled:opacity-50">
                     {removingUserId === u.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <X className="h-3 w-3" />}
                   </button>
                 </div>
@@ -403,15 +403,15 @@ export default function EngagementsPage() {
               {sendingInvite ? <><Loader2 className="h-3.5 w-3.5 animate-spin" />Generating...</> : <><Link2 className="h-3.5 w-3.5" />Generate Invite Link</>}
             </Button>
             {inviteLink && (
-              <div className="bg-green-50 border border-green-200 rounded-lg p-2.5 space-y-1.5">
-                <p className="text-xs font-medium text-green-800">Invite link ready — share this with the client:</p>
+              <div className="bg-green-50 dark:bg-green-500/10 border border-green-200 dark:border-green-500/30 rounded-lg p-2.5 space-y-1.5">
+                <p className="text-xs font-medium text-green-800 dark:text-green-300">Invite link ready — share this with the client:</p>
                 <div className="flex items-center gap-2">
-                  <code className="flex-1 text-xs bg-white border rounded px-2 py-1 text-green-900 truncate">{inviteLink}</code>
-                  <button type="button" onClick={copyInviteLink} className="h-7 w-7 flex items-center justify-center rounded border bg-white hover:bg-green-50 text-green-700 shrink-0">
+                  <code className="flex-1 text-xs bg-white dark:bg-card border rounded px-2 py-1 text-green-900 dark:text-green-200 truncate">{inviteLink}</code>
+                  <button type="button" onClick={copyInviteLink} className="h-7 w-7 flex items-center justify-center rounded border bg-white dark:bg-card hover:bg-green-50 dark:hover:bg-green-500/10 dark:bg-green-500/10 text-green-700 dark:text-green-400 shrink-0">
                     {copied ? <CheckCheck className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                   </button>
                 </div>
-                <p className="text-xs text-green-700">The client will set up their password when they click this link. Access is granted automatically.</p>
+                <p className="text-xs text-green-700 dark:text-green-400">The client will set up their password when they click this link. Access is granted automatically.</p>
               </div>
             )}
           </div>
@@ -436,7 +436,7 @@ export default function EngagementsPage() {
               {addingUser ? <><Loader2 className="h-3.5 w-3.5 animate-spin" />Adding...</> : <><UserPlus className="h-3.5 w-3.5" />Add to Engagement</>}
             </Button>
           </div>
-          <div className="bg-blue-50 border border-blue-200 rounded p-2.5 text-xs text-blue-800">
+          <div className="bg-blue-50 dark:bg-blue-500/10 border border-blue-200 dark:border-blue-500/30 rounded p-2.5 text-xs text-blue-800 dark:text-blue-300">
             <strong>Roles:</strong> Lead Consultant / Consultant = full access · Client Owner = portal + approvals · Client Viewer = read-only portal
           </div>
           <DialogFooter><Button type="button" variant="ghost" onClick={() => setManagingEng(null)}>Done</Button></DialogFooter>

@@ -26,30 +26,30 @@ interface Props { params: { engId: string } }
 
 const STATUS_STYLES: Record<string, { bg: string; text: string; label: string }> = {
   planned:     { bg: "bg-muted",                                                     text: "text-muted-foreground",  label: "Planned" },
-  in_progress: { bg: "bg-blue-100 dark:bg-blue-900/40",                             text: "text-blue-700 dark:text-blue-300",    label: "In Progress" },
-  complete:    { bg: "bg-emerald-100 dark:bg-emerald-900/40",                        text: "text-emerald-700 dark:text-emerald-300", label: "Complete" },
-  blocked:     { bg: "bg-red-100 dark:bg-red-900/40",                               text: "text-red-700 dark:text-red-300",      label: "Blocked" },
+  in_progress: { bg: "bg-blue-100 dark:bg-blue-900/40",                             text: "text-blue-700 dark:text-blue-400 dark:text-blue-300",    label: "In Progress" },
+  complete:    { bg: "bg-emerald-100 dark:bg-emerald-900/40",                        text: "text-emerald-700 dark:text-emerald-400 dark:text-emerald-300", label: "Complete" },
+  blocked:     { bg: "bg-red-100 dark:bg-red-900/40",                               text: "text-red-700 dark:text-red-400 dark:text-red-300",      label: "Blocked" },
 };
 
 const PHASE_CONFIG: Record<string, { label: string; sublabel: string; headerBg: string; borderColor: string; icon: React.ReactNode }> = {
   quick_wins: {
     label: "Quick Wins",
     sublabel: "0–30 days",
-    headerBg: "bg-emerald-500/10 border-emerald-500/25 dark:bg-emerald-500/15",
+    headerBg: "bg-emerald-50 dark:bg-emerald-500/100/10 border-emerald-500/25 dark:bg-emerald-50 dark:bg-emerald-500/100/15",
     borderColor: "border-l-emerald-500",
     icon: <Zap className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />,
   },
   medium_term: {
     label: "Medium Term",
     sublabel: "1–3 months",
-    headerBg: "bg-amber-500/10 border-amber-500/25 dark:bg-amber-500/15",
+    headerBg: "bg-amber-50 dark:bg-amber-500/100/10 border-amber-500/25 dark:bg-amber-50 dark:bg-amber-500/100/15",
     borderColor: "border-l-amber-500",
     icon: <TrendingUp className="h-4 w-4 text-amber-600 dark:text-amber-400" />,
   },
   long_term: {
     label: "Long Term",
     sublabel: "3–6 months",
-    headerBg: "bg-blue-500/10 border-blue-500/25 dark:bg-blue-500/15",
+    headerBg: "bg-blue-50 dark:bg-blue-500/100/10 border-blue-500/25 dark:bg-blue-50 dark:bg-blue-500/100/15",
     borderColor: "border-l-blue-500",
     icon: <Milestone className="h-4 w-4 text-blue-600 dark:text-blue-400" />,
   },
@@ -295,8 +295,8 @@ export default function PortalImplementPage({ params }: Props) {
                         </div>
                         <div className="flex gap-1 shrink-0">
                           <Badge variant="outline" className={cn("text-xs capitalize",
-                            issue.severity === "critical" ? "bg-red-50 text-red-700 border-red-200" :
-                            issue.severity === "high" ? "bg-amber-50 text-amber-700 border-amber-200" : ""
+                            issue.severity === "critical" ? "bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-400 border-red-200 dark:border-red-500/30" :
+                            issue.severity === "high" ? "bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-500/30" : ""
                           )}>{issue.severity}</Badge>
                           <Badge variant={issue.status === "resolved" ? "default" : "secondary"} className="text-xs capitalize">{issue.status}</Badge>
                         </div>

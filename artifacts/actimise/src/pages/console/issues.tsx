@@ -33,15 +33,15 @@ interface IssueItem {
 }
 
 const PRIORITY_CONFIG: Record<string, { label: string; color: string; dot: string }> = {
-  low: { label: "Low", color: "bg-slate-100 text-slate-700", dot: "bg-slate-400" },
-  medium: { label: "Medium", color: "bg-amber-100 text-amber-700", dot: "bg-amber-400" },
-  high: { label: "High", color: "bg-red-100 text-red-700", dot: "bg-red-500" },
+  low: { label: "Low", color: "bg-slate-100 dark:bg-muted/50 text-slate-700 dark:text-slate-300", dot: "bg-slate-400" },
+  medium: { label: "Medium", color: "bg-amber-100 text-amber-700 dark:text-amber-400", dot: "bg-amber-400" },
+  high: { label: "High", color: "bg-red-100 dark:bg-red-500/15 text-red-700 dark:text-red-400", dot: "bg-red-50 dark:bg-red-500/100" },
 };
 
 const STATUS_CONFIG: Record<string, { label: string; color: string; icon: any }> = {
-  open: { label: "Open", color: "bg-blue-100 text-blue-700", icon: Clock },
+  open: { label: "Open", color: "bg-blue-100 text-blue-700 dark:text-blue-400", icon: Clock },
   in_progress: { label: "In Progress", color: "bg-violet-100 text-violet-700", icon: RefreshCw },
-  resolved: { label: "Resolved", color: "bg-green-100 text-green-700", icon: CheckCircle2 },
+  resolved: { label: "Resolved", color: "bg-green-100 text-green-700 dark:text-green-400", icon: CheckCircle2 },
 };
 
 export default function IssuesPage() {
@@ -118,10 +118,10 @@ export default function IssuesPage() {
         {/* Stats */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           {[
-            { label: "Open", count: openCount, color: "bg-blue-50 text-blue-700", dotColor: "bg-blue-500" },
+            { label: "Open", count: openCount, color: "bg-blue-50 dark:bg-blue-500/10 text-blue-700 dark:text-blue-400", dotColor: "bg-blue-50 dark:bg-blue-500/100" },
             { label: "In Progress", count: inProgressCount, color: "bg-violet-50 text-violet-700", dotColor: "bg-violet-500" },
-            { label: "Resolved", count: resolvedCount, color: "bg-green-50 text-green-700", dotColor: "bg-green-500" },
-            { label: "High Priority Open", count: highPriorityCount, color: "bg-red-50 text-red-700", dotColor: "bg-red-500" },
+            { label: "Resolved", count: resolvedCount, color: "bg-green-50 dark:bg-green-500/10 text-green-700 dark:text-green-400", dotColor: "bg-green-50 dark:bg-green-500/100" },
+            { label: "High Priority Open", count: highPriorityCount, color: "bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-400", dotColor: "bg-red-50 dark:bg-red-500/100" },
           ].map(stat => (
             <Card key={stat.label} className="border-0 shadow-none bg-muted/40">
               <CardContent className="pt-4 pb-4">
@@ -227,7 +227,7 @@ export default function IssuesPage() {
                             </div>
                             <p className="text-xs text-muted-foreground mt-1.5 line-clamp-2">{issue.description}</p>
                             {issue.status === "resolved" && issue.resolution && (
-                              <p className="text-xs text-green-700 mt-1.5 line-clamp-1 flex items-center gap-1">
+                              <p className="text-xs text-green-700 dark:text-green-400 mt-1.5 line-clamp-1 flex items-center gap-1">
                                 <CheckCircle2 className="h-3 w-3" />Resolution: {issue.resolution}
                               </p>
                             )}
@@ -305,11 +305,11 @@ export default function IssuesPage() {
 
                 {viewIssue.status === "resolved" ? (
                   <div className="space-y-2">
-                    <p className="text-sm font-medium text-green-700 flex items-center gap-1.5">
+                    <p className="text-sm font-medium text-green-700 dark:text-green-400 flex items-center gap-1.5">
                       <CheckCircle2 className="h-4 w-4" />Resolved by {viewIssue.resolvedByName}
                     </p>
                     {viewIssue.resolution && (
-                      <div className="p-3 bg-green-50 border border-green-200 rounded-lg text-sm text-green-900">
+                      <div className="p-3 bg-green-50 dark:bg-green-500/10 border border-green-200 dark:border-green-500/30 rounded-lg text-sm text-green-900 dark:text-green-200">
                         {viewIssue.resolution}
                       </div>
                     )}

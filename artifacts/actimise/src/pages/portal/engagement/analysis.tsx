@@ -39,18 +39,18 @@ function parseTechDetail(raw: string | null | undefined): Record<string, any> | 
 }
 
 const CATEGORY_META: Record<string, { label: string; colour: string }> = {
-  process:    { label: "Process",    colour: "bg-orange-100 text-orange-800 border-orange-200" },
-  technology: { label: "Technology", colour: "bg-blue-100 text-blue-800 border-blue-200" },
-  people:     { label: "People",     colour: "bg-purple-100 text-purple-800 border-purple-200" },
-  governance: { label: "Governance", colour: "bg-red-100 text-red-800 border-red-200" },
+  process:    { label: "Process",    colour: "bg-orange-100 text-orange-800 dark:text-orange-300 border-orange-200 dark:border-orange-500/30" },
+  technology: { label: "Technology", colour: "bg-blue-100 text-blue-800 dark:text-blue-300 border-blue-200 dark:border-blue-500/30" },
+  people:     { label: "People",     colour: "bg-purple-100 text-purple-800 dark:text-purple-300 border-purple-200 dark:border-purple-500/30" },
+  governance: { label: "Governance", colour: "bg-red-100 text-red-800 dark:text-red-300 border-red-200 dark:border-red-500/30" },
 };
 
 function ScoreBadge({ score }: { score: number }) {
   const level = score >= 70
-    ? { label: "High inefficiency",   bar: "bg-red-500",     badge: "bg-red-100 text-red-800 border-red-200" }
+    ? { label: "High inefficiency",   bar: "bg-red-50 dark:bg-red-500/100",     badge: "bg-red-100 text-red-800 dark:text-red-300 border-red-200 dark:border-red-500/30" }
     : score >= 40
-    ? { label: "Moderate inefficiency", bar: "bg-amber-500",  badge: "bg-amber-100 text-amber-800 border-amber-200" }
-    : { label: "Low inefficiency",    bar: "bg-emerald-500", badge: "bg-emerald-100 text-emerald-800 border-emerald-200" };
+    ? { label: "Moderate inefficiency", bar: "bg-amber-50 dark:bg-amber-500/100",  badge: "bg-amber-100 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-500/30" }
+    : { label: "Low inefficiency",    bar: "bg-emerald-50 dark:bg-emerald-500/100", badge: "bg-emerald-100 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30" };
   return (
     <div className="space-y-3">
       <div className="flex items-end gap-3">
@@ -60,7 +60,7 @@ function ScoreBadge({ score }: { score: number }) {
           {level.label}
         </Badge>
       </div>
-      <div className="h-2.5 bg-slate-100 rounded-full overflow-hidden">
+      <div className="h-2.5 bg-slate-100 dark:bg-muted/50 rounded-full overflow-hidden">
         <div className={cn("h-full rounded-full transition-all", level.bar)} style={{ width: `${score}%` }} />
       </div>
     </div>
@@ -89,7 +89,7 @@ function Expandable({ label, children }: { label: string; children: React.ReactN
   return (
     <div className="border rounded-lg overflow-hidden">
       <button
-        className="w-full flex items-center justify-between px-4 py-3 text-sm font-medium text-left bg-slate-50 hover:bg-slate-100 transition-colors"
+        className="w-full flex items-center justify-between px-4 py-3 text-sm font-medium text-left bg-slate-50 dark:bg-muted/30 hover:bg-slate-100 dark:hover:bg-muted/50 dark:bg-muted/50 transition-colors"
         onClick={() => setOpen(o => !o)}
       >
         {label}
@@ -106,19 +106,19 @@ function extractFigures(text: string) {
   const figures: Array<{ label: string; value: string; colour: string }> = [];
   // £X to £Y range
   const rangeMatch = text.match(/£([\d,]+(?:\.\d+)?)\s*(?:to|–|-)\s*£([\d,]+(?:\.\d+)?)\s*(per\s+\w+(?:\s+\w+)?)?/i);
-  if (rangeMatch) figures.push({ label: rangeMatch[3] ? `Value ${rangeMatch[3]}` : "Estimated value range", value: `£${rangeMatch[1]} – £${rangeMatch[2]}`, colour: "text-emerald-700" });
+  if (rangeMatch) figures.push({ label: rangeMatch[3] ? `Value ${rangeMatch[3]}` : "Estimated value range", value: `£${rangeMatch[1]} – £${rangeMatch[2]}`, colour: "text-emerald-700 dark:text-emerald-400" });
 
   // X to Y hours range
   const hoursMatch = text.match(/(\d+)\s*(?:to|–|-)\s*(\d+)\s*hours?\s*(per\s+\w+(?:\s+\w+)?)?/i);
-  if (hoursMatch) figures.push({ label: hoursMatch[3] ? `Hours saved ${hoursMatch[3]}` : "Hours freed", value: `${hoursMatch[1]}–${hoursMatch[2]} hrs`, colour: "text-blue-700" });
+  if (hoursMatch) figures.push({ label: hoursMatch[3] ? `Hours saved ${hoursMatch[3]}` : "Hours freed", value: `${hoursMatch[1]}–${hoursMatch[2]} hrs`, colour: "text-blue-700 dark:text-blue-400" });
 
   // X to Y minutes
   const minsMatch = text.match(/(\d+)\s*(?:to|–|-)\s*(\d+)\s*min(?:utes?)?\s*(per\s+\w+(?:\s+\w+)?)?/i);
-  if (minsMatch) figures.push({ label: minsMatch[3] ? `Time saved ${minsMatch[3]}` : "Minutes saved", value: `${minsMatch[1]}–${minsMatch[2]} min`, colour: "text-amber-700" });
+  if (minsMatch) figures.push({ label: minsMatch[3] ? `Time saved ${minsMatch[3]}` : "Minutes saved", value: `${minsMatch[1]}–${minsMatch[2]} min`, colour: "text-amber-700 dark:text-amber-400" });
 
   // X per month onboardings / volume
   const volMatch = text.match(/(\d+)\s*(onboarding|client|transaction|case|claim|deal)s?\s+per\s+month/i);
-  if (volMatch) figures.push({ label: `Monthly ${volMatch[2]}s`, value: volMatch[1], colour: "text-slate-700" });
+  if (volMatch) figures.push({ label: `Monthly ${volMatch[2]}s`, value: volMatch[1], colour: "text-slate-700 dark:text-slate-300" });
 
   return figures;
 }
@@ -139,7 +139,7 @@ function BusinessCaseCard({ text }: { text: string }) {
       {figures.length > 0 && (
         <div className={`grid gap-3 ${figures.length >= 3 ? "grid-cols-3" : figures.length === 2 ? "grid-cols-2" : "grid-cols-1"}`}>
           {figures.map((f, i) => (
-            <div key={i} className="rounded-xl border bg-slate-50 p-4 text-center shadow-sm">
+            <div key={i} className="rounded-xl border bg-slate-50 dark:bg-muted/30 p-4 text-center shadow-sm">
               <p className={`text-2xl font-bold ${f.colour}`}>{f.value}</p>
               <p className="text-xs text-muted-foreground mt-1 leading-tight">{f.label}</p>
             </div>
@@ -230,7 +230,7 @@ function OverviewView({ result, rootCauses }: { result: any; rootCauses: any[] }
                 <ol className="space-y-3">
                   {observations.map((obs, i) => (
                     <li key={i} className="flex gap-3 items-start">
-                      <span className="flex-shrink-0 w-6 h-6 rounded-full bg-slate-100 text-slate-600 text-xs font-semibold flex items-center justify-center mt-0.5">
+                      <span className="flex-shrink-0 w-6 h-6 rounded-full bg-slate-100 dark:bg-muted/50 text-slate-600 text-xs font-semibold flex items-center justify-center mt-0.5">
                         {i + 1}
                       </span>
                       <p className="text-sm leading-relaxed pt-0.5">{obs}</p>
@@ -282,7 +282,7 @@ function OverviewView({ result, rootCauses }: { result: any; rootCauses: any[] }
               {autoOps.map((op, i) => (
                 <Card key={i}>
                   <CardContent className="pt-4 pb-4 flex gap-3 items-start">
-                    <div className="flex-shrink-0 w-6 h-6 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center mt-0.5">
+                    <div className="flex-shrink-0 w-6 h-6 rounded-full bg-blue-50 dark:bg-blue-500/10 text-blue-600 flex items-center justify-center mt-0.5">
                       <Zap className="h-3 w-3" />
                     </div>
                     <div>
@@ -356,43 +356,43 @@ function TechnicalView({ result, rootCauses }: { result: any; rootCauses: any[] 
               {(result.totalCycleTimeMinutes || result.valueAddRatio != null || result.manualStepRatio != null) && (
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                   {result.totalCycleTimeMinutes > 0 && (
-                    <div className="bg-slate-50 border rounded-lg p-3 text-center">
+                    <div className="bg-slate-50 dark:bg-muted/30 border rounded-lg p-3 text-center">
                       <div className="text-xs text-muted-foreground mb-1">Total Cycle Time</div>
                       <div className="font-bold">{result.totalCycleTimeMinutes} min</div>
                     </div>
                   )}
                   {result.totalHandleTimeMinutes > 0 && (
-                    <div className="bg-slate-50 border rounded-lg p-3 text-center">
+                    <div className="bg-slate-50 dark:bg-muted/30 border rounded-lg p-3 text-center">
                       <div className="text-xs text-muted-foreground mb-1">Handle Time</div>
                       <div className="font-bold">{result.totalHandleTimeMinutes} min</div>
                     </div>
                   )}
                   {result.totalWaitTimeMinutes > 0 && (
-                    <div className="bg-slate-50 border rounded-lg p-3 text-center">
+                    <div className="bg-slate-50 dark:bg-muted/30 border rounded-lg p-3 text-center">
                       <div className="text-xs text-muted-foreground mb-1">Wait Time</div>
                       <div className="font-bold">{result.totalWaitTimeMinutes} min</div>
                     </div>
                   )}
                   {result.valueAddRatio != null && (
-                    <div className="bg-slate-50 border rounded-lg p-3 text-center">
+                    <div className="bg-slate-50 dark:bg-muted/30 border rounded-lg p-3 text-center">
                       <div className="text-xs text-muted-foreground mb-1">Value-Add Ratio</div>
                       <div className="font-bold">{Math.round(result.valueAddRatio * 100)}%</div>
                     </div>
                   )}
                   {result.manualStepRatio != null && (
-                    <div className="bg-slate-50 border rounded-lg p-3 text-center">
+                    <div className="bg-slate-50 dark:bg-muted/30 border rounded-lg p-3 text-center">
                       <div className="text-xs text-muted-foreground mb-1">Manual Steps</div>
                       <div className="font-bold">{Math.round(result.manualStepRatio * 100)}%</div>
                     </div>
                   )}
                   {result.bottleneckCount != null && (
-                    <div className="bg-slate-50 border rounded-lg p-3 text-center">
+                    <div className="bg-slate-50 dark:bg-muted/30 border rounded-lg p-3 text-center">
                       <div className="text-xs text-muted-foreground mb-1">Bottlenecks</div>
                       <div className="font-bold">{result.bottleneckCount}</div>
                     </div>
                   )}
                   {result.reworkCount != null && (
-                    <div className="bg-slate-50 border rounded-lg p-3 text-center">
+                    <div className="bg-slate-50 dark:bg-muted/30 border rounded-lg p-3 text-center">
                       <div className="text-xs text-muted-foreground mb-1">Rework Steps</div>
                       <div className="font-bold">{result.reworkCount}</div>
                     </div>
@@ -457,7 +457,7 @@ function TechnicalView({ result, rootCauses }: { result: any; rootCauses: any[] 
                               if (!match) return <p key={j} className="text-sm leading-relaxed text-muted-foreground">{line}</p>;
                               return (
                                 <div key={j} className="flex gap-3">
-                                  <div className="flex-shrink-0 w-6 h-6 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center text-xs font-bold text-slate-600">
+                                  <div className="flex-shrink-0 w-6 h-6 rounded-full bg-slate-100 dark:bg-muted/50 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-xs font-bold text-slate-600">
                                     {match[1]}
                                   </div>
                                   <p className="text-sm leading-relaxed pt-0.5">{match[2]}</p>
@@ -506,9 +506,9 @@ function TechnicalView({ result, rootCauses }: { result: any; rootCauses: any[] 
                     </div>
                   )}
                   {op.estimatedBenefit && (
-                    <div className="bg-emerald-50 border border-emerald-100 rounded-md px-3 py-2">
-                      <p className="text-xs font-semibold text-emerald-700 uppercase tracking-wide mb-1">Estimated Benefit</p>
-                      <p className="text-sm text-emerald-800">{op.estimatedBenefit}</p>
+                    <div className="bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-100 dark:border-emerald-500/20 rounded-md px-3 py-2">
+                      <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 uppercase tracking-wide mb-1">Estimated Benefit</p>
+                      <p className="text-sm text-emerald-800 dark:text-emerald-300">{op.estimatedBenefit}</p>
                     </div>
                   )}
                   {op.opportunity && !op.indicators && (
@@ -614,7 +614,7 @@ export default function PortalAnalysisPage({ params }: Props) {
 
         {/* Data quality notice */}
         {result?.dataQualityWarning && (
-          <div className="flex items-start gap-2.5 p-3 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800">
+          <div className="flex items-start gap-2.5 p-3 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-lg text-sm text-amber-800 dark:text-amber-300">
             <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-amber-500" />
             <span>{result.dataQualityWarning}. Ensure all process steps have been captured and the discovery interview is complete for a more thorough report.</span>
           </div>
@@ -640,14 +640,14 @@ export default function PortalAnalysisPage({ params }: Props) {
             <AiDraftBanner clientFacing />
 
             {/* View toggle */}
-            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg w-fit">
+            <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-muted/50 rounded-lg w-fit">
               <button
                 onClick={() => setView("overview")}
                 className={cn(
                   "flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium transition-all",
                   view === "overview"
-                    ? "bg-white shadow-sm text-slate-900"
-                    : "text-slate-500 hover:text-slate-700"
+                    ? "bg-white dark:bg-card shadow-sm text-slate-900 dark:text-slate-100"
+                    : "text-slate-500 hover:text-slate-700 dark:text-slate-300"
                 )}
               >
                 <FileText className="h-4 w-4" />
@@ -658,8 +658,8 @@ export default function PortalAnalysisPage({ params }: Props) {
                 className={cn(
                   "flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium transition-all",
                   view === "technical"
-                    ? "bg-white shadow-sm text-slate-900"
-                    : "text-slate-500 hover:text-slate-700"
+                    ? "bg-white dark:bg-card shadow-sm text-slate-900 dark:text-slate-100"
+                    : "text-slate-500 hover:text-slate-700 dark:text-slate-300"
                 )}
               >
                 <FlaskConical className="h-4 w-4" />

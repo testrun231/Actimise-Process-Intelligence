@@ -98,7 +98,7 @@ export function MermaidChart({ syntax, className }: MermaidChartProps) {
 
   if (error) {
     return (
-      <div className="p-4 border border-red-200 rounded bg-red-50 text-red-700 text-sm space-y-2">
+      <div className="p-4 border border-red-200 dark:border-red-500/30 rounded bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-400 text-sm space-y-2">
         <p className="font-medium">The diagram could not be rendered</p>
         <p className="text-xs">Try regenerating the map — this usually resolves the issue.</p>
         <details>

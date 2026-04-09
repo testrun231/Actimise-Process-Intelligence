@@ -132,11 +132,11 @@ interface DataSource {
 }
 
 const SOURCE_TYPE_META: Record<string, { label: string; icon: React.ReactNode; color: string }> = {
-  event_log:  { label: "Event Log",   icon: <ClipboardList className="h-3.5 w-3.5" />, color: "text-blue-700 bg-blue-50 border-blue-200" },
-  metrics:    { label: "Metrics/KPIs", icon: <TrendingUp className="h-3.5 w-3.5" />,   color: "text-green-700 bg-green-50 border-green-200" },
-  survey:     { label: "Survey",       icon: <Users className="h-3.5 w-3.5" />,         color: "text-purple-700 bg-purple-50 border-purple-200" },
-  reference:  { label: "Reference",    icon: <Database className="h-3.5 w-3.5" />,      color: "text-amber-700 bg-amber-50 border-amber-200" },
-  document:   { label: "Document",     icon: <FileText className="h-3.5 w-3.5" />,      color: "text-orange-700 bg-orange-50 border-orange-200" },
+  event_log:  { label: "Event Log",   icon: <ClipboardList className="h-3.5 w-3.5" />, color: "text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-500/10 border-blue-200 dark:border-blue-500/30" },
+  metrics:    { label: "Metrics/KPIs", icon: <TrendingUp className="h-3.5 w-3.5" />,   color: "text-green-700 dark:text-green-400 bg-green-50 dark:bg-green-500/10 border-green-200 dark:border-green-500/30" },
+  survey:     { label: "Survey",       icon: <Users className="h-3.5 w-3.5" />,         color: "text-purple-700 dark:text-purple-400 bg-purple-50 dark:bg-purple-500/10 border-purple-200 dark:border-purple-500/30" },
+  reference:  { label: "Reference",    icon: <Database className="h-3.5 w-3.5" />,      color: "text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30" },
+  document:   { label: "Document",     icon: <FileText className="h-3.5 w-3.5" />,      color: "text-orange-700 dark:text-orange-400 bg-orange-50 dark:bg-orange-500/10 border-orange-200 dark:border-orange-500/30" },
   other:      { label: "Other",        icon: <FileSpreadsheet className="h-3.5 w-3.5" />, color: "text-gray-700 bg-gray-50 border-gray-200" },
 };
 
@@ -279,9 +279,9 @@ const BPMN_LABELS: Record<string, string> = {
 };
 
 const STEP_CLASS_COLORS: Record<string, string> = {
-  manual: "bg-slate-100 text-slate-700", automated: "bg-blue-100 text-blue-700",
-  "semi-automated": "bg-violet-100 text-violet-700", review: "bg-amber-100 text-amber-700",
-  decision: "bg-orange-100 text-orange-700",
+  manual: "bg-slate-100 dark:bg-muted/50 text-slate-700 dark:text-slate-300", automated: "bg-blue-100 text-blue-700 dark:text-blue-400",
+  "semi-automated": "bg-violet-100 text-violet-700", review: "bg-amber-100 text-amber-700 dark:text-amber-400",
+  decision: "bg-orange-100 text-orange-700 dark:text-orange-400",
 };
 
 // ── Sortable Step Row ────────────────────────────────────────────────────────
@@ -304,7 +304,7 @@ function SortableStepRow({
   const saveEdit = () => { onUpdate(draft); setEditing(false); };
 
   return (
-    <div ref={setNodeRef} style={style} className={cn("border rounded-lg bg-white transition-shadow", isDragging && "shadow-xl")}>
+    <div ref={setNodeRef} style={style} className={cn("border rounded-lg bg-white dark:bg-card transition-shadow", isDragging && "shadow-xl")}>
       {/* Step header */}
       <div className="flex items-start gap-2 p-3">
         <button {...attributes} {...listeners} className="flex-shrink-0 mt-0.5 text-muted-foreground/40 hover:text-muted-foreground cursor-grab active:cursor-grabbing">
@@ -326,13 +326,13 @@ function SortableStepRow({
                 {/* Evidence status — always shown */}
                 {(() => {
                   const ES_COLORS: Record<string, string> = {
-                    observed: "bg-green-100 text-green-700 border border-green-200",
-                    transcript_supported: "bg-blue-100 text-blue-700 border border-blue-200",
-                    confirmed: "bg-green-100 text-green-800 border border-green-300 font-semibold",
+                    observed: "bg-green-100 text-green-700 dark:text-green-400 border border-green-200 dark:border-green-500/30",
+                    transcript_supported: "bg-blue-100 text-blue-700 dark:text-blue-400 border border-blue-200 dark:border-blue-500/30",
+                    confirmed: "bg-green-100 text-green-800 dark:text-green-300 border border-green-300 font-semibold",
                     inferred: "bg-violet-100 text-violet-700 border border-violet-200",
-                    mentioned_not_shown: "bg-amber-100 text-amber-700 border border-amber-200",
-                    contradicted: "bg-red-100 text-red-700 border border-red-200",
-                    missing: "bg-slate-100 text-slate-600 border border-slate-300",
+                    mentioned_not_shown: "bg-amber-100 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-500/30",
+                    contradicted: "bg-red-100 text-red-700 dark:text-red-400 border border-red-200 dark:border-red-500/30",
+                    missing: "bg-slate-100 dark:bg-muted/50 text-slate-600 border border-slate-300 dark:border-slate-600",
                   };
                   const es = step.evidenceStatus ?? "inferred";
                   const label = es === "transcript_supported" ? "Transcript" : es === "mentioned_not_shown" ? "Mentioned" : es.charAt(0).toUpperCase() + es.slice(1);
@@ -341,14 +341,14 @@ function SortableStepRow({
                 {/* Path type */}
                 {step.pathType && step.pathType !== "normal" && (() => {
                   const PT_COLORS: Record<string, string> = {
-                    exception: "bg-red-50 text-red-700 border border-red-200", rework: "bg-amber-50 text-amber-700 border border-amber-200",
-                    decision: "bg-orange-50 text-orange-700 border border-orange-200", wait: "bg-slate-50 text-slate-600 border border-slate-300",
-                    handoff: "bg-teal-50 text-teal-700 border border-teal-200",
+                    exception: "bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-400 border border-red-200 dark:border-red-500/30", rework: "bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-500/30",
+                    decision: "bg-orange-50 dark:bg-orange-500/10 text-orange-700 dark:text-orange-400 border border-orange-200 dark:border-orange-500/30", wait: "bg-slate-50 dark:bg-muted/30 text-slate-600 border border-slate-300 dark:border-slate-600",
+                    handoff: "bg-teal-50 dark:bg-teal-500/10 text-teal-700 dark:text-teal-400 border border-teal-200",
                   };
-                  return <span className={cn("text-xs px-1.5 py-0.5 rounded capitalize", PT_COLORS[step.pathType] ?? "bg-slate-100 text-slate-600")}>{step.pathType}</span>;
+                  return <span className={cn("text-xs px-1.5 py-0.5 rounded capitalize", PT_COLORS[step.pathType] ?? "bg-slate-100 dark:bg-muted/50 text-slate-600")}>{step.pathType}</span>;
                 })()}
                 {step.stepClass && (
-                  <span className={cn("text-xs px-1.5 py-0.5 rounded font-medium", STEP_CLASS_COLORS[step.stepClass] ?? "bg-slate-100 text-slate-700")}>
+                  <span className={cn("text-xs px-1.5 py-0.5 rounded font-medium", STEP_CLASS_COLORS[step.stepClass] ?? "bg-slate-100 dark:bg-muted/50 text-slate-700 dark:text-slate-300")}>
                     {step.stepClass}
                   </span>
                 )}
@@ -357,27 +357,27 @@ function SortableStepRow({
                     {BPMN_LABELS[step.bpmnElementType] ?? step.bpmnElementType}
                   </span>
                 )}
-                {step.actionType && <span className="text-xs px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 capitalize">{step.actionType.replace("_", " ")}</span>}
+                {step.actionType && <span className="text-xs px-1.5 py-0.5 rounded bg-slate-100 dark:bg-muted/50 text-slate-600 capitalize">{step.actionType.replace("_", " ")}</span>}
                 {step.objectType && step.objectType !== "process_step" && (() => {
                   const OT_MAP: Record<string, { label: string; cls: string }> = {
-                    issue_signal:       { label: "Issue", cls: "bg-red-100 text-red-700 border border-red-200" },
+                    issue_signal:       { label: "Issue", cls: "bg-red-100 text-red-700 dark:text-red-400 border border-red-200 dark:border-red-500/30" },
                     change_observation: { label: "Change", cls: "bg-sky-100 text-sky-700 border border-sky-200" },
-                    stakeholder_note:   { label: "Stakeholder", cls: "bg-purple-100 text-purple-700 border border-purple-200" },
-                    process_label:      { label: "Label", cls: "bg-slate-100 text-slate-600 border border-slate-300" },
-                    evidence_fragment:  { label: "Fragment", cls: "bg-orange-100 text-orange-700 border border-orange-200" },
+                    stakeholder_note:   { label: "Stakeholder", cls: "bg-purple-100 text-purple-700 dark:text-purple-400 border border-purple-200 dark:border-purple-500/30" },
+                    process_label:      { label: "Label", cls: "bg-slate-100 dark:bg-muted/50 text-slate-600 border border-slate-300 dark:border-slate-600" },
+                    evidence_fragment:  { label: "Fragment", cls: "bg-orange-100 text-orange-700 dark:text-orange-400 border border-orange-200 dark:border-orange-500/30" },
                     unknown:            { label: "Unknown", cls: "bg-gray-100 text-gray-500" },
                   };
                   const ot = OT_MAP[step.objectType];
                   return ot ? <span title={step.classificationReason ?? undefined} className={cn("text-xs px-1.5 py-0.5 rounded font-medium", ot.cls)}>{ot.label}</span> : null;
                 })()}
-                {step.duplicateArtefactFlag && <span title="Possible duplicate artefact from import" className="text-xs px-1.5 py-0.5 rounded bg-orange-100 text-orange-700 border border-orange-200">≈ Dup</span>}
+                {step.duplicateArtefactFlag && <span title="Possible duplicate artefact from import" className="text-xs px-1.5 py-0.5 rounded bg-orange-100 text-orange-700 dark:text-orange-400 border border-orange-200 dark:border-orange-500/30">≈ Dup</span>}
                 {step.objectTypeConfidence != null && step.objectTypeConfidence < 0.65 && <span title={`Classification confidence: ${Math.round((step.objectTypeConfidence ?? 0) * 100)}%`} className="text-xs px-1.5 py-0.5 rounded bg-yellow-100 text-yellow-700 border border-yellow-200">⚠ Low conf.</span>}
-                {step.isBottleneck && <span className="text-xs px-1.5 py-0.5 rounded bg-red-100 text-red-700">⚠ Bottleneck</span>}
-                {step.isRework && <span className="text-xs px-1.5 py-0.5 rounded bg-amber-100 text-amber-700">↩ Rework</span>}
-                {step.isAutomationCandidate && <span className="text-xs px-1.5 py-0.5 rounded bg-blue-100 text-blue-700">⚡ Automate</span>}
+                {step.isBottleneck && <span className="text-xs px-1.5 py-0.5 rounded bg-red-100 text-red-700 dark:text-red-400">⚠ Bottleneck</span>}
+                {step.isRework && <span className="text-xs px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 dark:text-amber-400">↩ Rework</span>}
+                {step.isAutomationCandidate && <span className="text-xs px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 dark:text-blue-400">⚡ Automate</span>}
                 {step.aiGenerated && <span className="text-xs px-1.5 py-0.5 rounded bg-violet-100 text-violet-700">✦ AI</span>}
-                {session && <span className="text-xs px-1.5 py-0.5 rounded bg-green-100 text-green-700">📁 {session.name}</span>}
-                {step.teamName && <span className="text-xs px-1.5 py-0.5 rounded bg-teal-100 text-teal-700">{step.teamName}</span>}
+                {session && <span className="text-xs px-1.5 py-0.5 rounded bg-green-100 text-green-700 dark:text-green-400">📁 {session.name}</span>}
+                {step.teamName && <span className="text-xs px-1.5 py-0.5 rounded bg-teal-100 text-teal-700 dark:text-teal-400">{step.teamName}</span>}
                 {step.assignedUserName && <span className="text-xs px-1.5 py-0.5 rounded bg-cyan-100 text-cyan-700">👤 {step.assignedUserName}</span>}
               </div>
             </div>
@@ -412,21 +412,21 @@ function SortableStepRow({
             : "manual entry";
         const confScore = step.confidenceScore ?? null;
         const confLabel = confScore === null ? null : confScore >= 0.75 ? "high" : confScore >= 0.4 ? "medium" : "low";
-        const confColor = confLabel === "high" ? "text-green-700 bg-green-50 border-green-200"
-          : confLabel === "medium" ? "text-amber-700 bg-amber-50 border-amber-200"
-          : confLabel === "low" ? "text-red-700 bg-red-50 border-red-200"
-          : "text-slate-600 bg-slate-50 border-slate-200";
+        const confColor = confLabel === "high" ? "text-green-700 dark:text-green-400 bg-green-50 dark:bg-green-500/10 border-green-200 dark:border-green-500/30"
+          : confLabel === "medium" ? "text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30"
+          : confLabel === "low" ? "text-red-700 dark:text-red-400 bg-red-50 dark:bg-red-500/10 border-red-200 dark:border-red-500/30"
+          : "text-slate-600 bg-slate-50 dark:bg-muted/30 border-slate-200 dark:border-slate-700";
         const statusColor: Record<string, string> = {
-          confirmed: "bg-green-100 text-green-800 border-green-200",
+          confirmed: "bg-green-100 text-green-800 dark:text-green-300 border-green-200 dark:border-green-500/30",
           inferred: "bg-violet-100 text-violet-800 border-violet-200",
-          needs_review: "bg-amber-100 text-amber-800 border-amber-200",
-          missing: "bg-red-100 text-red-800 border-red-200",
+          needs_review: "bg-amber-100 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-500/30",
+          missing: "bg-red-100 text-red-800 dark:text-red-300 border-red-200 dark:border-red-500/30",
         };
         const status = step.stepStatus ?? "confirmed";
         return (
           <div className="px-4 pb-4 pl-11 border-t pt-3 space-y-3">
             {/* Evidence card */}
-            <div className="rounded-lg border bg-slate-50 p-3">
+            <div className="rounded-lg border bg-slate-50 dark:bg-muted/30 p-3">
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2.5">Evidence</p>
               <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
                 <div>
@@ -485,9 +485,9 @@ function SortableStepRow({
                 )}
               </div>
               {step.painPoints && (
-                <div className="mt-2.5 p-2 bg-red-50 border border-red-100 rounded">
-                  <p className="text-xs font-medium text-red-700 mb-0.5">Pain observed</p>
-                  <p className="text-xs text-red-700">{step.painPoints}</p>
+                <div className="mt-2.5 p-2 bg-red-50 dark:bg-red-500/10 border border-red-100 dark:border-red-500/20 rounded">
+                  <p className="text-xs font-medium text-red-700 dark:text-red-400 mb-0.5">Pain observed</p>
+                  <p className="text-xs text-red-700 dark:text-red-400">{step.painPoints}</p>
                 </div>
               )}
             </div>
@@ -663,7 +663,7 @@ function SessionCard({
           </div>
         </div>
         <div className="flex gap-1 ml-2 shrink-0" onClick={e => e.stopPropagation()}>
-          <button type="button" onClick={e => { e.stopPropagation(); onStartRecording(); }} title="Record for this session" className="h-7 px-2 flex items-center gap-1 text-xs rounded hover:bg-green-100 text-green-700 border border-green-200">
+          <button type="button" onClick={e => { e.stopPropagation(); onStartRecording(); }} title="Record for this session" className="h-7 px-2 flex items-center gap-1 text-xs rounded hover:bg-green-100 text-green-700 dark:text-green-400 border border-green-200 dark:border-green-500/30">
             <Mic className="h-3 w-3" />Record
           </button>
           <button type="button" onClick={e => { e.stopPropagation(); setDraft(session); setEditing(!editing); }} className="h-7 w-7 flex items-center justify-center rounded hover:bg-muted text-muted-foreground">
@@ -1457,7 +1457,7 @@ export default function CapturePage({ params }: Props) {
               <DialogDescription>Breaking "{splitStep?.stepName}" into smaller steps</DialogDescription>
             </DialogHeader>
             <div className="space-y-3">
-              <div className="bg-amber-50 border border-amber-200 rounded p-3 text-xs text-amber-800">
+              <div className="bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded p-3 text-xs text-amber-800 dark:text-amber-300">
                 Enter one step name per line. Each line becomes a separate step inheriting the original's session, role, and swimlane.
               </div>
               <div>
@@ -1514,7 +1514,7 @@ export default function CapturePage({ params }: Props) {
                 {((importPreview.pipeline as any)?.issueSignals > 0 || (importPreview.pipeline as any)?.changeObservations > 0) && (
                   <div className="flex flex-wrap gap-2 text-xs">
                     {(importPreview.pipeline as any)?.issueSignals > 0 && (
-                      <span className="px-2.5 py-1 rounded-full bg-red-50 text-red-700 border border-red-200 font-medium">
+                      <span className="px-2.5 py-1 rounded-full bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-400 border border-red-200 dark:border-red-500/30 font-medium">
                         {(importPreview.pipeline as any).issueSignals} issue signals → Issues tab
                       </span>
                     )}
@@ -1536,7 +1536,7 @@ export default function CapturePage({ params }: Props) {
                     <p className="text-xs text-muted-foreground">These steps were already in your model. New frequency counts, pain points, and confidence scores from this import will be merged in without creating duplicates.</p>
                     <div className="divide-y rounded-lg border text-xs overflow-hidden max-h-48 overflow-y-auto">
                       {importPreview.matches.map((m, i) => (
-                        <div key={i} className="flex items-start gap-2 px-3 py-2 bg-amber-50/50">
+                        <div key={i} className="flex items-start gap-2 px-3 py-2 bg-amber-50 dark:bg-amber-500/10/50">
                           <div className="flex-1 min-w-0">
                             <span className="font-medium text-foreground">{m.existingName}</span>
                             {m.incomingName !== m.existingName && (
@@ -1546,9 +1546,9 @@ export default function CapturePage({ params }: Props) {
                           <div className="flex items-center gap-1.5 shrink-0">
                             <span className={cn(
                               "px-1.5 py-0.5 rounded text-xs font-medium",
-                              m.matchMethod === "exact_canonical" ? "bg-green-100 text-green-700" :
-                              m.matchMethod === "fuzzy_name" ? "bg-amber-100 text-amber-700" :
-                              "bg-slate-100 text-slate-600"
+                              m.matchMethod === "exact_canonical" ? "bg-green-100 text-green-700 dark:text-green-400" :
+                              m.matchMethod === "fuzzy_name" ? "bg-amber-100 text-amber-700 dark:text-amber-400" :
+                              "bg-slate-100 dark:bg-muted/50 text-slate-600"
                             )}>
                               {m.matchMethod === "exact_canonical" ? "Exact" : m.matchMethod === "fuzzy_name" ? "Fuzzy" : "Family"}
                             </span>
@@ -1574,9 +1574,9 @@ export default function CapturePage({ params }: Props) {
                           {item.objectType && item.objectType !== "process_step" && (
                             <span className={cn(
                               "px-1.5 py-0.5 rounded text-xs font-medium shrink-0",
-                              item.objectType === "issue_signal" ? "bg-red-100 text-red-700" :
+                              item.objectType === "issue_signal" ? "bg-red-100 text-red-700 dark:text-red-400" :
                               item.objectType === "change_observation" ? "bg-sky-100 text-sky-700" :
-                              "bg-slate-100 text-slate-500"
+                              "bg-slate-100 dark:bg-muted/50 text-slate-500"
                             )}>
                               {item.objectType === "issue_signal" ? "Issue" : item.objectType === "change_observation" ? "Change" : item.objectType}
                             </span>
@@ -1664,7 +1664,7 @@ export default function CapturePage({ params }: Props) {
               <TabsTrigger value="context" className="gap-1.5">
                 <BookMarked className="h-3.5 w-3.5" />Context
                 {!processContext?.processName && (
-                  <span className="text-xs bg-amber-500 text-white rounded-full px-1.5 ml-0.5">!</span>
+                  <span className="text-xs bg-amber-50 dark:bg-amber-500/100 text-white rounded-full px-1.5 ml-0.5">!</span>
                 )}
               </TabsTrigger>
               <TabsTrigger value="sessions" className="gap-1.5"><FolderOpen className="h-3.5 w-3.5" />Sessions</TabsTrigger>
@@ -1686,7 +1686,7 @@ export default function CapturePage({ params }: Props) {
               <TabsTrigger value="sources" className="gap-1.5">
                 <Layers className="h-3.5 w-3.5" />Sources
                 {evidenceSources.filter(s => s.reviewRequired).length > 0 && (
-                  <span className="text-xs bg-amber-500 text-white rounded-full px-1.5 ml-0.5">{evidenceSources.filter(s => s.reviewRequired).length}</span>
+                  <span className="text-xs bg-amber-50 dark:bg-amber-500/100 text-white rounded-full px-1.5 ml-0.5">{evidenceSources.filter(s => s.reviewRequired).length}</span>
                 )}
               </TabsTrigger>
               <TabsTrigger value="guided" className="gap-1.5">
@@ -1695,7 +1695,7 @@ export default function CapturePage({ params }: Props) {
               <TabsTrigger value="gaps" className="gap-1.5">
                 <ShieldAlert className="h-3.5 w-3.5" />Gaps
                 {conflicts.filter(c => c.status === "open").length > 0 && (
-                  <span className="text-xs bg-red-500 text-white rounded-full px-1.5 ml-0.5">{conflicts.filter(c => c.status === "open").length}</span>
+                  <span className="text-xs bg-red-50 dark:bg-red-500/100 text-white rounded-full px-1.5 ml-0.5">{conflicts.filter(c => c.status === "open").length}</span>
                 )}
               </TabsTrigger>
               <TabsTrigger value="events" className="gap-1.5">
@@ -1719,8 +1719,8 @@ export default function CapturePage({ params }: Props) {
               </CardHeader>
               <CardContent className="space-y-3">
                 {/* Plain-English explainer for non-technical users */}
-                <div className="rounded-lg bg-blue-50 border border-blue-200 p-3 space-y-2">
-                  <p className="text-xs font-semibold text-blue-800 flex items-center gap-1.5">
+                <div className="rounded-lg bg-blue-50 dark:bg-blue-500/10 border border-blue-200 dark:border-blue-500/30 p-3 space-y-2">
+                  <p className="text-xs font-semibold text-blue-800 dark:text-blue-300 flex items-center gap-1.5">
                     <Info className="h-3.5 w-3.5" />What kind of files can I upload here?
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -1730,11 +1730,11 @@ export default function CapturePage({ params }: Props) {
                       { icon: "📈", label: "Report or dashboard", plain: "A downloaded report showing volumes, timings, or KPIs — for example, how many orders were processed each day, or how long each step took." },
                       { icon: "📝", label: "Survey results", plain: "Responses from a staff or customer survey — useful for understanding pain points from the people actually doing the work." },
                     ].map((item, i) => (
-                      <div key={i} className="flex items-start gap-2 bg-white rounded p-2 border border-blue-100">
+                      <div key={i} className="flex items-start gap-2 bg-white dark:bg-card rounded p-2 border border-blue-100 dark:border-blue-500/20">
                         <span className="text-base shrink-0">{item.icon}</span>
                         <div>
-                          <p className="text-xs font-medium text-blue-900">{item.label}</p>
-                          <p className="text-xs text-blue-700 mt-0.5 leading-snug">{item.plain}</p>
+                          <p className="text-xs font-medium text-blue-900 dark:text-blue-200">{item.label}</p>
+                          <p className="text-xs text-blue-700 dark:text-blue-400 mt-0.5 leading-snug">{item.plain}</p>
                         </div>
                       </div>
                     ))}
@@ -1897,13 +1897,13 @@ export default function CapturePage({ params }: Props) {
                                   </div>
                                 )}
                                 {ds.warnings && (
-                                  <div className="bg-amber-50 border border-amber-200 rounded-lg p-3">
-                                    <p className="text-xs font-semibold text-amber-800 mb-1.5 flex items-center gap-1.5">
+                                  <div className="bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-lg p-3">
+                                    <p className="text-xs font-semibold text-amber-800 dark:text-amber-300 mb-1.5 flex items-center gap-1.5">
                                       <ShieldAlert className="h-3.5 w-3.5" />Data Quality Notices
                                     </p>
                                     <ul className="space-y-1">
                                       {parseBullets(ds.warnings).map((line, i) => (
-                                        <li key={i} className="flex items-start gap-1.5 text-xs text-amber-700">
+                                        <li key={i} className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400">
                                           <AlertTriangle className="h-3 w-3 shrink-0 mt-0.5" />
                                           <span className="leading-relaxed">{line}</span>
                                         </li>
@@ -1918,7 +1918,7 @@ export default function CapturePage({ params }: Props) {
                                     </p>
                                     <div className="flex flex-wrap gap-1.5">
                                       {Object.entries(ds.columnsDetected).filter(([, v]) => v).map(([k, v]) => (
-                                        <span key={k} className="text-xs bg-slate-50 border border-slate-200 px-2 py-0.5 rounded font-mono">
+                                        <span key={k} className="text-xs bg-slate-50 dark:bg-muted/30 border border-slate-200 dark:border-slate-700 px-2 py-0.5 rounded font-mono">
                                           <span className="text-muted-foreground">{k}:</span> {v}
                                         </span>
                                       ))}
@@ -1938,12 +1938,12 @@ export default function CapturePage({ params }: Props) {
                                   <div key={s.id} className="flex items-center gap-2 text-xs p-2 bg-muted/30 rounded">
                                     <span className={cn(
                                       "shrink-0 w-1.5 h-1.5 rounded-full mt-0.5",
-                                      s.isBottleneck ? "bg-red-500" : s.isRework ? "bg-amber-500" : "bg-green-500"
+                                      s.isBottleneck ? "bg-red-50 dark:bg-red-500/100" : s.isRework ? "bg-amber-50 dark:bg-amber-500/100" : "bg-green-50 dark:bg-green-500/100"
                                     )} />
                                     <span className="font-medium">{s.stepName}</span>
                                     {s.ownerRole && <span className="text-muted-foreground">· {s.ownerRole}</span>}
                                     {s.isBottleneck && <Badge variant="destructive" className="text-xs py-0 px-1 h-4">bottleneck</Badge>}
-                                    {s.isRework && <Badge variant="outline" className="text-xs py-0 px-1 h-4 text-amber-700 border-amber-300">rework</Badge>}
+                                    {s.isRework && <Badge variant="outline" className="text-xs py-0 px-1 h-4 text-amber-700 dark:text-amber-400 border-amber-300 dark:border-amber-500/40">rework</Badge>}
                                   </div>
                                 ))}
                                 {dsSteps.length > 8 && (
@@ -1993,9 +1993,9 @@ export default function CapturePage({ params }: Props) {
                         </div>
                       )}
                       {correlationResult.conflicts && (
-                        <div className="bg-amber-50 border border-amber-200 rounded p-2">
-                          <p className="text-xs font-medium text-amber-700 mb-1">Conflicts / Inconsistencies</p>
-                          <p className="text-xs text-amber-800">{correlationResult.conflicts}</p>
+                        <div className="bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded p-2">
+                          <p className="text-xs font-medium text-amber-700 dark:text-amber-400 mb-1">Conflicts / Inconsistencies</p>
+                          <p className="text-xs text-amber-800 dark:text-amber-300">{correlationResult.conflicts}</p>
                         </div>
                       )}
                       {correlationResult.recommended_merge_approach && (
@@ -2032,12 +2032,12 @@ export default function CapturePage({ params }: Props) {
           <TabsContent value="context" className="mt-4 space-y-5">
             {(() => {
               const TEMPLATES = [
-                { id: "client_onboarding", label: "Client Onboarding", icon: <Users className="h-4 w-4" />, color: "border-blue-200 hover:border-blue-400", activeColor: "border-blue-500 bg-blue-50" },
-                { id: "complaint_handling", label: "Complaint Handling", icon: <ShieldAlert className="h-4 w-4" />, color: "border-red-200 hover:border-red-400", activeColor: "border-red-500 bg-red-50" },
-                { id: "invoice_approval", label: "Invoice Approval", icon: <CheckSquare className="h-4 w-4" />, color: "border-green-200 hover:border-green-400", activeColor: "border-green-500 bg-green-50" },
+                { id: "client_onboarding", label: "Client Onboarding", icon: <Users className="h-4 w-4" />, color: "border-blue-200 dark:border-blue-500/30 hover:border-blue-400", activeColor: "border-blue-500 bg-blue-50 dark:bg-blue-500/10" },
+                { id: "complaint_handling", label: "Complaint Handling", icon: <ShieldAlert className="h-4 w-4" />, color: "border-red-200 dark:border-red-500/30 hover:border-red-400", activeColor: "border-red-500 bg-red-50 dark:bg-red-500/10" },
+                { id: "invoice_approval", label: "Invoice Approval", icon: <CheckSquare className="h-4 w-4" />, color: "border-green-200 dark:border-green-500/30 hover:border-green-400", activeColor: "border-green-500 bg-green-50 dark:bg-green-500/10" },
                 { id: "support_ticket", label: "Support Tickets", icon: <MessageSquare className="h-4 w-4" />, color: "border-violet-200 hover:border-violet-400", activeColor: "border-violet-500 bg-violet-50" },
-                { id: "recruitment", label: "Recruitment", icon: <User className="h-4 w-4" />, color: "border-amber-200 hover:border-amber-400", activeColor: "border-amber-500 bg-amber-50" },
-                { id: "case_intake", label: "Case / Matter Intake", icon: <BookMarked className="h-4 w-4" />, color: "border-teal-200 hover:border-teal-400", activeColor: "border-teal-500 bg-teal-50" },
+                { id: "recruitment", label: "Recruitment", icon: <User className="h-4 w-4" />, color: "border-amber-200 dark:border-amber-500/30 hover:border-amber-400", activeColor: "border-amber-500 bg-amber-50 dark:bg-amber-500/10" },
+                { id: "case_intake", label: "Case / Matter Intake", icon: <BookMarked className="h-4 w-4" />, color: "border-teal-200 hover:border-teal-400", activeColor: "border-teal-500 bg-teal-50 dark:bg-teal-500/10" },
               ];
               const cd = contextDraft;
               const setField = (k: keyof ProcessContext, v: any) => setContextDraft(prev => ({ ...prev, [k]: v }));
@@ -2058,11 +2058,11 @@ export default function CapturePage({ params }: Props) {
 
                   {/* Completeness banner */}
                   {!isComplete && (
-                    <div className="flex items-start gap-3 bg-amber-50 border border-amber-200 rounded-lg px-4 py-3">
+                    <div className="flex items-start gap-3 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-lg px-4 py-3">
                       <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
                       <div>
-                        <p className="text-sm font-medium text-amber-800">Context brief is incomplete</p>
-                        <p className="text-xs text-amber-700 mt-0.5">Process name, case object, trigger, and end state are required for accurate AI analysis. AI will still work without them but results will be less accurate.</p>
+                        <p className="text-sm font-medium text-amber-800 dark:text-amber-300">Context brief is incomplete</p>
+                        <p className="text-xs text-amber-700 dark:text-amber-400 mt-0.5">Process name, case object, trigger, and end state are required for accurate AI analysis. AI will still work without them but results will be less accurate.</p>
                       </div>
                     </div>
                   )}
@@ -2083,7 +2083,7 @@ export default function CapturePage({ params }: Props) {
                             onClick={() => applyTemplate(t.id)}
                             className={cn(
                               "text-left p-3 rounded-lg border-2 transition-all text-sm",
-                              cd.domainTemplate === t.id ? t.activeColor : cn("border-slate-200", t.color)
+                              cd.domainTemplate === t.id ? t.activeColor : cn("border-slate-200 dark:border-slate-700", t.color)
                             )}
                           >
                             <div className="flex items-center gap-2 text-muted-foreground mb-1">
@@ -2140,7 +2140,7 @@ export default function CapturePage({ params }: Props) {
                           <Label className="text-xs font-medium">Case Object <span className="text-red-500">*</span></Label>
                           <div className="mt-1.5 flex flex-wrap gap-1.5">
                             {["client", "invoice", "claim", "matter", "order", "ticket", "candidate", "application", "complaint"].map(o => (
-                              <button key={o} type="button" onClick={() => setField("caseObject", o)} className={cn("text-xs px-2 py-1 rounded border transition-all capitalize", cd.caseObject === o ? "bg-primary text-primary-foreground border-primary" : "border-slate-200 hover:border-slate-400")}>{o}</button>
+                              <button key={o} type="button" onClick={() => setField("caseObject", o)} className={cn("text-xs px-2 py-1 rounded border transition-all capitalize", cd.caseObject === o ? "bg-primary text-primary-foreground border-primary" : "border-slate-200 dark:border-slate-700 hover:border-slate-400")}>{o}</button>
                             ))}
                             {cd.caseObject && !["client","invoice","claim","matter","order","ticket","candidate","application","complaint"].includes(cd.caseObject) && (
                               <span className="text-xs px-2 py-1 rounded border bg-primary text-primary-foreground border-primary">{cd.caseObject}</span>
@@ -2213,7 +2213,7 @@ export default function CapturePage({ params }: Props) {
                           <button
                             type="button"
                             onClick={() => setField(item.key, !cd[item.key])}
-                            className={cn("w-5 h-5 rounded border-2 shrink-0 mt-0.5 flex items-center justify-center transition-all", cd[item.key] ? "bg-green-600 border-green-600" : "border-slate-300 hover:border-slate-500")}
+                            className={cn("w-5 h-5 rounded border-2 shrink-0 mt-0.5 flex items-center justify-center transition-all", cd[item.key] ? "bg-green-600 border-green-600" : "border-slate-300 dark:border-slate-600 hover:border-slate-500")}
                           >
                             {cd[item.key] && <CheckCircle2 className="h-3 w-3 text-white" />}
                           </button>
@@ -2264,19 +2264,19 @@ export default function CapturePage({ params }: Props) {
               const score = readinessItems.filter(i => i.done).length;
               const pct = Math.round((score / readinessItems.length) * 100);
               const colour = pct >= 78 ? "text-green-600" : pct >= 44 ? "text-amber-600" : "text-red-600";
-              const barColour = pct >= 78 ? "bg-green-500" : pct >= 44 ? "bg-amber-500" : "bg-red-500";
+              const barColour = pct >= 78 ? "bg-green-50 dark:bg-green-500/100" : pct >= 44 ? "bg-amber-50 dark:bg-amber-500/100" : "bg-red-50 dark:bg-red-500/100";
               return (
-                <Card className={cn("border-2", pct >= 78 ? "border-green-200" : pct >= 44 ? "border-amber-200" : "border-red-200")}>
+                <Card className={cn("border-2", pct >= 78 ? "border-green-200 dark:border-green-500/30" : pct >= 44 ? "border-amber-200 dark:border-amber-500/30" : "border-red-200 dark:border-red-500/30")}>
                   <CardHeader className="pb-2">
                     <div className="flex items-center justify-between">
                       <CardTitle className="text-sm flex items-center gap-2"><BarChart3 className="h-4 w-4" />Capture Readiness</CardTitle>
                       <span className={cn("text-xl font-bold tabular-nums", colour)}>{score}<span className="text-sm font-normal text-muted-foreground">/{readinessItems.length}</span></span>
                     </div>
-                    <div className="w-full bg-slate-100 rounded-full h-2 mt-2">
+                    <div className="w-full bg-slate-100 dark:bg-muted/50 rounded-full h-2 mt-2">
                       <div className={cn("h-2 rounded-full transition-all", barColour)} style={{ width: `${pct}%` }} />
                     </div>
-                    {pct < 55 && <p className="text-xs text-amber-700 mt-1.5">Capture is not yet complete enough to advance. Continue adding sessions, steps, and evidence sources.</p>}
-                    {pct >= 78 && <p className="text-xs text-green-700 mt-1.5">Capture is sufficiently mature — you can advance to Diagnose when ready.</p>}
+                    {pct < 55 && <p className="text-xs text-amber-700 dark:text-amber-400 mt-1.5">Capture is not yet complete enough to advance. Continue adding sessions, steps, and evidence sources.</p>}
+                    {pct >= 78 && <p className="text-xs text-green-700 dark:text-green-400 mt-1.5">Capture is sufficiently mature — you can advance to Diagnose when ready.</p>}
                   </CardHeader>
                   <CardContent>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
@@ -2360,7 +2360,7 @@ export default function CapturePage({ params }: Props) {
                   </Button>
                 </div>
 
-                <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 text-sm text-blue-800">
+                <div className="bg-blue-50 dark:bg-blue-500/10 border border-blue-200 dark:border-blue-500/30 rounded-lg p-3 text-sm text-blue-800 dark:text-blue-300">
                   <p className="font-semibold mb-1">💡 How capture works</p>
                   <p className="text-xs">Create one session per person or process area. Click "Record" on any session to activate it and go straight to recording. All steps are automatically linked to the active session and merge into one process map.</p>
                 </div>
@@ -2399,7 +2399,7 @@ export default function CapturePage({ params }: Props) {
                         className={cn(
                           "py-2 px-1 rounded-md text-xs font-medium transition-all text-center",
                           recorder.mode === key
-                            ? "bg-white shadow-sm text-foreground"
+                            ? "bg-white dark:bg-card shadow-sm text-foreground"
                             : "text-muted-foreground hover:text-foreground",
                           recorder.recording && "opacity-50 cursor-not-allowed"
                         )}
@@ -2412,12 +2412,12 @@ export default function CapturePage({ params }: Props) {
 
                   {/* Active session indicator */}
                   {activeSessionId ? (
-                    <div className="flex items-center gap-2 text-xs text-green-700 bg-green-50 border border-green-200 rounded px-3 py-2">
+                    <div className="flex items-center gap-2 text-xs text-green-700 dark:text-green-400 bg-green-50 dark:bg-green-500/10 border border-green-200 dark:border-green-500/30 rounded px-3 py-2">
                       <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                       <span>Active session: <strong>{sessions.find(s => s.id === activeSessionId)?.name}</strong></span>
                     </div>
                   ) : (
-                    <div className="flex items-center gap-2 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-3 py-2">
+                    <div className="flex items-center gap-2 text-xs text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded px-3 py-2">
                       <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                       <span>No session selected — <button type="button" className="underline font-medium" onClick={() => setTab("sessions")}>pick or create one</button></span>
                     </div>
@@ -2426,7 +2426,7 @@ export default function CapturePage({ params }: Props) {
                   {/* Recording controls */}
                   <div className="flex items-center gap-3 p-3 bg-muted/50 rounded-xl border">
                     {!recorder.recording ? (
-                      <Button type="button" onClick={startRecording} className="gap-2 bg-red-500 hover:bg-red-600 text-white">
+                      <Button type="button" onClick={startRecording} className="gap-2 bg-red-50 dark:bg-red-500/100 hover:bg-red-600 text-white">
                         {recorder.mode.startsWith("screen") ? <Monitor className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
                         Start Recording
                       </Button>
@@ -2438,11 +2438,11 @@ export default function CapturePage({ params }: Props) {
                     {recorder.recording && (
                       <div className="flex items-center gap-3">
                         <div className="flex items-center gap-1.5">
-                          <div className="h-2 w-2 rounded-full bg-red-500 animate-pulse" />
+                          <div className="h-2 w-2 rounded-full bg-red-50 dark:bg-red-500/100 animate-pulse" />
                           <span className="text-sm font-mono text-red-600 tabular-nums">{recorder.fmt(recorder.duration)}</span>
                         </div>
                         {recorder.mode !== "audio" && recorder.screenshots.length > 0 && (
-                          <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">{recorder.screenshots.length} frames</span>
+                          <span className="text-xs bg-blue-100 text-blue-700 dark:text-blue-400 px-2 py-0.5 rounded-full">{recorder.screenshots.length} frames</span>
                         )}
                         {(recorder.mode === "audio" || recorder.mode === "screen+audio") && recorder.transcript && (
                           <span className="text-xs text-green-600">● Transcribing</span>
@@ -2467,14 +2467,14 @@ export default function CapturePage({ params }: Props) {
                         onChange={e => recorder.setTranscript(e.target.value)}
                         placeholder="Live transcript appears here as you speak, or type manually..."
                         rows={5}
-                        className={cn("font-mono text-xs", recorder.recording && "border-red-300 bg-red-50/30")}
+                        className={cn("font-mono text-xs", recorder.recording && "border-red-300 bg-red-50 dark:bg-red-500/10/30")}
                       />
                     </div>
                   )}
 
                   {/* Screen capture summary */}
                   {!recorder.recording && recorder.hasScreenData && (
-                    <div className="text-sm bg-green-50 border border-green-200 rounded p-3 text-green-800 flex items-center gap-2">
+                    <div className="text-sm bg-green-50 dark:bg-green-500/10 border border-green-200 dark:border-green-500/30 rounded p-3 text-green-800 dark:text-green-300 flex items-center gap-2">
                       <CheckCircle2 className="h-4 w-4 shrink-0" />
                       <span><strong>{recorder.screenshots.length} screenshots</strong> captured — ready for AI vision analysis</span>
                     </div>
@@ -2576,7 +2576,7 @@ export default function CapturePage({ params }: Props) {
                             <button
                               type="button"
                               onClick={() => setUploadedImages(prev => prev.filter((_, j) => j !== i))}
-                              className="absolute -top-1.5 -right-1.5 h-5 w-5 bg-red-500 text-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                              className="absolute -top-1.5 -right-1.5 h-5 w-5 bg-red-50 dark:bg-red-500/100 text-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
                             >
                               <X className="h-3 w-3" />
                             </button>
@@ -2664,7 +2664,7 @@ export default function CapturePage({ params }: Props) {
                   const hasTimingData = missingDurations < totalSteps;
                   const completePct = Math.round((confirmed / Math.max(totalSteps, 1)) * 100);
                   return (
-                    <Card className="border-slate-200 bg-slate-50">
+                    <Card className="border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-muted/30">
                       <CardHeader className="pb-2 pt-3 px-4">
                         <CardTitle className="text-sm font-semibold flex items-center gap-2">
                           <ClipboardList className="h-4 w-4 text-slate-500" />Capture Completeness
@@ -2672,36 +2672,36 @@ export default function CapturePage({ params }: Props) {
                       </CardHeader>
                       <CardContent className="px-4 pb-3 space-y-3">
                         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
-                          <div className="bg-white border rounded-lg p-2.5 text-center">
-                            <p className="text-2xl font-bold text-slate-800">{totalSteps}</p>
+                          <div className="bg-white dark:bg-card border rounded-lg p-2.5 text-center">
+                            <p className="text-2xl font-bold text-slate-800 dark:text-slate-200">{totalSteps}</p>
                             <p className="text-muted-foreground">Steps found</p>
                           </div>
-                          <div className="bg-white border border-green-200 rounded-lg p-2.5 text-center">
-                            <p className="text-2xl font-bold text-green-700">{confirmed}</p>
+                          <div className="bg-white dark:bg-card border border-green-200 dark:border-green-500/30 rounded-lg p-2.5 text-center">
+                            <p className="text-2xl font-bold text-green-700 dark:text-green-400">{confirmed}</p>
                             <p className="text-muted-foreground">Confirmed</p>
                           </div>
-                          <div className="bg-white border border-violet-200 rounded-lg p-2.5 text-center">
+                          <div className="bg-white dark:bg-card border border-violet-200 rounded-lg p-2.5 text-center">
                             <p className="text-2xl font-bold text-violet-700">{inferred}</p>
                             <p className="text-muted-foreground">AI inferred</p>
                           </div>
                           {needsReview > 0 && (
-                            <div className="bg-white border border-amber-200 rounded-lg p-2.5 text-center">
-                              <p className="text-2xl font-bold text-amber-700">{needsReview}</p>
+                            <div className="bg-white dark:bg-card border border-amber-200 dark:border-amber-500/30 rounded-lg p-2.5 text-center">
+                              <p className="text-2xl font-bold text-amber-700 dark:text-amber-400">{needsReview}</p>
                               <p className="text-muted-foreground">Needs review</p>
                             </div>
                           )}
-                          <div className="bg-white border border-amber-100 rounded-lg p-2.5 text-center">
+                          <div className="bg-white dark:bg-card border border-amber-100 dark:border-amber-500/20 rounded-lg p-2.5 text-center">
                             <p className="text-2xl font-bold text-amber-600">{missingDurations}</p>
                             <p className="text-muted-foreground">Missing durations</p>
                           </div>
-                          <div className="bg-white border border-blue-100 rounded-lg p-2.5 text-center">
-                            <p className="text-2xl font-bold text-blue-700">{exceptionSteps}</p>
+                          <div className="bg-white dark:bg-card border border-blue-100 dark:border-blue-500/20 rounded-lg p-2.5 text-center">
+                            <p className="text-2xl font-bold text-blue-700 dark:text-blue-400">{exceptionSteps}</p>
                             <p className="text-muted-foreground">Exception / decision steps</p>
                           </div>
                         </div>
                         <div className="space-y-1.5 text-xs">
                           {withPain > 0 && (
-                            <div className="flex items-center gap-1.5 text-orange-700">
+                            <div className="flex items-center gap-1.5 text-orange-700 dark:text-orange-400">
                               <AlertTriangle className="h-3 w-3 shrink-0" />
                               <span>{withPain} step{withPain !== 1 ? "s" : ""} with pain points identified</span>
                             </div>
@@ -2719,7 +2719,7 @@ export default function CapturePage({ params }: Props) {
                             </div>
                           )}
                           {completePct >= 70 && (
-                            <div className="flex items-center gap-1.5 text-green-700 font-medium">
+                            <div className="flex items-center gap-1.5 text-green-700 dark:text-green-400 font-medium">
                               <CheckCircle2 className="h-3 w-3 shrink-0" />
                               <span>{completePct}% of steps manually confirmed — sufficient to proceed to Diagnose</span>
                             </div>
@@ -2778,9 +2778,9 @@ export default function CapturePage({ params }: Props) {
                 {objectViewTab !== "process_step" && (
                   <div className={cn(
                     "flex items-start gap-2 text-xs px-3 py-2 rounded-md border",
-                    objectViewTab === "issue_signal" ? "bg-red-50 border-red-200 text-red-700" :
+                    objectViewTab === "issue_signal" ? "bg-red-50 dark:bg-red-500/10 border-red-200 dark:border-red-500/30 text-red-700 dark:text-red-400" :
                     objectViewTab === "change_observation" ? "bg-sky-50 border-sky-200 text-sky-700" :
-                    objectViewTab === "exception" ? "bg-amber-50 border-amber-200 text-amber-700" :
+                    objectViewTab === "exception" ? "bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30 text-amber-700 dark:text-amber-400" :
                     "bg-muted/30 border-muted text-muted-foreground"
                   )}>
                     <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
@@ -2927,14 +2927,14 @@ export default function CapturePage({ params }: Props) {
                       <CardTitle className="text-base">{proc.processStep}</CardTitle>
                       <div className="flex gap-2 flex-wrap">
                         {proc.role && <Badge variant="outline" className="text-xs">{proc.role}</Badge>}
-                        {proc.tools && <Badge variant="outline" className="text-xs bg-blue-50">🖥 {proc.tools}</Badge>}
+                        {proc.tools && <Badge variant="outline" className="text-xs bg-blue-50 dark:bg-blue-500/10">🖥 {proc.tools}</Badge>}
                       </div>
                     </CardHeader>
                     <CardContent className="space-y-3">
                       {(proc.inputs || proc.outputs) && (
                         <div className="grid grid-cols-2 gap-3">
-                          {proc.inputs && <div className="text-xs bg-amber-50 border border-amber-200 rounded p-2"><p className="font-medium text-amber-800 mb-1">Inputs</p><p className="text-amber-700">{proc.inputs}</p></div>}
-                          {proc.outputs && <div className="text-xs bg-green-50 border border-green-200 rounded p-2"><p className="font-medium text-green-800 mb-1">Outputs</p><p className="text-green-700">{proc.outputs}</p></div>}
+                          {proc.inputs && <div className="text-xs bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded p-2"><p className="font-medium text-amber-800 dark:text-amber-300 mb-1">Inputs</p><p className="text-amber-700 dark:text-amber-400">{proc.inputs}</p></div>}
+                          {proc.outputs && <div className="text-xs bg-green-50 dark:bg-green-500/10 border border-green-200 dark:border-green-500/30 rounded p-2"><p className="font-medium text-green-800 dark:text-green-300 mb-1">Outputs</p><p className="text-green-700 dark:text-green-400">{proc.outputs}</p></div>}
                         </div>
                       )}
                       <p className="text-sm whitespace-pre-line">{proc.procedure}</p>
@@ -2949,17 +2949,17 @@ export default function CapturePage({ params }: Props) {
           <TabsContent value="sources" className="mt-4 space-y-4">
             {(() => {
               const SOURCE_META: Record<string, { label: string; color: string; icon: React.ReactNode }> = {
-                screen_recording: { label: "Screen Recording", color: "bg-purple-100 text-purple-800 border-purple-200", icon: <Monitor className="h-3 w-3" /> },
-                transcript: { label: "Transcript", color: "bg-blue-100 text-blue-800 border-blue-200", icon: <Mic className="h-3 w-3" /> },
-                manual_note: { label: "Manual Note", color: "bg-slate-100 text-slate-700 border-slate-200", icon: <FileText className="h-3 w-3" /> },
-                manual_structured: { label: "Structured Form", color: "bg-green-100 text-green-800 border-green-200", icon: <List className="h-3 w-3" /> },
+                screen_recording: { label: "Screen Recording", color: "bg-purple-100 text-purple-800 dark:text-purple-300 border-purple-200 dark:border-purple-500/30", icon: <Monitor className="h-3 w-3" /> },
+                transcript: { label: "Transcript", color: "bg-blue-100 text-blue-800 dark:text-blue-300 border-blue-200 dark:border-blue-500/30", icon: <Mic className="h-3 w-3" /> },
+                manual_note: { label: "Manual Note", color: "bg-slate-100 dark:bg-muted/50 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700", icon: <FileText className="h-3 w-3" /> },
+                manual_structured: { label: "Structured Form", color: "bg-green-100 text-green-800 dark:text-green-300 border-green-200 dark:border-green-500/30", icon: <List className="h-3 w-3" /> },
                 manual_interview: { label: "Guided Interview", color: "bg-cyan-100 text-cyan-800 border-cyan-200", icon: <MessageSquare className="h-3 w-3" /> },
-                manual_exception: { label: "Exception Capture", color: "bg-red-100 text-red-800 border-red-200", icon: <ShieldAlert className="h-3 w-3" /> },
+                manual_exception: { label: "Exception Capture", color: "bg-red-100 text-red-800 dark:text-red-300 border-red-200 dark:border-red-500/30", icon: <ShieldAlert className="h-3 w-3" /> },
                 event_log_csv: { label: "Event Log (CSV)", color: "bg-indigo-100 text-indigo-800 border-indigo-200", icon: <Database className="h-3 w-3" /> },
                 case_list_csv: { label: "Case List (CSV)", color: "bg-violet-100 text-violet-800 border-violet-200", icon: <ClipboardList className="h-3 w-3" /> },
-                status_history_csv: { label: "Status History", color: "bg-teal-100 text-teal-800 border-teal-200", icon: <TrendingUp className="h-3 w-3" /> },
-                ticket_export: { label: "Ticket Export", color: "bg-orange-100 text-orange-800 border-orange-200", icon: <ClipboardList className="h-3 w-3" /> },
-                approval_log: { label: "Approval Log", color: "bg-amber-100 text-amber-800 border-amber-200", icon: <CheckCircle2 className="h-3 w-3" /> },
+                status_history_csv: { label: "Status History", color: "bg-teal-100 text-teal-800 dark:text-teal-300 border-teal-200", icon: <TrendingUp className="h-3 w-3" /> },
+                ticket_export: { label: "Ticket Export", color: "bg-orange-100 text-orange-800 dark:text-orange-300 border-orange-200 dark:border-orange-500/30", icon: <ClipboardList className="h-3 w-3" /> },
+                approval_log: { label: "Approval Log", color: "bg-amber-100 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-500/30", icon: <CheckCircle2 className="h-3 w-3" /> },
                 crm_export: { label: "CRM Export", color: "bg-pink-100 text-pink-800 border-pink-200", icon: <Users className="h-3 w-3" /> },
                 document: { label: "Process Document", color: "bg-lime-100 text-lime-800 border-lime-200", icon: <BookOpen className="h-3 w-3" /> },
                 screenshot: { label: "Screenshot", color: "bg-rose-100 text-rose-800 border-rose-200", icon: <ImagePlus className="h-3 w-3" /> },
@@ -2967,11 +2967,11 @@ export default function CapturePage({ params }: Props) {
                 unknown: { label: "Unknown", color: "bg-gray-100 text-gray-700 border-gray-200", icon: <HelpCircle className="h-3 w-3" /> },
               };
               const statusMeta: Record<string, { color: string; label: string }> = {
-                classified: { color: "text-green-700 bg-green-50 border-green-200", label: "Classified" },
-                needs_review: { color: "text-amber-700 bg-amber-50 border-amber-200", label: "Needs Review" },
-                processing: { color: "text-blue-700 bg-blue-50 border-blue-200", label: "Processing" },
-                ready: { color: "text-green-700 bg-green-50 border-green-200", label: "Ready" },
-                error: { color: "text-red-700 bg-red-50 border-red-200", label: "Error" },
+                classified: { color: "text-green-700 dark:text-green-400 bg-green-50 dark:bg-green-500/10 border-green-200 dark:border-green-500/30", label: "Classified" },
+                needs_review: { color: "text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30", label: "Needs Review" },
+                processing: { color: "text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-500/10 border-blue-200 dark:border-blue-500/30", label: "Processing" },
+                ready: { color: "text-green-700 dark:text-green-400 bg-green-50 dark:bg-green-500/10 border-green-200 dark:border-green-500/30", label: "Ready" },
+                error: { color: "text-red-700 dark:text-red-400 bg-red-50 dark:bg-red-500/10 border-red-200 dark:border-red-500/30", label: "Error" },
               };
               return (
                 <>
@@ -3028,7 +3028,7 @@ export default function CapturePage({ params }: Props) {
                         const meta = SOURCE_META[src.sourceType] ?? SOURCE_META.unknown;
                         const sm = statusMeta[src.sourceStatus] ?? statusMeta.needs_review;
                         return (
-                          <Card key={src.id} className={cn("border", src.reviewRequired ? "border-amber-200" : "border-slate-200")}>
+                          <Card key={src.id} className={cn("border", src.reviewRequired ? "border-amber-200 dark:border-amber-500/30" : "border-slate-200 dark:border-slate-700")}>
                             <CardContent className="p-3">
                               <div className="flex items-start gap-3">
                                 <div className={cn("w-8 h-8 rounded-md border flex items-center justify-center shrink-0", meta.color)}>
@@ -3046,7 +3046,7 @@ export default function CapturePage({ params }: Props) {
                                       <span className={cn("text-xs px-1.5 py-0.5 rounded border font-medium", meta.color)}>{meta.label}</span>
                                       <span className={cn("text-xs px-1.5 py-0.5 rounded border font-medium", sm.color)}>{sm.label}</span>
                                       {src.reviewRequired && (
-                                        <span className="text-xs px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-700">Review needed</span>
+                                        <span className="text-xs px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 text-amber-700 dark:text-amber-400">Review needed</span>
                                       )}
                                     </div>
                                   </div>
@@ -3070,7 +3070,7 @@ export default function CapturePage({ params }: Props) {
                                       </Button>
                                     )}
                                     {src.reviewRequired && (
-                                      <Button size="sm" variant="ghost" className="h-7 text-xs text-green-700" onClick={() => updateSourceStatus(src.id, "classified")}>
+                                      <Button size="sm" variant="ghost" className="h-7 text-xs text-green-700 dark:text-green-400" onClick={() => updateSourceStatus(src.id, "classified")}>
                                         <CheckCircle2 className="h-3 w-3 mr-1" />Mark Classified
                                       </Button>
                                     )}
@@ -3100,14 +3100,14 @@ export default function CapturePage({ params }: Props) {
                           const unlinkedSteps = steps.filter(s => !s.linkedSourceIds || s.linkedSourceIds.length === 0);
                           const coveragePct = steps.length > 0 ? Math.round((linkedSteps.length / steps.length) * 100) : 0;
                           const ES_DOT: Record<string, string> = {
-                            observed: "bg-green-500", transcript_supported: "bg-blue-500", confirmed: "bg-green-600",
+                            observed: "bg-green-50 dark:bg-green-500/100", transcript_supported: "bg-blue-50 dark:bg-blue-500/100", confirmed: "bg-green-600",
                             inferred: "bg-violet-400", missing: "bg-slate-300", contradicted: "bg-red-400",
                           };
                           return (
                             <div className="space-y-3">
                               <div className="flex items-center gap-3">
-                                <div className="flex-1 bg-slate-100 rounded-full h-2">
-                                  <div className={cn("h-2 rounded-full transition-all", coveragePct >= 70 ? "bg-green-500" : coveragePct >= 40 ? "bg-amber-500" : "bg-red-500")} style={{ width: `${coveragePct}%` }} />
+                                <div className="flex-1 bg-slate-100 dark:bg-muted/50 rounded-full h-2">
+                                  <div className={cn("h-2 rounded-full transition-all", coveragePct >= 70 ? "bg-green-50 dark:bg-green-500/100" : coveragePct >= 40 ? "bg-amber-50 dark:bg-amber-500/100" : "bg-red-50 dark:bg-red-500/100")} style={{ width: `${coveragePct}%` }} />
                                 </div>
                                 <span className={cn("text-sm font-semibold tabular-nums", coveragePct >= 70 ? "text-green-600" : coveragePct >= 40 ? "text-amber-600" : "text-red-600")}>{coveragePct}% covered</span>
                               </div>
@@ -3117,11 +3117,11 @@ export default function CapturePage({ params }: Props) {
                                   const sourcesForStep = hasSource ? evidenceSources.filter(s => step.linkedSourceIds!.includes(s.id)) : [];
                                   const es = step.evidenceStatus ?? "inferred";
                                   return (
-                                    <div key={step.id} className={cn("flex items-center gap-2 rounded px-2 py-1.5 text-xs", hasSource ? "bg-green-50" : "bg-slate-50")}>
+                                    <div key={step.id} className={cn("flex items-center gap-2 rounded px-2 py-1.5 text-xs", hasSource ? "bg-green-50 dark:bg-green-500/10" : "bg-slate-50 dark:bg-muted/30")}>
                                       <div className={cn("w-2 h-2 rounded-full shrink-0", ES_DOT[es] ?? "bg-slate-300")} title={es} />
                                       <span className="flex-1 truncate font-medium">{step.stepName}</span>
                                       {hasSource ? (
-                                        <span className="text-green-700 shrink-0">{sourcesForStep.length > 0 ? sourcesForStep.map(s => s.sourceName).join(", ").slice(0, 40) : `${step.linkedSourceIds!.length} source(s)`}</span>
+                                        <span className="text-green-700 dark:text-green-400 shrink-0">{sourcesForStep.length > 0 ? sourcesForStep.map(s => s.sourceName).join(", ").slice(0, 40) : `${step.linkedSourceIds!.length} source(s)`}</span>
                                       ) : (
                                         <span className="text-amber-600 shrink-0 flex items-center gap-1"><AlertTriangle className="h-3 w-3" />No source</span>
                                       )}
@@ -3130,7 +3130,7 @@ export default function CapturePage({ params }: Props) {
                                 })}
                               </div>
                               {unlinkedSteps.length > 0 && (
-                                <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-3 py-2">
+                                <p className="text-xs text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded px-3 py-2">
                                   <strong>{unlinkedSteps.length} step{unlinkedSteps.length > 1 ? "s" : ""}</strong> have no linked source. Run recording analysis to auto-link sources, or review the evidence status on individual steps.
                                 </p>
                               )}
@@ -3238,7 +3238,7 @@ export default function CapturePage({ params }: Props) {
                         onClick={() => { setGuidedMode(m.id); setInterviewAnswers({}); }}
                         className={cn(
                           "text-left p-4 rounded-lg border-2 transition-all",
-                          guidedMode === m.id ? "border-primary bg-primary/5" : "border-slate-200 hover:border-slate-300"
+                          guidedMode === m.id ? "border-primary bg-primary/5" : "border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:border-slate-600"
                         )}
                       >
                         <div className={cn("mb-2", guidedMode === m.id ? "text-primary" : "text-muted-foreground")}>{m.icon}</div>
@@ -3296,10 +3296,10 @@ export default function CapturePage({ params }: Props) {
               const exceptionSteps = steps.filter(s => (s as any).pathType === "exception" || s.isRework);
               const openConflicts = conflicts.filter(c => c.status === "open");
               const severityColor: Record<string, string> = {
-                critical: "bg-red-100 text-red-800 border-red-300",
-                high: "bg-orange-100 text-orange-800 border-orange-300",
-                medium: "bg-amber-100 text-amber-800 border-amber-300",
-                low: "bg-slate-100 text-slate-700 border-slate-200",
+                critical: "bg-red-100 text-red-800 dark:text-red-300 border-red-300",
+                high: "bg-orange-100 text-orange-800 dark:text-orange-300 border-orange-300",
+                medium: "bg-amber-100 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-500/40",
+                low: "bg-slate-100 dark:bg-muted/50 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700",
               };
               const conflictTypeLabel: Record<string, string> = {
                 owner: "Unclear ownership", timing: "Missing timing", system: "Unknown system",
@@ -3358,7 +3358,7 @@ export default function CapturePage({ params }: Props) {
                         <p className="text-xs mt-1">AI will review your evidence sources and steps for gaps, contradictions, and missing data</p>
                       </div>
                     ) : openConflicts.length === 0 ? (
-                      <div className="flex items-center gap-2 text-sm text-green-700 bg-green-50 border border-green-200 rounded-lg px-4 py-3">
+                      <div className="flex items-center gap-2 text-sm text-green-700 dark:text-green-400 bg-green-50 dark:bg-green-500/10 border border-green-200 dark:border-green-500/30 rounded-lg px-4 py-3">
                         <CheckCircle2 className="h-4 w-4 shrink-0" />
                         No open issues — all conflicts resolved or dismissed
                       </div>
@@ -3380,13 +3380,13 @@ export default function CapturePage({ params }: Props) {
                                 {Array.isArray(c.sourcesInvolved) && c.sourcesInvolved.length > 0 && (
                                   <div className="flex gap-1 flex-wrap mt-1.5">
                                     {c.sourcesInvolved.map((s, i) => (
-                                      <span key={i} className="text-xs bg-slate-100 text-slate-600 border border-slate-200 px-2 py-0.5 rounded-full">{s}</span>
+                                      <span key={i} className="text-xs bg-slate-100 dark:bg-muted/50 text-slate-600 border border-slate-200 dark:border-slate-700 px-2 py-0.5 rounded-full">{s}</span>
                                     ))}
                                   </div>
                                 )}
                               </div>
                               <div className="flex gap-1 shrink-0">
-                                <Button size="sm" variant="outline" className="h-7 text-xs text-green-700" onClick={() => resolveConflict(c.id, "resolved")}>
+                                <Button size="sm" variant="outline" className="h-7 text-xs text-green-700 dark:text-green-400" onClick={() => resolveConflict(c.id, "resolved")}>
                                   Resolve
                                 </Button>
                                 <Button size="sm" variant="ghost" className="h-7 text-xs text-slate-500" onClick={() => resolveConflict(c.id, "dismissed")}>
@@ -3468,10 +3468,10 @@ export default function CapturePage({ params }: Props) {
                 {/* Summary row */}
                 <div className="grid grid-cols-4 gap-3">
                   {[
-                    { label: "Total Events", value: normalisedEvents.length, colour: "text-blue-600 bg-blue-50" },
-                    { label: "Exceptions", value: normalisedEvents.filter(e => e.isException).length, colour: "text-orange-600 bg-orange-50" },
-                    { label: "Rework Loops", value: normalisedEvents.filter(e => e.isRework).length, colour: "text-red-600 bg-red-50" },
-                    { label: "Wait States", value: normalisedEvents.filter(e => e.isWaitState).length, colour: "text-amber-600 bg-amber-50" },
+                    { label: "Total Events", value: normalisedEvents.length, colour: "text-blue-600 bg-blue-50 dark:bg-blue-500/10" },
+                    { label: "Exceptions", value: normalisedEvents.filter(e => e.isException).length, colour: "text-orange-600 bg-orange-50 dark:bg-orange-500/10" },
+                    { label: "Rework Loops", value: normalisedEvents.filter(e => e.isRework).length, colour: "text-red-600 bg-red-50 dark:bg-red-500/10" },
+                    { label: "Wait States", value: normalisedEvents.filter(e => e.isWaitState).length, colour: "text-amber-600 bg-amber-50 dark:bg-amber-500/10" },
                   ].map(m => (
                     <Card key={m.label}>
                       <CardContent className="p-3 text-center">
@@ -3490,7 +3490,7 @@ export default function CapturePage({ params }: Props) {
                       const confPct = Math.round((ev.confidence ?? 0) * 100);
                       const confColour = confPct >= 80 ? "text-green-600" : confPct >= 60 ? "text-amber-600" : "text-red-600";
                       return (
-                        <Card key={ev.id} className={cn("border", ev.isException && "border-orange-200 bg-orange-50/20", ev.isRework && "border-red-200 bg-red-50/20")}>
+                        <Card key={ev.id} className={cn("border", ev.isException && "border-orange-200 dark:border-orange-500/30 bg-orange-50 dark:bg-orange-500/10/20", ev.isRework && "border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10/20")}>
                           <CardContent className="p-3">
                             <div className="flex items-start gap-3">
                               <span className="text-xs font-mono text-muted-foreground w-5 shrink-0 mt-0.5">{ev.sequenceHint ?? idx + 1}</span>
@@ -3498,14 +3498,14 @@ export default function CapturePage({ params }: Props) {
                                 <div className="flex items-center gap-2 flex-wrap">
                                   <p className="text-sm font-medium">{ev.eventName}</p>
                                   {ev.stepType && (
-                                    <span className="text-xs bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded">{ev.stepType.replace(/_/g, " ")}</span>
+                                    <span className="text-xs bg-blue-100 text-blue-700 dark:text-blue-400 px-1.5 py-0.5 rounded">{ev.stepType.replace(/_/g, " ")}</span>
                                   )}
                                   {ev.pathType && ev.pathType !== "normal" && (
-                                    <span className="text-xs bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">{ev.pathType}</span>
+                                    <span className="text-xs bg-slate-100 dark:bg-muted/50 text-slate-600 px-1.5 py-0.5 rounded">{ev.pathType}</span>
                                   )}
-                                  {ev.isRework && <span className="text-xs bg-red-100 text-red-700 px-1.5 py-0.5 rounded font-medium">↺ rework</span>}
-                                  {ev.isException && <span className="text-xs bg-orange-100 text-orange-700 px-1.5 py-0.5 rounded font-medium">⚠ exception</span>}
-                                  {ev.isWaitState && <span className="text-xs bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded font-medium">⏳ wait</span>}
+                                  {ev.isRework && <span className="text-xs bg-red-100 text-red-700 dark:text-red-400 px-1.5 py-0.5 rounded font-medium">↺ rework</span>}
+                                  {ev.isException && <span className="text-xs bg-orange-100 text-orange-700 dark:text-orange-400 px-1.5 py-0.5 rounded font-medium">⚠ exception</span>}
+                                  {ev.isWaitState && <span className="text-xs bg-amber-100 text-amber-700 dark:text-amber-400 px-1.5 py-0.5 rounded font-medium">⏳ wait</span>}
                                   {ev.isDecision && <span className="text-xs bg-violet-100 text-violet-700 px-1.5 py-0.5 rounded font-medium">⬦ decision</span>}
                                 </div>
                                 <div className="flex items-center gap-3 mt-1.5 flex-wrap text-xs text-muted-foreground">

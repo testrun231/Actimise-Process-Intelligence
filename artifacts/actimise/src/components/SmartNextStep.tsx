@@ -46,7 +46,7 @@ export function SmartNextStep({ phaseKey, steps, className }: SmartNextStepProps
     <div className={cn(
       "rounded-xl border-2 p-4 flex gap-3 items-start relative transition-all",
       isUrgent
-        ? "border-amber-400 bg-amber-50 shadow-[0_0_0_3px_rgba(251,191,36,0.15)]"
+        ? "border-amber-400 bg-amber-50 dark:bg-amber-500/10 shadow-[0_0_0_3px_rgba(251,191,36,0.15)]"
         : "border-primary/30 bg-primary/5",
       className
     )}>
@@ -61,7 +61,7 @@ export function SmartNextStep({ phaseKey, steps, className }: SmartNextStepProps
         </p>
         <p className="text-sm mt-1 leading-relaxed text-muted-foreground">{active.description}</p>
         {active.tip && (
-          <div className="flex items-start gap-1.5 mt-2 text-xs text-muted-foreground bg-white/70 rounded px-2 py-1.5 border border-current/10">
+          <div className="flex items-start gap-1.5 mt-2 text-xs text-muted-foreground bg-white dark:bg-card/70 rounded px-2 py-1.5 border border-current/10">
             <Lightbulb className="h-3 w-3 shrink-0 mt-0.5 text-amber-500" />
             <span>{active.tip}</span>
           </div>
@@ -73,7 +73,7 @@ export function SmartNextStep({ phaseKey, steps, className }: SmartNextStepProps
             className={cn(
               "mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all",
               isUrgent
-                ? "bg-amber-500 hover:bg-amber-600 text-white guide-pulse"
+                ? "bg-amber-50 dark:bg-amber-500/100 hover:bg-amber-600 text-white guide-pulse"
                 : "bg-primary hover:bg-primary/90 text-primary-foreground guide-pulse"
             )}
           >

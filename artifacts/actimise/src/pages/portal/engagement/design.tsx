@@ -27,31 +27,31 @@ import { printDesignSop } from "@/lib/print-sop";
 interface Props { params: { engId: string } }
 
 const PRIORITY_COLORS: Record<string, string> = {
-  high: "bg-red-100 text-red-800 border-red-200",
-  medium: "bg-amber-100 text-amber-800 border-amber-200",
-  low: "bg-green-100 text-green-800 border-green-200",
+  high: "bg-red-100 text-red-800 dark:text-red-300 border-red-200 dark:border-red-500/30",
+  medium: "bg-amber-100 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-500/30",
+  low: "bg-green-100 text-green-800 dark:text-green-300 border-green-200 dark:border-green-500/30",
 };
 
 const EFFORT_COLORS: Record<string, string> = {
-  low: "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300",
-  medium: "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300",
-  high: "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300",
+  low: "bg-green-100 text-green-800 dark:text-green-300 dark:bg-green-900/40 dark:text-green-300",
+  medium: "bg-amber-100 text-amber-800 dark:text-amber-300 dark:bg-amber-900/40 dark:text-amber-300",
+  high: "bg-red-100 text-red-800 dark:text-red-300 dark:bg-red-900/40 dark:text-red-300",
 };
 
 const IMPACT_COLORS: Record<string, string> = {
-  high: "bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300",
-  medium: "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400",
+  high: "bg-blue-100 text-blue-800 dark:text-blue-300 dark:bg-blue-900/40 dark:text-blue-300",
+  medium: "bg-blue-100 text-blue-700 dark:text-blue-400 dark:bg-blue-900/30 dark:text-blue-400",
   low: "bg-muted text-muted-foreground",
 };
 
 const CATEGORY_CONFIG: Record<string, { label: string; color: string; icon: React.ReactNode }> = {
-  automation:     { label: "Automation",    color: "bg-purple-100 text-purple-800", icon: <Zap className="h-3 w-3" /> },
-  elimination:    { label: "Elimination",   color: "bg-red-100 text-red-700",       icon: <AlertCircle className="h-3 w-3" /> },
-  consolidation:  { label: "Consolidation", color: "bg-orange-100 text-orange-800", icon: <GitMerge className="h-3 w-3" /> },
+  automation:     { label: "Automation",    color: "bg-purple-100 text-purple-800 dark:text-purple-300", icon: <Zap className="h-3 w-3" /> },
+  elimination:    { label: "Elimination",   color: "bg-red-100 text-red-700 dark:text-red-400",       icon: <AlertCircle className="h-3 w-3" /> },
+  consolidation:  { label: "Consolidation", color: "bg-orange-100 text-orange-800 dark:text-orange-300", icon: <GitMerge className="h-3 w-3" /> },
   resequence:     { label: "Resequence",    color: "bg-cyan-100 text-cyan-800",     icon: <ArrowRight className="h-3 w-3" /> },
-  digitise:       { label: "Digitise",      color: "bg-blue-100 text-blue-800",     icon: <Cpu className="h-3 w-3" /> },
+  digitise:       { label: "Digitise",      color: "bg-blue-100 text-blue-800 dark:text-blue-300",     icon: <Cpu className="h-3 w-3" /> },
   governance:     { label: "Governance",    color: "bg-muted text-foreground",      icon: <Target className="h-3 w-3" /> },
-  standardise:    { label: "Standardise",   color: "bg-teal-100 text-teal-800",     icon: <CheckCircle2 className="h-3 w-3" /> },
+  standardise:    { label: "Standardise",   color: "bg-teal-100 text-teal-800 dark:text-teal-300",     icon: <CheckCircle2 className="h-3 w-3" /> },
 };
 
 export default function PortalDesignPage({ params }: Props) {
@@ -220,7 +220,7 @@ export default function PortalDesignPage({ params }: Props) {
             </TabsTrigger>
             <TabsTrigger value="sop" className="gap-1.5">
               <ClipboardList className="h-3.5 w-3.5" /> SOP
-              {sop && <span className="ml-1 text-xs bg-green-100 text-green-700 rounded-full px-1.5">v{sop.version}</span>}
+              {sop && <span className="ml-1 text-xs bg-green-100 text-green-700 dark:text-green-400 rounded-full px-1.5">v{sop.version}</span>}
             </TabsTrigger>
           </TabsList>
 
@@ -310,7 +310,7 @@ export default function PortalDesignPage({ params }: Props) {
                                     </div>
 
                                     {rec.expectedBenefit && (
-                                      <div className="mt-3 flex items-start gap-1.5 text-sm text-emerald-700 dark:text-emerald-400 font-medium bg-emerald-500/10 rounded-md px-3 py-2">
+                                      <div className="mt-3 flex items-start gap-1.5 text-sm  font-medium bg-emerald-50 dark:bg-emerald-500/100/10 rounded-md px-3 py-2">
                                         <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
                                         <span>{rec.expectedBenefit}</span>
                                       </div>
@@ -394,8 +394,8 @@ export default function PortalDesignPage({ params }: Props) {
                                   </div>
                                 )}
                                 {tech.businessRelevance && (
-                                  <div className="bg-emerald-500/10 border border-emerald-500/20 rounded-lg px-3 py-2.5">
-                                    <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 uppercase tracking-wide mb-1">Relevance to Your Business</p>
+                                  <div className="bg-emerald-50 dark:bg-emerald-500/100/10 border border-emerald-500/20 rounded-lg px-3 py-2.5">
+                                    <p className="text-xs font-semibold  uppercase tracking-wide mb-1">Relevance to Your Business</p>
                                     <p className="text-sm text-foreground/90 leading-relaxed">{tech.businessRelevance}</p>
                                   </div>
                                 )}
@@ -523,15 +523,15 @@ export default function PortalDesignPage({ params }: Props) {
                                 return (
                                   <div key={step.id} className={cn(
                                     "rounded-lg border p-4 space-y-3",
-                                    isAuto && "border-purple-500/25 bg-purple-500/10",
-                                    isDecision && !isAuto && "border-amber-500/25 bg-amber-500/10",
+                                    isAuto && "border-purple-500/25 bg-purple-50 dark:bg-purple-500/100/10",
+                                    isDecision && !isAuto && "border-amber-500/25 bg-amber-50 dark:bg-amber-500/100/10",
                                     !isAuto && !isDecision && "bg-muted/20"
                                   )}>
                                     {/* Header row */}
                                     <div className="flex items-start gap-3">
                                       <div className={cn(
                                         "shrink-0 w-7 h-7 rounded-full text-xs font-bold flex items-center justify-center mt-0.5",
-                                        isAuto ? "bg-purple-500/20 text-purple-700 dark:text-purple-400" : "bg-primary/10 text-primary"
+                                        isAuto ? "bg-purple-50 dark:bg-purple-500/100/20 " : "bg-primary/10 text-primary"
                                       )}>
                                         {idx + 1}
                                       </div>
@@ -539,12 +539,12 @@ export default function PortalDesignPage({ params }: Props) {
                                         <div className="flex flex-wrap items-center gap-2 mb-1">
                                           <p className="font-semibold text-sm">{step.stepName}</p>
                                           {isAuto && (
-                                            <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-700 dark:text-purple-400 font-medium">
+                                            <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-purple-50 dark:bg-purple-500/100/20  font-medium">
                                               <Zap className="h-3 w-3" /> Automated
                                             </span>
                                           )}
                                           {isDecision && (
-                                            <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-700 dark:text-amber-400 font-medium">
+                                            <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-500/100/20 text-amber-700 dark:text-amber-400 font-medium">
                                               Decision Gate
                                             </span>
                                           )}
@@ -585,7 +585,7 @@ export default function PortalDesignPage({ params }: Props) {
                                             "inline-flex items-center gap-1 text-xs px-2.5 py-0.5 rounded-full font-medium border",
                                             sysType === "existing"
                                               ? "bg-muted text-foreground border"
-                                              : "bg-blue-500/10 text-blue-700 dark:text-blue-400 border-blue-500/25"
+                                              : "bg-blue-50 dark:bg-blue-500/100/10  border-blue-500/25"
                                           )}>
                                             {sysType === "recommended" && <Sparkles className="h-2.5 w-2.5" />}
                                             {sysLabel}
@@ -602,7 +602,7 @@ export default function PortalDesignPage({ params }: Props) {
 
                                       {/* Improvement note */}
                                       {step.painPoints && (
-                                        <div className="flex items-start gap-2 bg-emerald-500/10 border border-emerald-500/20 rounded-md px-3 py-2">
+                                        <div className="flex items-start gap-2 bg-emerald-50 dark:bg-emerald-500/100/10 border border-emerald-500/20 rounded-md px-3 py-2">
                                           <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                                           <p className="text-xs text-emerald-800 dark:text-emerald-300 leading-relaxed">{step.painPoints}</p>
                                         </div>
@@ -639,7 +639,7 @@ export default function PortalDesignPage({ params }: Props) {
                                         <p className="text-xs font-medium text-muted-foreground mb-1.5">Recommended new systems</p>
                                         <div className="flex flex-wrap gap-1.5">
                                           {uniqNew.map(s => (
-                                            <span key={s} className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full bg-blue-500/10 text-blue-700 dark:text-blue-400 border border-blue-500/25 font-medium">
+                                            <span key={s} className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full bg-blue-50 dark:bg-blue-500/100/10  border border-blue-500/25 font-medium">
                                               <Sparkles className="h-2.5 w-2.5" /> {s}
                                             </span>
                                           ))}
@@ -875,13 +875,13 @@ export default function PortalDesignPage({ params }: Props) {
                                     </div>
                                   )}
                                   {step.system && (
-                                    <div className="flex items-center gap-1 text-xs text-blue-700">
+                                    <div className="flex items-center gap-1 text-xs text-blue-700 dark:text-blue-400">
                                       <Server className="h-2.5 w-2.5 shrink-0" />
                                       <span className="leading-tight">{step.system}</span>
                                     </div>
                                   )}
                                   {step.isAutomated && (
-                                    <span className="inline-flex items-center gap-0.5 text-xs px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 font-medium">
+                                    <span className="inline-flex items-center gap-0.5 text-xs px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 dark:text-purple-400 font-medium">
                                       <Zap className="h-2.5 w-2.5" /> Auto
                                     </span>
                                   )}
@@ -891,7 +891,7 @@ export default function PortalDesignPage({ params }: Props) {
                                 <p className="font-semibold text-sm mb-1.5">{step.title}</p>
                                 <p className="text-sm leading-relaxed text-foreground/80">{step.description}</p>
                                 {step.warning && (
-                                  <div className="mt-2 flex items-start gap-1.5 bg-amber-500/10 border border-amber-500/20 rounded px-2.5 py-1.5">
+                                  <div className="mt-2 flex items-start gap-1.5 bg-amber-50 dark:bg-amber-500/100/10 border border-amber-500/20 rounded px-2.5 py-1.5">
                                     <TriangleAlert className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                                     <p className="text-xs text-amber-800 dark:text-amber-300 leading-snug"><strong>Note:</strong> {step.warning}</p>
                                   </div>

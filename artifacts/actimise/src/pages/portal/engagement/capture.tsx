@@ -151,13 +151,13 @@ function useRecorder() {
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 const STEP_CLASS_COLORS: Record<string, string> = {
-  value_add: "bg-green-100 text-green-800 border-green-200",
-  non_value_add: "bg-amber-100 text-amber-800 border-amber-200",
-  necessary_waste: "bg-blue-100 text-blue-800 border-blue-200",
-  waste: "bg-red-100 text-red-800 border-red-200",
-  manual: "bg-slate-100 text-slate-700 border-slate-200",
-  automated: "bg-purple-100 text-purple-800 border-purple-200",
-  decision: "bg-orange-100 text-orange-800 border-orange-200",
+  value_add: "bg-green-100 text-green-800 dark:text-green-300 border-green-200 dark:border-green-500/30",
+  non_value_add: "bg-amber-100 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-500/30",
+  necessary_waste: "bg-blue-100 text-blue-800 dark:text-blue-300 border-blue-200 dark:border-blue-500/30",
+  waste: "bg-red-100 text-red-800 dark:text-red-300 border-red-200 dark:border-red-500/30",
+  manual: "bg-slate-100 dark:bg-muted/50 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700",
+  automated: "bg-purple-100 text-purple-800 dark:text-purple-300 border-purple-200 dark:border-purple-500/30",
+  decision: "bg-orange-100 text-orange-800 dark:text-orange-300 border-orange-200 dark:border-orange-500/30",
 };
 
 const STEP_CLASS_LABELS: Record<string, string> = {
@@ -166,7 +166,7 @@ const STEP_CLASS_LABELS: Record<string, string> = {
   manual: "Manual", automated: "Automated", decision: "Decision", review: "Review",
 };
 
-const GRAY_PILL = "text-xs px-2 py-0.5 rounded-full border border-slate-200 bg-slate-50 text-slate-600 shrink-0";
+const GRAY_PILL = "text-xs px-2 py-0.5 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-muted/30 text-slate-600 shrink-0";
 
 const OT_LABEL: Record<string, string> = {
   issue_signal:       "Issue",
@@ -230,13 +230,13 @@ function StepCard({
             )}
 
             {step.isBottleneck && (
-              <span className="text-xs px-2 py-0.5 rounded-full border border-amber-200 bg-amber-50 text-amber-700 inline-flex items-center gap-1 shrink-0">
+              <span className="text-xs px-2 py-0.5 rounded-full border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 inline-flex items-center gap-1 shrink-0">
                 <AlertTriangle className="h-2.5 w-2.5" />Bottleneck
               </span>
             )}
 
             {step.isAutomationCandidate && (
-              <span className="text-xs px-2 py-0.5 rounded-full border border-blue-200 bg-blue-50 text-blue-700 inline-flex items-center gap-1 shrink-0">
+              <span className="text-xs px-2 py-0.5 rounded-full border border-blue-200 dark:border-blue-500/30 bg-blue-50 dark:bg-blue-500/10 text-blue-700 dark:text-blue-400 inline-flex items-center gap-1 shrink-0">
                 <Cpu className="h-2.5 w-2.5" />Can Automate
               </span>
             )}
@@ -788,8 +788,8 @@ export default function PortalCapturePage({ params }: Props) {
             {allSteps.length > 0 && (
               <div className="flex gap-2 flex-wrap">
                 <Badge variant="outline">{allSteps.length} steps total</Badge>
-                {bottlenecks > 0 && <Badge variant="outline" className="text-amber-700 border-amber-200"><AlertTriangle className="h-3 w-3 mr-1" />{bottlenecks} bottlenecks</Badge>}
-                {automationCandidates > 0 && <Badge variant="outline" className="text-blue-700 border-blue-200"><Cpu className="h-3 w-3 mr-1" />{automationCandidates} to automate</Badge>}
+                {bottlenecks > 0 && <Badge variant="outline" className="text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-500/30"><AlertTriangle className="h-3 w-3 mr-1" />{bottlenecks} bottlenecks</Badge>}
+                {automationCandidates > 0 && <Badge variant="outline" className="text-blue-700 dark:text-blue-400 border-blue-200 dark:border-blue-500/30"><Cpu className="h-3 w-3 mr-1" />{automationCandidates} to automate</Badge>}
               </div>
             )}
 
@@ -1031,7 +1031,7 @@ export default function PortalCapturePage({ params }: Props) {
                   <div className="space-y-2">
                     {recorder.mode !== "audio" && (
                       <div className="flex items-center gap-2 text-sm text-green-600 font-medium">
-                        <div className="h-2 w-2 rounded-full bg-green-500 animate-pulse" />
+                        <div className="h-2 w-2 rounded-full bg-green-50 dark:bg-green-500/100 animate-pulse" />
                         {recorder.screenshots.length} screenshots captured — AI will analyse all of them
                       </div>
                     )}
@@ -1059,10 +1059,10 @@ export default function PortalCapturePage({ params }: Props) {
                 )}
 
                 {analysisSummary && (
-                  <div className="space-y-2 p-3 bg-green-50 border border-green-200 rounded-lg">
+                  <div className="space-y-2 p-3 bg-green-50 dark:bg-green-500/10 border border-green-200 dark:border-green-500/30 rounded-lg">
                     <div className="flex items-center gap-2">
                       <Sparkles className="h-4 w-4 text-green-600" />
-                      <p className="text-sm font-semibold text-green-800">{analysisSummary.steps?.length ?? 0} steps extracted</p>
+                      <p className="text-sm font-semibold text-green-800 dark:text-green-300">{analysisSummary.steps?.length ?? 0} steps extracted</p>
                     </div>
                     {analysisSummary.processName && <p className="text-sm font-medium">Process: {analysisSummary.processName}</p>}
                     {analysisSummary.summary && <p className="text-sm text-muted-foreground">{analysisSummary.summary}</p>}
@@ -1072,14 +1072,14 @@ export default function PortalCapturePage({ params }: Props) {
                         {analysisSummary.systemsIdentified.map((s: string) => <Badge key={s} variant="outline" className="text-xs">{s}</Badge>)}
                       </div>
                     )}
-                    {analysisSummary.observedPainPoints && <p className="text-xs text-amber-700">Pain points: {analysisSummary.observedPainPoints}</p>}
+                    {analysisSummary.observedPainPoints && <p className="text-xs text-amber-700 dark:text-amber-400">Pain points: {analysisSummary.observedPainPoints}</p>}
                     <p className="text-xs text-muted-foreground">Steps are now visible in the Steps tab. Review and edit them there.</p>
                   </div>
                 )}
 
-                <div className="p-3 bg-blue-50 border border-blue-100 rounded-lg">
-                  <p className="text-xs font-semibold text-blue-800 mb-1.5">Tips for best results</p>
-                  <ul className="text-xs text-blue-700 space-y-1">
+                <div className="p-3 bg-blue-50 dark:bg-blue-500/10 border border-blue-100 dark:border-blue-500/20 rounded-lg">
+                  <p className="text-xs font-semibold text-blue-800 dark:text-blue-300 mb-1.5">Tips for best results</p>
+                  <ul className="text-xs text-blue-700 dark:text-blue-400 space-y-1">
                     <li>• Narrate what you're doing: "Now I open the finance system and search for the invoice..."</li>
                     <li>• Click deliberately — the AI captures a screenshot every 5 seconds</li>
                     <li>• Mention who normally performs each step if it's not you</li>
@@ -1170,9 +1170,9 @@ export default function PortalCapturePage({ params }: Props) {
                     {importQueue.map(item => (
                       <div key={item.id} className={cn(
                         "rounded-lg border p-3 space-y-2",
-                        item.status === "done" && "bg-green-50 border-green-200",
-                        item.status === "error" && "bg-red-50 border-red-200",
-                        item.status === "processing" && "bg-blue-50 border-blue-200",
+                        item.status === "done" && "bg-green-50 dark:bg-green-500/10 border-green-200 dark:border-green-500/30",
+                        item.status === "error" && "bg-red-50 dark:bg-red-500/10 border-red-200 dark:border-red-500/30",
+                        item.status === "processing" && "bg-blue-50 dark:bg-blue-500/10 border-blue-200 dark:border-blue-500/30",
                         item.status === "pending" && "bg-background",
                       )}>
                         <div className="flex items-start justify-between gap-2">
@@ -1223,13 +1223,13 @@ export default function PortalCapturePage({ params }: Props) {
                               {/* Process name + step count */}
                               <div className="flex items-start gap-3">
                                 <div className="flex-1 min-w-0">
-                                  {r.processName && <p className="font-semibold text-sm text-green-900 leading-snug">{r.processName}</p>}
+                                  {r.processName && <p className="font-semibold text-sm text-green-900 dark:text-green-200 leading-snug">{r.processName}</p>}
                                   <div className="flex flex-wrap items-center gap-2 mt-1">
-                                    <span className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-green-100 text-green-800 border border-green-200">
+                                    <span className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-green-100 text-green-800 dark:text-green-300 border border-green-200 dark:border-green-500/30">
                                       <CheckCircle2 className="h-3 w-3" />{stepCount} steps extracted
                                     </span>
                                     {truncated && (
-                                      <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+                                      <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-500/30">
                                         <Info className="h-3 w-3" />{rowsAnalysed.toLocaleString()} of {totalRows.toLocaleString()} rows sampled
                                       </span>
                                     )}
@@ -1241,7 +1241,7 @@ export default function PortalCapturePage({ params }: Props) {
                               {(stats.totalCases > 0 || stats.totalEvents > 0 || stats.uniqueActivities > 0) && (
                                 <div className="flex flex-wrap gap-2">
                                   {stats.totalCases > 0 && (
-                                    <div className="flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-md bg-blue-50 border border-blue-200 text-blue-800">
+                                    <div className="flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-md bg-blue-50 dark:bg-blue-500/10 border border-blue-200 dark:border-blue-500/30 text-blue-800 dark:text-blue-300">
                                       <Layers className="h-3.5 w-3.5 shrink-0" />
                                       <span className="font-semibold">{Number(stats.totalCases).toLocaleString()}</span><span className="text-blue-600">cases</span>
                                     </div>
@@ -1253,13 +1253,13 @@ export default function PortalCapturePage({ params }: Props) {
                                     </div>
                                   )}
                                   {stats.uniqueActivities > 0 && (
-                                    <div className="flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-md bg-teal-50 border border-teal-200 text-teal-800">
+                                    <div className="flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-md bg-teal-50 dark:bg-teal-500/10 border border-teal-200 text-teal-800 dark:text-teal-300">
                                       <Tag className="h-3.5 w-3.5 shrink-0" />
                                       <span className="font-semibold">{stats.uniqueActivities}</span><span className="text-teal-600">activity types</span>
                                     </div>
                                   )}
                                   {stats.avgCycleDays && (
-                                    <div className="flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-md bg-orange-50 border border-orange-200 text-orange-800">
+                                    <div className="flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-md bg-orange-50 dark:bg-orange-500/10 border border-orange-200 dark:border-orange-500/30 text-orange-800 dark:text-orange-300">
                                       <BarChart3 className="h-3.5 w-3.5 shrink-0" />
                                       <span className="font-semibold">{stats.avgCycleDays}d</span><span className="text-orange-600">avg cycle</span>
                                     </div>
@@ -1273,9 +1273,9 @@ export default function PortalCapturePage({ params }: Props) {
                                   <p className="text-xs font-medium text-muted-foreground flex items-center gap-1"><Database className="h-3 w-3" />Columns detected</p>
                                   <div className="flex flex-wrap gap-1">
                                     {colNames.slice(0, 10).map(col => (
-                                      <span key={col} className="text-xs px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-700 font-mono">{col}</span>
+                                      <span key={col} className="text-xs px-1.5 py-0.5 rounded bg-slate-100 dark:bg-muted/50 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-mono">{col}</span>
                                     ))}
-                                    {colNames.length > 10 && <span className="text-xs px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">+{colNames.length - 10} more</span>}
+                                    {colNames.length > 10 && <span className="text-xs px-1.5 py-0.5 rounded bg-slate-100 dark:bg-muted/50 text-slate-500">+{colNames.length - 10} more</span>}
                                   </div>
                                 </div>
                               )}
@@ -1305,11 +1305,11 @@ export default function PortalCapturePage({ params }: Props) {
 
                               {/* Warnings */}
                               {r.warnings && (
-                                <div className="rounded-md bg-amber-50 border border-amber-200 px-3 py-2.5 space-y-1.5">
-                                  <p className="text-xs font-semibold text-amber-800 flex items-center gap-1.5"><ShieldAlert className="h-3.5 w-3.5" />Data Quality Notices</p>
+                                <div className="rounded-md bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 px-3 py-2.5 space-y-1.5">
+                                  <p className="text-xs font-semibold text-amber-800 dark:text-amber-300 flex items-center gap-1.5"><ShieldAlert className="h-3.5 w-3.5" />Data Quality Notices</p>
                                   <ul className="space-y-1">
                                     {parseBullets(r.warnings).map((line, i) => (
-                                      <li key={i} className="flex items-start gap-1.5 text-xs text-amber-700">
+                                      <li key={i} className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400">
                                         <AlertTriangle className="h-3 w-3 shrink-0 mt-0.5" />
                                         <span className="leading-relaxed">{line}</span>
                                       </li>
@@ -1338,7 +1338,7 @@ export default function PortalCapturePage({ params }: Props) {
 
                     {importQueue.every(i => i.status === "done" || i.status === "error") && (
                       <div className="space-y-2">
-                        <p className="text-sm font-medium text-green-700">Steps are now visible in the Steps tab — review and edit them, then generate your AS-IS map.</p>
+                        <p className="text-sm font-medium text-green-700 dark:text-green-400">Steps are now visible in the Steps tab — review and edit them, then generate your AS-IS map.</p>
                         <Button variant="outline" size="sm" onClick={() => setImportQueue([])}>Import more files</Button>
                       </div>
                     )}
@@ -1442,13 +1442,13 @@ export default function PortalCapturePage({ params }: Props) {
                                 return (
                                   <div key={step.id} className={cn(
                                     "rounded-lg border p-4 space-y-3",
-                                    isBottleneck ? "border-red-200 bg-red-50/30" : isRework ? "border-amber-200 bg-amber-50/20" : "bg-muted/20"
+                                    isBottleneck ? "border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10/30" : isRework ? "border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10/20" : "bg-muted/20"
                                   )}>
                                     {/* Header */}
                                     <div className="flex items-start gap-3">
                                       <div className={cn(
                                         "shrink-0 w-7 h-7 rounded-full text-xs font-bold flex items-center justify-center mt-0.5",
-                                        isBottleneck ? "bg-red-100 text-red-700" : isRework ? "bg-amber-100 text-amber-700" : "bg-primary/10 text-primary"
+                                        isBottleneck ? "bg-red-100 text-red-700 dark:text-red-400" : isRework ? "bg-amber-100 text-amber-700 dark:text-amber-400" : "bg-primary/10 text-primary"
                                       )}>
                                         {idx + 1}
                                       </div>
@@ -1456,22 +1456,22 @@ export default function PortalCapturePage({ params }: Props) {
                                         <div className="flex flex-wrap items-center gap-1.5 mb-1">
                                           <p className="font-semibold text-sm">{step.stepName}</p>
                                           {isBottleneck && (
-                                            <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-red-100 text-red-700 font-medium">
+                                            <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-red-100 text-red-700 dark:text-red-400 font-medium">
                                               <AlertTriangle className="h-2.5 w-2.5" /> Bottleneck
                                             </span>
                                           )}
                                           {isRework && (
-                                            <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-medium">
+                                            <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 dark:text-amber-400 font-medium">
                                               ↩ Rework
                                             </span>
                                           )}
                                           {isAuto && (
-                                            <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-purple-100 text-purple-700 font-medium">
+                                            <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-purple-100 text-purple-700 dark:text-purple-400 font-medium">
                                               <Cpu className="h-2.5 w-2.5" /> Can Automate
                                             </span>
                                           )}
                                           {isManual && !isAuto && (
-                                            <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-medium">
+                                            <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 dark:bg-muted/50 text-slate-600 font-medium">
                                               Manual
                                             </span>
                                           )}
@@ -1497,7 +1497,7 @@ export default function PortalCapturePage({ params }: Props) {
                                         <div className="flex items-center gap-2">
                                           <Server className="h-3.5 w-3.5 text-slate-500 shrink-0" />
                                           <span className="text-xs text-muted-foreground font-medium">System used:</span>
-                                          <span className="inline-flex items-center gap-1 text-xs px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 font-medium">
+                                          <span className="inline-flex items-center gap-1 text-xs px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-muted/50 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-medium">
                                             {step.systemTool}
                                           </span>
                                         </div>
@@ -1509,9 +1509,9 @@ export default function PortalCapturePage({ params }: Props) {
                                         </div>
                                       )}
                                       {step.painPoints && (
-                                        <div className="flex items-start gap-2 bg-amber-50 border border-amber-100 rounded-md px-3 py-2">
+                                        <div className="flex items-start gap-2 bg-amber-50 dark:bg-amber-500/10 border border-amber-100 dark:border-amber-500/20 rounded-md px-3 py-2">
                                           <AlertTriangle className="h-3.5 w-3.5 text-amber-600 shrink-0 mt-0.5" />
-                                          <p className="text-xs text-amber-800 leading-relaxed">{step.painPoints}</p>
+                                          <p className="text-xs text-amber-800 dark:text-amber-300 leading-relaxed">{step.painPoints}</p>
                                         </div>
                                       )}
                                     </div>
@@ -1865,9 +1865,9 @@ export default function PortalCapturePage({ params }: Props) {
                               )}
                               {item.objectType && item.objectType !== "process_step" && (
                                 <span className={cn("px-1.5 py-0.5 rounded text-xs font-medium shrink-0",
-                                  item.objectType === "issue_signal" ? "bg-red-100 text-red-700" :
+                                  item.objectType === "issue_signal" ? "bg-red-100 text-red-700 dark:text-red-400" :
                                   item.objectType === "change_observation" ? "bg-sky-100 text-sky-700" :
-                                  "bg-slate-100 text-slate-500"
+                                  "bg-slate-100 dark:bg-muted/50 text-slate-500"
                                 )}>
                                   {item.objectType === "issue_signal" ? "Issue" : item.objectType === "change_observation" ? "Change" : item.objectType}
                                 </span>
@@ -1882,13 +1882,13 @@ export default function PortalCapturePage({ params }: Props) {
                   {/* Matched steps — with dispute toggle */}
                   {allMatches.length > 0 && (
                     <div className="space-y-2">
-                      <p className="text-xs font-semibold text-amber-800">
+                      <p className="text-xs font-semibold text-amber-800 dark:text-amber-300">
                         Matched existing steps — decide what to do with each
                       </p>
                       <p className="text-xs text-muted-foreground -mt-1">
                         The system thinks these incoming steps are the same as ones already in your model. If it's wrong, choose "Add as new" to create a separate entry.
                       </p>
-                      <div className="rounded-lg border border-amber-200 divide-y divide-amber-100">
+                      <div className="rounded-lg border border-amber-200 dark:border-amber-500/30 divide-y divide-amber-100">
                         {allMatches.map((m, i) => {
                           const disputed = disputedMatchIds.has(`${m.previewId}||${m.existingId}`);
                           return (
@@ -1901,7 +1901,7 @@ export default function PortalCapturePage({ params }: Props) {
                                   )}
                                 </div>
                                 <span className={cn("text-xs px-1.5 py-0.5 rounded font-medium shrink-0",
-                                  m.matchMethod === "exact_canonical" ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"
+                                  m.matchMethod === "exact_canonical" ? "bg-green-100 text-green-700 dark:text-green-400" : "bg-amber-100 text-amber-700 dark:text-amber-400"
                                 )}>
                                   {m.confidence}% match
                                 </span>
@@ -1910,13 +1910,13 @@ export default function PortalCapturePage({ params }: Props) {
                                 <button
                                   onClick={() => disputed && toggleMatch(m.previewId, m.existingId)}
                                   className={cn("text-xs px-2.5 py-1 rounded border transition-colors",
-                                    !disputed ? "bg-primary text-white border-primary" : "bg-white text-muted-foreground border-border hover:border-primary/50"
+                                    !disputed ? "bg-primary text-white border-primary" : "bg-white dark:bg-card text-muted-foreground border-border hover:border-primary/50"
                                   )}
                                 >Update existing</button>
                                 <button
                                   onClick={() => !disputed && toggleMatch(m.previewId, m.existingId)}
                                   className={cn("text-xs px-2.5 py-1 rounded border transition-colors",
-                                    disputed ? "bg-primary text-white border-primary" : "bg-white text-muted-foreground border-border hover:border-primary/50"
+                                    disputed ? "bg-primary text-white border-primary" : "bg-white dark:bg-card text-muted-foreground border-border hover:border-primary/50"
                                   )}
                                 >Add as new</button>
                               </div>

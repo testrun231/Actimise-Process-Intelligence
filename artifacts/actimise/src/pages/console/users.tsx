@@ -37,19 +37,19 @@ interface AccessRequest {
 }
 
 const ROLES = [
-  { value: "actimise_admin", label: "Actimise Admin", color: "bg-red-100 text-red-700", icon: Shield },
-  { value: "actimise_consultant", label: "Consultant", color: "bg-blue-100 text-blue-700", icon: UserCheck },
-  { value: "client_owner", label: "Client Owner", color: "bg-green-100 text-green-700", icon: Building2 },
-  { value: "client_viewer", label: "Client Viewer", color: "bg-slate-100 text-slate-600", icon: Eye },
+  { value: "actimise_admin", label: "Actimise Admin", color: "bg-red-100 dark:bg-red-500/15 text-red-700 dark:text-red-400", icon: Shield },
+  { value: "actimise_consultant", label: "Consultant", color: "bg-blue-100 text-blue-700 dark:text-blue-400", icon: UserCheck },
+  { value: "client_owner", label: "Client Owner", color: "bg-green-100 text-green-700 dark:text-green-400", icon: Building2 },
+  { value: "client_viewer", label: "Client Viewer", color: "bg-slate-100 dark:bg-muted/50 text-slate-600", icon: Eye },
 ];
-const getRoleInfo = (role: string) => ROLES.find(r => r.value === role) ?? { label: role, color: "bg-slate-100 text-slate-600", icon: Users };
+const getRoleInfo = (role: string) => ROLES.find(r => r.value === role) ?? { label: role, color: "bg-slate-100 dark:bg-muted/50 text-slate-600", icon: Users };
 
 const STATUS_MAP: Record<string, { label: string; color: string; icon: typeof Clock }> = {
-  pending: { label: "Pending", color: "bg-amber-100 text-amber-700", icon: Clock },
-  accepted: { label: "Accepted", color: "bg-green-100 text-green-700", icon: CheckCircle2 },
-  revoked: { label: "Revoked", color: "bg-slate-100 text-slate-500", icon: Ban },
-  approved: { label: "Approved", color: "bg-green-100 text-green-700", icon: CheckCircle2 },
-  rejected: { label: "Rejected", color: "bg-red-100 text-red-600", icon: XCircle },
+  pending: { label: "Pending", color: "bg-amber-100 text-amber-700 dark:text-amber-400", icon: Clock },
+  accepted: { label: "Accepted", color: "bg-green-100 text-green-700 dark:text-green-400", icon: CheckCircle2 },
+  revoked: { label: "Revoked", color: "bg-slate-100 dark:bg-muted/50 text-slate-500", icon: Ban },
+  approved: { label: "Approved", color: "bg-green-100 text-green-700 dark:text-green-400", icon: CheckCircle2 },
+  rejected: { label: "Rejected", color: "bg-red-100 dark:bg-red-500/15 text-red-600", icon: XCircle },
 };
 
 const fmtDate = (d: string) => new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
@@ -301,7 +301,7 @@ export default function UsersPage() {
           >
             {tab.label}
             {tab.badge && (
-              <span className="h-5 min-w-[20px] px-1 rounded-full bg-red-500 text-white text-xs font-bold flex items-center justify-center">
+              <span className="h-5 min-w-[20px] px-1 rounded-full bg-red-50 dark:bg-red-500/100 text-white text-xs font-bold flex items-center justify-center">
                 {tab.count}
               </span>
             )}
@@ -409,7 +409,7 @@ export default function UsersPage() {
                               <Pencil className="h-3.5 w-3.5" />
                             </button>
                             {isAdmin && !isSelf && (
-                              <button type="button" onClick={() => setDeleteUser(u)} className="h-7 w-7 flex items-center justify-center rounded hover:bg-red-100 text-red-500" title="Delete">
+                              <button type="button" onClick={() => setDeleteUser(u)} className="h-7 w-7 flex items-center justify-center rounded hover:bg-red-100 dark:bg-red-500/15 text-red-500" title="Delete">
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
                             )}
@@ -527,7 +527,7 @@ export default function UsersPage() {
                                   title="Revoke"
                                   onClick={() => handleRevoke(inv.id)}
                                   disabled={revokingId === inv.id}
-                                  className="h-7 w-7 flex items-center justify-center rounded hover:bg-red-100 text-red-500"
+                                  className="h-7 w-7 flex items-center justify-center rounded hover:bg-red-100 dark:bg-red-500/15 text-red-500"
                                 >
                                   {revokingId === inv.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Ban className="h-3.5 w-3.5" />}
                                 </button>
@@ -606,7 +606,7 @@ export default function UsersPage() {
                             <Button
                               size="sm"
                               variant="outline"
-                              className="text-red-600 border-red-200 hover:bg-red-50 gap-1.5"
+                              className="text-red-600 border-red-200 dark:border-red-500/30 hover:bg-red-50 dark:hover:bg-red-500/10 dark:bg-red-500/10 gap-1.5"
                               onClick={() => handleReject(r.id)}
                               disabled={rejectingId === r.id || approvingId === r.id}
                             >
@@ -647,7 +647,7 @@ export default function UsersPage() {
           </DialogHeader>
           {inviteResult ? (
             <div className="space-y-4">
-              <div className={cn("flex items-start gap-3 p-3 rounded-lg border text-sm", inviteResult.emailSent ? "bg-green-50 border-green-200 text-green-800" : "bg-amber-50 border-amber-200 text-amber-800")}>
+              <div className={cn("flex items-start gap-3 p-3 rounded-lg border text-sm", inviteResult.emailSent ? "bg-green-50 dark:bg-green-500/10 border-green-200 dark:border-green-500/30 text-green-800 dark:text-green-300" : "bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30 text-amber-800 dark:text-amber-300")}>
                 {inviteResult.emailSent
                   ? <><MailCheck className="h-5 w-5 shrink-0 mt-0.5" /><div><p className="font-semibold">Email sent successfully</p><p className="text-xs mt-0.5">The invitation has been delivered to the recipient's inbox.</p></div></>
                   : <><MailX className="h-5 w-5 shrink-0 mt-0.5" /><div><p className="font-semibold">No email service configured</p><p className="text-xs mt-0.5">Copy the link below and share it with the client manually.</p></div></>}
@@ -709,7 +709,7 @@ export default function UsersPage() {
                     <Textarea value={invMessage} onChange={e => setInvMessage(e.target.value)} placeholder="Add a personal note to include in the invitation email…" className="mt-0.5 resize-none h-20 text-sm" />
                   </div>
                 </div>
-                <div className="bg-blue-50 border border-blue-100 rounded-lg p-3 text-xs text-blue-700">
+                <div className="bg-blue-50 dark:bg-blue-500/10 border border-blue-100 dark:border-blue-500/20 rounded-lg p-3 text-xs text-blue-700 dark:text-blue-400">
                   <p>The recipient will receive a link to confirm their account and set a password. The link expires in 7 days.</p>
                 </div>
               </div>
@@ -731,7 +731,7 @@ export default function UsersPage() {
             <DialogTitle className="flex items-center gap-2"><CheckCircle2 className="h-5 w-5 text-green-600" />Request Approved</DialogTitle>
             <DialogDescription><strong>{approveResult?.name}</strong> has been approved and an invitation has been created.</DialogDescription>
           </DialogHeader>
-          <div className={cn("flex items-start gap-3 p-3 rounded-lg border text-sm", approveResult?.emailSent ? "bg-green-50 border-green-200 text-green-800" : "bg-amber-50 border-amber-200 text-amber-800")}>
+          <div className={cn("flex items-start gap-3 p-3 rounded-lg border text-sm", approveResult?.emailSent ? "bg-green-50 dark:bg-green-500/10 border-green-200 dark:border-green-500/30 text-green-800 dark:text-green-300" : "bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30 text-amber-800 dark:text-amber-300")}>
             {approveResult?.emailSent
               ? <><MailCheck className="h-5 w-5 shrink-0 mt-0.5" /><div><p className="font-semibold">Email sent</p><p className="text-xs mt-0.5">The approval email has been sent to the applicant.</p></div></>
               : <><MailX className="h-5 w-5 shrink-0 mt-0.5" /><div><p className="font-semibold">No email service — share the link manually</p></div></>}
@@ -767,12 +767,12 @@ export default function UsersPage() {
             <div>
               <div className="flex items-center justify-between mb-1">
                 <Label className="text-xs">Password</Label>
-                <button type="button" onClick={() => { setAutoGenPassword(p => !p); setNewPassword(""); }} className={cn("text-xs flex items-center gap-1 px-2 py-0.5 rounded-full border transition-colors", autoGenPassword ? "bg-green-50 border-green-300 text-green-700" : "border-muted text-muted-foreground")}>
+                <button type="button" onClick={() => { setAutoGenPassword(p => !p); setNewPassword(""); }} className={cn("text-xs flex items-center gap-1 px-2 py-0.5 rounded-full border transition-colors", autoGenPassword ? "bg-green-50 dark:bg-green-500/10 border-green-300 dark:border-green-500/40 text-green-700 dark:text-green-400" : "border-muted text-muted-foreground")}>
                   <RefreshCw className="h-3 w-3" />{autoGenPassword ? "Auto-generate" : "Set manually"}
                 </button>
               </div>
               {autoGenPassword ? (
-                <div className="flex items-center gap-2 border rounded-md px-3 py-2 bg-green-50 text-sm text-green-800"><KeyRound className="h-4 w-4 shrink-0" /><span>A secure random password will be generated and shown after creation.</span></div>
+                <div className="flex items-center gap-2 border rounded-md px-3 py-2 bg-green-50 dark:bg-green-500/10 text-sm text-green-800 dark:text-green-300"><KeyRound className="h-4 w-4 shrink-0" /><span>A secure random password will be generated and shown after creation.</span></div>
               ) : (
                 <div className="relative"><Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" /><Input value={newPassword} onChange={e => setNewPassword(e.target.value)} placeholder="Minimum 8 characters" type={showPassword ? "text" : "password"} className="pl-9 pr-10" /><button type="button" onClick={() => setShowPassword(p => !p)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground"><Eye className="h-4 w-4" /></button></div>
               )}
@@ -805,7 +805,7 @@ export default function UsersPage() {
             <DialogDescription><strong>{inviteCredentials?.name}</strong> has been added. Share these credentials directly — the password is shown once only.</DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
-            <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-xs text-amber-800">⚠️ <strong>Copy these credentials now.</strong> The password cannot be retrieved again.</div>
+            <div className="bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-lg p-3 text-xs text-amber-800 dark:text-amber-300">⚠️ <strong>Copy these credentials now.</strong> The password cannot be retrieved again.</div>
             {[{ label: "Email", val: inviteCredentials?.email ?? "", key: "ci-email" }, { label: "Password", val: inviteCredentials?.password ?? "", key: "ci-pass", mono: true }].map(f => (
               <div key={f.key} className="flex items-center justify-between gap-2 p-3 border rounded-lg bg-muted/30">
                 <div className="min-w-0"><p className="text-xs text-muted-foreground mb-0.5">{f.label}</p><p className={cn("text-sm font-medium truncate", f.mono ? "font-mono tracking-wide font-bold" : "")}>{f.val}</p></div>
@@ -844,7 +844,7 @@ export default function UsersPage() {
       <Dialog open={!!deleteUser} onOpenChange={open => { if (!open) setDeleteUser(null); }}>
         <DialogContent className="max-w-sm">
           <DialogHeader><DialogTitle>Delete User?</DialogTitle><DialogDescription>This will permanently delete <strong>{deleteUser?.name}</strong> ({deleteUser?.email}). This action cannot be undone.</DialogDescription></DialogHeader>
-          <div className="flex items-start gap-2 bg-amber-50 border border-amber-200 rounded p-3 text-xs text-amber-800"><AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" /><span>The user will lose all access immediately. Any engagement assignments will be unaffected.</span></div>
+          <div className="flex items-start gap-2 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded p-3 text-xs text-amber-800 dark:text-amber-300"><AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" /><span>The user will lose all access immediately. Any engagement assignments will be unaffected.</span></div>
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={() => setDeleteUser(null)}>Cancel</Button>
             <Button type="button" variant="destructive" onClick={handleDelete} disabled={deleting}>{deleting ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Deleting…</> : "Delete User"}</Button>

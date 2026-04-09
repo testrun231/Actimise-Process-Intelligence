@@ -224,8 +224,8 @@ export default function PortalMeasurePage({ params }: Props) {
                   <Badge
                     variant="outline"
                     className={cn("text-xs shrink-0 capitalize", {
-                      "border-green-400 text-green-700 bg-green-50": item.status === "complete",
-                      "border-amber-400 text-amber-700 bg-amber-50": item.status === "in_progress",
+                      "border-green-400 text-green-700 dark:text-green-400 bg-green-50 dark:bg-green-500/10": item.status === "complete",
+                      "border-amber-400 text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10": item.status === "in_progress",
                     })}
                   >
                     {item.status?.replace("_", " ") ?? "planned"}
@@ -246,20 +246,20 @@ export default function PortalMeasurePage({ params }: Props) {
               <AiDraftBanner clientFacing />
               <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
                 {roiSummary.roiPercentage != null && (
-                  <div className="p-3 bg-green-50 dark:bg-green-950/30 rounded-lg text-center">
-                    <p className="text-2xl font-bold text-green-700 dark:text-green-400">{roiSummary.roiPercentage}%</p>
+                  <div className="p-3 bg-green-50 dark:bg-green-500/10 dark:bg-green-950/30 rounded-lg text-center">
+                    <p className="text-2xl font-bold ">{roiSummary.roiPercentage}%</p>
                     <p className="text-xs text-green-600 dark:text-green-500 mt-1">ROI</p>
                   </div>
                 )}
                 {roiSummary.costAvoided != null && (
-                  <div className="p-3 bg-blue-50 dark:bg-blue-950/30 rounded-lg text-center">
+                  <div className="p-3 bg-blue-50 dark:bg-blue-500/10 dark:bg-blue-950/30 rounded-lg text-center">
                     <p className="text-2xl font-bold text-blue-700 dark:text-blue-400">£{Number(roiSummary.costAvoided).toLocaleString()}</p>
                     <p className="text-xs text-blue-600 dark:text-blue-500 mt-1">Cost avoided</p>
                   </div>
                 )}
                 {roiSummary.timeSaved != null && (
-                  <div className="p-3 bg-amber-50 dark:bg-amber-950/30 rounded-lg text-center">
-                    <p className="text-2xl font-bold text-amber-700 dark:text-amber-400">{Number(roiSummary.timeSaved).toLocaleString()}</p>
+                  <div className="p-3 bg-amber-50 dark:bg-amber-500/10 dark:bg-amber-950/30 rounded-lg text-center">
+                    <p className="text-2xl font-bold ">{Number(roiSummary.timeSaved).toLocaleString()}</p>
                     <p className="text-xs text-amber-600 dark:text-amber-500 mt-1">Hours/year saved</p>
                   </div>
                 )}
@@ -312,21 +312,21 @@ export default function PortalMeasurePage({ params }: Props) {
                   )}
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                     {r.whatIsWorking && (
-                      <div className="p-2 bg-green-50 dark:bg-green-950/30 rounded">
-                        <p className="text-xs font-semibold text-green-700 dark:text-green-400 mb-1">Working well</p>
-                        <p className="text-xs text-green-700 dark:text-green-300">{r.whatIsWorking}</p>
+                      <div className="p-2 bg-green-50 dark:bg-green-500/10 dark:bg-green-950/30 rounded">
+                        <p className="text-xs font-semibold  mb-1">Working well</p>
+                        <p className="text-xs text-green-700 dark:text-green-400 dark:text-green-300">{r.whatIsWorking}</p>
                       </div>
                     )}
                     {r.whatIsNotWorking && (
-                      <div className="p-2 bg-red-50 dark:bg-red-950/30 rounded">
+                      <div className="p-2 bg-red-50 dark:bg-red-500/10 dark:bg-red-950/30 rounded">
                         <p className="text-xs font-semibold text-red-700 dark:text-red-400 mb-1">Still a problem</p>
-                        <p className="text-xs text-red-700 dark:text-red-300">{r.whatIsNotWorking}</p>
+                        <p className="text-xs text-red-700 dark:text-red-400 dark:text-red-300">{r.whatIsNotWorking}</p>
                       </div>
                     )}
                     {r.adjustmentsRequired && (
-                      <div className="p-2 bg-amber-50 dark:bg-amber-950/30 rounded">
-                        <p className="text-xs font-semibold text-amber-700 dark:text-amber-400 mb-1">Adjustments needed</p>
-                        <p className="text-xs text-amber-700 dark:text-amber-300">{r.adjustmentsRequired}</p>
+                      <div className="p-2 bg-amber-50 dark:bg-amber-500/10 dark:bg-amber-950/30 rounded">
+                        <p className="text-xs font-semibold  mb-1">Adjustments needed</p>
+                        <p className="text-xs text-amber-700 dark:text-amber-400 dark:text-amber-300">{r.adjustmentsRequired}</p>
                       </div>
                     )}
                   </div>

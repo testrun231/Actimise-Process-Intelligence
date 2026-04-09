@@ -275,13 +275,13 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
                 <div
                   key={u.userId}
                   title={`${u.userName} is viewing this engagement`}
-                  className="w-7 h-7 rounded-full bg-amber-100 border-2 border-amber-400 flex items-center justify-center text-[10px] font-bold text-amber-800 cursor-default"
+                  className="w-7 h-7 rounded-full bg-amber-100 border-2 border-amber-400 flex items-center justify-center text-[10px] font-bold text-amber-800 dark:text-amber-300 cursor-default"
                 >
                   {initials(u.userName)}
                 </div>
               ))}
               {others.length > 3 && (
-                <span className="text-xs text-amber-700 font-medium">+{others.length - 3}</span>
+                <span className="text-xs text-amber-700 dark:text-amber-400 font-medium">+{others.length - 3}</span>
               )}
             </div>
           )}
@@ -309,7 +309,7 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
               variant="outline"
               size="sm"
               onClick={() => setShowIssueDialog(true)}
-              className="gap-1.5 text-amber-700 border-amber-300 hover:bg-amber-50 hidden sm:flex"
+              className="gap-1.5 text-amber-700 dark:text-amber-400 border-amber-300 dark:border-amber-500/40 hover:bg-amber-50 dark:bg-amber-500/10 hidden sm:flex"
             >
               <Flag className="h-3.5 w-3.5" />
               Raise Issue
@@ -339,7 +339,7 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
 
       {/* Concurrent user warning banner */}
       {showLockWarning && !lockDismissed && others.length > 0 && (
-        <div className="bg-amber-50 border-b border-amber-200 px-4 py-2.5 flex items-start gap-3">
+        <div className="bg-amber-50 dark:bg-amber-500/10 border-b border-amber-200 dark:border-amber-500/30 px-4 py-2.5 flex items-start gap-3">
           <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
           <div className="flex-1 min-w-0">
             <p className="text-sm font-medium text-amber-900">
@@ -347,7 +347,7 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
                 ? `${others[0].userName} is currently viewing this engagement`
                 : `${others.map(o => o.userName).join(", ")} are currently viewing this engagement`}
             </p>
-            <p className="text-xs text-amber-700 mt-0.5">
+            <p className="text-xs text-amber-700 dark:text-amber-400 mt-0.5">
               To avoid conflicting changes, we recommend only one person works in an engagement at a time.
             </p>
           </div>
@@ -460,7 +460,7 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
                 <p className="text-[10px] font-semibold uppercase tracking-widest text-amber-600">Also viewing</p>
                 {others.map(u => (
                   <div key={u.userId} className="flex items-center gap-2">
-                    <div className="w-6 h-6 rounded-full bg-amber-100 border border-amber-300 flex items-center justify-center text-[9px] font-bold text-amber-800 shrink-0">
+                    <div className="w-6 h-6 rounded-full bg-amber-100 border border-amber-300 dark:border-amber-500/40 flex items-center justify-center text-[9px] font-bold text-amber-800 dark:text-amber-300 shrink-0">
                       {initials(u.userName)}
                     </div>
                     <div className="min-w-0">
@@ -517,7 +517,7 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
       {showAdvanceConfirm && nextPhaseData && currentPhaseData && (
         <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
           <div className="bg-card rounded-2xl shadow-2xl w-full max-w-md overflow-hidden border">
-            <div className="bg-amber-500/10 border-b border-amber-500/20 px-6 py-4 flex items-start justify-between gap-3">
+            <div className="bg-amber-50 dark:bg-amber-500/100/10 border-b border-amber-500/20 px-6 py-4 flex items-start justify-between gap-3">
               <div className="flex items-center gap-2">
                 <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0" />
                 <p className="font-semibold text-amber-900 dark:text-amber-300">Before you continue</p>
@@ -531,7 +531,7 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
                 You're about to move from <strong>Phase {currentPhaseData.num}: {currentPhaseData.label}</strong> to <strong>Phase {nextPhaseData.num}: {nextPhaseData.label}</strong>.
               </p>
               {currentPhaseData.nextHint && (
-                <div className="p-3.5 bg-amber-500/10 border border-amber-500/20 rounded-lg">
+                <div className="p-3.5 bg-amber-50 dark:bg-amber-500/100/10 border border-amber-500/20 rounded-lg">
                   <p className="text-xs font-bold uppercase tracking-widest text-amber-700 dark:text-amber-400 mb-1.5">Please check before proceeding</p>
                   <p className="text-sm text-amber-800 dark:text-amber-300 leading-relaxed">{currentPhaseData.nextHint}</p>
                 </div>
@@ -563,7 +563,7 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
                   <p className="text-[11px] text-white/50">Log of changes to this engagement</p>
                 </div>
               </div>
-              <button onClick={() => setShowHistory(false)} className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors">
+              <button onClick={() => setShowHistory(false)} className="w-7 h-7 rounded-full bg-white dark:bg-card/10 hover:bg-white dark:bg-card/20 flex items-center justify-center transition-colors">
                 <X className="h-4 w-4" />
               </button>
             </div>
@@ -658,7 +658,7 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
           </DialogHeader>
           {inviteResult ? (
             <div className="space-y-4">
-              <div className={cn("flex items-start gap-3 p-3 rounded-lg border text-sm", inviteResult.emailSent ? "bg-green-50 border-green-200 text-green-800" : "bg-amber-50 border-amber-200 text-amber-800")}>
+              <div className={cn("flex items-start gap-3 p-3 rounded-lg border text-sm", inviteResult.emailSent ? "bg-green-50 dark:bg-green-500/10 border-green-200 dark:border-green-500/30 text-green-800 dark:text-green-300" : "bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30 text-amber-800 dark:text-amber-300")}>
                 {inviteResult.emailSent
                   ? <><MailCheck className="h-5 w-5 shrink-0 mt-0.5" /><div><p className="font-semibold">Invitation sent</p><p className="text-xs mt-0.5">The invitation email has been delivered.</p></div></>
                   : <><MailX className="h-5 w-5 shrink-0 mt-0.5" /><div><p className="font-semibold">Share this link manually</p><p className="text-xs mt-0.5">Copy the link below and send it to your collaborator.</p></div></>}
@@ -698,7 +698,7 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
                   <Label className="text-xs">Personal message (optional)</Label>
                   <Textarea value={invMessage} onChange={e => setInvMessage(e.target.value)} placeholder="Add a note to include in their invitation email…" className="mt-1 resize-none h-16 text-sm" />
                 </div>
-                <div className="bg-blue-50 border border-blue-100 rounded-lg p-3 text-xs text-blue-700">
+                <div className="bg-blue-50 dark:bg-blue-500/10 border border-blue-100 dark:border-blue-500/20 rounded-lg p-3 text-xs text-blue-700 dark:text-blue-400">
                   <p>They'll receive an invitation to set up their own account and access this engagement.</p>
                 </div>
               </div>
@@ -758,7 +758,7 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
                 </SelectContent>
               </Select>
             </div>
-            <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-xs text-amber-800">
+            <div className="bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-lg p-3 text-xs text-amber-800 dark:text-amber-300">
               <strong>Note:</strong> Your issue will be reviewed by your Actimise consulting team and we will contact you to resolve it as quickly as possible.
             </div>
           </div>

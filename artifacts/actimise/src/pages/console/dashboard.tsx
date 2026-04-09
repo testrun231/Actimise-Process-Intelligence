@@ -9,10 +9,10 @@ import { cn } from "@/lib/utils";
 
 const PHASE_NAMES = ["", "Discovery", "Capture", "Diagnose", "Design", "Plan", "Enable", "Implement", "Measure"];
 const STATUS_COLORS: Record<string, string> = {
-  active: "bg-green-100 text-green-800",
-  complete: "bg-blue-100 text-blue-800",
-  paused: "bg-amber-100 text-amber-800",
-  cancelled: "bg-red-100 text-red-800",
+  active: "bg-green-100 text-green-800 dark:text-green-300",
+  complete: "bg-blue-100 text-blue-800 dark:text-blue-300",
+  paused: "bg-amber-100 text-amber-800 dark:text-amber-300",
+  cancelled: "bg-red-100 dark:bg-red-500/15 text-red-800 dark:text-red-300",
 };
 
 export default function ConsoleDashboard() {

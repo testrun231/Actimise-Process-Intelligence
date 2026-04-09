@@ -95,24 +95,24 @@ export default function ImplementPage({ params }: Props) {
       label: "Quick Wins",
       sublabel: "0–30 days",
       color: "border-l-emerald-500",
-      headerBg: "bg-emerald-50 border-emerald-200",
-      dot: "bg-emerald-500",
+      headerBg: "bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30",
+      dot: "bg-emerald-50 dark:bg-emerald-500/100",
       icon: <Zap className="h-4 w-4 text-emerald-600" />,
     },
     medium_term: {
       label: "Medium Term",
       sublabel: "1–3 months",
       color: "border-l-amber-500",
-      headerBg: "bg-amber-50 border-amber-200",
-      dot: "bg-amber-500",
+      headerBg: "bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30",
+      dot: "bg-amber-50 dark:bg-amber-500/100",
       icon: <TrendingUp className="h-4 w-4 text-amber-600" />,
     },
     long_term: {
       label: "Long Term",
       sublabel: "3–6 months",
       color: "border-l-blue-500",
-      headerBg: "bg-blue-50 border-blue-200",
-      dot: "bg-blue-500",
+      headerBg: "bg-blue-50 dark:bg-blue-500/10 border-blue-200 dark:border-blue-500/30",
+      dot: "bg-blue-50 dark:bg-blue-500/100",
       icon: <Milestone className="h-4 w-4 text-blue-600" />,
     },
   };
@@ -208,7 +208,7 @@ export default function ImplementPage({ params }: Props) {
                 ) : (
                   <div className="space-y-2 pl-1">
                     {items.map((item: any) => (
-                      <div key={item.id} className={cn("flex items-center gap-3 p-3 border-l-4 rounded-r-lg bg-white hover:bg-muted/20 transition-colors", config.color, item.status === "complete" && "opacity-60")}>
+                      <div key={item.id} className={cn("flex items-center gap-3 p-3 border-l-4 rounded-r-lg bg-white dark:bg-card hover:bg-muted/20 transition-colors", config.color, item.status === "complete" && "opacity-60")}>
                         <div className="flex-shrink-0">{STATUS_ICONS[item.status] ?? STATUS_ICONS.planned}</div>
                         <div className="flex-1 min-w-0">
                           <p className={cn("text-sm font-medium", item.status === "complete" && "line-through text-muted-foreground")}>{item.description}</p>
@@ -218,7 +218,7 @@ export default function ImplementPage({ params }: Props) {
                             {item.impactLevel && (
                               <span className={cn(
                                 "px-1.5 py-0.5 rounded-full",
-                                item.impactLevel === "high" ? "bg-red-100 text-red-700" : item.impactLevel === "medium" ? "bg-amber-100 text-amber-700" : "bg-green-100 text-green-700"
+                                item.impactLevel === "high" ? "bg-red-100 text-red-700 dark:text-red-400" : item.impactLevel === "medium" ? "bg-amber-100 text-amber-700 dark:text-amber-400" : "bg-green-100 text-green-700 dark:text-green-400"
                               )}>
                                 {item.impactLevel} impact
                               </span>
@@ -271,7 +271,7 @@ export default function ImplementPage({ params }: Props) {
                               variant="outline"
                               className={cn(
                                 "text-xs",
-                                issue.status === "open" ? "bg-red-50 text-red-800 border-red-300" : "bg-green-50 text-green-800 border-green-300"
+                                issue.status === "open" ? "bg-red-50 dark:bg-red-500/10 text-red-800 dark:text-red-300 border-red-300" : "bg-green-50 dark:bg-green-500/10 text-green-800 dark:text-green-300 border-green-300"
                               )}
                             >
                               {issue.status}

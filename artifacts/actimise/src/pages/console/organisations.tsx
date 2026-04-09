@@ -45,8 +45,8 @@ const COUNTRIES = [
 ];
 
 const SECTOR_COLORS: Record<string, string> = {
-  "Financial Services": "bg-blue-100 text-blue-700",
-  "Healthcare": "bg-green-100 text-green-700",
+  "Financial Services": "bg-blue-100 text-blue-700 dark:text-blue-400",
+  "Healthcare": "bg-green-100 text-green-700 dark:text-green-400",
   "Manufacturing": "bg-orange-100 text-orange-700",
   "Technology": "bg-violet-100 text-violet-700",
   "Public Sector": "bg-sky-100 text-sky-700",
@@ -197,7 +197,7 @@ export default function OrganisationsPage() {
         <Card>
           <CardContent className="pt-5">
             <div className="flex items-center gap-3">
-              <div className="h-10 w-10 rounded-lg bg-blue-50 flex items-center justify-center">
+              <div className="h-10 w-10 rounded-lg bg-blue-50 dark:bg-blue-500/10 flex items-center justify-center">
                 <Briefcase className="h-5 w-5 text-blue-600" />
               </div>
               <div>
@@ -210,7 +210,7 @@ export default function OrganisationsPage() {
         <Card>
           <CardContent className="pt-5">
             <div className="flex items-center gap-3">
-              <div className="h-10 w-10 rounded-lg bg-green-50 flex items-center justify-center">
+              <div className="h-10 w-10 rounded-lg bg-green-50 dark:bg-green-500/10 flex items-center justify-center">
                 <BarChart2 className="h-5 w-5 text-green-600" />
               </div>
               <div>
@@ -285,7 +285,7 @@ export default function OrganisationsPage() {
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {filtered.map(org => {
             const count = engCount(org.id);
-            const sectorColor = SECTOR_COLORS[org.sector ?? ""] ?? "bg-slate-100 text-slate-600";
+            const sectorColor = SECTOR_COLORS[org.sector ?? ""] ?? "bg-slate-100 dark:bg-muted/50 text-slate-600";
             return (
               <Card key={org.id} className="group hover:shadow-md transition-shadow">
                 <CardHeader className="pb-2">
@@ -315,7 +315,7 @@ export default function OrganisationsPage() {
                       <button
                         type="button"
                         onClick={() => setDeleteOrg(org)}
-                        className="h-7 w-7 flex items-center justify-center rounded hover:bg-red-100 text-red-500"
+                        className="h-7 w-7 flex items-center justify-center rounded hover:bg-red-100 dark:bg-red-500/15 text-red-500"
                         title={count > 0 ? "Has active engagements" : "Delete"}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -344,7 +344,7 @@ export default function OrganisationsPage() {
                     </span>
                   </div>
                   {count > 0 && (
-                    <div className="flex items-center gap-1.5 text-xs text-green-700 bg-green-50 rounded px-2 py-1">
+                    <div className="flex items-center gap-1.5 text-xs text-green-700 dark:text-green-400 bg-green-50 dark:bg-green-500/10 rounded px-2 py-1">
                       <CheckCircle2 className="h-3.5 w-3.5" />
                       Active client
                     </div>
@@ -480,7 +480,7 @@ export default function OrganisationsPage() {
             <DialogDescription>
               This will permanently delete <strong>{deleteOrg?.name}</strong>.
               {deleteOrg && engCount(deleteOrg.id) > 0 && (
-                <span className="flex items-center gap-1.5 mt-2 text-amber-700 bg-amber-50 border border-amber-200 rounded p-2">
+                <span className="flex items-center gap-1.5 mt-2 text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded p-2">
                   <AlertTriangle className="h-4 w-4 shrink-0" />
                   This organisation has {engCount(deleteOrg.id)} engagement(s). Those will lose their organisation link.
                 </span>

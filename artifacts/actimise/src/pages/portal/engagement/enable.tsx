@@ -64,10 +64,10 @@ function SectionBlock({
 }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <div id={id} className="rounded-xl border bg-white shadow-sm overflow-hidden scroll-mt-4">
+    <div id={id} className="rounded-xl border bg-white dark:bg-card shadow-sm overflow-hidden scroll-mt-4">
       <button
         onClick={() => setOpen(o => !o)}
-        className="w-full flex items-center gap-3 px-5 py-4 hover:bg-slate-50 transition-colors text-left"
+        className="w-full flex items-center gap-3 px-5 py-4 hover:bg-slate-50 dark:hover:bg-muted/30 dark:bg-muted/30 transition-colors text-left"
       >
         <div className="flex items-center justify-center w-7 h-7 rounded-full bg-slate-900 text-white text-xs font-bold shrink-0">
           {num}
@@ -117,20 +117,20 @@ function SopDetailPanel({ sop, idx, total, accent, onClose }: {
           <h3 className="text-base font-bold leading-snug break-words">{sanitiseText(sop.stepName)}</h3>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          <Button size="sm" variant="outline" className="bg-white/10 border-white/20 text-white hover:bg-white/20 h-8 gap-1.5"
+          <Button size="sm" variant="outline" className="bg-white dark:bg-card/10 border-white/20 text-white hover:bg-white dark:bg-card/20 h-8 gap-1.5"
             onClick={() => printEnableSop(sop, idx, total)}>
             <Printer className="h-3.5 w-3.5" /> Print / PDF
           </Button>
           <button onClick={onClose}
-            className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors">
+            className="w-7 h-7 rounded-full bg-white dark:bg-card/10 hover:bg-white dark:bg-card/20 flex items-center justify-center transition-colors">
             <span className="text-sm font-bold leading-none">×</span>
           </button>
         </div>
       </div>
 
-      <div className="bg-white px-6 py-5 space-y-5">
+      <div className="bg-white dark:bg-card px-6 py-5 space-y-5">
         {sop.purpose && (
-          <div className="p-4 bg-slate-50 border rounded-lg">
+          <div className="p-4 bg-slate-50 dark:bg-muted/30 border rounded-lg">
             <p className="text-[11px] font-bold uppercase tracking-widest text-slate-500 mb-2">Purpose</p>
             <p className="text-sm leading-relaxed break-words">{sanitiseText(sop.purpose)}</p>
           </div>
@@ -176,21 +176,21 @@ function SopDetailPanel({ sop, idx, total, accent, onClose }: {
         {(sop.qualityChecks || sop.escalationPath) && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
             {sop.qualityChecks && (
-              <div className="p-3.5 bg-green-50 border border-green-100 rounded-lg">
+              <div className="p-3.5 bg-green-50 dark:bg-green-500/10 border border-green-100 dark:border-green-500/20 rounded-lg">
                 <div className="flex items-center gap-1.5 mb-2">
                   <CheckCircle2 className="h-3.5 w-3.5 text-green-600" />
-                  <p className="text-[11px] font-bold uppercase tracking-widest text-green-700">Quality Checks</p>
+                  <p className="text-[11px] font-bold uppercase tracking-widest text-green-700 dark:text-green-400">Quality Checks</p>
                 </div>
-                <p className="text-sm text-green-800 leading-relaxed break-words">{sanitiseText(sop.qualityChecks)}</p>
+                <p className="text-sm text-green-800 dark:text-green-300 leading-relaxed break-words">{sanitiseText(sop.qualityChecks)}</p>
               </div>
             )}
             {sop.escalationPath && (
-              <div className="p-3.5 bg-amber-50 border border-amber-100 rounded-lg">
+              <div className="p-3.5 bg-amber-50 dark:bg-amber-500/10 border border-amber-100 dark:border-amber-500/20 rounded-lg">
                 <div className="flex items-center gap-1.5 mb-2">
                   <TriangleAlert className="h-3.5 w-3.5 text-amber-600" />
-                  <p className="text-[11px] font-bold uppercase tracking-widest text-amber-700">Escalation</p>
+                  <p className="text-[11px] font-bold uppercase tracking-widest text-amber-700 dark:text-amber-400">Escalation</p>
                 </div>
-                <p className="text-sm text-amber-800 leading-relaxed break-words">{sanitiseText(sop.escalationPath)}</p>
+                <p className="text-sm text-amber-800 dark:text-amber-300 leading-relaxed break-words">{sanitiseText(sop.escalationPath)}</p>
               </div>
             )}
           </div>
@@ -219,7 +219,7 @@ function SopGrid({ sops }: { sops: any[] }) {
               onClick={() => toggle(i)}
               className={cn(
                 "text-left rounded-xl border p-4 transition-all hover:shadow-md group",
-                isSelected ? `ring-2 shadow-md ${accent.ring} bg-white` : "bg-white hover:border-slate-300"
+                isSelected ? `ring-2 shadow-md ${accent.ring} bg-white dark:bg-card` : "bg-white dark:bg-card hover:border-slate-300 dark:border-slate-600"
               )}
             >
               <div className="flex items-start justify-between mb-3">
@@ -311,8 +311,8 @@ function InfoCard({
       <button
         onClick={onClick}
         className={cn(
-          "w-full text-left rounded-xl border p-4 transition-all hover:shadow-md bg-white",
-          isOpen ? "ring-2 ring-primary/25 border-primary/30 shadow-md" : "hover:border-slate-300"
+          "w-full text-left rounded-xl border p-4 transition-all hover:shadow-md bg-white dark:bg-card",
+          isOpen ? "ring-2 ring-primary/25 border-primary/30 shadow-md" : "hover:border-slate-300 dark:border-slate-600"
         )}
       >
         <div className="flex items-start gap-3">
@@ -332,7 +332,7 @@ function InfoCard({
         </div>
       </button>
       {isOpen && children && (
-        <div className="mt-2 rounded-xl border bg-white shadow-sm overflow-hidden animate-in fade-in slide-in-from-top-2 duration-150">
+        <div className="mt-2 rounded-xl border bg-white dark:bg-card shadow-sm overflow-hidden animate-in fade-in slide-in-from-top-2 duration-150">
           {children}
         </div>
       )}
@@ -342,17 +342,17 @@ function InfoCard({
 
 // ── Governance sub-panels ──────────────────────────────────────────────────────
 const FREQ_STYLES: Record<string, { pill: string }> = {
-  Daily:     { pill: "bg-blue-100 text-blue-700 border-blue-200"   },
+  Daily:     { pill: "bg-blue-100 text-blue-700 dark:text-blue-400 border-blue-200 dark:border-blue-500/30"   },
   Weekly:    { pill: "bg-violet-100 text-violet-700 border-violet-200" },
-  Monthly:   { pill: "bg-amber-100 text-amber-700 border-amber-200"   },
-  Quarterly: { pill: "bg-emerald-100 text-emerald-700 border-emerald-200" },
+  Monthly:   { pill: "bg-amber-100 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-500/30"   },
+  Quarterly: { pill: "bg-emerald-100 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/30" },
 };
 
 const ESCALATION_STYLES = [
-  { border: "border-l-blue-400",   bg: "bg-blue-50",   badge: "bg-blue-100 text-blue-700"   },
-  { border: "border-l-amber-400",  bg: "bg-amber-50",  badge: "bg-amber-100 text-amber-700"  },
-  { border: "border-l-orange-400", bg: "bg-orange-50", badge: "bg-orange-100 text-orange-700" },
-  { border: "border-l-red-400",    bg: "bg-red-50",    badge: "bg-red-100 text-red-700"     },
+  { border: "border-l-blue-400",   bg: "bg-blue-50 dark:bg-blue-500/10",   badge: "bg-blue-100 text-blue-700 dark:text-blue-400"   },
+  { border: "border-l-amber-400",  bg: "bg-amber-50 dark:bg-amber-500/10",  badge: "bg-amber-100 text-amber-700 dark:text-amber-400"  },
+  { border: "border-l-orange-400", bg: "bg-orange-50 dark:bg-orange-500/10", badge: "bg-orange-100 text-orange-700 dark:text-orange-400" },
+  { border: "border-l-red-400",    bg: "bg-red-50 dark:bg-red-500/10",    badge: "bg-red-100 text-red-700 dark:text-red-400"     },
 ];
 
 function ReviewSchedulePanel({ raw }: { raw: string }) {
@@ -367,13 +367,13 @@ function ReviewSchedulePanel({ raw }: { raw: string }) {
       {entries.map(({ freq, detail }, i) => {
         const s = FREQ_STYLES[freq];
         return (
-          <div key={i} className="flex items-start gap-3 p-3.5 border rounded-lg bg-slate-50">
+          <div key={i} className="flex items-start gap-3 p-3.5 border rounded-lg bg-slate-50 dark:bg-muted/30">
             {freq && s ? (
               <span className={cn("text-xs font-semibold px-2.5 py-1 rounded-full border shrink-0 mt-0.5", s.pill)}>{freq}</span>
             ) : (
               <span className="w-2 h-2 rounded-full bg-slate-400 mt-2 shrink-0" />
             )}
-            <p className="text-sm text-slate-700 leading-relaxed break-words min-w-0 flex-1">{detail}</p>
+            <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed break-words min-w-0 flex-1">{detail}</p>
           </div>
         );
       })}
@@ -386,9 +386,9 @@ function KpiPanel({ raw }: { raw: string }) {
   return (
     <div className="p-5 grid grid-cols-1 sm:grid-cols-2 gap-3">
       {kpis.map((kpi, i) => (
-        <div key={i} className="flex items-start gap-2.5 p-3.5 bg-emerald-50 border border-emerald-100 rounded-lg">
+        <div key={i} className="flex items-start gap-2.5 p-3.5 bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-100 dark:border-emerald-500/20 rounded-lg">
           <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
-          <p className="text-sm text-slate-700 leading-relaxed break-words min-w-0 flex-1">{kpi}</p>
+          <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed break-words min-w-0 flex-1">{kpi}</p>
         </div>
       ))}
     </div>
@@ -400,11 +400,11 @@ function EscalationPanel({ raw }: { raw: string }) {
   return (
     <div className="p-5 space-y-2">
       {levels.map(({ level, detail }, i) => {
-        const s = ESCALATION_STYLES[i] ?? { border: "border-l-slate-400", bg: "bg-slate-50", badge: "bg-slate-100 text-slate-700" };
+        const s = ESCALATION_STYLES[i] ?? { border: "border-l-slate-400", bg: "bg-slate-50 dark:bg-muted/30", badge: "bg-slate-100 dark:bg-muted/50 text-slate-700 dark:text-slate-300" };
         return (
           <div key={i} className={cn("flex items-start gap-3 pl-4 pr-4 py-3 border-l-4 rounded-r-lg", s.border, s.bg)}>
             <span className={cn("text-xs font-bold px-2 py-0.5 rounded-full shrink-0 mt-0.5 whitespace-nowrap", s.badge)}>{level}</span>
-            <p className="text-sm text-slate-700 leading-relaxed break-words min-w-0 flex-1">{detail}</p>
+            <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed break-words min-w-0 flex-1">{detail}</p>
           </div>
         );
       })}
@@ -414,16 +414,16 @@ function EscalationPanel({ raw }: { raw: string }) {
 
 function MilestonesPanel({ governance }: { governance: any }) {
   const tiers = [
-    { label: "30 Days", value: governance.day30Checkpoints, topBorder: "border-t-blue-400",   badge: "bg-blue-100 text-blue-700",    num: "bg-blue-200 text-blue-800"   },
+    { label: "30 Days", value: governance.day30Checkpoints, topBorder: "border-t-blue-400",   badge: "bg-blue-100 text-blue-700 dark:text-blue-400",    num: "bg-blue-200 text-blue-800 dark:text-blue-300"   },
     { label: "60 Days", value: governance.day60Checkpoints, topBorder: "border-t-violet-400", badge: "bg-violet-100 text-violet-700", num: "bg-violet-200 text-violet-800" },
-    { label: "90 Days", value: governance.day90Checkpoints, topBorder: "border-t-emerald-400",badge: "bg-emerald-100 text-emerald-700",num: "bg-emerald-200 text-emerald-800"},
+    { label: "90 Days", value: governance.day90Checkpoints, topBorder: "border-t-emerald-400",badge: "bg-emerald-100 text-emerald-700 dark:text-emerald-400",num: "bg-emerald-200 text-emerald-800 dark:text-emerald-300"},
   ];
   return (
     <div className="p-5">
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         {tiers.map(({ label, value, topBorder, badge, num }) => (
           <div key={label} className={cn("rounded-xl border-t-4 border shadow-sm overflow-hidden min-w-0", topBorder)}>
-            <div className="px-4 pt-3 pb-2 border-b bg-slate-50">
+            <div className="px-4 pt-3 pb-2 border-b bg-slate-50 dark:bg-muted/30">
               <span className={cn("text-xs font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full", badge)}>{label}</span>
             </div>
             <div className="px-4 py-4">
@@ -464,7 +464,7 @@ function GovernanceSummary({ governance }: { governance: any }) {
       {/* Process Owner */}
       {governance.processOwner && (
         <div className="flex items-start gap-4 p-4 bg-slate-900 text-white rounded-xl shadow">
-          <div className="w-11 h-11 rounded-full bg-white/10 flex items-center justify-center shrink-0">
+          <div className="w-11 h-11 rounded-full bg-white dark:bg-card/10 flex items-center justify-center shrink-0">
             <Shield className="h-5 w-5" />
           </div>
           <div className="min-w-0 flex-1">
@@ -529,31 +529,31 @@ function GovernanceSummary({ governance }: { governance: any }) {
 
         {/* Full-width expanded panels */}
         {open === "cadence" && governance.reviewCadence && (
-          <div className="rounded-xl border bg-white shadow-sm overflow-hidden animate-in fade-in slide-in-from-top-2 duration-150">
-            <div className="flex items-center justify-between px-5 py-3 border-b bg-blue-50">
+          <div className="rounded-xl border bg-white dark:bg-card shadow-sm overflow-hidden animate-in fade-in slide-in-from-top-2 duration-150">
+            <div className="flex items-center justify-between px-5 py-3 border-b bg-blue-50 dark:bg-blue-500/10">
               <div className="flex items-center gap-2">
                 <Calendar className="h-4 w-4 text-blue-600" />
-                <p className="font-semibold text-sm text-blue-900">Review Schedule</p>
+                <p className="font-semibold text-sm text-blue-900 dark:text-blue-200">Review Schedule</p>
               </div>
-              <button onClick={() => setOpen(null)} className="w-6 h-6 rounded-full bg-blue-100 hover:bg-blue-200 flex items-center justify-center transition-colors text-blue-700 font-bold text-sm">×</button>
+              <button onClick={() => setOpen(null)} className="w-6 h-6 rounded-full bg-blue-100 hover:bg-blue-200 flex items-center justify-center transition-colors text-blue-700 dark:text-blue-400 font-bold text-sm">×</button>
             </div>
             <ReviewSchedulePanel raw={governance.reviewCadence} />
           </div>
         )}
         {open === "kpis" && governance.kpis && (
-          <div className="rounded-xl border bg-white shadow-sm overflow-hidden animate-in fade-in slide-in-from-top-2 duration-150">
-            <div className="flex items-center justify-between px-5 py-3 border-b bg-emerald-50">
+          <div className="rounded-xl border bg-white dark:bg-card shadow-sm overflow-hidden animate-in fade-in slide-in-from-top-2 duration-150">
+            <div className="flex items-center justify-between px-5 py-3 border-b bg-emerald-50 dark:bg-emerald-500/10">
               <div className="flex items-center gap-2">
                 <Target className="h-4 w-4 text-emerald-600" />
                 <p className="font-semibold text-sm text-emerald-900">KPIs to Track</p>
               </div>
-              <button onClick={() => setOpen(null)} className="w-6 h-6 rounded-full bg-emerald-100 hover:bg-emerald-200 flex items-center justify-center transition-colors text-emerald-700 font-bold text-sm">×</button>
+              <button onClick={() => setOpen(null)} className="w-6 h-6 rounded-full bg-emerald-100 hover:bg-emerald-200 flex items-center justify-center transition-colors text-emerald-700 dark:text-emerald-400 font-bold text-sm">×</button>
             </div>
             <KpiPanel raw={governance.kpis} />
           </div>
         )}
         {open === "escalation" && governance.escalationRoutes && (
-          <div className="rounded-xl border bg-white shadow-sm overflow-hidden animate-in fade-in slide-in-from-top-2 duration-150">
+          <div className="rounded-xl border bg-white dark:bg-card shadow-sm overflow-hidden animate-in fade-in slide-in-from-top-2 duration-150">
             <div className="flex items-center justify-between px-5 py-3 border-b bg-rose-50">
               <div className="flex items-center gap-2">
                 <ArrowUp className="h-4 w-4 text-rose-600" />
@@ -612,16 +612,16 @@ function TrainingDetailPanel({ material, idx, total, accent, onClose }: {
         <div className="min-w-0">
           <div className="flex items-center gap-2 mb-1">
             <span className="text-xs text-white/60 font-semibold uppercase tracking-widest">{typeLabel}</span>
-            {material.role && <span className="text-xs bg-white/15 px-2 py-0.5 rounded-full">{material.role}</span>}
+            {material.role && <span className="text-xs bg-white dark:bg-card/15 px-2 py-0.5 rounded-full">{material.role}</span>}
           </div>
           <h3 className="text-base font-bold leading-snug break-words">{sanitiseText(material.title)}</h3>
         </div>
         <button onClick={onClose}
-          className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors shrink-0">
+          className="w-7 h-7 rounded-full bg-white dark:bg-card/10 hover:bg-white dark:bg-card/20 flex items-center justify-center transition-colors shrink-0">
           <span className="text-sm font-bold leading-none">×</span>
         </button>
       </div>
-      <div className="bg-white px-6 py-5">
+      <div className="bg-white dark:bg-card px-6 py-5">
         {material.content
           ? <MarkdownContent content={material.content} />
           : <p className="text-sm text-muted-foreground italic">No content available.</p>
@@ -649,8 +649,8 @@ function TrainingGrid({ materials }: { materials: any[] }) {
               key={m.id ?? i}
               onClick={() => toggle(i)}
               className={cn(
-                "text-left rounded-xl border p-4 transition-all hover:shadow-md group bg-white",
-                isSelected ? `ring-2 shadow-md ${accent.ring}` : "hover:border-slate-300"
+                "text-left rounded-xl border p-4 transition-all hover:shadow-md group bg-white dark:bg-card",
+                isSelected ? `ring-2 shadow-md ${accent.ring}` : "hover:border-slate-300 dark:border-slate-600"
               )}
             >
               <div className="flex items-start justify-between mb-3">

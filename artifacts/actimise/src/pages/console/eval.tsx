@@ -31,11 +31,11 @@ interface EvalResult {
 }
 
 const CATEGORY_COLOURS: Record<string, string> = {
-  step_extraction: "bg-blue-100 text-blue-800",
+  step_extraction: "bg-blue-100 text-blue-800 dark:text-blue-300",
   actor_detection: "bg-purple-100 text-purple-800",
   system_detection: "bg-teal-100 text-teal-800",
   exception_recall: "bg-orange-100 text-orange-800",
-  confidence_honesty: "bg-slate-100 text-slate-800",
+  confidence_honesty: "bg-slate-100 dark:bg-muted/50 text-slate-800 dark:text-slate-200",
 };
 
 const scoreColour = (s: number) =>
@@ -145,7 +145,7 @@ export default function EvalPage() {
             </CardHeader>
             <CardContent className="space-y-2">
               {latestRun.results.map(r => (
-                <div key={r.id} className="bg-white rounded-lg border p-3 flex items-start gap-3">
+                <div key={r.id} className="bg-white dark:bg-card rounded-lg border p-3 flex items-start gap-3">
                   {r.passed
                     ? <CheckCircle2 className="h-4 w-4 text-green-500 shrink-0 mt-0.5" />
                     : <XCircle className="h-4 w-4 text-red-500 shrink-0 mt-0.5" />
@@ -153,7 +153,7 @@ export default function EvalPage() {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="text-sm font-medium">{r.testCaseName}</span>
-                      <span className={cn("text-xs px-1.5 py-0.5 rounded-full font-medium", CATEGORY_COLOURS[r.category ?? ""] ?? "bg-slate-100 text-slate-700")}>
+                      <span className={cn("text-xs px-1.5 py-0.5 rounded-full font-medium", CATEGORY_COLOURS[r.category ?? ""] ?? "bg-slate-100 dark:bg-muted/50 text-slate-700 dark:text-slate-300")}>
                         {r.category?.replace("_", " ")}
                       </span>
                       <span className={cn("text-sm font-bold ml-auto", scoreColour(r.score ?? 0))}>{r.score}%</span>
@@ -162,7 +162,7 @@ export default function EvalPage() {
                       <p className="text-xs text-red-600 mt-1">{r.failureReason}</p>
                     )}
                     {r.actualOutput && Object.keys(r.actualOutput).length > 0 && (
-                      <div className="text-xs text-muted-foreground mt-1 font-mono bg-slate-50 rounded px-2 py-1 truncate">
+                      <div className="text-xs text-muted-foreground mt-1 font-mono bg-slate-50 dark:bg-muted/30 rounded px-2 py-1 truncate">
                         {JSON.stringify(r.actualOutput).slice(0, 200)}
                       </div>
                     )}
@@ -185,7 +185,7 @@ export default function EvalPage() {
             ) : (
               categories.map(cat => (
                 <div key={cat}>
-                  <p className={cn("text-xs font-semibold px-2 py-1 rounded-md inline-block mb-2", CATEGORY_COLOURS[cat] ?? "bg-slate-100 text-slate-700")}>
+                  <p className={cn("text-xs font-semibold px-2 py-1 rounded-md inline-block mb-2", CATEGORY_COLOURS[cat] ?? "bg-slate-100 dark:bg-muted/50 text-slate-700 dark:text-slate-300")}>
                     {cat.replace(/_/g, " ").toUpperCase()}
                   </p>
                   <div className="space-y-2">
@@ -201,7 +201,7 @@ export default function EvalPage() {
                               </p>
                               <div className="mt-2 flex flex-wrap gap-1">
                                 {Object.entries(tc.expectedOutput).map(([k, v]) => (
-                                  <span key={k} className="text-xs bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded font-mono">
+                                  <span key={k} className="text-xs bg-slate-100 dark:bg-muted/50 text-slate-600 px-1.5 py-0.5 rounded font-mono">
                                     {k}: {Array.isArray(v) ? `[${v.length}]` : String(v)}
                                   </span>
                                 ))}
@@ -295,14 +295,14 @@ export default function EvalPage() {
                   return (
                     <div key={cat}>
                       <div className="flex items-center justify-between text-xs mb-1">
-                        <span className={cn("px-1.5 py-0.5 rounded font-medium", CATEGORY_COLOURS[cat] ?? "bg-slate-100")}>
+                        <span className={cn("px-1.5 py-0.5 rounded font-medium", CATEGORY_COLOURS[cat] ?? "bg-slate-100 dark:bg-muted/50")}>
                           {cat.replace(/_/g, " ")}
                         </span>
                         <span className={cn("font-bold", scoreColour(avg))}>{avg}%</span>
                       </div>
-                      <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
+                      <div className="h-2 bg-slate-100 dark:bg-muted/50 rounded-full overflow-hidden">
                         <div
-                          className={cn("h-full rounded-full transition-all", avg >= 80 ? "bg-green-500" : avg >= 60 ? "bg-amber-500" : "bg-red-500")}
+                          className={cn("h-full rounded-full transition-all", avg >= 80 ? "bg-green-50 dark:bg-green-500/100" : avg >= 60 ? "bg-amber-50 dark:bg-amber-500/100" : "bg-red-50 dark:bg-red-500/100")}
                           style={{ width: `${avg}%` }}
                         />
                       </div>
@@ -314,11 +314,11 @@ export default function EvalPage() {
           </Card>
         )}
 
-        <Card className="border-slate-200 bg-slate-50">
+        <Card className="border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-muted/30">
           <CardContent className="p-4 flex items-start gap-3">
             <Brain className="h-5 w-5 text-slate-500 shrink-0 mt-0.5" />
             <div className="text-xs text-slate-600 space-y-1">
-              <p className="font-semibold text-slate-700">How scoring works</p>
+              <p className="font-semibold text-slate-700 dark:text-slate-300">How scoring works</p>
               <p>Each test case has an expected output. The AI is given the same input and its output is compared field-by-field. Numeric fields allow ±1 tolerance. Arrays are matched by keyword overlap. A score ≥70% counts as a pass.</p>
               <p>Categories: <span className="font-medium">Step Extraction</span> — step names and types; <span className="font-medium">Actor Detection</span> — distinct roles; <span className="font-medium">System Detection</span> — tools mentioned; <span className="font-medium">Exception Recall</span> — edge cases; <span className="font-medium">Confidence Honesty</span> — uncertainty handling.</p>
             </div>

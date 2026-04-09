@@ -218,13 +218,13 @@ export default function PlanPage({ params }: Props) {
               <div className="space-y-6">
                 {/* Quick Wins callout */}
                 {quickWins.length > 0 && (
-                  <div className="flex items-start gap-3 p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl">
+                  <div className="flex items-start gap-3 p-3.5 bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 rounded-xl">
                     <Zap className="h-5 w-5 text-emerald-600 shrink-0 mt-0.5" />
                     <div>
-                      <p className="text-sm font-semibold text-emerald-800">
+                      <p className="text-sm font-semibold text-emerald-800 dark:text-emerald-300">
                         {quickWins.length} Quick Win{quickWins.length !== 1 ? "s" : ""} available
                       </p>
-                      <p className="text-xs text-emerald-700 mt-0.5">
+                      <p className="text-xs text-emerald-700 dark:text-emerald-400 mt-0.5">
                         High impact, low effort — tackle these first to build early momentum before committing to longer-term structural changes.
                       </p>
                     </div>
@@ -236,9 +236,9 @@ export default function PlanPage({ params }: Props) {
                   {roadmapByPhase.map(({ phase, label, items }) => (
                     <div key={phase} className={cn(
                       "border rounded-lg p-3 text-center",
-                      phase === "quick_wins" ? "bg-emerald-50 border-emerald-200" :
-                      phase === "medium_term" ? "bg-amber-50 border-amber-100" :
-                      "bg-slate-50 border-slate-200"
+                      phase === "quick_wins" ? "bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30" :
+                      phase === "medium_term" ? "bg-amber-50 dark:bg-amber-500/10 border-amber-100 dark:border-amber-500/20" :
+                      "bg-slate-50 dark:bg-muted/30 border-slate-200 dark:border-slate-700"
                     )}>
                       <p className="text-xl font-bold">{items.length}</p>
                       <p className="text-xs font-medium text-muted-foreground line-clamp-1">{label}</p>
@@ -250,9 +250,9 @@ export default function PlanPage({ params }: Props) {
                   <div key={phase}>
                     <div className="flex items-center gap-2 mb-1">
                       <h3 className="font-semibold text-sm uppercase tracking-wider text-muted-foreground">{label}</h3>
-                      <span className="bg-slate-100 text-slate-600 text-xs font-medium px-2 py-0.5 rounded-full">{items.length}</span>
+                      <span className="bg-slate-100 dark:bg-muted/50 text-slate-600 text-xs font-medium px-2 py-0.5 rounded-full">{items.length}</span>
                       {phase === "quick_wins" && items.length > 0 && (
-                        <span className="bg-emerald-100 text-emerald-700 text-xs font-medium px-2 py-0.5 rounded-full flex items-center gap-1">
+                        <span className="bg-emerald-100 text-emerald-700 dark:text-emerald-400 text-xs font-medium px-2 py-0.5 rounded-full flex items-center gap-1">
                           <Zap className="h-3 w-3" />Start now
                         </span>
                       )}
@@ -272,7 +272,7 @@ export default function PlanPage({ params }: Props) {
                                 <div className="flex items-center gap-2 flex-wrap">
                                   <p className="text-sm font-medium">{item.description}</p>
                                   {item.impactLevel === "high" && item.effortLevel === "low" && (
-                                    <span className="bg-emerald-100 text-emerald-700 text-xs font-medium px-1.5 py-0.5 rounded flex items-center gap-0.5">
+                                    <span className="bg-emerald-100 text-emerald-700 dark:text-emerald-400 text-xs font-medium px-1.5 py-0.5 rounded flex items-center gap-0.5">
                                       <Zap className="h-2.5 w-2.5" />Quick Win
                                     </span>
                                   )}
@@ -281,12 +281,12 @@ export default function PlanPage({ params }: Props) {
                                   {item.owner && <span className="flex items-center gap-1"><User className="h-3 w-3" />{item.owner}</span>}
                                   {item.timeline && <span className="flex items-center gap-1"><Clock className="h-3 w-3" />{item.timeline}</span>}
                                   <span className={cn("px-1.5 py-0.5 rounded text-xs font-medium capitalize",
-                                    item.impactLevel === "high" ? "bg-red-100 text-red-700" :
-                                    item.impactLevel === "medium" ? "bg-amber-100 text-amber-700" : "bg-green-100 text-green-700"
+                                    item.impactLevel === "high" ? "bg-red-100 text-red-700 dark:text-red-400" :
+                                    item.impactLevel === "medium" ? "bg-amber-100 text-amber-700 dark:text-amber-400" : "bg-green-100 text-green-700 dark:text-green-400"
                                   )}>{item.impactLevel} impact</span>
                                   <span className={cn("px-1.5 py-0.5 rounded text-xs font-medium capitalize",
-                                    item.effortLevel === "high" ? "bg-red-100 text-red-700" :
-                                    item.effortLevel === "medium" ? "bg-amber-100 text-amber-700" : "bg-green-100 text-green-700"
+                                    item.effortLevel === "high" ? "bg-red-100 text-red-700 dark:text-red-400" :
+                                    item.effortLevel === "medium" ? "bg-amber-100 text-amber-700 dark:text-amber-400" : "bg-green-100 text-green-700 dark:text-green-400"
                                   )}>{item.effortLevel} effort</span>
                                 </div>
                               </div>
@@ -296,11 +296,11 @@ export default function PlanPage({ params }: Props) {
                               </div>
                             </summary>
                             <div className={cn(
-                              "ml-3 mt-0 pl-4 border-l-4 py-3 space-y-2 text-xs rounded-r-lg bg-white",
+                              "ml-3 mt-0 pl-4 border-l-4 py-3 space-y-2 text-xs rounded-r-lg bg-white dark:bg-card",
                               IMPACT_COLORS[item.impactLevel] ?? "border-l-gray-300"
                             )}>
                               {item.dependencies && (
-                                <div className="flex items-start gap-1.5 text-amber-700 bg-amber-50 border border-amber-100 rounded p-2">
+                                <div className="flex items-start gap-1.5 text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10 border border-amber-100 dark:border-amber-500/20 rounded p-2">
                                   <GitBranch className="h-3.5 w-3.5 shrink-0 mt-0.5" />
                                   <div>
                                     <p className="font-semibold mb-0.5">Preconditions / depends on</p>
@@ -354,9 +354,9 @@ export default function PlanPage({ params }: Props) {
                   const high = risks.filter((r: any) => r.riskScore >= 9 && r.riskScore < 15);
                   const moderate = risks.filter((r: any) => r.riskScore < 9);
                   return [
-                    { label: "Critical Risk", colour: "bg-red-50 border-red-200",     dot: "bg-red-500",    items: critical },
-                    { label: "High Risk",     colour: "bg-amber-50 border-amber-200", dot: "bg-amber-500",  items: high },
-                    { label: "Moderate Risk", colour: "bg-green-50 border-green-200", dot: "bg-green-500",  items: moderate },
+                    { label: "Critical Risk", colour: "bg-red-50 dark:bg-red-500/10 border-red-200 dark:border-red-500/30",     dot: "bg-red-50 dark:bg-red-500/100",    items: critical },
+                    { label: "High Risk",     colour: "bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30", dot: "bg-amber-50 dark:bg-amber-500/100",  items: high },
+                    { label: "Moderate Risk", colour: "bg-green-50 dark:bg-green-500/10 border-green-200 dark:border-green-500/30", dot: "bg-green-50 dark:bg-green-500/100",  items: moderate },
                   ].filter(g => g.items.length > 0).map(group => (
                     <div key={group.label}>
                       <div className="flex items-center gap-2 mb-2">
@@ -385,9 +385,9 @@ export default function PlanPage({ params }: Props) {
                                   </div>
                                   <p className="text-sm text-muted-foreground">{risk.description}</p>
                                   {risk.mitigationAction && (
-                                    <div className="mt-2 p-2.5 bg-blue-50 border border-blue-100 rounded-md">
-                                      <p className="text-xs font-semibold text-blue-700 uppercase tracking-wide mb-1">Mitigation</p>
-                                      <p className="text-xs text-blue-800 leading-relaxed">{risk.mitigationAction}</p>
+                                    <div className="mt-2 p-2.5 bg-blue-50 dark:bg-blue-500/10 border border-blue-100 dark:border-blue-500/20 rounded-md">
+                                      <p className="text-xs font-semibold text-blue-700 dark:text-blue-400 uppercase tracking-wide mb-1">Mitigation</p>
+                                      <p className="text-xs text-blue-800 dark:text-blue-300 leading-relaxed">{risk.mitigationAction}</p>
                                     </div>
                                   )}
                                 </div>

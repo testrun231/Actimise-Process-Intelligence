@@ -21,39 +21,39 @@ import { cn } from "@/lib/utils";
 interface Props { params: { engId: string } }
 
 const DIM_CONFIG: Record<string, { icon: React.ReactNode; color: string; bg: string }> = {
-  "People & Culture":         { icon: <Users className="h-4 w-4" />,     color: "text-blue-600 dark:text-blue-400",   bg: "bg-blue-500/10 border-blue-500/20" },
-  "Process Maturity":         { icon: <GitMerge className="h-4 w-4" />,  color: "text-amber-600 dark:text-amber-400",  bg: "bg-amber-500/10 border-amber-500/20" },
-  "Technology & Systems":     { icon: <Cpu className="h-4 w-4" />,       color: "text-purple-600 dark:text-purple-400", bg: "bg-purple-500/10 border-purple-500/20" },
-  "Leadership & Sponsorship": { icon: <Shield className="h-4 w-4" />,    color: "text-green-600 dark:text-green-400",  bg: "bg-green-500/10 border-green-500/20" },
+  "People & Culture":         { icon: <Users className="h-4 w-4" />,     color: "text-blue-600 dark:text-blue-400",   bg: "bg-blue-50 dark:bg-blue-500/100/10 border-blue-500/20" },
+  "Process Maturity":         { icon: <GitMerge className="h-4 w-4" />,  color: "text-amber-600 dark:text-amber-400",  bg: "bg-amber-50 dark:bg-amber-500/100/10 border-amber-500/20" },
+  "Technology & Systems":     { icon: <Cpu className="h-4 w-4" />,       color: "text-purple-600 dark:text-purple-400", bg: "bg-purple-50 dark:bg-purple-500/100/10 border-purple-500/20" },
+  "Leadership & Sponsorship": { icon: <Shield className="h-4 w-4" />,    color: "text-green-600 dark:text-green-400",  bg: "bg-green-50 dark:bg-green-500/100/10 border-green-500/20" },
 };
 
 const STATUS_CONFIG = {
-  ready:      { label: "Ready",      bg: "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300",    dot: "bg-green-500" },
-  needs_work: { label: "Needs Work", bg: "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300",    dot: "bg-amber-400" },
-  at_risk:    { label: "At Risk",    bg: "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300",            dot: "bg-red-500" },
+  ready:      { label: "Ready",      bg: "bg-green-100 text-green-800 dark:text-green-300 dark:bg-green-900/40 dark:text-green-300",    dot: "bg-green-50 dark:bg-green-500/100" },
+  needs_work: { label: "Needs Work", bg: "bg-amber-100 text-amber-800 dark:text-amber-300 dark:bg-amber-900/40 dark:text-amber-300",    dot: "bg-amber-400" },
+  at_risk:    { label: "At Risk",    bg: "bg-red-100 text-red-800 dark:text-red-300 dark:bg-red-900/40 dark:text-red-300",            dot: "bg-red-50 dark:bg-red-500/100" },
 };
 
 const IMPACT_CONFIG = {
-  high:   "bg-red-100 text-red-800 border-red-200 dark:bg-red-900/40 dark:text-red-300 dark:border-red-800",
-  medium: "bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-900/40 dark:text-amber-300 dark:border-amber-800",
-  low:    "bg-green-100 text-green-800 border-green-200 dark:bg-green-900/40 dark:text-green-300 dark:border-green-800",
+  high:   "bg-red-100 text-red-800 dark:text-red-300 border-red-200 dark:border-red-500/30 dark:bg-red-900/40 dark:text-red-300 dark:border-red-800",
+  medium: "bg-amber-100 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-500/30 dark:bg-amber-900/40 dark:text-amber-300 dark:border-amber-800",
+  low:    "bg-green-100 text-green-800 dark:text-green-300 border-green-200 dark:border-green-500/30 dark:bg-green-900/40 dark:text-green-300 dark:border-green-800",
 };
 
 const IMPACT_TYPE_CONFIG = {
   positive: "text-green-700 dark:text-green-400",
   negative: "text-red-600 dark:text-red-400",
-  mixed:    "text-amber-700 dark:text-amber-400",
+  mixed:    "",
 };
 
 const PRIORITY_CONFIG = {
-  critical: "bg-red-100 text-red-800 border-red-200 dark:bg-red-900/40 dark:text-red-300 dark:border-red-800",
-  high:     "bg-orange-100 text-orange-800 border-orange-200 dark:bg-orange-900/40 dark:text-orange-300 dark:border-orange-800",
-  medium:   "bg-amber-100 text-amber-700 border-amber-200 dark:bg-amber-900/40 dark:text-amber-300 dark:border-amber-800",
+  critical: "bg-red-100 text-red-800 dark:text-red-300 border-red-200 dark:border-red-500/30 dark:bg-red-900/40 dark:text-red-300 dark:border-red-800",
+  high:     "bg-orange-100 text-orange-800 dark:text-orange-300 border-orange-200 dark:border-orange-500/30 dark:bg-orange-900/40 dark:text-orange-300 dark:border-orange-800",
+  medium:   "bg-amber-100 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-500/30 dark:bg-amber-900/40 dark:text-amber-300 dark:border-amber-800",
 };
 
 const EFFORT_CONFIG = {
-  low:    "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300",
-  medium: "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300",
+  low:    "bg-green-100 text-green-800 dark:text-green-300 dark:bg-green-900/40 dark:text-green-300",
+  medium: "bg-amber-100 text-amber-800 dark:text-amber-300 dark:bg-amber-900/40 dark:text-amber-300",
 };
 
 const NAV_SECTIONS = [
@@ -207,13 +207,13 @@ export default function PortalPlanPage({ params }: Props) {
                           <span className={cn(
                             "mt-2 inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-full",
                             score >= 70
-                              ? "bg-green-100 text-green-800"
+                              ? "bg-green-100 text-green-800 dark:text-green-300"
                               : score >= 50
-                              ? "bg-amber-100 text-amber-800"
-                              : "bg-red-100 text-red-800"
+                              ? "bg-amber-100 text-amber-800 dark:text-amber-300"
+                              : "bg-red-100 text-red-800 dark:text-red-300"
                           )}>
                             <span className={cn("w-1.5 h-1.5 rounded-full shrink-0",
-                              score >= 70 ? "bg-green-500" : score >= 50 ? "bg-amber-400" : "bg-red-500"
+                              score >= 70 ? "bg-green-50 dark:bg-green-500/100" : score >= 50 ? "bg-amber-400" : "bg-red-50 dark:bg-red-500/100"
                             )} />
                             {score >= 70 ? "Good to proceed" : score >= 50 ? "Proceed with caution" : "Significant preparation needed"}
                           </span>
@@ -226,7 +226,7 @@ export default function PortalPlanPage({ params }: Props) {
                     {/* Dimension snapshot */}
                     <div className="flex-1 grid grid-cols-2 divide-x divide-y sm:divide-y-0">
                       {dimensions.slice(0, 4).map((dim: any) => {
-                        const cfg = DIM_CONFIG[dim.area] ?? { icon: <Target className="h-4 w-4" />, color: "text-slate-600", bg: "bg-slate-50" };
+                        const cfg = DIM_CONFIG[dim.area] ?? { icon: <Target className="h-4 w-4" />, color: "text-slate-600", bg: "bg-slate-50 dark:bg-muted/30" };
                         const st = STATUS_CONFIG[dim.status as keyof typeof STATUS_CONFIG] ?? STATUS_CONFIG.needs_work;
                         const pct = Math.min(100, Math.max(0, dim.score ?? 0));
                         return (
@@ -243,7 +243,7 @@ export default function PortalPlanPage({ params }: Props) {
                               <div className="flex-1 h-1.5 bg-muted rounded-full overflow-hidden">
                                 <div
                                   className={cn("h-full rounded-full transition-all",
-                                    pct >= 70 ? "bg-green-500" : pct >= 50 ? "bg-amber-400" : "bg-red-500"
+                                    pct >= 70 ? "bg-green-50 dark:bg-green-500/100" : pct >= 50 ? "bg-amber-400" : "bg-red-50 dark:bg-red-500/100"
                                   )}
                                   style={{ width: `${pct}%` }}
                                 />
@@ -323,7 +323,7 @@ export default function PortalPlanPage({ params }: Props) {
                 </h2>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {dimensions.map((dim: any) => {
-                    const cfg = DIM_CONFIG[dim.area] ?? { icon: <Target className="h-4 w-4" />, color: "text-slate-600", bg: "bg-slate-50 border-slate-100" };
+                    const cfg = DIM_CONFIG[dim.area] ?? { icon: <Target className="h-4 w-4" />, color: "text-slate-600", bg: "bg-slate-50 dark:bg-muted/30 border-slate-100 dark:border-slate-800" };
                     const st = STATUS_CONFIG[dim.status as keyof typeof STATUS_CONFIG] ?? STATUS_CONFIG.needs_work;
                     const pct = Math.min(100, Math.max(0, dim.score ?? 0));
                     return (
@@ -344,7 +344,7 @@ export default function PortalPlanPage({ params }: Props) {
                             </div>
                             <div className="h-1.5 bg-muted rounded-full overflow-hidden">
                               <div className={cn("h-full rounded-full transition-all",
-                                pct >= 70 ? "bg-green-500" : pct >= 50 ? "bg-amber-400" : "bg-red-500"
+                                pct >= 70 ? "bg-green-50 dark:bg-green-500/100" : pct >= 50 ? "bg-amber-400" : "bg-red-50 dark:bg-red-500/100"
                               )} style={{ width: `${pct}%` }} />
                             </div>
                           </div>
@@ -390,7 +390,7 @@ export default function PortalPlanPage({ params }: Props) {
                         className={cn(
                           "flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-colors",
                           pc.done
-                            ? "bg-emerald-500/10 border-emerald-500/20 opacity-70"
+                            ? "bg-emerald-50 dark:bg-emerald-500/100/10 border-emerald-500/20 opacity-70"
                             : "bg-card hover:bg-muted/30"
                         )}
                       >
@@ -431,10 +431,10 @@ export default function PortalPlanPage({ params }: Props) {
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {quickWins.map((qw: any, idx: number) => (
-                    <Card key={idx} className="border-amber-500/25 bg-amber-500/5">
+                    <Card key={idx} className="border-amber-500/25 bg-amber-50 dark:bg-amber-500/100/5">
                       <CardContent className="pt-4 space-y-2">
                         <div className="flex items-start gap-2">
-                          <div className="shrink-0 w-6 h-6 rounded-full bg-amber-500/20 text-amber-700 dark:text-amber-400 text-xs font-bold flex items-center justify-center mt-0.5">
+                          <div className="shrink-0 w-6 h-6 rounded-full bg-amber-50 dark:bg-amber-500/100/20  text-xs font-bold flex items-center justify-center mt-0.5">
                             {idx + 1}
                           </div>
                           <p className="font-semibold text-sm leading-snug">{qw.action}</p>
@@ -444,7 +444,7 @@ export default function PortalPlanPage({ params }: Props) {
                         )}
                         <div className="flex items-center gap-2 pl-8 flex-wrap">
                           {qw.timeframe && (
-                            <span className="text-xs bg-amber-500/20 text-amber-800 dark:text-amber-300 px-2 py-0.5 rounded">{qw.timeframe}</span>
+                            <span className="text-xs bg-amber-50 dark:bg-amber-500/100/20 text-amber-800 dark:text-amber-300 px-2 py-0.5 rounded">{qw.timeframe}</span>
                           )}
                           {qw.owner && (
                             <span className="text-xs text-muted-foreground flex items-center gap-1">
@@ -485,7 +485,7 @@ export default function PortalPlanPage({ params }: Props) {
                             <div className="flex items-center gap-2 flex-wrap">
                               <p className="font-semibold text-sm">{sh.role}</p>
                               {sh.impactLevel && (
-                                <span className={cn("text-xs px-1.5 py-0.5 rounded border font-medium capitalize", IMPACT_CONFIG[sh.impactLevel as keyof typeof IMPACT_CONFIG] ?? "bg-slate-100")}>
+                                <span className={cn("text-xs px-1.5 py-0.5 rounded border font-medium capitalize", IMPACT_CONFIG[sh.impactLevel as keyof typeof IMPACT_CONFIG] ?? "bg-slate-100 dark:bg-muted/50")}>
                                   {sh.impactLevel} impact
                                 </span>
                               )}

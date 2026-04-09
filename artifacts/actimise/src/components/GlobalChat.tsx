@@ -43,13 +43,13 @@ function AssistantBubble({ content, streaming, isLast }: { content: string; stre
       </div>
       <div className="flex-1 min-w-0">
         {showTyping ? (
-          <div className="bg-slate-100 border border-slate-200 rounded-2xl rounded-tl-sm px-4 py-3 inline-flex items-center gap-1">
+          <div className="bg-slate-100 dark:bg-muted/50 border border-slate-200 dark:border-slate-700 rounded-2xl rounded-tl-sm px-4 py-3 inline-flex items-center gap-1">
             <span className="h-1.5 w-1.5 rounded-full bg-slate-400 animate-bounce" />
             <span className="h-1.5 w-1.5 rounded-full bg-slate-400 animate-bounce" style={{ animationDelay: "0.15s" }} />
             <span className="h-1.5 w-1.5 rounded-full bg-slate-400 animate-bounce" style={{ animationDelay: "0.30s" }} />
           </div>
         ) : (
-          <div className="bg-slate-50 border border-slate-200 rounded-2xl rounded-tl-sm px-4 py-3 text-sm text-foreground leading-relaxed">
+          <div className="bg-slate-50 dark:bg-muted/30 border border-slate-200 dark:border-slate-700 rounded-2xl rounded-tl-sm px-4 py-3 text-sm text-foreground leading-relaxed">
             <MarkdownContent content={content} />
           </div>
         )}
@@ -210,7 +210,7 @@ export function GlobalChat({ engagementId }: GlobalChatProps) {
         >
           <MessageSquare className="h-6 w-6" />
           {unreadCount > 0 && (
-            <span className="absolute -top-1 -right-1 h-5 w-5 rounded-full bg-emerald-500 text-white text-xs font-bold flex items-center justify-center ring-2 ring-background">
+            <span className="absolute -top-1 -right-1 h-5 w-5 rounded-full bg-emerald-50 dark:bg-emerald-500/100 text-white text-xs font-bold flex items-center justify-center ring-2 ring-background">
               {Math.min(unreadCount, 9)}
             </span>
           )}
@@ -237,7 +237,7 @@ export function GlobalChat({ engagementId }: GlobalChatProps) {
               {messages.length > 0 && (
                 <button
                   onClick={clearChat}
-                  className="p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+                  className="p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-white dark:bg-card/10 transition-colors"
                   title="Clear conversation"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
@@ -245,14 +245,14 @@ export function GlobalChat({ engagementId }: GlobalChatProps) {
               )}
               <button
                 onClick={toggleSize}
-                className="p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+                className="p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-white dark:bg-card/10 transition-colors"
                 title={size === "default" ? "Expand" : "Restore"}
               >
                 {size === "large" ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
               </button>
               <button
                 onClick={() => setOpen(false)}
-                className="p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+                className="p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-white dark:bg-card/10 transition-colors"
                 title="Close"
               >
                 <X className="h-3.5 w-3.5" />
@@ -330,7 +330,7 @@ export function GlobalChat({ engagementId }: GlobalChatProps) {
                   placeholder="Ask about this engagement… (Enter to send, Shift+Enter for new line)"
                   disabled={streaming}
                   rows={1}
-                  className="text-sm resize-none min-h-[40px] max-h-[120px] pr-2 py-2.5 leading-snug rounded-xl border-slate-200 focus:border-primary/50 transition-colors"
+                  className="text-sm resize-none min-h-[40px] max-h-[120px] pr-2 py-2.5 leading-snug rounded-xl border-slate-200 dark:border-slate-700 focus:border-primary/50 transition-colors"
                   style={{ height: "auto" }}
                   onInput={(e) => {
                     const el = e.currentTarget;

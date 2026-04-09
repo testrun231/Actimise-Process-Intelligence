@@ -135,7 +135,7 @@ export default function SettingsPage() {
         </div>
 
         {!isAdmin && (
-          <div className="flex items-center gap-2 p-3 border border-amber-200 bg-amber-50 rounded-lg text-sm text-amber-800">
+          <div className="flex items-center gap-2 p-3 border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 rounded-lg text-sm text-amber-800 dark:text-amber-300">
             <AlertTriangle className="h-4 w-4 shrink-0" />
             Only Actimise Admins can modify platform settings. You can view settings but cannot save changes.
           </div>
@@ -199,7 +199,7 @@ export default function SettingsPage() {
                 <p className="text-xs text-muted-foreground mt-1">Used for process map and image analysis.</p>
               </div>
             </div>
-            <div className="flex items-start gap-2 p-3 bg-blue-50 border border-blue-200 rounded-lg text-xs text-blue-800">
+            <div className="flex items-start gap-2 p-3 bg-blue-50 dark:bg-blue-500/10 border border-blue-200 dark:border-blue-500/30 rounded-lg text-xs text-blue-800 dark:text-blue-300">
               <Info className="h-4 w-4 shrink-0 mt-0.5" />
               <span>Model changes apply to all new AI generation requests. Existing generated content is not affected.</span>
             </div>
@@ -234,7 +234,7 @@ export default function SettingsPage() {
                 <Slack className="h-4 w-4 text-[#4A154B]" />
                 <Label className="text-sm font-medium">Slack Webhook URL</Label>
                 {settings?.slackWebhookUrl && (
-                  <Badge className="text-xs bg-green-100 text-green-700 border-0 gap-1">
+                  <Badge className="text-xs bg-green-100 text-green-700 dark:text-green-400 border-0 gap-1">
                     <CheckCircle2 className="h-3 w-3" />Configured
                   </Badge>
                 )}
@@ -272,7 +272,7 @@ export default function SettingsPage() {
                 <Zap className="h-4 w-4 text-[#2AABEE]" />
                 <Label className="text-sm font-medium">Telegram (optional)</Label>
                 {settings?.telegramBotToken && (
-                  <Badge className="text-xs bg-green-100 text-green-700 border-0 gap-1">
+                  <Badge className="text-xs bg-green-100 text-green-700 dark:text-green-400 border-0 gap-1">
                     <CheckCircle2 className="h-3 w-3" />Configured
                   </Badge>
                 )}
@@ -327,7 +327,7 @@ export default function SettingsPage() {
                   <p className="text-sm font-medium">{item.label}</p>
                   <p className="text-xs text-muted-foreground">{item.detail}</p>
                 </div>
-                <Badge className={cn("text-xs border-0 gap-1", item.status === "active" ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700")}>
+                <Badge className={cn("text-xs border-0 gap-1", item.status === "active" ? "bg-green-100 text-green-700 dark:text-green-400" : "bg-amber-100 text-amber-700 dark:text-amber-400")}>
                   <CheckCircle2 className="h-3 w-3" />Active
                 </Badge>
               </div>

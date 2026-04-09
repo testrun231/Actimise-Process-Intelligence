@@ -46,31 +46,31 @@ function normaliseMitigations(s: string): string {
 interface Props { params: { engId: string } }
 
 const PRIORITY_COLORS: Record<string, string> = {
-  high: "bg-red-100 text-red-800 border-red-200",
-  medium: "bg-amber-100 text-amber-800 border-amber-200",
-  low: "bg-green-100 text-green-800 border-green-200",
+  high: "bg-red-100 text-red-800 dark:text-red-300 border-red-200 dark:border-red-500/30",
+  medium: "bg-amber-100 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-500/30",
+  low: "bg-green-100 text-green-800 dark:text-green-300 border-green-200 dark:border-green-500/30",
 };
 
 const EFFORT_COLORS: Record<string, string> = {
-  low: "bg-green-50 text-green-700",
-  medium: "bg-amber-50 text-amber-700",
-  high: "bg-red-50 text-red-700",
+  low: "bg-green-50 dark:bg-green-500/10 text-green-700 dark:text-green-400",
+  medium: "bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400",
+  high: "bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-400",
 };
 
 const IMPACT_COLORS: Record<string, string> = {
-  high: "bg-blue-100 text-blue-800",
-  medium: "bg-blue-50 text-blue-700",
-  low: "bg-slate-50 text-slate-600",
+  high: "bg-blue-100 text-blue-800 dark:text-blue-300",
+  medium: "bg-blue-50 dark:bg-blue-500/10 text-blue-700 dark:text-blue-400",
+  low: "bg-slate-50 dark:bg-muted/30 text-slate-600",
 };
 
 const CATEGORY_CONFIG: Record<string, { label: string; color: string; icon: React.ReactNode }> = {
-  automation:    { label: "Automation",    color: "bg-purple-100 text-purple-800", icon: <Zap className="h-3 w-3" /> },
-  elimination:   { label: "Elimination",   color: "bg-red-100 text-red-700",       icon: <AlertCircle className="h-3 w-3" /> },
-  consolidation: { label: "Consolidation", color: "bg-orange-100 text-orange-800", icon: <GitMerge className="h-3 w-3" /> },
+  automation:    { label: "Automation",    color: "bg-purple-100 text-purple-800 dark:text-purple-300", icon: <Zap className="h-3 w-3" /> },
+  elimination:   { label: "Elimination",   color: "bg-red-100 text-red-700 dark:text-red-400",       icon: <AlertCircle className="h-3 w-3" /> },
+  consolidation: { label: "Consolidation", color: "bg-orange-100 text-orange-800 dark:text-orange-300", icon: <GitMerge className="h-3 w-3" /> },
   resequence:    { label: "Resequence",    color: "bg-cyan-100 text-cyan-800",     icon: <ArrowRight className="h-3 w-3" /> },
-  digitise:      { label: "Digitise",      color: "bg-blue-100 text-blue-800",     icon: <Cpu className="h-3 w-3" /> },
-  governance:    { label: "Governance",    color: "bg-slate-100 text-slate-700",   icon: <Target className="h-3 w-3" /> },
-  standardise:   { label: "Standardise",   color: "bg-teal-100 text-teal-800",     icon: <CheckCircle2 className="h-3 w-3" /> },
+  digitise:      { label: "Digitise",      color: "bg-blue-100 text-blue-800 dark:text-blue-300",     icon: <Cpu className="h-3 w-3" /> },
+  governance:    { label: "Governance",    color: "bg-slate-100 dark:bg-muted/50 text-slate-700 dark:text-slate-300",   icon: <Target className="h-3 w-3" /> },
+  standardise:   { label: "Standardise",   color: "bg-teal-100 text-teal-800 dark:text-teal-300",     icon: <CheckCircle2 className="h-3 w-3" /> },
 };
 
 export default function DesignPage({ params }: Props) {
@@ -291,25 +291,25 @@ export default function DesignPage({ params }: Props) {
                                       </span>
                                     </div>
                                     {/* Traceability: Finding → Decision → Benefit */}
-                                    <div className="mt-3 border border-slate-200 rounded-lg overflow-hidden text-xs">
-                                      <div className="bg-slate-50 px-3 py-1.5 border-b">
+                                    <div className="mt-3 border border-slate-200 dark:border-slate-700 rounded-lg overflow-hidden text-xs">
+                                      <div className="bg-slate-50 dark:bg-muted/30 px-3 py-1.5 border-b">
                                         <span className="font-semibold text-slate-600 uppercase tracking-wider text-[10px]">Traceability</span>
                                       </div>
                                       <div className="divide-y">
                                         {r.affectedSteps && (
                                           <div className="flex items-start gap-2.5 px-3 py-2">
-                                            <span className="bg-red-100 text-red-700 font-semibold px-1.5 py-0.5 rounded text-[10px] shrink-0 mt-0.5">FINDING</span>
+                                            <span className="bg-red-100 text-red-700 dark:text-red-400 font-semibold px-1.5 py-0.5 rounded text-[10px] shrink-0 mt-0.5">FINDING</span>
                                             <p className="text-muted-foreground">{r.affectedSteps}</p>
                                           </div>
                                         )}
                                         <div className="flex items-start gap-2.5 px-3 py-2">
-                                          <span className="bg-blue-100 text-blue-700 font-semibold px-1.5 py-0.5 rounded text-[10px] shrink-0 mt-0.5">DESIGN</span>
+                                          <span className="bg-blue-100 text-blue-700 dark:text-blue-400 font-semibold px-1.5 py-0.5 rounded text-[10px] shrink-0 mt-0.5">DESIGN</span>
                                           <p className="text-foreground font-medium">{r.title}</p>
                                         </div>
                                         {r.expectedBenefit && (
-                                          <div className="flex items-start gap-2.5 px-3 py-2 bg-green-50">
-                                            <span className="bg-green-200 text-green-800 font-semibold px-1.5 py-0.5 rounded text-[10px] shrink-0 mt-0.5">BENEFIT</span>
-                                            <p className="text-green-700 font-medium">{r.expectedBenefit}</p>
+                                          <div className="flex items-start gap-2.5 px-3 py-2 bg-green-50 dark:bg-green-500/10">
+                                            <span className="bg-green-200 text-green-800 dark:text-green-300 font-semibold px-1.5 py-0.5 rounded text-[10px] shrink-0 mt-0.5">BENEFIT</span>
+                                            <p className="text-green-700 dark:text-green-400 font-medium">{r.expectedBenefit}</p>
                                           </div>
                                         )}
                                       </div>
@@ -347,8 +347,8 @@ export default function DesignPage({ params }: Props) {
               <div className="space-y-4">
                 <AiDraftBanner message="AI Draft — Technology recommendations require independent validation before presentation to the client." />
                 {techRecs.map((t: any, idx: number) => {
-                  const complexityColor = t.implementationComplexity === "high" ? "bg-red-100 text-red-700" : t.implementationComplexity === "medium" ? "bg-amber-100 text-amber-700" : "bg-green-100 text-green-700";
-                  const tierColor = t.priceTier === "enterprise" ? "bg-purple-100 text-purple-700" : t.priceTier === "mid-market" ? "bg-blue-100 text-blue-700" : t.priceTier === "open-source" ? "bg-green-100 text-green-700" : "bg-slate-100 text-slate-700";
+                  const complexityColor = t.implementationComplexity === "high" ? "bg-red-100 text-red-700 dark:text-red-400" : t.implementationComplexity === "medium" ? "bg-amber-100 text-amber-700 dark:text-amber-400" : "bg-green-100 text-green-700 dark:text-green-400";
+                  const tierColor = t.priceTier === "enterprise" ? "bg-purple-100 text-purple-700 dark:text-purple-400" : t.priceTier === "mid-market" ? "bg-blue-100 text-blue-700 dark:text-blue-400" : t.priceTier === "open-source" ? "bg-green-100 text-green-700 dark:text-green-400" : "bg-slate-100 dark:bg-muted/50 text-slate-700 dark:text-slate-300";
                   return (
                     <Card key={t.id} className="overflow-hidden">
                       <div className="border-l-4 border-l-primary">
@@ -375,14 +375,14 @@ export default function DesignPage({ params }: Props) {
                             <p className="text-sm text-foreground leading-relaxed">{t.problemSolved}</p>
                           )}
                           {t.integrationConsiderations && (
-                            <div className="rounded-md bg-amber-50 border border-amber-100 px-3 py-2">
-                              <p className="text-xs font-semibold text-amber-800 mb-0.5">Integration considerations</p>
-                              <p className="text-xs text-amber-700">{t.integrationConsiderations}</p>
+                            <div className="rounded-md bg-amber-50 dark:bg-amber-500/10 border border-amber-100 dark:border-amber-500/20 px-3 py-2">
+                              <p className="text-xs font-semibold text-amber-800 dark:text-amber-300 mb-0.5">Integration considerations</p>
+                              <p className="text-xs text-amber-700 dark:text-amber-400">{t.integrationConsiderations}</p>
                             </div>
                           )}
                           {t.alternatives && (
-                            <div className="rounded-md bg-slate-50 border border-slate-100 px-3 py-2">
-                              <p className="text-xs font-semibold text-slate-700 mb-0.5">Alternatives to consider</p>
+                            <div className="rounded-md bg-slate-50 dark:bg-muted/30 border border-slate-100 dark:border-slate-800 px-3 py-2">
+                              <p className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-0.5">Alternatives to consider</p>
                               <p className="text-xs text-slate-600">{t.alternatives}</p>
                             </div>
                           )}
@@ -444,7 +444,7 @@ export default function DesignPage({ params }: Props) {
                       </CardTitle>
                     </CardHeader>
                     <CardContent>
-                      <div className="text-sm leading-relaxed whitespace-pre-line font-mono text-foreground bg-slate-50 rounded-lg p-3 border">
+                      <div className="text-sm leading-relaxed whitespace-pre-line font-mono text-foreground bg-slate-50 dark:bg-muted/30 rounded-lg p-3 border">
                         {marketIntelligence.benchmarks}
                       </div>
                     </CardContent>
@@ -485,7 +485,7 @@ export default function DesignPage({ params }: Props) {
 
                 {/* Gaps */}
                 {marketIntelligence.gaps && (
-                  <Card className="border-red-200">
+                  <Card className="border-red-200 dark:border-red-500/30">
                     <CardHeader className="pb-2">
                       <CardTitle className="text-base flex items-center gap-2">
                         <AlertCircle className="h-4 w-4 text-red-600" /> Client Gaps vs. Market Standard
@@ -493,7 +493,7 @@ export default function DesignPage({ params }: Props) {
                       <CardDescription>Opportunities where this client is behind industry expectations</CardDescription>
                     </CardHeader>
                     <CardContent>
-                      <div className="text-sm leading-relaxed whitespace-pre-line text-foreground bg-red-50 rounded-lg p-3 border border-red-100">
+                      <div className="text-sm leading-relaxed whitespace-pre-line text-foreground bg-red-50 dark:bg-red-500/10 rounded-lg p-3 border border-red-100 dark:border-red-500/20">
                         {marketIntelligence.gaps}
                       </div>
                     </CardContent>
@@ -578,14 +578,14 @@ export default function DesignPage({ params }: Props) {
                           {ci.affectedRoles && (
                             <div className="flex flex-wrap gap-1.5 mt-2">
                               {parseListField(ci.affectedRoles).map((r, i) => (
-                                <span key={i} className="px-2 py-0.5 bg-slate-100 text-slate-600 text-xs rounded-full font-medium">{r}</span>
+                                <span key={i} className="px-2 py-0.5 bg-slate-100 dark:bg-muted/50 text-slate-600 text-xs rounded-full font-medium">{r}</span>
                               ))}
                             </div>
                           )}
                           {ci.mitigationActions && (
-                            <div className="mt-3 px-3 pt-2.5 pb-1 bg-green-50 border border-green-100 rounded-lg">
-                              <p className="text-xs font-semibold text-green-700 uppercase tracking-wide mb-1.5">Mitigation Actions</p>
-                              <div className="text-green-800">
+                            <div className="mt-3 px-3 pt-2.5 pb-1 bg-green-50 dark:bg-green-500/10 border border-green-100 dark:border-green-500/20 rounded-lg">
+                              <p className="text-xs font-semibold text-green-700 dark:text-green-400 uppercase tracking-wide mb-1.5">Mitigation Actions</p>
+                              <div className="text-green-800 dark:text-green-300">
                                 <MarkdownContent content={normaliseMitigations(ci.mitigationActions)} className="text-xs" />
                               </div>
                             </div>

@@ -22,10 +22,10 @@ interface TeamMember {
 }
 
 const WORKSPACE_ROLES = [
-  { value: "owner", label: "Owner", description: "Full control — can manage team, approve mappings, sign off, and delete sources", icon: Crown, colour: "text-amber-600 bg-amber-50 border-amber-200" },
+  { value: "owner", label: "Owner", description: "Full control — can manage team, approve mappings, sign off, and delete sources", icon: Crown, colour: "text-amber-600 bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30" },
   { value: "admin", label: "Admin", description: "Can manage evidence, confirm steps, resolve conflicts, and export outputs", icon: ShieldCheck, colour: "text-violet-600 bg-violet-50 border-violet-200" },
-  { value: "editor", label: "Editor", description: "Can upload evidence, add manual steps, and update session data", icon: Pencil, colour: "text-blue-600 bg-blue-50 border-blue-200" },
-  { value: "reviewer", label: "Reviewer", description: "Can review and comment on steps and mappings but cannot edit", icon: Shield, colour: "text-slate-600 bg-slate-50 border-slate-200" },
+  { value: "editor", label: "Editor", description: "Can upload evidence, add manual steps, and update session data", icon: Pencil, colour: "text-blue-600 bg-blue-50 dark:bg-blue-500/10 border-blue-200 dark:border-blue-500/30" },
+  { value: "reviewer", label: "Reviewer", description: "Can review and comment on steps and mappings but cannot edit", icon: Shield, colour: "text-slate-600 bg-slate-50 dark:bg-muted/30 border-slate-200 dark:border-slate-700" },
   { value: "viewer", label: "Viewer", description: "Read-only access — can see all engagement data but cannot make changes", icon: Eye, colour: "text-muted-foreground bg-muted/40 border-border" },
 ];
 
@@ -107,7 +107,7 @@ export default function TeamPage({ params }: Props) {
         </div>
 
         {/* Role tiers reference */}
-        <Card className="border-slate-200">
+        <Card className="border-slate-200 dark:border-slate-700">
           <CardHeader className="pb-3">
             <CardTitle className="text-sm flex items-center gap-2">
               <Info className="h-4 w-4 text-muted-foreground" />Role Hierarchy
@@ -190,7 +190,7 @@ export default function TeamPage({ params }: Props) {
               const pending = pendingRoles[m.id] ?? current;
               const changed = pending !== current;
               return (
-                <Card key={m.id} className={cn("border", changed && "border-blue-300 bg-blue-50/30")}>
+                <Card key={m.id} className={cn("border", changed && "border-blue-300 bg-blue-50 dark:bg-blue-500/10/30")}>
                   <CardContent className="p-4 flex items-center gap-4">
                     <div className="w-9 h-9 rounded-full bg-gradient-to-br from-slate-600 to-slate-800 flex items-center justify-center text-white text-sm font-bold shrink-0">
                       {(m.name ?? m.email).charAt(0).toUpperCase()}
@@ -238,10 +238,10 @@ export default function TeamPage({ params }: Props) {
           )}
         </div>
 
-        <Card className="border-amber-200 bg-amber-50">
+        <Card className="border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10">
           <CardContent className="p-4 flex items-start gap-3">
             <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
-            <p className="text-xs text-amber-800">
+            <p className="text-xs text-amber-800 dark:text-amber-300">
               Role changes take effect immediately. Reducing a member from Owner to Viewer will prevent them from uploading evidence or confirming steps on their next page load. Actimise consultants always retain full access regardless of workspace role.
             </p>
           </CardContent>

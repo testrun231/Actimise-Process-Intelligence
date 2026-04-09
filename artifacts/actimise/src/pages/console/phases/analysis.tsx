@@ -23,9 +23,9 @@ interface Props { params: { engId: string } }
 
 function ConfidencePill({ level }: { level: "high" | "medium" | "low" }) {
   const config = {
-    high:   { label: "High confidence", icon: CheckCircle2, color: "text-green-600",  bg: "bg-green-50 border-green-200" },
-    medium: { label: "Partially evidenced", icon: HelpCircle, color: "text-amber-600", bg: "bg-amber-50 border-amber-200" },
-    low:    { label: "Needs validation", icon: AlertTriangle, color: "text-red-500",   bg: "bg-red-50 border-red-200" },
+    high:   { label: "High confidence", icon: CheckCircle2, color: "text-green-600",  bg: "bg-green-50 dark:bg-green-500/10 border-green-200 dark:border-green-500/30" },
+    medium: { label: "Partially evidenced", icon: HelpCircle, color: "text-amber-600", bg: "bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30" },
+    low:    { label: "Needs validation", icon: AlertTriangle, color: "text-red-500",   bg: "bg-red-50 dark:bg-red-500/10 border-red-200 dark:border-red-500/30" },
   }[level];
   const Icon = config.icon;
   return (
@@ -46,10 +46,10 @@ function EvidenceBasisBanner({ result }: { result: any }) {
   if (inputs.length === 0) return null;
 
   return (
-    <div className="flex items-start gap-3 p-3 bg-slate-50 border border-slate-200 rounded-lg">
+    <div className="flex items-start gap-3 p-3 bg-slate-50 dark:bg-muted/30 border border-slate-200 dark:border-slate-700 rounded-lg">
       <Info className="h-4 w-4 text-slate-500 shrink-0 mt-0.5" />
       <div>
-        <p className="text-xs font-semibold text-slate-700 mb-1">Score basis — what this is calculated from</p>
+        <p className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Score basis — what this is calculated from</p>
         <ul className="space-y-0.5">
           {inputs.map(inp => (
             <li key={inp} className="text-xs text-slate-600 flex items-center gap-1.5">
@@ -114,10 +114,10 @@ export default function AnalysisPage({ params }: Props) {
   );
 
   const categoryColors: Record<string, string> = {
-    process:    "bg-blue-100 text-blue-800",
-    technology: "bg-purple-100 text-purple-800",
-    people:     "bg-green-100 text-green-800",
-    governance: "bg-amber-100 text-amber-800",
+    process:    "bg-blue-100 text-blue-800 dark:text-blue-300",
+    technology: "bg-purple-100 text-purple-800 dark:text-purple-300",
+    people:     "bg-green-100 text-green-800 dark:text-green-300",
+    governance: "bg-amber-100 text-amber-800 dark:text-amber-300",
   };
 
   const getConfidenceLevel = (rc: any, index: number): "high" | "medium" | "low" => {
@@ -130,9 +130,9 @@ export default function AnalysisPage({ params }: Props) {
   };
 
   const confStyle = (level: "high" | "medium" | "low") => ({
-    high:   { icon: CheckCircle2, color: "text-green-600", bg: "bg-green-50 border-green-200" },
-    medium: { icon: HelpCircle,   color: "text-amber-600", bg: "bg-amber-50 border-amber-200" },
-    low:    { icon: AlertTriangle, color: "text-red-500",  bg: "bg-red-50 border-red-200" },
+    high:   { icon: CheckCircle2, color: "text-green-600", bg: "bg-green-50 dark:bg-green-500/10 border-green-200 dark:border-green-500/30" },
+    medium: { icon: HelpCircle,   color: "text-amber-600", bg: "bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30" },
+    low:    { icon: AlertTriangle, color: "text-red-500",  bg: "bg-red-50 dark:bg-red-500/10 border-red-200 dark:border-red-500/30" },
   }[level]);
 
   return (
@@ -201,7 +201,7 @@ export default function AnalysisPage({ params }: Props) {
             <AiDraftBanner />
 
             {result.dataQualityWarning && (
-              <div className="flex items-start gap-2 p-3 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800">
+              <div className="flex items-start gap-2 p-3 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-lg text-sm text-amber-800 dark:text-amber-300">
                 <AlertTriangle className="h-4 w-4 mt-0.5 flex-shrink-0" />
                 <span>{result.dataQualityWarning}</span>
               </div>
@@ -223,7 +223,7 @@ export default function AnalysisPage({ params }: Props) {
                     {topThree.map((rc: any, i: number) => {
                       const level = getConfidenceLevel(rc, i);
                       return (
-                        <div key={rc.id} className="flex items-start gap-3 bg-white border border-primary/15 rounded-lg p-3">
+                        <div key={rc.id} className="flex items-start gap-3 bg-white dark:bg-card border border-primary/15 rounded-lg p-3">
                           <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-white text-xs font-bold mt-0.5">
                             {i + 1}
                           </span>
@@ -368,13 +368,13 @@ export default function AnalysisPage({ params }: Props) {
                 <CardContent>
                   {/* Legend */}
                   <div className="flex gap-2 mb-4 flex-wrap">
-                    <div className="flex items-center gap-1.5 text-xs text-green-700 bg-green-50 border border-green-200 px-2.5 py-1 rounded-full">
+                    <div className="flex items-center gap-1.5 text-xs text-green-700 dark:text-green-400 bg-green-50 dark:bg-green-500/10 border border-green-200 dark:border-green-500/30 px-2.5 py-1 rounded-full">
                       <CheckCircle2 className="h-3 w-3" /><span>High confidence — supported by captured evidence</span>
                     </div>
-                    <div className="flex items-center gap-1.5 text-xs text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-full">
+                    <div className="flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 px-2.5 py-1 rounded-full">
                       <HelpCircle className="h-3 w-3" /><span>Medium — partially evidenced</span>
                     </div>
-                    <div className="flex items-center gap-1.5 text-xs text-red-600 bg-red-50 border border-red-200 px-2.5 py-1 rounded-full">
+                    <div className="flex items-center gap-1.5 text-xs text-red-600 bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 px-2.5 py-1 rounded-full">
                       <AlertTriangle className="h-3 w-3" /><span>Needs validation — assumption-based</span>
                     </div>
                   </div>
@@ -413,7 +413,7 @@ export default function AnalysisPage({ params }: Props) {
 
                               {/* 5 Whys */}
                               {rc.whyChain && (
-                                <div className="bg-white/60 rounded-md p-2.5">
+                                <div className="bg-white dark:bg-card/60 rounded-md p-2.5">
                                   <p className="text-xs font-semibold text-muted-foreground mb-1.5">5 Whys analysis</p>
                                   <p className="text-xs text-muted-foreground whitespace-pre-line leading-relaxed">{rc.whyChain}</p>
                                 </div>
@@ -421,12 +421,12 @@ export default function AnalysisPage({ params }: Props) {
 
                               {/* Known vs Unknown */}
                               <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                                <div className="bg-green-50/70 border border-green-100 rounded-md p-2.5">
+                                <div className="bg-green-50 dark:bg-green-500/10/70 border border-green-100 dark:border-green-500/20 rounded-md p-2.5">
                                   <div className="flex items-center gap-1.5 mb-1.5">
                                     <CheckCircle2 className="h-3.5 w-3.5 text-green-600" />
-                                    <p className="text-xs font-semibold text-green-800">What we know</p>
+                                    <p className="text-xs font-semibold text-green-800 dark:text-green-300">What we know</p>
                                   </div>
-                                  <p className="text-xs text-green-700">
+                                  <p className="text-xs text-green-700 dark:text-green-400">
                                     {level === "high"
                                       ? "This finding is supported by multiple captured process steps and discovery data."
                                       : level === "medium"
@@ -434,12 +434,12 @@ export default function AnalysisPage({ params }: Props) {
                                       : "This finding is based on patterns observed in the process, but requires additional validation."}
                                   </p>
                                 </div>
-                                <div className="bg-amber-50/70 border border-amber-100 rounded-md p-2.5">
+                                <div className="bg-amber-50 dark:bg-amber-500/10/70 border border-amber-100 dark:border-amber-500/20 rounded-md p-2.5">
                                   <div className="flex items-center gap-1.5 mb-1.5">
                                     <HelpCircle className="h-3.5 w-3.5 text-amber-600" />
-                                    <p className="text-xs font-semibold text-amber-800">What's uncertain</p>
+                                    <p className="text-xs font-semibold text-amber-800 dark:text-amber-300">What's uncertain</p>
                                   </div>
-                                  <p className="text-xs text-amber-700">
+                                  <p className="text-xs text-amber-700 dark:text-amber-400">
                                     {level === "high"
                                       ? "Frequency and full business impact require validation with the team before committing."
                                       : level === "medium"
@@ -450,7 +450,7 @@ export default function AnalysisPage({ params }: Props) {
                               </div>
 
                               {level === "low" && (
-                                <div className="flex items-start gap-2 p-2.5 bg-red-50 border border-red-200 rounded-md text-xs text-red-700">
+                                <div className="flex items-start gap-2 p-2.5 bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 rounded-md text-xs text-red-700 dark:text-red-400">
                                   <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
                                   <span><strong>Action required:</strong> This finding needs validation with process owners before it can be used to justify recommendations. Do not advance to Design until this is confirmed or ruled out.</span>
                                 </div>

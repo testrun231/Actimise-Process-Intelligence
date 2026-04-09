@@ -29,10 +29,10 @@ interface DiscoveryPageProps { params: { engId: string } }
 
 function SourceBadge({ source }: { source: "interview" | "confirmed" | "inferred" | "missing" }) {
   const config = {
-    interview: { label: "From interview", color: "bg-blue-50 border-blue-200 text-blue-700" },
-    confirmed: { label: "Confirmed", color: "bg-green-50 border-green-200 text-green-700" },
-    inferred: { label: "AI inferred", color: "bg-amber-50 border-amber-200 text-amber-700" },
-    missing:   { label: "Not captured", color: "bg-slate-100 border-slate-200 text-slate-500" },
+    interview: { label: "From interview", color: "bg-blue-50 dark:bg-blue-500/10 border-blue-200 dark:border-blue-500/30 text-blue-700 dark:text-blue-400" },
+    confirmed: { label: "Confirmed", color: "bg-green-50 dark:bg-green-500/10 border-green-200 dark:border-green-500/30 text-green-700 dark:text-green-400" },
+    inferred: { label: "AI inferred", color: "bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30 text-amber-700 dark:text-amber-400" },
+    missing:   { label: "Not captured", color: "bg-slate-100 dark:bg-muted/50 border-slate-200 dark:border-slate-700 text-slate-500" },
   }[source];
   return (
     <span className={cn("inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full border", config.color)}>
@@ -397,7 +397,7 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
               <div className="space-y-3">
 
                 {/* Discovery Coverage */}
-                <Card className={cn("border", coveragePct === 100 ? "border-emerald-300 bg-emerald-50" : coveragePct >= 70 ? "border-amber-200 bg-amber-50" : "border-red-200 bg-red-50")}>
+                <Card className={cn("border", coveragePct === 100 ? "border-emerald-300 dark:border-emerald-500/40 bg-emerald-50 dark:bg-emerald-500/10" : coveragePct >= 70 ? "border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10" : "border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10")}>
                   <CardContent className="pt-4 pb-4">
                     <div className="flex items-center justify-between mb-4">
                       <div>
@@ -405,7 +405,7 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                         <p className="text-xs text-muted-foreground mt-0.5">How complete is the information captured so far</p>
                       </div>
                       <div className="text-right">
-                        <p className={cn("text-2xl font-bold", coveragePct === 100 ? "text-emerald-700" : coveragePct >= 70 ? "text-amber-700" : "text-red-600")}>{coveragePct}%</p>
+                        <p className={cn("text-2xl font-bold", coveragePct === 100 ? "text-emerald-700 dark:text-emerald-400" : coveragePct >= 70 ? "text-amber-700 dark:text-amber-400" : "text-red-600")}>{coveragePct}%</p>
                         <p className="text-xs text-muted-foreground">{coverageScore}/{coverageDimensions.length} dimensions</p>
                       </div>
                     </div>
@@ -415,7 +415,7 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                       ))}
                     </div>
                     {coveragePct < 100 && (
-                      <div className="mt-3 pt-3 border-t flex items-start gap-2 text-xs text-amber-700">
+                      <div className="mt-3 pt-3 border-t flex items-start gap-2 text-xs text-amber-700 dark:text-amber-400">
                         <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
                         <span>Incomplete discovery reduces confidence in downstream analysis. Fill the missing dimensions above before advancing to Capture.</span>
                       </div>
@@ -462,7 +462,7 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                         </div>
                       )}
                       {context.successCriteria && (
-                        <div className="col-span-2 bg-slate-50 rounded-lg p-2.5">
+                        <div className="col-span-2 bg-slate-50 dark:bg-muted/30 rounded-lg p-2.5">
                           <p className="text-xs text-muted-foreground uppercase tracking-wider mb-0.5">Success criteria</p>
                           <p className="text-sm">{context.successCriteria}</p>
                         </div>
@@ -475,7 +475,7 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                 <Card className="border-l-4 border-l-slate-300">
                   <CardContent className="pt-4 pb-4">
                     <div className="flex items-center gap-2 mb-3">
-                      <div className="w-7 h-7 rounded-lg bg-slate-100 flex items-center justify-center shrink-0">
+                      <div className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-muted/50 flex items-center justify-center shrink-0">
                         <Building2 className="h-3.5 w-3.5 text-slate-600" />
                       </div>
                       <div className="flex-1">
@@ -502,7 +502,7 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                 <Card className="border-l-4 border-l-blue-400">
                   <CardContent className="pt-4 pb-4">
                     <div className="flex items-center gap-2 mb-3">
-                      <div className="w-7 h-7 rounded-lg bg-blue-50 flex items-center justify-center shrink-0">
+                      <div className="w-7 h-7 rounded-lg bg-blue-50 dark:bg-blue-500/10 flex items-center justify-center shrink-0">
                         <UserCheck className="h-3.5 w-3.5 text-blue-600" />
                       </div>
                       <div className="flex-1">
@@ -514,10 +514,10 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                     {stakeholders.length > 0 ? (
                       <div className="flex flex-wrap gap-2">
                         {stakeholders.slice(0, 8).map((s: any) => (
-                          <div key={s.id} className="flex items-center gap-1.5 bg-blue-50 border border-blue-200 rounded-full px-2.5 py-1 text-xs">
-                            <span className="font-medium text-blue-900">{s.name}</span>
+                          <div key={s.id} className="flex items-center gap-1.5 bg-blue-50 dark:bg-blue-500/10 border border-blue-200 dark:border-blue-500/30 rounded-full px-2.5 py-1 text-xs">
+                            <span className="font-medium text-blue-900 dark:text-blue-200">{s.name}</span>
                             <span className="text-blue-600">·</span>
-                            <span className="text-blue-700">{s.role}</span>
+                            <span className="text-blue-700 dark:text-blue-400">{s.role}</span>
                             {s.stance === "champion" && <CheckCircle2 className="h-3 w-3 text-green-500" />}
                             {s.stance === "blocker" && <AlertCircle className="h-3 w-3 text-red-500" />}
                           </div>
@@ -563,7 +563,7 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                 <Card className="border-l-4 border-l-red-400">
                   <CardContent className="pt-4 pb-4">
                     <div className="flex items-center gap-2 mb-3">
-                      <div className="w-7 h-7 rounded-lg bg-red-50 flex items-center justify-center shrink-0">
+                      <div className="w-7 h-7 rounded-lg bg-red-50 dark:bg-red-500/10 flex items-center justify-center shrink-0">
                         <Flame className="h-3.5 w-3.5 text-red-500" />
                       </div>
                       <div className="flex-1">
@@ -591,7 +591,7 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                 <Card className="border-l-4 border-l-green-400">
                   <CardContent className="pt-4 pb-4">
                     <div className="flex items-center gap-2 mb-3">
-                      <div className="w-7 h-7 rounded-lg bg-green-50 flex items-center justify-center shrink-0">
+                      <div className="w-7 h-7 rounded-lg bg-green-50 dark:bg-green-500/10 flex items-center justify-center shrink-0">
                         <BarChart2 className="h-3.5 w-3.5 text-green-600" />
                       </div>
                       <div className="flex-1">
@@ -603,9 +603,9 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                     {metrics.length > 0 ? (
                       <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
                         {metrics.slice(0, 6).map((m: any) => (
-                          <div key={m.id} className="bg-green-50 border border-green-100 rounded-lg p-2 text-xs">
-                            <p className="font-semibold text-green-900">{m.currentValue ?? "—"} {m.unit}</p>
-                            <p className="text-green-700">{m.metricName}</p>
+                          <div key={m.id} className="bg-green-50 dark:bg-green-500/10 border border-green-100 dark:border-green-500/20 rounded-lg p-2 text-xs">
+                            <p className="font-semibold text-green-900 dark:text-green-200">{m.currentValue ?? "—"} {m.unit}</p>
+                            <p className="text-green-700 dark:text-green-400">{m.metricName}</p>
                           </div>
                         ))}
                       </div>
@@ -619,7 +619,7 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                 <Card className="border-l-4 border-l-amber-400">
                   <CardContent className="pt-4 pb-4">
                     <div className="flex items-center gap-2 mb-3">
-                      <div className="w-7 h-7 rounded-lg bg-amber-50 flex items-center justify-center shrink-0">
+                      <div className="w-7 h-7 rounded-lg bg-amber-50 dark:bg-amber-500/10 flex items-center justify-center shrink-0">
                         <HelpCircle className="h-3.5 w-3.5 text-amber-600" />
                       </div>
                       <div className="flex-1">
@@ -640,14 +640,14 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                         </ul>
                       ) : null}
                       {context.constraints && (
-                        <div className="mt-2 p-2.5 bg-amber-50 border border-amber-100 rounded-lg">
-                          <p className="text-xs font-medium text-amber-800 mb-1">Constraints identified</p>
-                          <p className="text-xs text-amber-700">{context.constraints}</p>
+                        <div className="mt-2 p-2.5 bg-amber-50 dark:bg-amber-500/10 border border-amber-100 dark:border-amber-500/20 rounded-lg">
+                          <p className="text-xs font-medium text-amber-800 dark:text-amber-300 mb-1">Constraints identified</p>
+                          <p className="text-xs text-amber-700 dark:text-amber-400">{context.constraints}</p>
                         </div>
                       )}
                       {context.previousAttempts && context.previousAttempts !== "None" && (
-                        <div className="mt-2 p-2.5 bg-slate-50 border border-slate-100 rounded-lg">
-                          <p className="text-xs font-medium text-slate-700 mb-1">Previous improvement attempts</p>
+                        <div className="mt-2 p-2.5 bg-slate-50 dark:bg-muted/30 border border-slate-100 dark:border-slate-800 rounded-lg">
+                          <p className="text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Previous improvement attempts</p>
                           <p className="text-xs text-slate-600">{context.previousAttempts}</p>
                         </div>
                       )}
@@ -689,27 +689,27 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                   <div className="space-y-2">
                     {stakeholders.map((s: any) => {
                       const stanceColors: Record<string, string> = {
-                        champion: "bg-green-100 text-green-800",
-                        neutral: "bg-slate-100 text-slate-700",
-                        resistant: "bg-amber-100 text-amber-800",
-                        blocker: "bg-red-100 text-red-800",
+                        champion: "bg-green-100 text-green-800 dark:text-green-300",
+                        neutral: "bg-slate-100 dark:bg-muted/50 text-slate-700 dark:text-slate-300",
+                        resistant: "bg-amber-100 text-amber-800 dark:text-amber-300",
+                        blocker: "bg-red-100 text-red-800 dark:text-red-300",
                       };
                       const influenceColors: Record<string, string> = {
-                        high: "bg-purple-100 text-purple-800",
-                        medium: "bg-blue-100 text-blue-800",
-                        low: "bg-slate-100 text-slate-600",
+                        high: "bg-purple-100 text-purple-800 dark:text-purple-300",
+                        medium: "bg-blue-100 text-blue-800 dark:text-blue-300",
+                        low: "bg-slate-100 dark:bg-muted/50 text-slate-600",
                       };
                       return (
-                        <div key={s.id} className="flex items-center justify-between p-3 border rounded-lg hover:bg-slate-50 transition-colors">
+                        <div key={s.id} className="flex items-center justify-between p-3 border rounded-lg hover:bg-slate-50 dark:hover:bg-muted/30 dark:bg-muted/30 transition-colors">
                           <div className="flex-1 min-w-0">
                             <p className="font-medium text-sm">{s.name}</p>
                             <p className="text-xs text-muted-foreground">{s.role}</p>
                           </div>
                           <div className="flex items-center gap-2 flex-wrap justify-end">
-                            <Badge className={cn("text-xs capitalize", influenceColors[s.influenceLevel] ?? "bg-slate-100 text-slate-700")}>
+                            <Badge className={cn("text-xs capitalize", influenceColors[s.influenceLevel] ?? "bg-slate-100 dark:bg-muted/50 text-slate-700 dark:text-slate-300")}>
                               {s.influenceLevel} influence
                             </Badge>
-                            <Badge className={cn("text-xs capitalize", stanceColors[s.stance] ?? "bg-slate-100 text-slate-700")}>
+                            <Badge className={cn("text-xs capitalize", stanceColors[s.stance] ?? "bg-slate-100 dark:bg-muted/50 text-slate-700 dark:text-slate-300")}>
                               {s.stance}
                             </Badge>
                             <button
@@ -754,7 +754,7 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                 ) : (
                   <div className="space-y-2">
                     {metrics.map((m: any) => (
-                      <div key={m.id} className="flex items-center justify-between p-3 border rounded-lg hover:bg-slate-50 transition-colors">
+                      <div key={m.id} className="flex items-center justify-between p-3 border rounded-lg hover:bg-slate-50 dark:hover:bg-muted/30 dark:bg-muted/30 transition-colors">
                         <div className="flex-1 min-w-0">
                           <p className="font-medium text-sm">{m.metricName}</p>
                           {m.notes && <p className="text-xs text-muted-foreground">{m.notes}</p>}

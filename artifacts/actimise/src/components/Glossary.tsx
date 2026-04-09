@@ -151,7 +151,7 @@ export function Glossary() {
             onClick={() => setOpen(false)}
           />
           {/* Panel */}
-          <aside className="fixed right-0 top-0 h-full z-50 w-[380px] max-w-[calc(100vw-2rem)] bg-white shadow-2xl flex flex-col animate-in slide-in-from-right duration-200">
+          <aside className="fixed right-0 top-0 h-full z-50 w-[380px] max-w-[calc(100vw-2rem)] bg-white dark:bg-card shadow-2xl flex flex-col animate-in slide-in-from-right duration-200">
             {/* Header */}
             <div className="flex items-center justify-between px-5 py-4 border-b bg-slate-900 text-white shrink-0">
               <div className="flex items-center gap-2.5">
@@ -163,7 +163,7 @@ export function Glossary() {
               </div>
               <button
                 onClick={() => setOpen(false)}
-                className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors"
+                className="w-7 h-7 rounded-full bg-white dark:bg-card/10 hover:bg-white dark:bg-card/20 flex items-center justify-center transition-colors"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -178,7 +178,7 @@ export function Glossary() {
                   placeholder="Search terms…"
                   value={query}
                   onChange={e => setQuery(e.target.value)}
-                  className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border bg-slate-50 focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary/40"
+                  className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border bg-slate-50 dark:bg-muted/30 focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary/40"
                 />
                 {query && (
                   <button onClick={() => setQuery("")} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
@@ -214,7 +214,7 @@ export function Glossary() {
                     <div key={cat}>
                       <button
                         onClick={() => toggleCat(cat)}
-                        className="w-full flex items-center justify-between px-5 py-2.5 bg-slate-50 border-b hover:bg-slate-100 transition-colors sticky top-0 z-10"
+                        className="w-full flex items-center justify-between px-5 py-2.5 bg-slate-50 dark:bg-muted/30 border-b hover:bg-slate-100 dark:bg-muted/50 transition-colors sticky top-0 z-10"
                       >
                         <span className="text-[11px] font-bold uppercase tracking-widest text-slate-500">{cat}</span>
                         <div className="flex items-center gap-2">
@@ -236,7 +236,7 @@ export function Glossary() {
             </div>
 
             {/* Footer */}
-            <div className="px-5 py-3 border-t bg-slate-50 shrink-0">
+            <div className="px-5 py-3 border-t bg-slate-50 dark:bg-muted/30 shrink-0">
               <p className="text-[10px] text-muted-foreground text-center">
                 Definitions based on standard BA and management consulting practice.
               </p>
@@ -253,13 +253,13 @@ function TermRow({ term, showCategory }: { term: Term; showCategory?: boolean })
   return (
     <button
       onClick={() => setExpanded(e => !e)}
-      className="w-full text-left px-5 py-3.5 hover:bg-slate-50 transition-colors"
+      className="w-full text-left px-5 py-3.5 hover:bg-slate-50 dark:hover:bg-muted/30 dark:bg-muted/30 transition-colors"
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
-          <p className="font-semibold text-sm text-slate-800">{term.term}</p>
+          <p className="font-semibold text-sm text-slate-800 dark:text-slate-200">{term.term}</p>
           {showCategory && (
-            <span className="inline-block mt-0.5 text-[10px] font-medium text-muted-foreground bg-slate-100 px-1.5 py-0.5 rounded">
+            <span className="inline-block mt-0.5 text-[10px] font-medium text-muted-foreground bg-slate-100 dark:bg-muted/50 px-1.5 py-0.5 rounded">
               {term.category}
             </span>
           )}
