@@ -262,6 +262,31 @@ router.post("/automate/:engId/generate", requireAuth, async (req, res): Promise<
 
   const pName = platformName ?? platform;
 
+  // Build platform-specific import JSON instructions
+  const importJsonInstructions: Record<string, string> = {
+    make: `"platformImportJson": Generate a valid Make.com scenario blueprint JSON that the client can import directly. Use real Make module identifiers (e.g. "zohocrm:TriggerNewRecords", "slack:createMessage", "gmail:ActionSendEmail", "googledrive:createFolder", "docusign:sendEnvelope"). Include ALL modules from the flow. Connections use null (user reconnects after import). Use this exact schema:
+{
+  "name": "<workflowName>",
+  "flow": [
+    {
+      "id": 1,
+      "module": "<app:ActionIdentifier>",
+      "version": 1,
+      "parameters": { "__IMTCONN__": null },
+      "mapper": { "<field>": "<value or {{1.fieldName}}>" },
+      "metadata": { "designer": { "x": <0,300,600...>, "y": 0 }, "restore": { "parameters": { "__IMTCONN__": { "label": "<App Name> (reconnect after import)" } } } }
+    }
+  ],
+  "metadata": { "instant": false, "version": 1, "scenario": { "roundtrips": 1, "maxErrors": 3, "autoCommit": true, "autoCommitTriggerLast": true, "sequential": false, "confidential": false, "dataloss": false, "dlq": false, "freshVariables": false }, "designer": { "orphans": [] }, "zone": "eu1.make.com" }
+}`,
+    n8n: `"platformImportJson": Generate a valid n8n workflow JSON ready for import. Use real n8n node types (e.g. "n8n-nodes-base.webhook", "n8n-nodes-base.zoho", "n8n-nodes-base.slack", "n8n-nodes-base.gmail", "n8n-nodes-base.googleDrive", "n8n-nodes-base.httpRequest"). Include nodes array with positions and connections object mapping data flow between nodes. Credentials will be added by the user after import. Schema: { "name": "<name>", "nodes": [{ "parameters": {}, "name": "<NodeName>", "type": "<type>", "typeVersion": 1, "position": [x, y] }], "connections": { "<NodeName>": { "main": [[{ "node": "<NextNode>", "type": "main", "index": 0 }]] } }, "active": false, "settings": {} }`,
+    powerautomate: `"platformImportJson": Generate a Power Automate flow definition JSON. Use real connector IDs (e.g. "/providers/Microsoft.PowerApps/apis/shared_zohocrm", "/providers/Microsoft.PowerApps/apis/shared_office365", "/providers/Microsoft.PowerApps/apis/shared_teams"). Schema: { "definition": { "$schema": "https://schema.management.azure.com/schemas/2016-06-01/Microsoft.Logic.json", "contentVersion": "1.0.0.0", "triggers": { "trigger": { "type": "ApiConnection", "inputs": { "host": { "connectionName": "<conn>", "operationId": "<op>" }, "parameters": {} } } }, "actions": { "<ActionName>": { "type": "ApiConnection", "inputs": { "host": { "connectionName": "<conn>", "operationId": "<op>" }, "parameters": {}, "authentication": "@parameters('$authentication')" }, "runAfter": {} } } }, "connectionReferences": {}, "parameters": { "$authentication": { "defaultValue": {}, "type": "SecureObject" } } }`,
+    workato: `"platformImportJson": Generate a Workato recipe JSON export. Include trigger and action steps with app slugs and action slugs from Workato's connector library (e.g. "zoho_crm", "slack", "google_drive", "docusign"). Schema: { "name": "<recipeName>", "description": "<description>", "trigger": { "app": "<app_slug>", "trigger": "<trigger_slug>", "input": { "<field>": "<value>" } }, "steps": [{ "app": "<app_slug>", "action": "<action_slug>", "input": { "<field>": "<value or {{trigger.field_name}}>" } }] }`,
+    zapier: `"platformImportJson": { "note": "Zapier does not support direct JSON import. Instead, here is a structured Zap template definition.", "zapTemplate": { "name": "<workflowName>", "trigger": { "app": "<App Name>", "event": "<Trigger Event>", "setup": "<What to configure in the trigger step>" }, "actions": [{ "step": 1, "app": "<App Name>", "event": "<Action Event>", "setup": "<What to configure>", "fieldMappings": [{ "field": "<Zap field>", "value": "<from trigger or previous step>" }] }] }, "importInstructions": "Create each Zap step manually using the app and event names above. Use the field mappings to wire up data between steps." }`,
+  };
+
+  const importJsonInstruction = importJsonInstructions[platform] ?? importJsonInstructions["zapier"];
+
   const systemPrompt = `You are an expert ${pName} automation consultant creating practical, client-ready automation blueprints. Your blueprints are written for non-technical business users who know their process but need clear guidance to implement it. You always return valid JSON only — no markdown, no code fences, no commentary outside the JSON.`;
 
   const userPrompt = `Create a comprehensive, production-ready ${pName} automation blueprint for the following process improvement engagement. The client is non-technical — every instruction must be written as if guiding a complete beginner through the exact steps on screen.
@@ -275,6 +300,7 @@ BLUEPRINT REQUIREMENTS:
 - Sub-steps must be numbered and written as "Click X → type Y → you'll see Z"
 - The checklist must be comprehensive so they can safely go live
 - Pitfalls must be specific to this client's systems and sector
+- platformImportJson MUST be a real, valid, importable JSON for ${pName} — not placeholder text
 
 Return ONLY this valid JSON object (no markdown, no code fences):
 {
@@ -283,7 +309,7 @@ Return ONLY this valid JSON object (no markdown, no code fences):
   "trigger": {
     "type": "webhook|schedule|email|form|database|manual|app-event",
     "description": "Plain English: what event starts this automation. Name the exact system and action (e.g. 'When a new row is added to the Zoho CRM Leads module')",
-    "platformSpecific": "Exact steps to configure this trigger in ${pName} — e.g. '1. In ${pName}, click + → 2. Search for Zoho CRM → 3. Select Watch Records → 4. Choose Leads module'"
+    "platformSpecific": "Numbered steps to configure this trigger in ${pName}. Write as: 1. Open ${pName} → 2. Click **Scenarios** → 3. Search for **Zoho CRM** → 4. Select **Watch Records**. Use **bold** for UI elements."
   },
   "modules": [
     {
@@ -292,7 +318,7 @@ Return ONLY this valid JSON object (no markdown, no code fences):
       "app": "Exact app name as it appears in ${pName}",
       "action": "Exact action name: e.g. 'Watch Records', 'Create Record', 'Send Email'",
       "description": "Plain English: what this module does in the context of this client's process",
-      "platformSpecific": "Exact ${pName} configuration — which module to search for, which action to pick, key fields to fill in",
+      "platformSpecific": "Exact ${pName} configuration — which module to search for, which action to pick, key fields to fill in. Use **bold** for UI element names.",
       "dataMapping": "What data flows in/out: e.g. 'Maps Lead Name → Contact Name, Lead Email → Email field'"
     }
   ],
@@ -309,10 +335,10 @@ Return ONLY this valid JSON object (no markdown, no code fences):
       "title": "Short action-oriented title (e.g. 'Sign in to ${pName} and create a new scenario')",
       "instruction": "1-2 sentence intro explaining what this step achieves and why it matters.",
       "substeps": [
-        "Numbered sub-step written as an exact UI action: e.g. '1. Go to ${pName === "Make" ? "make.com" : pName.toLowerCase() + ".com"} and sign in with your work email'",
-        "'2. Click the blue **Create a new scenario** button in the top-right corner'",
-        "'3. You will see a blank canvas — click the large **+** circle in the centre'",
-        "Continue for all sub-steps in this section — include what the user should see after each action"
+        "1. Go to ${pName === "Make" ? "make.com" : pName.toLowerCase().replace(/\\s/g, "") + ".com"} and sign in with your work email",
+        "2. Click the blue **Create a new scenario** button in the top-right corner",
+        "3. You will see a blank canvas — click the large **+** circle in the centre",
+        "4. Continue with at least 4 numbered sub-steps — include what the user clicks, types, selects, and what they see after each action"
       ],
       "tip": "Optional: a pro tip, warning about a common mistake, or a shortcut specific to ${pName}"
     }
@@ -324,7 +350,8 @@ Return ONLY this valid JSON object (no markdown, no code fences):
   "commonPitfalls": [
     "Specific pitfall relevant to this client's systems/sector — explain WHY it happens and HOW to avoid it (at least 5 items)",
     "Another pitfall..."
-  ]
+  ],
+  ${importJsonInstruction}
 }
 
 QUANTITY REQUIREMENTS (MINIMUM counts — do not produce fewer):
@@ -335,7 +362,10 @@ QUANTITY REQUIREMENTS (MINIMUM counts — do not produce fewer):
 - commonPitfalls array: minimum 5 items
 - prerequisiteAccess array: minimum 4 items
 
-CRITICAL: substeps must be written as numbered, action-by-action instructions like a recipe. Include what the user clicks, types, selects, and what they should see on screen. Be prescriptive and specific.`;
+CRITICAL FORMATTING:
+- substeps must be numbered action-by-action instructions like a recipe. Include what the user clicks, types, selects, and what they see on screen
+- Use **bold** (double asterisks) around UI element names in all text fields (trigger.platformSpecific, substeps, module.platformSpecific, tips)
+- platformImportJson MUST be a structurally valid, importable JSON object for ${pName} — include real app/module identifiers from their tech stack`;
 
   try {
     const raw = await generateText(systemPrompt, userPrompt, 12000);

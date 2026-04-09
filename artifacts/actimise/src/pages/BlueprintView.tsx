@@ -8,7 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Loader2, Download, ShieldCheck, ExternalLink, AlertTriangle,
   BookOpen, Layers, ListChecks, Info, Zap, ChevronRight, Clock,
-  CheckCircle2, CircleDot,
+  CheckCircle2, CircleDot, Check, FileText,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -134,6 +134,25 @@ export default function BlueprintViewPage() {
   const [error, setError] = useState<string | null>(null);
   const [expandedStep, setExpandedStep] = useState<number | null>(0);
   const [expandedModule, setExpandedModule] = useState<number | null>(null);
+  const [checkedItems, setCheckedItems] = useState<Set<number>>(new Set());
+
+  const toggleCheck = (i: number) => {
+    setCheckedItems(prev => { const next = new Set(prev); next.has(i) ? next.delete(i) : next.add(i); return next; });
+  };
+
+  const downloadImportFile = (d: any) => {
+    if (!d?.blueprint?.platformImportJson) return;
+    const content = typeof d.blueprint.platformImportJson === "string"
+      ? d.blueprint.platformImportJson
+      : JSON.stringify(d.blueprint.platformImportJson, null, 2);
+    const blob = new Blob([content], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${(d.blueprint.workflowName ?? "blueprint").replace(/[^a-z0-9]/gi, "_").toLowerCase()}_${d.platformId ?? "import"}.json`;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
 
   useEffect(() => {
     if (!token) return;
@@ -191,10 +210,18 @@ export default function BlueprintViewPage() {
             </div>
             <span className="font-semibold text-sm hidden sm:block">Actimise Process Intelligence</span>
           </div>
-          <Button size="sm" variant="outline" className="gap-2" onClick={() => downloadMarkdown(data)}>
-            <Download className="h-3.5 w-3.5" />
-            Download
-          </Button>
+          <div className="flex items-center gap-2">
+            {data?.blueprint?.platformImportJson && (
+              <Button size="sm" variant="default" className="gap-2" onClick={() => downloadImportFile(data)}>
+                <Download className="h-3.5 w-3.5" />
+                Import file
+              </Button>
+            )}
+            <Button size="sm" variant="outline" className="gap-2" onClick={() => downloadMarkdown(data)}>
+              <FileText className="h-3.5 w-3.5" />
+              Guide
+            </Button>
+          </div>
         </div>
       </header>
 
@@ -250,9 +277,14 @@ export default function BlueprintViewPage() {
               </div>
               <p className="text-sm text-foreground">{blueprint.trigger.description}</p>
               {blueprint.trigger.platformSpecific && (
-                <div className={cn("text-xs p-2.5 rounded-md border mt-1", platformMeta?.accentBg ?? "bg-muted/20")}>
-                  <span className={cn("font-semibold", platformMeta?.accentText)}>{data.platformName}: </span>
-                  <span className="text-muted-foreground">{blueprint.trigger.platformSpecific}</span>
+                <div className={cn("p-3 rounded-md border mt-2 space-y-1.5", platformMeta?.accentBg ?? "bg-muted/20")}>
+                  <p className={cn("text-xs font-semibold mb-2", platformMeta?.accentText)}>{data.platformName} — how to set up the trigger:</p>
+                  {blueprint.trigger.platformSpecific.split(/[\n→]|\d+\.\s+/).filter(Boolean).map((part: string, pi: number) => (
+                    <div key={pi} className="flex items-start gap-2">
+                      <span className="h-4 w-4 rounded-full bg-primary/10 text-primary text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">{pi + 1}</span>
+                      <span className="text-xs text-foreground leading-relaxed"><BoldText text={part.trim()} /></span>
+                    </div>
+                  ))}
                 </div>
               )}
             </CardContent>
@@ -393,12 +425,36 @@ export default function BlueprintViewPage() {
                 <AlertTriangle className="h-3.5 w-3.5" /> Before going live — test thoroughly with dummy data first
               </p>
             </div>
-            {blueprint.testingChecklist?.map((item: string, i: number) => (
-              <div key={i} className="flex items-start gap-3 p-3 rounded-lg border bg-card">
-                <div className="h-5 w-5 rounded border-2 border-primary/30 shrink-0 mt-0.5" />
-                <p className="text-sm text-foreground leading-relaxed"><BoldText text={item} /></p>
+            {checkedItems.size > 0 && (
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-muted-foreground">{checkedItems.size} of {blueprint.testingChecklist?.length ?? 0} completed</span>
+                {checkedItems.size === blueprint.testingChecklist?.length && (
+                  <span className="text-green-600 font-semibold flex items-center gap-1">
+                    <CheckCircle2 className="h-3.5 w-3.5" /> All checks passed
+                  </span>
+                )}
               </div>
-            ))}
+            )}
+            {blueprint.testingChecklist?.map((item: string, i: number) => {
+              const isChecked = checkedItems.has(i);
+              return (
+                <button
+                  key={i}
+                  onClick={() => toggleCheck(i)}
+                  className={cn(
+                    "w-full flex items-start gap-3 p-3 rounded-lg border text-left transition-all",
+                    isChecked ? "bg-green-50 dark:bg-green-500/10 border-green-300 dark:border-green-500/40" : "bg-card border-border hover:bg-muted/30"
+                  )}
+                >
+                  <div className={cn("h-5 w-5 rounded border-2 shrink-0 mt-0.5 flex items-center justify-center transition-colors", isChecked ? "border-green-500 bg-green-500" : "border-primary/30")}>
+                    {isChecked && <Check className="h-3 w-3 text-white" />}
+                  </div>
+                  <p className={cn("text-sm leading-relaxed", isChecked ? "line-through text-muted-foreground" : "text-foreground")}>
+                    <BoldText text={item} />
+                  </p>
+                </button>
+              );
+            })}
           </TabsContent>
 
           {/* Pitfalls */}

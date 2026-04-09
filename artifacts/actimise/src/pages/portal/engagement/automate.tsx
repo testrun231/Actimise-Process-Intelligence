@@ -352,6 +352,8 @@ export default function PortalAutomatePage({ params }: Props) {
   const [sharing, setSharing] = useState(false);
   const [shareUrl, setShareUrl] = useState<string | null>(null);
   const [shareDialogOpen, setShareDialogOpen] = useState(false);
+  const [checkedItems, setCheckedItems] = useState<Set<number>>(new Set());
+  const [importGuideOpen, setImportGuideOpen] = useState(false);
 
   // Check whether the user has already signed the automation disclaimer
   useEffect(() => {
@@ -424,11 +426,39 @@ export default function PortalAutomatePage({ params }: Props) {
     }
   };
 
+  // Reset checklist when a new blueprint loads
+  useEffect(() => { setCheckedItems(new Set()); }, [blueprint]);
+
   const copyText = (text: string, label: string) => {
     navigator.clipboard.writeText(text).then(() => {
       setCopied(label);
       setTimeout(() => setCopied(null), 2000);
     });
+  };
+
+  const toggleCheck = (i: number) => {
+    setCheckedItems(prev => {
+      const next = new Set(prev);
+      next.has(i) ? next.delete(i) : next.add(i);
+      return next;
+    });
+  };
+
+  const downloadImportFile = () => {
+    if (!blueprint?.platformImportJson) return;
+    const content = typeof blueprint.platformImportJson === "string"
+      ? blueprint.platformImportJson
+      : JSON.stringify(blueprint.platformImportJson, null, 2);
+    const ext = ["make", "n8n", "powerautomate", "workato"].includes(selectedPlatform ?? "") ? "json" : "json";
+    const blob = new Blob([content], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${(blueprint.workflowName ?? "blueprint").replace(/[^a-z0-9]/gi, "_").toLowerCase()}_${selectedPlatform ?? "import"}.${ext}`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
   };
 
   const handleShare = async () => {
@@ -750,15 +780,26 @@ export default function PortalAutomatePage({ params }: Props) {
                     )}
                   </div>
                   {/* Share / Download actions */}
-                  <div className="flex gap-2 pt-1">
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {blueprint.platformImportJson && (
+                      <Button
+                        size="sm"
+                        variant="default"
+                        className="gap-1.5 text-xs h-7 px-2.5"
+                        onClick={() => { downloadImportFile(); setImportGuideOpen(true); }}
+                      >
+                        <Download className="h-3 w-3" />
+                        Import file
+                      </Button>
+                    )}
                     <Button
                       size="sm"
                       variant="outline"
                       className="gap-1.5 text-xs h-7 px-2.5"
                       onClick={() => downloadMarkdown(blueprint, activePlatformDef?.name ?? selectedPlatform ?? "Unknown", context?.title)}
                     >
-                      <Download className="h-3 w-3" />
-                      Download
+                      <FileText className="h-3 w-3" />
+                      Download guide
                     </Button>
                     <Button
                       size="sm"
@@ -770,6 +811,15 @@ export default function PortalAutomatePage({ params }: Props) {
                       {sharing ? <Loader2 className="h-3 w-3 animate-spin" /> : <Share2 className="h-3 w-3" />}
                       Share link
                     </Button>
+                    {blueprint.platformImportJson && (
+                      <button
+                        onClick={() => setImportGuideOpen(true)}
+                        className="text-xs text-primary hover:underline flex items-center gap-1 font-medium"
+                      >
+                        <Info className="h-3 w-3" />
+                        How to import
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -809,6 +859,173 @@ export default function PortalAutomatePage({ params }: Props) {
                   </DialogContent>
                 </Dialog>
 
+                {/* Import guide dialog */}
+                {(() => {
+                  const IMPORT_GUIDES: Record<string, { title: string; fileType: string; canImport: boolean; steps: string[]; tips: string[] }> = {
+                    make: {
+                      title: "How to import your Make scenario",
+                      fileType: "JSON (.json)",
+                      canImport: true,
+                      steps: [
+                        "Click **Import file** above to download the `.json` file to your computer",
+                        "Log in to your Make account at **make.com**",
+                        "Click **Scenarios** in the left sidebar",
+                        "Click the **three-dot menu (⋮)** in the top-right of the Scenarios page",
+                        "Select **Import Blueprint** from the menu",
+                        "Click **Browse** and select the `.json` file you downloaded",
+                        "Click **Save** — you'll see the scenario structure appear on the canvas",
+                        "Click each module that shows a **red warning triangle** and reconnect your app accounts",
+                        "Click **Run once** to test with a single dummy record",
+                        "Once satisfied, click the **toggle** to activate the scenario",
+                      ],
+                      tips: [
+                        "Connections are always personal — you will need to reconnect each app to your own account after importing. This is normal and expected.",
+                        "Use the 'Run once' button with a test record before activating — never go live untested.",
+                        "If a module shows 'Unknown module' it means Make doesn't recognise the app identifier. Search for it manually in the module search.",
+                      ],
+                    },
+                    n8n: {
+                      title: "How to import your n8n workflow",
+                      fileType: "JSON (.json)",
+                      canImport: true,
+                      steps: [
+                        "Click **Import file** above to download the `.json` file to your computer",
+                        "Log in to your n8n instance",
+                        "Click the **+** button in the top-right to create a new workflow",
+                        "Click the **three-dot menu (⋮)** → **Import from File**",
+                        "Select the `.json` file you downloaded",
+                        "The workflow nodes will appear — click any node showing a **credential warning**",
+                        "Click **Select Credential** and add your account credentials for each app",
+                        "Click **Test Workflow** to run a test with real data",
+                        "Once it works, click **Activate** to turn it on",
+                      ],
+                      tips: [
+                        "If a node type isn't installed, go to Settings → Community Nodes and install the required package.",
+                        "Credentials are stored securely in n8n — you only need to add them once and can reuse them across workflows.",
+                      ],
+                    },
+                    powerautomate: {
+                      title: "How to import your Power Automate flow",
+                      fileType: "JSON (.json)",
+                      canImport: true,
+                      steps: [
+                        "Click **Import file** above to download the `.json` file to your computer",
+                        "Log in at **make.powerautomate.com**",
+                        "Click **My flows** in the left sidebar",
+                        "Click **Import** in the top toolbar → **Import Package (Legacy)**",
+                        "Upload the `.json` file you downloaded",
+                        "For each connection shown, click **Select during import** and sign in to the relevant app",
+                        "Click **Import** to complete — your flow will appear in My flows",
+                        "Open the flow and click **Test** → **Manually** to verify it works",
+                        "Once tested, return to the flow and confirm it is turned on",
+                      ],
+                      tips: [
+                        "You'll need to sign in to each connected app separately during import — have your credentials ready.",
+                        "Power Automate Premium connectors require a paid per-user or per-flow licence.",
+                      ],
+                    },
+                    workato: {
+                      title: "How to import your Workato recipe",
+                      fileType: "JSON (.json)",
+                      canImport: true,
+                      steps: [
+                        "Click **Import file** above to download the `.json` file to your computer",
+                        "Log in to your Workato account at **app.workato.com**",
+                        "Click **Projects** in the left sidebar → select or create a project folder",
+                        "Click **Import** (top-right) → **Import from file**",
+                        "Upload the `.json` file",
+                        "Review each step — connect your app accounts where prompted",
+                        "Click **Test recipe** with a real sample record",
+                        "Click **Start recipe** once testing is successful",
+                      ],
+                      tips: [
+                        "Workato connections are shared across recipes in your account — connecting an app once means it's available everywhere.",
+                        "Use Workato's built-in job log to debug any errors during testing.",
+                      ],
+                    },
+                    zapier: {
+                      title: "Building your Zap in Zapier",
+                      fileType: "Reference JSON (manual setup needed)",
+                      canImport: false,
+                      steps: [
+                        "Log in to **zapier.com** and click **Create Zap**",
+                        "Set up the **Trigger** — search for the app and select the event from the blueprint",
+                        "Connect your account by clicking **Sign in to [App]** and authorising it",
+                        "Test the trigger with a real sample record",
+                        "Click **+** to add an **Action** step — repeat for each module in the blueprint",
+                        "For each action, set up the field mappings described in the Modules tab",
+                        "Test each action step with dummy data",
+                        "Click **Publish Zap** to activate",
+                      ],
+                      tips: [
+                        "Zapier doesn't support JSON import — you build each Zap step-by-step. The downloaded JSON is a reference guide for what to build.",
+                        "Use Zapier's 'Test' button at each step before moving on — this catches connection issues early.",
+                      ],
+                    },
+                  };
+                  const guide = IMPORT_GUIDES[selectedPlatform ?? ""] ?? IMPORT_GUIDES["zapier"];
+                  return (
+                    <Dialog open={importGuideOpen} onOpenChange={setImportGuideOpen}>
+                      <DialogContent className="sm:max-w-lg max-h-[85vh] overflow-y-auto">
+                        <DialogHeader>
+                          <DialogTitle className="flex items-center gap-2">
+                            <Download className="h-4 w-4 text-primary" />
+                            {guide.title}
+                          </DialogTitle>
+                          <DialogDescription>
+                            {guide.canImport
+                              ? `Download the ${guide.fileType} file and follow these steps to import it into ${activePlatformDef?.name}.`
+                              : `Zapier doesn't support direct import. Use the downloaded file as a reference while building your Zap manually.`}
+                          </DialogDescription>
+                        </DialogHeader>
+                        <div className="space-y-4">
+                          {guide.canImport && (
+                            <div className="flex items-center gap-2 p-3 rounded-lg bg-primary/5 border border-primary/20">
+                              <FileText className="h-4 w-4 text-primary shrink-0" />
+                              <div>
+                                <p className="text-xs font-semibold text-foreground">File type: {guide.fileType}</p>
+                                <p className="text-xs text-muted-foreground">The file is already downloading — check your Downloads folder.</p>
+                              </div>
+                              <Button size="sm" variant="outline" className="ml-auto gap-1.5 shrink-0 text-xs h-7" onClick={downloadImportFile}>
+                                <Download className="h-3 w-3" />
+                                Re-download
+                              </Button>
+                            </div>
+                          )}
+                          <div className="space-y-2">
+                            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Step-by-step instructions</p>
+                            <ol className="space-y-2.5">
+                              {guide.steps.map((step, si) => (
+                                <li key={si} className="flex items-start gap-2.5">
+                                  <span className="h-5 w-5 rounded-full bg-primary text-primary-foreground text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">{si + 1}</span>
+                                  <span className="text-sm text-foreground leading-relaxed"><BoldText text={step} /></span>
+                                </li>
+                              ))}
+                            </ol>
+                          </div>
+                          {guide.tips.length > 0 && (
+                            <div className="space-y-2">
+                              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Tips</p>
+                              {guide.tips.map((tip, ti) => (
+                                <div key={ti} className="flex items-start gap-2 p-2.5 rounded-md bg-blue-50 dark:bg-blue-500/10 border border-blue-200 dark:border-blue-500/20">
+                                  <Info className="h-3.5 w-3.5 text-blue-600 shrink-0 mt-0.5" />
+                                  <p className="text-xs text-blue-800 dark:text-blue-300 leading-relaxed"><BoldText text={tip} /></p>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                          <div className="flex items-start gap-2 p-3 rounded-md bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30">
+                            <AlertTriangle className="h-3.5 w-3.5 text-amber-600 shrink-0 mt-0.5" />
+                            <p className="text-xs text-amber-800 dark:text-amber-300 leading-relaxed">
+                              Always test with dummy data before going live. Involve your IT team or a qualified developer if this automation touches core business systems.
+                            </p>
+                          </div>
+                        </div>
+                      </DialogContent>
+                    </Dialog>
+                  );
+                })()}
+
                 {/* Tabs */}
                 <Tabs defaultValue="guide">
                   <TabsList className="grid w-full grid-cols-4">
@@ -845,9 +1062,14 @@ export default function PortalAutomatePage({ params }: Props) {
                         </div>
                         <p className="text-sm text-foreground">{blueprint.trigger.description}</p>
                         {blueprint.trigger.platformSpecific && (
-                          <div className={cn("text-xs p-2 rounded-md mt-2", activePlatformDef?.accentBg, "border")}>
-                            <span className={cn("font-semibold", activePlatformDef?.accentText)}>{activePlatformDef?.name}: </span>
-                            <span className="text-muted-foreground">{blueprint.trigger.platformSpecific}</span>
+                          <div className={cn("text-sm p-3 rounded-md mt-2 space-y-1.5 leading-relaxed", activePlatformDef?.accentBg ?? "bg-muted/20", "border")}>
+                            <p className={cn("text-xs font-semibold mb-2", activePlatformDef?.accentText)}>{activePlatformDef?.name} — how to set up the trigger:</p>
+                            {blueprint.trigger.platformSpecific.split(/[\n→]|\d+\.\s+/).filter(Boolean).map((part: string, pi: number) => (
+                              <div key={pi} className="flex items-start gap-2">
+                                <span className="h-4 w-4 rounded-full bg-primary/10 text-primary text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">{pi + 1}</span>
+                                <span className="text-xs text-foreground"><BoldText text={part.trim()} /></span>
+                              </div>
+                            ))}
                           </div>
                         )}
                       </div>
@@ -1002,12 +1224,44 @@ export default function PortalAutomatePage({ params }: Props) {
                           Run each test in a sandbox or with dummy data first. Never test automations on live production data until you're confident they work correctly.
                         </p>
                       </div>
-                      {blueprint.testingChecklist?.map((item: string, i: number) => (
-                        <div key={i} className="flex items-start gap-3 p-3 rounded-lg border bg-card">
-                          <div className="h-5 w-5 rounded border-2 border-primary/30 shrink-0 mt-0.5" />
-                          <p className="text-sm text-foreground leading-relaxed">{item}</p>
+                      {checkedItems.size > 0 && (
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="text-muted-foreground">{checkedItems.size} of {blueprint.testingChecklist?.length ?? 0} completed</span>
+                          {checkedItems.size === blueprint.testingChecklist?.length && (
+                            <span className="text-green-600 dark:text-green-400 font-semibold flex items-center gap-1">
+                              <CheckCircle2 className="h-3.5 w-3.5" /> All checks passed — ready to go live
+                            </span>
+                          )}
                         </div>
-                      ))}
+                      )}
+                      {blueprint.testingChecklist?.map((item: string, i: number) => {
+                        const isChecked = checkedItems.has(i);
+                        return (
+                          <button
+                            key={i}
+                            onClick={() => toggleCheck(i)}
+                            className={cn(
+                              "w-full flex items-start gap-3 p-3 rounded-lg border text-left transition-all",
+                              isChecked
+                                ? "bg-green-50 dark:bg-green-500/10 border-green-300 dark:border-green-500/40"
+                                : "bg-card border-border hover:bg-muted/30"
+                            )}
+                          >
+                            <div className={cn(
+                              "h-5 w-5 rounded border-2 shrink-0 mt-0.5 flex items-center justify-center transition-colors",
+                              isChecked ? "border-green-500 bg-green-500" : "border-primary/30"
+                            )}>
+                              {isChecked && <Check className="h-3 w-3 text-white" />}
+                            </div>
+                            <p className={cn(
+                              "text-sm leading-relaxed text-left transition-colors",
+                              isChecked ? "line-through text-muted-foreground" : "text-foreground"
+                            )}>
+                              <BoldText text={item} />
+                            </p>
+                          </button>
+                        );
+                      })}
                       <Button
                         variant="outline"
                         size="sm"
