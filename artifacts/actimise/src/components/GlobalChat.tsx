@@ -79,6 +79,8 @@ export function GlobalChat({ engagementId }: GlobalChatProps) {
   const bottomRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const abortRef = useRef<AbortController | null>(null);
+  // Used to schedule a message send after opening
+  const pendingMessageRef = useRef<string | null>(null);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -86,9 +88,31 @@ export function GlobalChat({ engagementId }: GlobalChatProps) {
 
   useEffect(() => {
     if (open && textareaRef.current) {
-      setTimeout(() => textareaRef.current?.focus(), 100);
+      setTimeout(() => {
+        textareaRef.current?.focus();
+        // If a message was queued by the open-chat event, send it now
+        if (pendingMessageRef.current) {
+          const msg = pendingMessageRef.current;
+          pendingMessageRef.current = null;
+          sendMessage(msg);
+        }
+      }, 150);
     }
   }, [open]);
+
+  // Listen for "actimise:open-chat" events dispatched by other components
+  useEffect(() => {
+    const handler = (e: CustomEvent<{ message?: string }>) => {
+      const msg = e.detail?.message ?? "";
+      if (msg) {
+        pendingMessageRef.current = msg;
+        setInput(msg);
+      }
+      setOpen(true);
+    };
+    window.addEventListener("actimise:open-chat", handler as EventListener);
+    return () => window.removeEventListener("actimise:open-chat", handler as EventListener);
+  }, []);
 
   const sendMessage = async (overrideText?: string) => {
     const text = (overrideText ?? input).trim();
@@ -201,19 +225,23 @@ export function GlobalChat({ engagementId }: GlobalChatProps) {
 
   return (
     <>
-      {/* Floating trigger button */}
+      {/* Floating trigger button — pill with label */}
       {!open && (
         <button
           onClick={() => setOpen(true)}
-          className="fixed bottom-6 right-6 z-50 h-14 w-14 rounded-full shadow-xl bg-primary text-primary-foreground flex items-center justify-center transition-all hover:scale-105 hover:shadow-2xl"
+          className="fixed bottom-6 right-6 z-50 h-12 px-4 rounded-full shadow-xl bg-primary text-primary-foreground flex items-center gap-2.5 transition-all hover:scale-105 hover:shadow-2xl group"
           aria-label="Open AI assistant"
         >
-          <MessageSquare className="h-6 w-6" />
-          {unreadCount > 0 && (
-            <span className="absolute -top-1 -right-1 h-5 w-5 rounded-full bg-emerald-50 dark:bg-emerald-500/100 text-white text-xs font-bold flex items-center justify-center ring-2 ring-background">
-              {Math.min(unreadCount, 9)}
-            </span>
-          )}
+          <div className="relative flex items-center justify-center">
+            <Sparkles className="h-4.5 w-4.5" />
+            {unreadCount > 0 && (
+              <span className="absolute -top-2 -right-2 h-4 w-4 rounded-full bg-emerald-500 text-white text-[9px] font-bold flex items-center justify-center ring-2 ring-primary">
+                {Math.min(unreadCount, 9)}
+              </span>
+            )}
+          </div>
+          <span className="text-sm font-semibold tracking-wide">Ask AI</span>
+          <span className="text-xs text-primary-foreground/70 hidden group-hover:inline transition-all">· I can help with anything</span>
         </button>
       )}
 

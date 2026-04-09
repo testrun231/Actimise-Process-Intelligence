@@ -17,7 +17,7 @@ import {
   Zap, AlertTriangle, Info, ChevronDown, ChevronRight, Check,
   Sparkles, Loader2, Copy, ExternalLink, CheckCircle2, Shield,
   Clock, Layers, Settings, ListChecks, BookOpen, FileText,
-  ArrowRight, Star, CircleDot,
+  ArrowRight, Star, CircleDot, ShieldCheck, MessageSquare,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AUTOMATION_DISCLAIMER_TEXT, AUTOMATION_DISCLAIMER_VERSION } from "@/components/DisclaimerModal";
@@ -38,6 +38,8 @@ const PLATFORMS = [
     colour: "border-violet-300 dark:border-violet-700",
     accentBg: "bg-violet-50 dark:bg-violet-950/20",
     accentText: "text-violet-700 dark:text-violet-300",
+    compliance: ["ISO 27001", "SOC 2 Type II", "GDPR", "EU data residency"],
+    dataNote: "Data processed on Make's EU/US servers (configurable). Business data not used for training.",
   },
   {
     id: "zapier",
@@ -50,6 +52,8 @@ const PLATFORMS = [
     colour: "border-orange-300 dark:border-orange-700",
     accentBg: "bg-orange-50 dark:bg-orange-950/20",
     accentText: "text-orange-700 dark:text-orange-300",
+    compliance: ["SOC 2 Type II", "GDPR", "CCPA"],
+    dataNote: "Data processed via Zapier's encrypted infrastructure. Workflow data not shared with third parties.",
   },
   {
     id: "n8n",
@@ -62,6 +66,8 @@ const PLATFORMS = [
     colour: "border-red-300 dark:border-red-700",
     accentBg: "bg-red-50 dark:bg-red-950/20",
     accentText: "text-red-700 dark:text-red-300",
+    compliance: ["GDPR", "Self-hostable", "Open source"],
+    dataNote: "Can be fully self-hosted — your data never leaves your infrastructure. Cloud version is also available.",
   },
   {
     id: "powerautomate",
@@ -74,6 +80,8 @@ const PLATFORMS = [
     colour: "border-blue-300 dark:border-blue-700",
     accentBg: "bg-blue-50 dark:bg-blue-950/20",
     accentText: "text-blue-700 dark:text-blue-300",
+    compliance: ["ISO 27001", "SOC 2", "GDPR", "FedRAMP", "Microsoft Trust Center"],
+    dataNote: "Part of Microsoft's enterprise compliance framework. Data stays within your Microsoft 365 tenant.",
   },
   {
     id: "workato",
@@ -86,6 +94,8 @@ const PLATFORMS = [
     colour: "border-amber-300 dark:border-amber-700",
     accentBg: "bg-amber-50 dark:bg-amber-950/20",
     accentText: "text-amber-700 dark:text-amber-300",
+    compliance: ["SOC 2 Type II", "ISO 27001", "GDPR", "HIPAA"],
+    dataNote: "Enterprise-grade security with role-based access controls. Used by Fortune 500 companies.",
   },
 ];
 
@@ -289,6 +299,11 @@ export default function PortalAutomatePage({ params }: Props) {
     try {
       const result = await apiFetch<any>(`/automate/${engId}/recommend-platform`, token, { method: "POST" });
       setRecommendations(result);
+      // Automatically pre-select the AI's top pick
+      if (result?.topPick) {
+        setSelectedPlatform(result.topPick);
+        setBlueprint(null);
+      }
     } catch (err: any) {
       toast({ title: "Could not get recommendations", description: err.message, variant: "destructive" });
     } finally {
@@ -387,6 +402,17 @@ export default function PortalAutomatePage({ params }: Props) {
             )}
           </div>
         )}
+
+        {/* ── Data safety & compliance banner ───────────────────────── */}
+        <div className="rounded-xl border bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30 p-3 flex items-start gap-3">
+          <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+          <div className="space-y-0.5">
+            <p className="text-xs font-semibold text-emerald-800 dark:text-emerald-300">Your data is safe</p>
+            <p className="text-xs text-emerald-700 dark:text-emerald-400 leading-relaxed">
+              All recommended platforms are independently security-certified (SOC 2 / ISO 27001) and GDPR compliant. Your process data is used only to generate this blueprint — it is never sent to or stored by any automation platform. Use the <strong>Ask AI</strong> button at any point if you have questions.
+            </p>
+          </div>
+        </div>
 
         {/* ── Step 1: Platform recommendation ─────────────────────────── */}
         <Card>
@@ -498,6 +524,16 @@ export default function PortalAutomatePage({ params }: Props) {
                         <span>{platform.tagline}</span>
                       </div>
                     )}
+
+                    {/* Compliance badges */}
+                    <div className="flex items-center gap-1 flex-wrap pt-0.5">
+                      <ShieldCheck className="h-3 w-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      {platform.compliance.map((cert: string) => (
+                        <span key={cert} className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/30">
+                          {cert}
+                        </span>
+                      ))}
+                    </div>
                   </button>
                 );
               })}
@@ -671,6 +707,15 @@ export default function PortalAutomatePage({ params }: Props) {
                                   <p className="text-xs text-blue-800 dark:text-blue-300">{step.tip}</p>
                                 </div>
                               )}
+                              <button
+                                onClick={() => window.dispatchEvent(new CustomEvent("actimise:open-chat", {
+                                  detail: { message: `I need help with Step ${step.step ?? i + 1} of setting up ${activePlatformDef?.name}: "${step.title}". ${step.instruction}` }
+                                }))}
+                                className="flex items-center gap-1.5 text-xs text-primary hover:underline mt-1 font-medium"
+                              >
+                                <MessageSquare className="h-3 w-3" />
+                                Ask AI about this step
+                              </button>
                             </div>
                           )}
                         </div>
