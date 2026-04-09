@@ -21,10 +21,10 @@ import { cn } from "@/lib/utils";
 interface Props { params: { engId: string } }
 
 const DIM_CONFIG: Record<string, { icon: React.ReactNode; color: string; bg: string }> = {
-  "People & Culture":         { icon: <Users className="h-4 w-4" />,     color: "text-blue-600 dark:text-blue-400",   bg: "bg-blue-50 dark:bg-blue-500/100/10 border-blue-500/20" },
-  "Process Maturity":         { icon: <GitMerge className="h-4 w-4" />,  color: "text-amber-600 dark:text-amber-400",  bg: "bg-amber-50 dark:bg-amber-500/100/10 border-amber-500/20" },
-  "Technology & Systems":     { icon: <Cpu className="h-4 w-4" />,       color: "text-purple-600 dark:text-purple-400", bg: "bg-purple-50 dark:bg-purple-500/100/10 border-purple-500/20" },
-  "Leadership & Sponsorship": { icon: <Shield className="h-4 w-4" />,    color: "text-green-600 dark:text-green-400",  bg: "bg-green-50 dark:bg-green-500/100/10 border-green-500/20" },
+  "People & Culture":         { icon: <Users className="h-4 w-4" />,     color: "text-blue-600 dark:text-blue-400",   bg: "bg-blue-50 dark:bg-blue-500/10 border-blue-500/20" },
+  "Process Maturity":         { icon: <GitMerge className="h-4 w-4" />,  color: "text-amber-600 dark:text-amber-400",  bg: "bg-amber-50 dark:bg-amber-500/10 border-amber-500/20" },
+  "Technology & Systems":     { icon: <Cpu className="h-4 w-4" />,       color: "text-purple-600 dark:text-purple-400", bg: "bg-purple-50 dark:bg-purple-500/10 border-purple-500/20" },
+  "Leadership & Sponsorship": { icon: <Shield className="h-4 w-4" />,    color: "text-green-600 dark:text-green-400",  bg: "bg-green-50 dark:bg-green-500/10 border-green-500/20" },
 };
 
 const STATUS_CONFIG = {
@@ -390,7 +390,7 @@ export default function PortalPlanPage({ params }: Props) {
                         className={cn(
                           "flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-colors",
                           pc.done
-                            ? "bg-emerald-50 dark:bg-emerald-500/100/10 border-emerald-500/20 opacity-70"
+                            ? "bg-emerald-50 dark:bg-emerald-500/10 border-emerald-500/20 opacity-70"
                             : "bg-card hover:bg-muted/30"
                         )}
                       >
@@ -431,10 +431,10 @@ export default function PortalPlanPage({ params }: Props) {
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {quickWins.map((qw: any, idx: number) => (
-                    <Card key={idx} className="border-amber-500/25 bg-amber-50 dark:bg-amber-500/100/5">
+                    <Card key={idx} className="border-amber-500/25 bg-amber-50 dark:bg-amber-500/5">
                       <CardContent className="pt-4 space-y-2">
                         <div className="flex items-start gap-2">
-                          <div className="shrink-0 w-6 h-6 rounded-full bg-amber-50 dark:bg-amber-500/100/20  text-xs font-bold flex items-center justify-center mt-0.5">
+                          <div className="shrink-0 w-6 h-6 rounded-full bg-amber-50 dark:bg-amber-500/20  text-xs font-bold flex items-center justify-center mt-0.5">
                             {idx + 1}
                           </div>
                           <p className="font-semibold text-sm leading-snug">{qw.action}</p>
@@ -444,7 +444,7 @@ export default function PortalPlanPage({ params }: Props) {
                         )}
                         <div className="flex items-center gap-2 pl-8 flex-wrap">
                           {qw.timeframe && (
-                            <span className="text-xs bg-amber-50 dark:bg-amber-500/100/20 text-amber-800 dark:text-amber-300 px-2 py-0.5 rounded">{qw.timeframe}</span>
+                            <span className="text-xs bg-amber-50 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 px-2 py-0.5 rounded">{qw.timeframe}</span>
                           )}
                           {qw.owner && (
                             <span className="text-xs text-muted-foreground flex items-center gap-1">

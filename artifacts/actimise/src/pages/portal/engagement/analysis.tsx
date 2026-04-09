@@ -210,7 +210,7 @@ function OverviewView({ result, rootCauses }: { result: any; rootCauses: any[] }
       ]} />
 
       {/* Score */}
-      <ReportSection id="analysis-assessment" number={n()} icon={<BarChart className="h-4 w-4 text-slate-500" />} title="Overall Assessment">
+      <ReportSection id="analysis-assessment" number={n()} icon={<BarChart className="h-4 w-4 text-slate-500 dark:text-slate-400" />} title="Overall Assessment">
         <Card>
           <CardContent className="pt-6 space-y-4">
             {result.inefficiencyScore != null && <ScoreBadge score={result.inefficiencyScore} />}
@@ -223,14 +223,14 @@ function OverviewView({ result, rootCauses }: { result: any; rootCauses: any[] }
 
       {/* Key findings */}
       {(observations || result.keyObservations) && (
-        <ReportSection id="analysis-findings" number={n()} icon={<CheckCircle2 className="h-4 w-4 text-slate-500" />} title="Key Findings">
+        <ReportSection id="analysis-findings" number={n()} icon={<CheckCircle2 className="h-4 w-4 text-slate-500 dark:text-slate-400" />} title="Key Findings">
           <Card>
             <CardContent className="pt-5">
               {observations ? (
                 <ol className="space-y-3">
                   {observations.map((obs, i) => (
                     <li key={i} className="flex gap-3 items-start">
-                      <span className="flex-shrink-0 w-6 h-6 rounded-full bg-slate-100 dark:bg-muted/50 text-slate-600 text-xs font-semibold flex items-center justify-center mt-0.5">
+                      <span className="flex-shrink-0 w-6 h-6 rounded-full bg-slate-100 dark:bg-muted/50 text-slate-600 dark:text-slate-400 text-xs font-semibold flex items-center justify-center mt-0.5">
                         {i + 1}
                       </span>
                       <p className="text-sm leading-relaxed pt-0.5">{obs}</p>
@@ -247,7 +247,7 @@ function OverviewView({ result, rootCauses }: { result: any; rootCauses: any[] }
 
       {/* Root causes */}
       {rootCauses.length > 0 && (
-        <ReportSection id="analysis-causes" number={n()} icon={<TrendingDown className="h-4 w-4 text-slate-500" />} title="Root Causes">
+        <ReportSection id="analysis-causes" number={n()} icon={<TrendingDown className="h-4 w-4 text-slate-500 dark:text-slate-400" />} title="Root Causes">
           <div className="space-y-3">
             {rootCauses.map((rc: any, i: number) => {
               const cat = CATEGORY_META[rc.category?.toLowerCase()] ?? null;
@@ -262,8 +262,8 @@ function OverviewView({ result, rootCauses }: { result: any; rootCauses: any[] }
                     </div>
                     {rc.description && <p className="text-sm text-muted-foreground leading-relaxed">{rc.description}</p>}
                     {rc.linkedSteps && (
-                      <p className="text-xs text-slate-500 pt-0.5">
-                        <span className="font-medium text-slate-600">Affected steps: </span>{rc.linkedSteps}
+                      <p className="text-xs text-slate-500 dark:text-slate-400 pt-0.5">
+                        <span className="font-medium text-slate-600 dark:text-slate-400">Affected steps: </span>{rc.linkedSteps}
                       </p>
                     )}
                   </CardContent>
@@ -276,7 +276,7 @@ function OverviewView({ result, rootCauses }: { result: any; rootCauses: any[] }
 
       {/* Automation opportunities */}
       {(autoOps || result.automationOpportunities) && (
-        <ReportSection id="analysis-automation" number={n()} icon={<Zap className="h-4 w-4 text-slate-500" />} title="Automation Opportunities">
+        <ReportSection id="analysis-automation" number={n()} icon={<Zap className="h-4 w-4 text-slate-500 dark:text-slate-400" />} title="Automation Opportunities">
           {autoOps ? (
             <div className="space-y-2">
               {autoOps.map((op, i) => (
@@ -303,14 +303,14 @@ function OverviewView({ result, rootCauses }: { result: any; rootCauses: any[] }
 
       {/* Business case */}
       {result.businessCaseEstimate && (
-        <ReportSection id="analysis-bizcase" number={n()} icon={<DollarSign className="h-4 w-4 text-slate-500" />} title="Business Case">
+        <ReportSection id="analysis-bizcase" number={n()} icon={<DollarSign className="h-4 w-4 text-slate-500 dark:text-slate-400" />} title="Business Case">
           <BusinessCaseCard text={result.businessCaseEstimate} />
         </ReportSection>
       )}
 
       {/* Benchmark comparison */}
       {result.benchmarkComparison && (
-        <ReportSection id="analysis-context" number={n()} icon={<BarChart2 className="h-4 w-4 text-slate-500" />} title="Industry Context">
+        <ReportSection id="analysis-context" number={n()} icon={<BarChart2 className="h-4 w-4 text-slate-500 dark:text-slate-400" />} title="Industry Context">
           <IndustryContextCard text={result.benchmarkComparison} />
         </ReportSection>
       )}
@@ -349,7 +349,7 @@ function TechnicalView({ result, rootCauses }: { result: any; rootCauses: any[] 
 
       {/* Metrics breakdown */}
       {tech.metricsBreakdown && (
-        <ReportSection number={n()} icon={<BarChart className="h-4 w-4 text-slate-500" />} title="Process Metrics Breakdown">
+        <ReportSection number={n()} icon={<BarChart className="h-4 w-4 text-slate-500 dark:text-slate-400" />} title="Process Metrics Breakdown">
           <Card>
             <CardContent className="pt-5 space-y-4">
               {/* Metric chips */}
@@ -407,20 +407,20 @@ function TechnicalView({ result, rootCauses }: { result: any; rootCauses: any[] 
 
       {/* Findings with evidence */}
       {obsEvidence.length > 0 && (
-        <ReportSection number={n()} icon={<Search className="h-4 w-4 text-slate-500" />} title="Findings — Supporting Evidence">
+        <ReportSection number={n()} icon={<Search className="h-4 w-4 text-slate-500 dark:text-slate-400" />} title="Findings — Supporting Evidence">
           <div className="space-y-2">
             {obsEvidence.map((obs: any, i: number) => (
               <Expandable key={i} label={obs.observation ?? `Finding ${i + 1}`}>
                 <div className="space-y-3">
                   {obs.evidence && (
                     <div>
-                      <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Evidence</p>
+                      <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide mb-1">Evidence</p>
                       <p className="text-sm leading-relaxed">{obs.evidence}</p>
                     </div>
                   )}
                   {obs.methodology && (
                     <div>
-                      <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Methodology</p>
+                      <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide mb-1">Methodology</p>
                       <p className="text-sm leading-relaxed text-muted-foreground">{obs.methodology}</p>
                     </div>
                   )}
@@ -433,7 +433,7 @@ function TechnicalView({ result, rootCauses }: { result: any; rootCauses: any[] 
 
       {/* Root cause deep dive */}
       {rcDetail.length > 0 && (
-        <ReportSection number={n()} icon={<TrendingDown className="h-4 w-4 text-slate-500" />} title="Root Cause Analysis — 5 Whys">
+        <ReportSection number={n()} icon={<TrendingDown className="h-4 w-4 text-slate-500 dark:text-slate-400" />} title="Root Cause Analysis — 5 Whys">
           <div className="space-y-2">
             {rcDetail.map((rc: any, i: number) => {
               const summary = rootCauses.find(r => r.title === rc.title);
@@ -446,7 +446,7 @@ function TechnicalView({ result, rootCauses }: { result: any; rootCauses: any[] 
                     )}
                     {rc.whyChain && (
                       <div>
-                        <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">5-Why Chain</p>
+                        <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide mb-2">5-Why Chain</p>
                         <div className="space-y-2">
                           {rc.whyChain
                             .split(/(?=\d+\.\s)/)
@@ -457,7 +457,7 @@ function TechnicalView({ result, rootCauses }: { result: any; rootCauses: any[] 
                               if (!match) return <p key={j} className="text-sm leading-relaxed text-muted-foreground">{line}</p>;
                               return (
                                 <div key={j} className="flex gap-3">
-                                  <div className="flex-shrink-0 w-6 h-6 rounded-full bg-slate-100 dark:bg-muted/50 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-xs font-bold text-slate-600">
+                                  <div className="flex-shrink-0 w-6 h-6 rounded-full bg-slate-100 dark:bg-muted/50 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-xs font-bold text-slate-600 dark:text-slate-400">
                                     {match[1]}
                                   </div>
                                   <p className="text-sm leading-relaxed pt-0.5">{match[2]}</p>
@@ -469,13 +469,13 @@ function TechnicalView({ result, rootCauses }: { result: any; rootCauses: any[] 
                     )}
                     {rc.dataEvidence && (
                       <div>
-                        <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Data Evidence</p>
+                        <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide mb-1">Data Evidence</p>
                         <p className="text-sm leading-relaxed text-muted-foreground">{rc.dataEvidence}</p>
                       </div>
                     )}
                     {rc.linkedSteps && (
-                      <p className="text-xs text-slate-500">
-                        <span className="font-medium text-slate-600">Affected steps: </span>{rc.linkedSteps}
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        <span className="font-medium text-slate-600 dark:text-slate-400">Affected steps: </span>{rc.linkedSteps}
                       </p>
                     )}
                   </div>
@@ -488,20 +488,20 @@ function TechnicalView({ result, rootCauses }: { result: any; rootCauses: any[] 
 
       {/* Automation evidence */}
       {(autoEvidence.length > 0 || (autoOps && autoOps.length > 0)) && (
-        <ReportSection number={n()} icon={<Zap className="h-4 w-4 text-slate-500" />} title="Automation Analysis">
+        <ReportSection number={n()} icon={<Zap className="h-4 w-4 text-slate-500 dark:text-slate-400" />} title="Automation Analysis">
           <div className="space-y-2">
             {(autoEvidence.length > 0 ? autoEvidence : (autoOps ?? [])).map((op: any, i: number) => (
               <Expandable key={i} label={op.step ?? `Opportunity ${i + 1}`}>
                 <div className="space-y-3">
                   {op.indicators && (
                     <div>
-                      <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Automation Indicators</p>
+                      <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide mb-1">Automation Indicators</p>
                       <p className="text-sm leading-relaxed">{op.indicators}</p>
                     </div>
                   )}
                   {op.implementationApproach && (
                     <div>
-                      <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1">Implementation Approach</p>
+                      <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide mb-1">Implementation Approach</p>
                       <p className="text-sm leading-relaxed">{op.implementationApproach}</p>
                     </div>
                   )}
@@ -523,7 +523,7 @@ function TechnicalView({ result, rootCauses }: { result: any; rootCauses: any[] 
 
       {/* Business case workings */}
       {tech.businessCaseWorkings && (
-        <ReportSection number={n()} icon={<DollarSign className="h-4 w-4 text-slate-500" />} title="Business Case — Full Workings">
+        <ReportSection number={n()} icon={<DollarSign className="h-4 w-4 text-slate-500 dark:text-slate-400" />} title="Business Case — Full Workings">
           <Card>
             <CardContent className="pt-5">
               <MarkdownContent content={tech.businessCaseWorkings} />
@@ -534,7 +534,7 @@ function TechnicalView({ result, rootCauses }: { result: any; rootCauses: any[] 
 
       {/* Data quality */}
       {tech.dataQualityAssessment && (
-        <ReportSection number={n()} icon={<Layers className="h-4 w-4 text-slate-500" />} title="Data Quality Assessment">
+        <ReportSection number={n()} icon={<Layers className="h-4 w-4 text-slate-500 dark:text-slate-400" />} title="Data Quality Assessment">
           <Card>
             <CardContent className="pt-5">
               <p className="text-sm leading-relaxed">{tech.dataQualityAssessment}</p>
@@ -647,7 +647,7 @@ export default function PortalAnalysisPage({ params }: Props) {
                   "flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium transition-all",
                   view === "overview"
                     ? "bg-white dark:bg-card shadow-sm text-slate-900 dark:text-slate-100"
-                    : "text-slate-500 hover:text-slate-700 dark:text-slate-300"
+                    : "text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:text-slate-300"
                 )}
               >
                 <FileText className="h-4 w-4" />
@@ -659,7 +659,7 @@ export default function PortalAnalysisPage({ params }: Props) {
                   "flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium transition-all",
                   view === "technical"
                     ? "bg-white dark:bg-card shadow-sm text-slate-900 dark:text-slate-100"
-                    : "text-slate-500 hover:text-slate-700 dark:text-slate-300"
+                    : "text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:text-slate-300"
                 )}
               >
                 <FlaskConical className="h-4 w-4" />

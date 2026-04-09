@@ -554,7 +554,7 @@ function GovernanceSummary({ governance }: { governance: any }) {
         )}
         {open === "escalation" && governance.escalationRoutes && (
           <div className="rounded-xl border bg-white dark:bg-card shadow-sm overflow-hidden animate-in fade-in slide-in-from-top-2 duration-150">
-            <div className="flex items-center justify-between px-5 py-3 border-b bg-rose-50">
+            <div className="flex items-center justify-between px-5 py-3 border-b bg-rose-50 dark:bg-rose-500/10">
               <div className="flex items-center gap-2">
                 <ArrowUp className="h-4 w-4 text-rose-600" />
                 <p className="font-semibold text-sm text-rose-900">Escalation Routes</p>

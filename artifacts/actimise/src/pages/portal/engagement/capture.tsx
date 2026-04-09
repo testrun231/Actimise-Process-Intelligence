@@ -1251,7 +1251,7 @@ export default function PortalCapturePage({ params }: Props) {
                                     </div>
                                   )}
                                   {stats.totalEvents > 0 && (
-                                    <div className="flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-md bg-violet-50 border border-violet-200 text-violet-800">
+                                    <div className="flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-md bg-violet-50 dark:bg-violet-500/10 border border-violet-200 dark:border-violet-500/30 text-violet-800 dark:text-violet-300">
                                       <Activity className="h-3.5 w-3.5 shrink-0" />
                                       <span className="font-semibold">{Number(stats.totalEvents).toLocaleString()}</span><span className="text-violet-600">events</span>
                                     </div>

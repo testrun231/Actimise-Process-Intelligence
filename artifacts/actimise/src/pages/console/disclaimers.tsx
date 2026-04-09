@@ -238,7 +238,7 @@ export default function DisclaimersPage() {
 
             <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
               {/* Status badge */}
-              <div className="flex items-center gap-2 text-sm bg-emerald-50 dark:bg-emerald-500/100/10 border border-emerald-500/25 rounded-lg px-4 py-3">
+              <div className="flex items-center gap-2 text-sm bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-500/25 rounded-lg px-4 py-3">
                 <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                 <span className="text-emerald-700 dark:text-emerald-300 font-medium">
                   Disclaimer signed and legally recorded

@@ -25,9 +25,9 @@ const PHASE_KEYS = ["", "discovery", "capture", "analysis", "design", "plan", "e
 const PHASE_NAMES = ["", "Discovery", "Capture", "Diagnose", "Design", "Plan", "Enable", "Implement", "Measure"];
 
 const STATUS_COLORS: Record<string, string> = {
-  active: "bg-green-100 text-green-800 dark:text-green-300",
-  complete: "bg-blue-100 text-blue-800 dark:text-blue-300",
-  paused: "bg-amber-100 text-amber-800 dark:text-amber-300",
+  active: "bg-green-100 dark:bg-green-500/10 text-green-800 dark:text-green-300",
+  complete: "bg-blue-100 dark:bg-blue-500/10 text-blue-800 dark:text-blue-300",
+  paused: "bg-amber-100 dark:bg-amber-500/10 text-amber-800 dark:text-amber-300",
 };
 
 const SECTORS = [
@@ -52,49 +52,49 @@ const PHASES = [
   {
     num: 1, key: "discovery", name: "Discovery",
     icon: <Search className="h-4 w-4" />,
-    color: "bg-blue-100 text-blue-600",
+    color: "bg-blue-100 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400",
     desc: "We get to know your business, the process in question, and what success looks like for you.",
   },
   {
     num: 2, key: "capture", name: "Capture",
     icon: <FileText className="h-4 w-4" />,
-    color: "bg-violet-100 text-violet-600",
+    color: "bg-violet-100 dark:bg-violet-500/10 text-violet-600 dark:text-violet-400",
     desc: "We map exactly how your process works today — every step, every person involved, every system touched.",
   },
   {
     num: 3, key: "analysis", name: "Diagnose",
     icon: <BarChart2 className="h-4 w-4" />,
-    color: "bg-rose-100 text-rose-600",
+    color: "bg-rose-100 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400",
     desc: "We identify where time is lost, where mistakes happen, and what's causing the biggest problems.",
   },
   {
     num: 4, key: "design", name: "Design",
     icon: <Lightbulb className="h-4 w-4" />,
-    color: "bg-amber-100 text-amber-600",
+    color: "bg-amber-100 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400",
     desc: "We design a better future state — a new way of working that fixes the root causes we've found.",
   },
   {
     num: 5, key: "plan", name: "Plan",
     icon: <Map className="h-4 w-4" />,
-    color: "bg-emerald-100 text-emerald-600",
+    color: "bg-emerald-100 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
     desc: "We build a structured roadmap of everything needed to get from where you are to where you want to be.",
   },
   {
     num: 6, key: "enable", name: "Enable",
     icon: <BookOpen className="h-4 w-4" />,
-    color: "bg-teal-100 text-teal-600",
+    color: "bg-teal-100 dark:bg-teal-500/10 text-teal-600 dark:text-teal-400",
     desc: "We create the procedures, training materials and governance framework your team needs to succeed.",
   },
   {
     num: 7, key: "implement", name: "Implement",
     icon: <Rocket className="h-4 w-4" />,
-    color: "bg-indigo-100 text-indigo-600",
+    color: "bg-indigo-100 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400",
     desc: "The changes go live. We track progress, manage risks and keep the programme on course.",
   },
   {
     num: 8, key: "measure", name: "Measure",
     icon: <TrendingUp className="h-4 w-4" />,
-    color: "bg-cyan-100 text-cyan-600",
+    color: "bg-cyan-100 dark:bg-cyan-500/10 text-cyan-600 dark:text-cyan-400",
     desc: "We measure the results against your original goals and capture the value delivered.",
   },
 ];
@@ -272,15 +272,15 @@ export default function PortalDashboard() {
               Everything your team needs — maps, analysis, procedures and progress — lives here and is kept up to date by your consultant.
             </p>
             <div className="flex flex-wrap gap-3">
-              <div className="flex items-center gap-2 bg-white dark:bg-card/10 rounded-lg px-3 py-2">
+              <div className="flex items-center gap-2 bg-white/15 rounded-lg px-3 py-2">
                 <CheckCircle2 className="h-4 w-4 text-emerald-400" />
                 <span className="text-sm text-white">Transparent progress at every stage</span>
               </div>
-              <div className="flex items-center gap-2 bg-white dark:bg-card/10 rounded-lg px-3 py-2">
+              <div className="flex items-center gap-2 bg-white/15 rounded-lg px-3 py-2">
                 <MessageCircle className="h-4 w-4 text-blue-400" />
                 <span className="text-sm text-white">AI assistant available throughout</span>
               </div>
-              <div className="flex items-center gap-2 bg-white dark:bg-card/10 rounded-lg px-3 py-2">
+              <div className="flex items-center gap-2 bg-white/15 rounded-lg px-3 py-2">
                 <Info className="h-4 w-4 text-amber-400" />
                 <span className="text-sm text-white">All outputs reviewed and tailored to you</span>
               </div>
@@ -400,7 +400,7 @@ export default function PortalDashboard() {
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2 mb-1 flex-wrap">
                             <h3 className="font-semibold text-lg">{eng.title}</h3>
-                            <span className={cn("text-xs px-2 py-0.5 rounded-full font-medium capitalize", STATUS_COLORS[eng.status] ?? "bg-gray-100 text-gray-800")}>
+                            <span className={cn("text-xs px-2 py-0.5 rounded-full font-medium capitalize", STATUS_COLORS[eng.status] ?? "bg-gray-100 dark:bg-gray-500/10 text-gray-800 dark:text-gray-300")}>
                               {eng.status}
                             </span>
                           </div>

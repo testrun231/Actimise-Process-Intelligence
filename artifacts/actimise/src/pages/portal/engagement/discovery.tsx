@@ -684,7 +684,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
                           )}
                         </div>
                         {msg.role === "user" && (
-                          <div className="w-8 h-8 rounded-full bg-slate-200 flex items-center justify-center text-slate-600 text-xs font-bold shrink-0 mt-0.5">
+                          <div className="w-8 h-8 rounded-full bg-slate-200 dark:bg-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-300 text-xs font-bold shrink-0 mt-0.5">
                             You
                           </div>
                         )}

@@ -596,7 +596,7 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
       {showAdvanceConfirm && nextPhaseData && currentPhaseData && (
         <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
           <div className="bg-card rounded-2xl shadow-2xl w-full max-w-md overflow-hidden border">
-            <div className="bg-amber-50 dark:bg-amber-500/100/10 border-b border-amber-500/20 px-6 py-4 flex items-start justify-between gap-3">
+            <div className="bg-amber-50 dark:bg-amber-500/10 border-b border-amber-500/20 px-6 py-4 flex items-start justify-between gap-3">
               <div className="flex items-center gap-2">
                 <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0" />
                 <p className="font-semibold text-amber-900 dark:text-amber-300">Before you continue</p>
@@ -610,7 +610,7 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
                 You're about to move from <strong>Phase {currentPhaseData.num}: {currentPhaseData.label}</strong> to <strong>Phase {nextPhaseData.num}: {nextPhaseData.label}</strong>.
               </p>
               {currentPhaseData.nextHint && (
-                <div className="p-3.5 bg-amber-50 dark:bg-amber-500/100/10 border border-amber-500/20 rounded-lg">
+                <div className="p-3.5 bg-amber-50 dark:bg-amber-500/10 border border-amber-500/20 rounded-lg">
                   <p className="text-xs font-bold uppercase tracking-widest text-amber-700 dark:text-amber-400 mb-1.5">Please check before proceeding</p>
                   <p className="text-sm text-amber-800 dark:text-amber-300 leading-relaxed">{currentPhaseData.nextHint}</p>
                 </div>
