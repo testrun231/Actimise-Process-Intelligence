@@ -180,6 +180,96 @@ const PREPARE_ITEMS = [
   },
 ];
 
+const STAKEHOLDER_ROLES = [
+  {
+    role: "Frontline process staff",
+    why: "The most important voice in the room. They know every workaround, every exception, and every informal step that doesn't exist in any document. Without them, the captured process will reflect how management thinks the work happens rather than how it actually does.",
+    what: "Walk through the process live, step by step, in their own words. Describe what they click, who they contact, what triggers each action, and what happens when things go wrong.",
+    schedule: "One or two dedicated capture sessions per key role. Avoid group sessions for this — individuals speak more candidly alone.",
+    icon: "👩‍💼",
+    colour: "border-blue-200 dark:border-blue-500/30",
+    bg: "bg-blue-50 dark:bg-blue-500/10",
+    text: "text-blue-700 dark:text-blue-300",
+  },
+  {
+    role: "Process owners / team managers",
+    why: "They understand the intended process, the policy constraints, the performance targets, and the history of why certain decisions were made. They also flag what senior leadership needs to see in any recommended change.",
+    what: "Review and validate capture session outputs. Provide context the AI cannot infer — why the process was designed this way, what has been tried before, what is non-negotiable.",
+    schedule: "A 45-minute review session after each capture batch, plus sign-off on the future-state design.",
+    icon: "👔",
+    colour: "border-violet-200 dark:border-violet-500/30",
+    bg: "bg-violet-50 dark:bg-violet-500/10",
+    text: "text-violet-700 dark:text-violet-300",
+  },
+  {
+    role: "IT / systems administrators",
+    why: "They know the actual capabilities and limitations of your systems — not what the vendor claimed, but what actually works in your environment. They can immediately identify whether a proposed automation is feasible or would require costly infrastructure changes.",
+    what: "Provide system inventory details, confirm API availability, flag integration constraints, and review automation blueprints before implementation.",
+    schedule: "A systems context session early in Discovery, and a technical review session during the Design and Plan phases.",
+    icon: "💻",
+    colour: "border-cyan-200 dark:border-cyan-500/30",
+    bg: "bg-cyan-50 dark:bg-cyan-500/10",
+    text: "text-cyan-700 dark:text-cyan-300",
+  },
+  {
+    role: "Compliance / risk / legal",
+    why: "Any process that touches data, money, contracts, or regulated activities has constraints that must be surfaced early. Finding out a proposed improvement violates a regulatory requirement during implementation is far more costly than finding out during Design.",
+    what: "Review the process scope and flag any regulatory, audit, or contractual requirements that the future-state design must accommodate.",
+    schedule: "A brief scope review session in Discovery. A second review of the proposed future-state design before it is finalised.",
+    icon: "⚖️",
+    colour: "border-amber-200 dark:border-amber-500/30",
+    bg: "bg-amber-50 dark:bg-amber-500/10",
+    text: "text-amber-700 dark:text-amber-300",
+  },
+  {
+    role: "Finance / commercial stakeholders",
+    why: "They can provide the actual cost data — staff hours, error rates, rework costs, penalty clauses — that turns process analysis into a credible business case. They also validate whether the ROI projections in the Measure phase are accurate.",
+    what: "Provide current cost baselines, validate the financial assumptions in the analysis report, and confirm post-implementation savings in the Measure phase.",
+    schedule: "A data-gathering call during Analysis and a validation session in Measure.",
+    icon: "📊",
+    colour: "border-green-200 dark:border-green-500/30",
+    bg: "bg-green-50 dark:bg-green-500/10",
+    text: "text-green-700 dark:text-green-300",
+  },
+  {
+    role: "Executive sponsor",
+    why: "A senior stakeholder with decision-making authority who has publicly committed to the programme creates accountability. Their visibility signals to the organisation that this is a serious initiative, not another project that will be deprioritised when things get busy.",
+    what: "Review and approve the future-state design and implementation roadmap. Attend the Measure review to assess outcomes against the original business case.",
+    schedule: "Kick-off session in Discovery and final review in Measure. Light-touch updates between phases via written summaries.",
+    icon: "🏛️",
+    colour: "border-rose-200 dark:border-rose-500/30",
+    bg: "bg-rose-50 dark:bg-rose-500/10",
+    text: "text-rose-700 dark:text-rose-300",
+  },
+];
+
+const SESSION_PRINCIPLES = [
+  {
+    title: "Separate sessions produce better data",
+    desc: "The most senior person in a group setting shapes the conversation — junior staff defer, moderate their language, and omit the workarounds they know management disapproves of. Run frontline staff sessions without managers present. You will hear a different, more accurate version of the process.",
+  },
+  {
+    title: "Conflicting accounts are data, not a problem",
+    desc: "If the manager says the process takes two days and the person doing it says four, that gap is significant. If compliance says approvals are always documented and operations says they often skip it when it's urgent, that is a risk finding. Disagreements between stakeholders reveal the most important improvement opportunities.",
+  },
+  {
+    title: "Include the sceptics",
+    desc: "Every team has someone who is unconvinced this process change will work or who has seen similar initiatives fail before. Involve them explicitly rather than working around them. Their objections often contain legitimate constraints that will surface anyway — better to surface them in Discovery than in Implementation.",
+  },
+  {
+    title: "Ask the same questions to different people",
+    desc: "Asking 'what happens when an invoice is disputed?' to the accounts payable clerk, their manager, and the supplier-facing team will produce three different answers — all of them partially correct. The AI synthesises these into a more complete picture than any single account provides.",
+  },
+  {
+    title: "Capture handoff moments explicitly",
+    desc: "The most error-prone and time-consuming part of most processes is the point where work passes from one person or team to another. Make sure each session explicitly covers: who hands off to you, what they give you, and what you hand off and to whom. These moments are where information is lost and delays accumulate.",
+  },
+  {
+    title: "Let stakeholders review each other's output",
+    desc: "After capturing frontline sessions, share the structured output with the process owner for validation before analysis begins. After capturing the process owner's context, share relevant parts with the frontline staff to correct any inaccuracies. Cross-validation between stakeholder groups significantly improves accuracy.",
+  },
+];
+
 const ACCURACY_TIPS = [
   {
     title: "Describe what you actually do, not what you should do",
@@ -319,6 +409,7 @@ export default function GuidePage() {
               { label: "Overview", href: "#overview" },
               { label: "The 8 phases", href: "#phases" },
               { label: "What to prepare", href: "#prepare" },
+              { label: "Who to involve", href: "#stakeholders" },
               { label: "Accuracy tips", href: "#accuracy" },
               { label: "FAQs", href: "#faqs" },
             ].map((item) => (
@@ -492,6 +583,110 @@ export default function GuidePage() {
                   </p>
                 </div>
               </div>
+            </div>
+          </div>
+        </section>
+
+        {/* ── Who to involve ── */}
+        <section id="stakeholders">
+          <SectionLabel>Who to involve</SectionLabel>
+          <div className="mt-6 space-y-6">
+            <div>
+              <h2 className="text-2xl sm:text-3xl font-bold text-foreground mb-2">Getting the right people in the room</h2>
+              <p className="text-muted-foreground leading-relaxed">
+                The breadth and accuracy of a process improvement engagement is directly proportional to the range of people involved. A single source — even a well-informed one — always presents a partial picture. Each stakeholder group sees a different version of the process, and each version contains information the others do not have. Here is who to include and why.
+              </p>
+            </div>
+
+            {/* Stakeholder role cards */}
+            <div className="space-y-3">
+              {STAKEHOLDER_ROLES.map((s) => (
+                <div key={s.role} className={cn("rounded-xl border p-5 space-y-3", s.colour)}>
+                  <div className="flex items-center gap-3">
+                    <span className="text-xl">{s.icon}</span>
+                    <h3 className="font-semibold text-foreground">{s.role}</h3>
+                  </div>
+                  <div className="grid sm:grid-cols-3 gap-3">
+                    <div className={cn("rounded-lg p-3 space-y-1", s.bg)}>
+                      <p className={cn("text-xs font-semibold uppercase tracking-wider", s.text)}>Why they matter</p>
+                      <p className="text-xs text-muted-foreground leading-relaxed">{s.why}</p>
+                    </div>
+                    <div className={cn("rounded-lg p-3 space-y-1", s.bg)}>
+                      <p className={cn("text-xs font-semibold uppercase tracking-wider", s.text)}>What they contribute</p>
+                      <p className="text-xs text-muted-foreground leading-relaxed">{s.what}</p>
+                    </div>
+                    <div className={cn("rounded-lg p-3 space-y-1", s.bg)}>
+                      <p className={cn("text-xs font-semibold uppercase tracking-wider", s.text)}>When to involve them</p>
+                      <p className="text-xs text-muted-foreground leading-relaxed">{s.schedule}</p>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Session principles */}
+            <div className="mt-2">
+              <h3 className="font-semibold text-foreground mb-1">How to structure multi-stakeholder input</h3>
+              <p className="text-sm text-muted-foreground leading-relaxed mb-4">
+                Involving multiple stakeholders only produces better results if sessions are structured well. Poorly run multi-stakeholder processes can actually introduce bias and groupthink. These six principles make the difference.
+              </p>
+              <div className="grid sm:grid-cols-2 gap-3">
+                {SESSION_PRINCIPLES.map((p, i) => (
+                  <div key={i} className="rounded-xl border bg-card p-4 space-y-2">
+                    <div className="flex items-start gap-3">
+                      <div className="h-6 w-6 rounded-full bg-primary/10 text-primary text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">{i + 1}</div>
+                      <h4 className="font-semibold text-sm text-foreground leading-tight">{p.title}</h4>
+                    </div>
+                    <p className="text-xs text-muted-foreground leading-relaxed pl-9">{p.desc}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Who NOT to skip callout */}
+            <div className="rounded-xl border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 p-5">
+              <div className="flex items-start gap-3">
+                <AlertTriangle className="h-4 w-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-semibold text-sm text-foreground mb-1">The people most likely to be left out — and why that is a mistake</p>
+                  <div className="space-y-2 mt-2">
+                    {[
+                      { who: "The newest team member", why: "They follow the documented process most closely and notice things veterans no longer see — the steps that are unclear, the tools that don't work as described, the information that's hard to find." },
+                      { who: "The person everyone goes to when things go wrong", why: "This individual holds an enormous amount of undocumented process knowledge. Their informal role often reveals the biggest gaps in the formal process." },
+                      { who: "External partners or customers who touch the process", why: "If a supplier, client, or third-party system is involved at any point, their experience of the handoff is often the source of the longest delays and most errors." },
+                    ].map((item, i) => (
+                      <div key={i} className="flex items-start gap-2.5 text-xs text-muted-foreground">
+                        <ChevronRight className="h-3.5 w-3.5 text-rose-500 shrink-0 mt-0.5" />
+                        <span><strong className="text-foreground">{item.who}:</strong> {item.why}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Minimum viable stakeholder set */}
+            <div className="rounded-xl border bg-card p-5">
+              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Minimum recommended stakeholder set</p>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {[
+                  { label: "1–2 frontline staff", required: true },
+                  { label: "Process owner or team lead", required: true },
+                  { label: "IT contact", required: true },
+                  { label: "Compliance reviewer", required: false },
+                  { label: "Finance contact", required: false },
+                  { label: "Executive sponsor", required: false },
+                ].map((item) => (
+                  <div key={item.label} className={cn("flex items-center gap-2 rounded-lg px-3 py-2 text-xs border", item.required ? "bg-primary/5 border-primary/20 text-foreground" : "bg-muted/30 border-border text-muted-foreground")}>
+                    {item.required
+                      ? <CheckCircle2 className="h-3.5 w-3.5 text-primary shrink-0" />
+                      : <div className="h-3.5 w-3.5 rounded-full border-2 border-muted-foreground/40 shrink-0" />}
+                    <span>{item.label}</span>
+                    {item.required && <span className="ml-auto text-[10px] font-semibold text-primary">Required</span>}
+                  </div>
+                ))}
+              </div>
+              <p className="text-xs text-muted-foreground mt-3">Required roles must be available before the Capture phase begins. Recommended roles should be identified during Discovery, even if they only participate briefly.</p>
             </div>
           </div>
         </section>
