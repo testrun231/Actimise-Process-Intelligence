@@ -266,21 +266,27 @@ router.post("/automate/:engId/generate", requireAuth, async (req, res): Promise<
   const importJsonInstructions: Record<string, string> = {
     make: `"platformImportJson": Generate a valid Make.com scenario blueprint JSON that the client can import directly via Scenarios → ⋮ → Import Blueprint.
 
-CRITICAL: You MUST use ONLY these verified, real Make.com module identifiers — never invent names:
-TRIGGERS: zohocrm:watchRecords | gmail:watchEmails | googlesheets:watchRows | airtable:watchRecords | webhook:CustomWebHook | salesforce:watchRecords | hubspot:watchContactEvents | msoffice365email:watchEmails | googledrive:watchFiles | slack:watchPublicMessages
-ZOHO CRM: zohocrm:watchRecords | zohocrm:getRecord | zohocrm:searchRecords | zohocrm:createRecord | zohocrm:updateRecord | zohocrm:deleteRecord
-GMAIL: gmail:watchEmails | gmail:sendAnEmail | gmail:createDraft
-GOOGLE SHEETS: googlesheets:watchRows | googlesheets:getASpreadsheetRow | googlesheets:addARow | googlesheets:updateARow | googlesheets:searchRows
-GOOGLE DRIVE: googledrive:watchFiles | googledrive:createFolder | googledrive:uploadAFile | googledrive:listFiles | googledrive:copyAFile
-SLACK: slack:watchPublicMessages | slack:createAMessage | slack:updateAMessage
-MICROSOFT: msoffice365email:sendAnEmail | msoffice365email:watchEmails | sharepoint:getItems | sharepoint:createItem | msdynamicscrm:getRecord | msteams:createAMessage
-DOCUSIGN: docusign:watchEnvelopes | docusign:sendAnEnvelope
-SALESFORCE: salesforce:watchRecords | salesforce:getRecord | salesforce:createRecord | salesforce:updateRecord
-HUBSPOT: hubspot:watchContactEvents | hubspot:getAContact | hubspot:createAContact | hubspot:updateAContact
-TOOLS/UTILS: tools:setVariable | tools:getVariable | json:CreateJSON | json:ParseJSON | flow:router | flow:sleep
+CRITICAL: You MUST use ONLY these verified, real Make.com module identifiers (exact strings) — never invent or modify names:
+TRIGGERS (watch for new events): zohocrm:TriggerNewRecords | gmail:TriggerNewEmail | googlesheets:TriggerWatchRows | airtable:TriggerNewRecord | gateway:CustomWebHook | salesforce:TriggerNewRecord | hubspot:TriggerNewContact | msoffice365email:TriggerWatchEmails | googledrive:TriggerNewFile | slack:TriggerNewPublicMessage
+ZOHO CRM: zohocrm:TriggerNewRecords | zohocrm:ActionGetRecord | zohocrm:ActionSearchRecords | zohocrm:ActionCreateRecord | zohocrm:ActionUpdateRecord | zohocrm:ActionDeleteRecord
+GMAIL: gmail:TriggerNewEmail | gmail:ActionSendEmail | gmail:ActionCreateDraft
+GOOGLE SHEETS: googlesheets:TriggerWatchRows | googlesheets:ActionGetASpreadsheetRow | googlesheets:ActionAddARow | googlesheets:ActionUpdateARow | googlesheets:ActionSearchRows
+GOOGLE DRIVE: googledrive:TriggerNewFile | googledrive:ActionCreateFolder | googledrive:ActionUploadAFile | googledrive:ActionListFiles | googledrive:ActionCopyAFile
+SLACK: slack:TriggerNewPublicMessage | slack:ActionCreateMessage | slack:ActionUpdateMessage
+MICROSOFT: msoffice365email:ActionSendAnEmail | msoffice365email:TriggerWatchEmails | sharepoint:ActionGetItems | sharepoint:ActionCreateItem | msdynamicscrm:ActionGetRecord | msteams:ActionCreateMessage
+DOCUSIGN: docusign:TriggerWatchEnvelopes | docusign:ActionSendAnEnvelope
+SALESFORCE: salesforce:TriggerNewRecord | salesforce:ActionGetRecord | salesforce:ActionCreateRecord | salesforce:ActionUpdateRecord
+HUBSPOT: hubspot:TriggerNewContact | hubspot:ActionGetContact | hubspot:ActionCreateContact | hubspot:ActionUpdateContact
+XERO: xero:TriggerNewInvoice | xero:ActionCreateInvoice | xero:ActionGetInvoice | xero:ActionUpdateInvoice
+QUICKBOOKS: quickbooks:TriggerNewInvoice | quickbooks:ActionCreateInvoice | quickbooks:ActionGetInvoice
+TOOLS/UTILS: tools:SetVariable | tools:GetVariable | json:CreateJSON | json:ParseJSON | flow:Router | builtin:BasicSleep
 HTTP (use for any app NOT in the list above): http:ActionSendData
 
-RULE: If a required app is not in the list above, use "http:ActionSendData" as the module with the API endpoint in the mapper. NEVER invent a module name.
+FORMAT RULES:
+- Triggers always start with "Trigger" (PascalCase): e.g. zohocrm:TriggerNewRecords
+- Actions always start with "Action" (PascalCase): e.g. zohocrm:ActionUpdateRecord
+- Never use camelCase (e.g. do NOT write zohocrm:watchRecords or zohocrm:updateRecord)
+- If a required app is NOT in the list above, use "http:ActionSendData" with the API endpoint in the mapper. NEVER invent a module name.
 
 Use this exact JSON schema:
 {
