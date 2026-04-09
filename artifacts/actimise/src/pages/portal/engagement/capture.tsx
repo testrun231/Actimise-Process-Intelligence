@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import * as XLSX from "xlsx";
 import { PortalEngagementLayout } from "@/components/PortalEngagementLayout";
 import { PhaseGuide } from "@/components/PhaseGuide";
+import { EventLogExportGuide } from "@/components/EventLogExportGuide";
 import { SmartNextStep } from "@/components/SmartNextStep";
 import { ProcessMapDiagram } from "@/components/ProcessMapDiagram";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -1117,6 +1118,9 @@ export default function PortalCapturePage({ params }: Props) {
                   </div>
                   <p className="text-xs text-muted-foreground">Works with SAP, Salesforce, ServiceNow, Dynamics 365, Zoho, Jira, HubSpot, and any system that logs activity history.</p>
                 </div>
+
+                {/* Event log export guide */}
+                <EventLogExportGuide />
 
                 {/* Drop zone */}
                 <div
