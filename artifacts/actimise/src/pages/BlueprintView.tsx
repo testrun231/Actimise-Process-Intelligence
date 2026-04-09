@@ -476,6 +476,26 @@ export default function BlueprintViewPage() {
           {/* Modules */}
           <TabsContent value="modules" className="mt-4 space-y-3">
             <p className="text-sm text-muted-foreground">These are the automation modules (steps) that make up your workflow in {data.platformName}.</p>
+            {data.platformId === "make" && (
+              <div className="flex items-start gap-2.5 p-3 rounded-lg bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 text-xs text-amber-800 dark:text-amber-300 leading-relaxed">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <p><strong>Why does each step say "HTTP"?</strong> Make's canvas displays these as "HTTP (legacy)" — this is simply the module's display name. It is a fully supported Make module and works in every Make account. Each step uses HTTP to call the app's API directly, which is the most reliable way to import a ready-made scenario without connector errors. The label in each step above (e.g. "Zoho CRM — Create lead") tells you what it actually does. After importing, you configure each step by adding an authorisation token from the relevant app — see the Import guide tab for credential instructions per service.</p>
+                </div>
+              </div>
+            )}
+            {data.platformId === "n8n" && (
+              <div className="flex items-start gap-2.5 p-3 rounded-lg bg-blue-50 dark:bg-blue-500/10 border border-blue-200 dark:border-blue-500/30 text-xs text-blue-800 dark:text-blue-300 leading-relaxed">
+                <Info className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                <p><strong>About these nodes:</strong> Your workflow uses native n8n nodes for apps like Slack, Gmail, Google Drive, HubSpot, Salesforce, Teams, and Outlook — these import with proper branding and connect to your accounts through n8n's secure Credentials panel. Nodes labelled "HTTP Request" are used for apps without a native n8n node (e.g. Zoho CRM, DocuSign) and require a manual API token in their Authorization header. Click each node after importing and follow the credential prompt.</p>
+              </div>
+            )}
+            {data.platformId === "powerautomate" && (
+              <div className="flex items-start gap-2.5 p-3 rounded-lg bg-blue-50 dark:bg-blue-500/10 border border-blue-200 dark:border-blue-500/30 text-xs text-blue-800 dark:text-blue-300 leading-relaxed">
+                <Info className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                <p><strong>About these steps:</strong> Your flow uses Microsoft's official connectors (Teams, SharePoint, Office 365, Salesforce, HubSpot, DocuSign). During import, Power Automate will prompt you to sign in to each connector — your credentials are stored securely by Microsoft. Steps labelled "HTTP" are used for apps without a native Power Automate connector (e.g. Zoho CRM, Xero) and require a Bearer token in their Authorization header.</p>
+              </div>
+            )}
             {blueprint.modules?.map((mod: any, i: number) => {
               const isOpen = expandedModule === i;
               return (

@@ -329,20 +329,56 @@ CRITICAL LABELLING RULE: Every module MUST have a descriptive "label" field at t
 POSITIONING: Space each module 300px apart on x-axis (x: 0, 300, 600, 900...). Set y: 0 for all.
 DATA REFERENCES: Reference output of module N using {{N.body.fieldName}} syntax for HTTP response bodies (e.g. {{2.body.id}} for the id field from module 2's response).
 NOTE for setup instructions: In platformSpecific fields for each module, explain which API token/credential to paste into the Authorization header for that specific service (Zoho OAuth token, Slack Bot token xoxb-..., DocuSign access token, etc.).`,
-    n8n: `"platformImportJson": Generate a valid n8n workflow JSON ready for import. Use ONLY these confirmed node types with typeVersion 1 (universally compatible) — do not invent node types:
-CONFIRMED NODES (all use typeVersion: 1):
-- "n8n-nodes-base.webhook" — trigger (entry point). Set parameters: { "httpMethod": "POST", "path": "<unique-slug>", "responseMode": "onReceived" }
-- "n8n-nodes-base.httpRequest" — ALL external API calls (Zoho CRM, Slack, DocuSign, Gmail, Google Drive, Salesforce, HubSpot, etc.). Set parameters: { "method": "POST", "url": "<real API endpoint>", "authentication": "genericCredentialType", "genericAuthType": "httpHeaderAuth" }
-- "n8n-nodes-base.set" — transform or assign field values. Set parameters: { "values": { "string": [{ "name": "<fieldName>", "value": "<value or expression>" }] } }
-- "n8n-nodes-base.if" — conditional branching. Set parameters: { "conditions": { "string": [{ "value1": "={{$json[\"field\"]}}", "operation": "equal", "value2": "value" }] } }
-- "n8n-nodes-base.code" — JavaScript for complex logic. Set parameters: { "jsCode": "return items;" }
-Use n8n-nodes-base.httpRequest for ALL app integrations — provide the real REST API endpoint URL. Credentials are connected by the user after import using n8n's Credentials panel.
-Schema (generate a valid UUID for id and versionId fields):
-{ "name": "<workflowName>", "nodes": [{ "parameters": {}, "id": "<uuid>", "name": "<NodeName>", "type": "n8n-nodes-base.<type>", "typeVersion": 1, "position": [x, y] }], "connections": { "<NodeName>": { "main": [[{ "node": "<NextNode>", "type": "main", "index": 0 }]] } }, "pinData": {}, "active": false, "settings": { "executionOrder": "v1" }, "versionId": "<uuid>", "meta": { "templateCredsSetupCompleted": true } }
-Space nodes 250px apart on x-axis. Webhook node always first at [250, 300].`,
-    powerautomate: `"platformImportJson": Generate a Power Automate flow definition JSON. Use real connector IDs (e.g. "/providers/Microsoft.PowerApps/apis/shared_zohocrm", "/providers/Microsoft.PowerApps/apis/shared_office365", "/providers/Microsoft.PowerApps/apis/shared_teams"). Schema: { "definition": { "$schema": "https://schema.management.azure.com/schemas/2016-06-01/Microsoft.Logic.json", "contentVersion": "1.0.0.0", "triggers": { "trigger": { "type": "ApiConnection", "inputs": { "host": { "connectionName": "<conn>", "operationId": "<op>" }, "parameters": {} } } }, "actions": { "<ActionName>": { "type": "ApiConnection", "inputs": { "host": { "connectionName": "<conn>", "operationId": "<op>" }, "parameters": {}, "authentication": "@parameters('$authentication')" }, "runAfter": {} } } }, "connectionReferences": {}, "parameters": { "$authentication": { "defaultValue": {}, "type": "SecureObject" } } }`,
-    workato: `"platformImportJson": Generate a Workato recipe JSON export. Include trigger and action steps with app slugs and action slugs from Workato's connector library (e.g. "zoho_crm", "slack", "google_drive", "docusign"). Schema: { "name": "<recipeName>", "description": "<description>", "trigger": { "app": "<app_slug>", "trigger": "<trigger_slug>", "input": { "<field>": "<value>" } }, "steps": [{ "app": "<app_slug>", "action": "<action_slug>", "input": { "<field>": "<value or {{trigger.field_name}}>" } }] }`,
-    zapier: `"platformImportJson": { "note": "Zapier does not support direct JSON import. Instead, here is a structured Zap template definition.", "zapTemplate": { "name": "<workflowName>", "trigger": { "app": "<App Name>", "event": "<Trigger Event>", "setup": "<What to configure in the trigger step>" }, "actions": [{ "step": 1, "app": "<App Name>", "event": "<Action Event>", "setup": "<What to configure>", "fieldMappings": [{ "field": "<Zap field>", "value": "<from trigger or previous step>" }] }] }, "importInstructions": "Create each Zap step manually using the app and event names above. Use the field mappings to wire up data between steps." }`,
+    n8n: `"platformImportJson": Generate a valid n8n workflow JSON. n8n is open source — use NATIVE app nodes where they exist (branded icons, built-in credential forms). Fall back to httpRequest ONLY for apps with no native node.
+
+TRIGGER (always use this):
+"n8n-nodes-base.webhook" typeVersion 1 — parameters: { "httpMethod": "POST", "path": "<unique-kebab-slug>", "responseMode": "onReceived" }
+
+NATIVE APP NODES — use these exact types/versions for the listed apps:
+Slack post message:         "n8n-nodes-base.slack"            typeVersion 2  — { "resource": "message", "operation": "post", "select": "channel", "channelId": { "__rl": true, "value": "CHANNEL_ID", "mode": "id" }, "text": "<message>" }
+Gmail send email:           "n8n-nodes-base.gmail"            typeVersion 2  — { "operation": "send", "sendTo": "<email>", "subject": "<subject>", "message": "<body>", "options": {} }
+Google Sheets append row:   "n8n-nodes-base.googleSheets"    typeVersion 4  — { "operation": "appendOrUpdate", "documentId": { "__rl": true, "value": "SHEET_ID", "mode": "id" }, "sheetName": { "__rl": true, "value": "Sheet1", "mode": "name" }, "columns": { "mappingMode": "autoMapInputData" }, "options": {} }
+Google Drive create folder: "n8n-nodes-base.googleDrive"     typeVersion 3  — { "resource": "folder", "operation": "create", "name": "<folder name>", "folderId": { "__rl": true, "value": "root", "mode": "id" }, "options": {} }
+HubSpot create contact:     "n8n-nodes-base.hubspot"          typeVersion 2  — { "resource": "contact", "operation": "create", "additionalFields": {} }
+Salesforce create record:   "n8n-nodes-base.salesforce"       typeVersion 1  — { "resource": "lead", "operation": "create" }
+MS Teams post message:      "n8n-nodes-base.microsoftTeams"   typeVersion 2  — { "resource": "channel", "operation": "post", "teamId": { "__rl": true, "value": "TEAM_ID", "mode": "id" }, "channelId": { "__rl": true, "value": "CHANNEL_ID", "mode": "id" }, "message": "<message>" }
+MS Outlook send email:      "n8n-nodes-base.microsoftOutlook" typeVersion 2  — { "resource": "message", "operation": "send", "sendTo": "<email>", "subject": "<subject>", "bodyContent": "<body>" }
+Airtable create record:     "n8n-nodes-base.airtable"         typeVersion 2  — { "resource": "record", "operation": "create", "base": { "__rl": true, "value": "BASE_ID", "mode": "id" }, "table": { "__rl": true, "value": "TABLE_NAME", "mode": "name" }, "fieldsUi": { "fieldValues": [] } }
+
+UTILITY NODES:
+Set fields:      "n8n-nodes-base.set"  typeVersion 3 — { "mode": "manual", "fields": { "values": [{ "name": "<field>", "value": "<value or ={{ $json.field }}>" }] } }
+IF condition:    "n8n-nodes-base.if"   typeVersion 2 — { "conditions": { "conditions": [{ "leftValue": "={{ $json.field }}", "rightValue": "value", "operator": { "type": "string", "operation": "equals" } }], "combinator": "and" }, "options": {} }
+JavaScript code: "n8n-nodes-base.code" typeVersion 2 — { "jsCode": "return items;", "mode": "runOnceForAllItems" }
+
+USE httpRequest (typeVersion 4) ONLY for apps with no native node: Zoho CRM, DocuSign, Xero, QuickBooks, SharePoint, ComplyCube, custom APIs.
+httpRequest params: { "method": "POST", "url": "<real REST API endpoint>", "sendHeaders": true, "headerParameters": { "parameters": [{ "name": "Authorization", "value": "Bearer <token>" }, { "name": "Content-Type", "value": "application/json" }] }, "sendBody": true, "bodyParameters": { "parameters": [{ "name": "<field>", "value": "<value>" }] } }
+
+RULES: Every node must have id (UUID v4), name (descriptive), type, typeVersion, position [x,y]. Do NOT include a credentials field — users add them after import. Webhook at [250,300], space other nodes 250px apart on x-axis, all at y=300 unless branching (branch down at y+300).
+{ "name": "<workflowName>", "nodes": [{ "parameters": {}, "id": "<uuidv4>", "name": "<Descriptive Node Name>", "type": "n8n-nodes-base.<type>", "typeVersion": <n>, "position": [x, y] }], "connections": { "<NodeName>": { "main": [[{ "node": "<NextNodeName>", "type": "main", "index": 0 }]] } }, "pinData": {}, "active": false, "settings": { "executionOrder": "v1" }, "versionId": "<uuidv4>", "meta": { "templateCredsSetupCompleted": false } }`,
+
+    powerautomate: `"platformImportJson": Generate a Power Automate flow JSON. Use the "When an HTTP request is received" trigger (always reliable) with documented Microsoft connector actions.
+TRIGGER: type "Request", kind "Http" — always works without a connector.
+CONFIRMED ACTION CONNECTORS (connectionName : operationId : key parameters):
+Office 365 email:    "shared_office365"         : "SendEmailV2"              : { "emailMessage/To": "<email>", "emailMessage/Subject": "<subject>", "emailMessage/Body": "<body>" }
+Teams message:       "shared_teams"             : "PostMessageToConversation" : { "poster": "Flow bot", "location": "Channel", "body/content": "<message>", "groupId": "<team id>", "channelId": "<channel id>" }
+SharePoint create:   "shared_sharepointonline"  : "PostItem"                 : { "dataset": "<site url>", "table": "<list name>", "item": { "<field>": "<value>" } }
+SharePoint get:      "shared_sharepointonline"  : "GetItem"                  : { "dataset": "<site url>", "table": "<list name>", "id": "<item id>" }
+Salesforce create:   "shared_salesforce"        : "PostItem_V2"              : { "entityName": "Lead", "item": { "<field>": "<value>" } }
+HubSpot contact:     "shared_hubspot"           : "CreateContact"            : { "properties": [{ "property": "<name>", "value": "<value>" }] }
+DocuSign envelope:   "shared_docusign"          : "CreateAndSendEnvelope"    : { "accountId": "<account id>", "envelopeDefinition": { "emailSubject": "<subject>", "status": "sent" } }
+Slack message:       "shared_slack"             : "PostMessage"              : { "channel": "<channel>", "text": "<message>" }
+Excel add row:       "shared_excelonlinebusiness": "AddARow"                 : { "source": "me", "drive": "<drive>", "file": "<file id>", "table": "<table name>", "item": { "<field>": "<value>" } }
+HTTP (for Zoho CRM, Xero, QuickBooks, and any unlisted app): use type "Http" with { "method": "POST", "uri": "<API endpoint>", "headers": { "Authorization": "Bearer <token>", "Content-Type": "application/json" }, "body": "<json string>" }
+SCHEMA: { "definition": { "$schema": "https://schema.management.azure.com/schemas/2016-06-01/Microsoft.Logic.json", "contentVersion": "1.0.0.0", "triggers": { "manual": { "type": "Request", "kind": "Http", "inputs": { "schema": {} } } }, "actions": { "<ActionName>": { "type": "ApiConnection", "inputs": { "host": { "connectionName": "<shared_xxx>", "operationId": "<operationId>", "apiId": "/providers/Microsoft.PowerApps/apis/<shared_xxx>" }, "parameters": {}, "authentication": "@parameters('$authentication')" }, "runAfter": {} } } }, "connectionReferences": { "<shared_xxx>": { "runtimeSource": "embedded", "connection": { "connectionReferenceLogicalName": "<shared_xxx>" }, "api": { "name": "<shared_xxx>" } } }, "parameters": { "$authentication": { "defaultValue": {}, "type": "SecureObject" }, "$connections": { "defaultValue": {}, "type": "Object" } } }`,
+
+    workato: `"platformImportJson": Generate a Workato recipe JSON. Use confirmed Workato app and action slugs.
+CONFIRMED APP SLUGS: "zoho_crm" | "slack" | "google_drive" | "google_sheets" | "gmail" | "docusign" | "salesforce" | "hubspot" | "microsoft_teams" | "outlook_365" | "sharepoint" | "xero" | "quickbooks" | "airtable" | "pipedrive" | "zendesk" | "servicenow"
+COMMON TRIGGER SLUGS: "new_record" | "updated_record" | "new_lead" | "new_contact" | "new_opportunity" | "webhook" | "new_email" | "scheduled"
+COMMON ACTION SLUGS: "create_record" | "update_record" | "search_records" | "create_contact" | "update_contact" | "send_message" | "send_email" | "create_folder" | "upload_file" | "send_envelope" | "create_invoice"
+DATA REFERENCES: Use {{ trigger.<field> }} or {{ step_N.<field> }} syntax.
+{ "name": "<recipeName>", "description": "<description>", "trigger": { "app": "<app_slug>", "trigger": "<trigger_slug>", "input": { "<field>": "<value>" } }, "steps": [{ "step": 1, "app": "<app_slug>", "action": "<action_slug>", "name": "<Descriptive step name>", "input": { "<field>": "<value or {{ trigger.field_name }}>" } }] }`,
+
+    zapier: `"platformImportJson": { "note": "Zapier does not support direct JSON import — each Zap must be built manually step by step in the Zapier UI. This file is a structured build guide.", "zapTemplate": { "name": "<workflowName>", "trigger": { "app": "<App Name>", "event": "<Trigger Event>", "setup": "<Exact steps and field mappings to configure the trigger>" }, "actions": [{ "step": 1, "app": "<App Name>", "event": "<Action Event>", "name": "<Descriptive action name>", "setup": "<Exact steps to configure this action>", "fieldMappings": [{ "field": "<Zapier field label>", "value": "<what to map here - from trigger or previous step>" }] }] }, "buildInstructions": "Follow each action step in order. Click Test after each step before continuing." }`,
   };
 
   const importJsonInstruction = importJsonInstructions[platform] ?? importJsonInstructions["zapier"];
