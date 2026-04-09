@@ -60,7 +60,7 @@ const queryClient = new QueryClient({
 });
 
 function Home() {
-  return <Redirect to="/console/login" />;
+  return <Redirect to="/portal/login" />;
 }
 
 const CONSULTANT_ROLES = ["actimise_admin", "actimise_consultant"];
