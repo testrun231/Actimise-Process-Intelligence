@@ -53,7 +53,24 @@ async function downloadPdf(data: any) {
     if (y + needed > PH - 15) { doc.addPage(); y = MT; }
   }
   function strip(text: string) {
-    return (text ?? "").replace(/\*\*([^*]+)\*\*/g, "$1");
+    return (text ?? "")
+      .replace(/\*\*([^*]+)\*\*/g, "$1")
+      .replace(/\*([^*]+)\*/g, "$1")
+      .replace(/`([^`\n]+)`/g, "$1")
+      .replace(/→/g, "->")
+      .replace(/←/g, "<-")
+      .replace(/↔/g, "<->")
+      .replace(/[""]/g, '"')
+      .replace(/['']/g, "'")
+      .replace(/…/g, "...")
+      .replace(/–/g, "-")
+      .replace(/—/g, "--")
+      .replace(/•/g, "-")
+      .replace(/✓/g, "Yes")
+      .replace(/✗/g, "No")
+      .replace(/≥/g, ">=")
+      .replace(/≤/g, "<=")
+      .replace(/\u00a0/g, " ");
   }
   function sectionHeader(title: string) {
     checkPage(14);
