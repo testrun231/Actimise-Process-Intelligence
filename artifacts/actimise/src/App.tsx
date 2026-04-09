@@ -50,6 +50,7 @@ import PortalMeasurePage from "@/pages/portal/engagement/measure";
 import PortalReportPage from "@/pages/portal/engagement/report";
 import PortalAssistPage from "@/pages/portal/engagement/assist";
 import PortalAutomatePage from "@/pages/portal/engagement/automate";
+import BlueprintViewPage from "@/pages/BlueprintView";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -114,6 +115,9 @@ function Router() {
       <ProtectedRoute path="/portal/engagement/:engId/measure" component={PortalMeasurePage} allowedRoles={CLIENT_ROLES} />
       <ProtectedRoute path="/portal/engagement/:engId/assist" component={PortalAssistPage} allowedRoles={CLIENT_ROLES} />
       <ProtectedRoute path="/portal/engagement/:engId/automate" component={PortalAutomatePage} allowedRoles={CLIENT_ROLES} />
+
+      {/* Public blueprint share pages — no auth required */}
+      <Route path="/blueprint/:token" component={BlueprintViewPage} />
 
       <Route component={NotFound} />
     </Switch>

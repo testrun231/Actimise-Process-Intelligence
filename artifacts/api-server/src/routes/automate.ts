@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { eq, asc } from "drizzle-orm";
+import { eq, asc, gt } from "drizzle-orm";
 import {
   db,
   engagementsTable,
@@ -7,6 +7,7 @@ import {
   recommendationsTable,
   clientContextTable,
   analysisResultsTable,
+  sharedBlueprintsTable,
 } from "@workspace/db";
 import { requireAuth } from "../lib/auth";
 import { generateText, extractJsonObject } from "../lib/ai";
@@ -263,70 +264,78 @@ router.post("/automate/:engId/generate", requireAuth, async (req, res): Promise<
 
   const systemPrompt = `You are an expert ${pName} automation consultant creating practical, client-ready automation blueprints. Your blueprints are written for non-technical business users who know their process but need clear guidance to implement it. You always return valid JSON only — no markdown, no code fences, no commentary outside the JSON.`;
 
-  const userPrompt = `Create a comprehensive, production-ready ${pName} automation blueprint for the following process improvement engagement. The client is non-technical — write all instructions in plain business English.
+  const userPrompt = `Create a comprehensive, production-ready ${pName} automation blueprint for the following process improvement engagement. The client is non-technical — every instruction must be written as if guiding a complete beginner through the exact steps on screen.
 
 ${contextBlock}
 
 BLUEPRINT REQUIREMENTS:
 - Create a blueprint that automates the most impactful steps in this specific process
 - Every module must connect to a REAL system from their stack (or a logical integration)
-- All setup steps must be specific to ${pName} — use real feature names, menu paths, and settings
+- All setup steps must be hyper-specific to ${pName}: use exact menu names, button labels, and UI paths
+- Sub-steps must be numbered and written as "Click X → type Y → you'll see Z"
 - The checklist must be comprehensive so they can safely go live
-- Pitfalls must be specific to this client's systems and sector, not generic
+- Pitfalls must be specific to this client's systems and sector
 
 Return ONLY this valid JSON object (no markdown, no code fences):
 {
-  "workflowName": "Short descriptive name for this automation (e.g. 'Invoice Approval to ERP Sync')",
-  "description": "2-3 sentence plain English description: what problem this solves, what it automates, and what the outcome is",
+  "workflowName": "Short descriptive name for this automation (e.g. 'New Lead → CRM → Notify Team')",
+  "description": "2-3 sentence plain English description: what problem this solves, what it automates, and what the outcome is for this specific client",
   "trigger": {
     "type": "webhook|schedule|email|form|database|manual|app-event",
-    "description": "Plain English: what event or condition starts this automation running",
-    "platformSpecific": "Exactly how to configure this trigger in ${pName} — specific menu, setting, or field name"
+    "description": "Plain English: what event starts this automation. Name the exact system and action (e.g. 'When a new row is added to the Zoho CRM Leads module')",
+    "platformSpecific": "Exact steps to configure this trigger in ${pName} — e.g. '1. In ${pName}, click + → 2. Search for Zoho CRM → 3. Select Watch Records → 4. Choose Leads module'"
   },
   "modules": [
     {
       "step": 1,
-      "name": "Module name (action being taken)",
-      "app": "Name of the system or app this connects to",
-      "action": "Specific action: e.g. 'Watch for new rows', 'Create record', 'Send notification'",
-      "description": "Plain English: what this module does and why it matters in this process",
-      "platformSpecific": "Specific ${pName} configuration: module name, key fields to map, or settings to configure",
-      "dataMapping": "Key data that flows in or out of this module (field names or data types)"
+      "name": "Module name (the action being taken)",
+      "app": "Exact app name as it appears in ${pName}",
+      "action": "Exact action name: e.g. 'Watch Records', 'Create Record', 'Send Email'",
+      "description": "Plain English: what this module does in the context of this client's process",
+      "platformSpecific": "Exact ${pName} configuration — which module to search for, which action to pick, key fields to fill in",
+      "dataMapping": "What data flows in/out: e.g. 'Maps Lead Name → Contact Name, Lead Email → Email field'"
     }
   ],
   "estimatedModules": 7,
   "complexity": "simple|moderate|complex",
   "estimatedSetupTime": "realistic time estimate e.g. '3-5 hours'",
   "prerequisiteAccess": [
-    "Access or account needed before starting (be specific, e.g. 'Admin access to Salesforce to create a Connected App')",
-    "Access or account needed (list at least 3-5 items)"
+    "Specific access needed before starting — include account type, permission level, and who to ask (e.g. 'Admin access to Zoho CRM — ask your CRM admin to grant you Administrator role')",
+    "Another prerequisite — be specific and actionable (list at least 4 items)"
   ],
   "setupGuide": [
     {
       "step": 1,
-      "title": "Short action-oriented step title",
-      "instruction": "Detailed plain-English instruction — where to click, what to enter, what the result should look like. Be specific to ${pName}.",
-      "tip": "Optional: a helpful tip, warning, or common mistake to avoid at this step"
+      "title": "Short action-oriented title (e.g. 'Sign in to ${pName} and create a new scenario')",
+      "instruction": "1-2 sentence intro explaining what this step achieves and why it matters.",
+      "substeps": [
+        "Numbered sub-step written as an exact UI action: e.g. '1. Go to ${pName === "Make" ? "make.com" : pName.toLowerCase() + ".com"} and sign in with your work email'",
+        "'2. Click the blue **Create a new scenario** button in the top-right corner'",
+        "'3. You will see a blank canvas — click the large **+** circle in the centre'",
+        "Continue for all sub-steps in this section — include what the user should see after each action"
+      ],
+      "tip": "Optional: a pro tip, warning about a common mistake, or a shortcut specific to ${pName}"
     }
   ],
   "testingChecklist": [
-    "Specific test to run before going live (at least 8 items)",
+    "Specific test to run before going live — include what to check and what the expected result is (at least 8 items)",
     "Another specific test..."
   ],
   "commonPitfalls": [
-    "Specific pitfall relevant to this client's systems or sector, with advice on how to avoid it (at least 5 items)",
+    "Specific pitfall relevant to this client's systems/sector — explain WHY it happens and HOW to avoid it (at least 5 items)",
     "Another pitfall..."
   ]
 }
 
-QUANTITY REQUIREMENTS (these are MINIMUM counts — do not produce fewer):
-- modules array: minimum 6 items, ideally 7-10 based on the number of process steps
-- setupGuide array: minimum 8 items covering the full setup from account creation to testing
+QUANTITY REQUIREMENTS (MINIMUM counts — do not produce fewer):
+- modules array: minimum 6 items, ideally 7-10
+- setupGuide array: minimum 8 items — cover sign-up, connections, trigger, each module, testing, and going live
+- Each setupGuide item MUST have a "substeps" array with minimum 4 numbered sub-steps written as exact UI actions
 - testingChecklist array: minimum 8 items
 - commonPitfalls array: minimum 5 items
 - prerequisiteAccess array: minimum 4 items
 
-The blueprint must cover ALL the key process steps listed above. Do not truncate or skip steps.`;
+CRITICAL: substeps must be written as numbered, action-by-action instructions like a recipe. Include what the user clicks, types, selects, and what they should see on screen. Be prescriptive and specific.`;
 
   try {
     const raw = await generateText(systemPrompt, userPrompt, 12000);
@@ -336,6 +345,53 @@ The blueprint must cover ALL the key process steps listed above. Do not truncate
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
+});
+
+// POST /automate/:engId/share — store a blueprint and return a public share token
+router.post("/automate/:engId/share", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(req.params.engId, 10);
+  const { blueprint, platformId, platformName, engagementTitle } = req.body;
+
+  if (!blueprint) { res.status(400).json({ error: "blueprint is required" }); return; }
+
+  const [row] = await db.insert(sharedBlueprintsTable).values({
+    blueprintJson: JSON.stringify(blueprint),
+    platformId: platformId ?? null,
+    platformName: platformName ?? null,
+    workflowName: blueprint.workflowName ?? null,
+    engagementTitle: engagementTitle ?? null,
+    // Links expire after 90 days
+    expiresAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000),
+  }).returning();
+
+  res.status(201).json({ token: row.id, shareUrl: `/blueprint/${row.id}` });
+});
+
+// GET /shared-blueprint/:token — public endpoint (no auth) to fetch a shared blueprint
+router.get("/shared-blueprint/:token", async (req, res): Promise<void> => {
+  const token = req.params.token;
+
+  const [row] = await db.select().from(sharedBlueprintsTable)
+    .where(eq(sharedBlueprintsTable.id, token))
+    .limit(1);
+
+  if (!row) { res.status(404).json({ error: "Blueprint not found or link has expired" }); return; }
+
+  // Check expiry
+  if (row.expiresAt && new Date() > row.expiresAt) {
+    res.status(410).json({ error: "This share link has expired" }); return;
+  }
+
+  res.json({
+    id: row.id,
+    platformId: row.platformId,
+    platformName: row.platformName,
+    workflowName: row.workflowName,
+    engagementTitle: row.engagementTitle,
+    createdAt: row.createdAt,
+    expiresAt: row.expiresAt,
+    blueprint: JSON.parse(row.blueprintJson),
+  });
 });
 
 export default router;
