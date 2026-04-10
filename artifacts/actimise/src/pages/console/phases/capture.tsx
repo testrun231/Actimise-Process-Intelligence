@@ -816,6 +816,7 @@ export default function CapturePage({ params }: Props) {
     score: number; label: string; detail: string;
     breakdown: Record<string, { points: number; max: number; label: string; note?: string }>;
     scopeStatus?: string; gateStatus?: string; gateBlockers?: string[];
+    readinessState?: string; readinessConditions?: Record<string, boolean>; readinessMissing?: string[]; readinessNextStep?: string;
   } | null>(null);
 
   // Traces & variants
@@ -1698,68 +1699,101 @@ export default function CapturePage({ params }: Props) {
           </DialogContent>
         </Dialog>
 
-        {/* Capture Readiness Indicator */}
-        {readiness && (
-          <div className={`flex items-start gap-3 p-3 rounded-xl border ${
-            readiness.score >= 85 ? "bg-green-50 dark:bg-green-500/10 border-green-200 dark:border-green-500/30" :
-            readiness.score >= 65 ? "bg-blue-50 dark:bg-blue-500/10 border-blue-200 dark:border-blue-500/30" :
-            readiness.score >= 40 ? "bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30" :
-            "bg-red-50 dark:bg-red-500/10 border-red-200 dark:border-red-500/30"
-          }`}>
-            <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full font-bold text-sm ${
-              readiness.score >= 85 ? "bg-green-600 text-white" :
-              readiness.score >= 65 ? "bg-blue-600 text-white" :
-              readiness.score >= 40 ? "bg-amber-500 text-white" :
-              "bg-red-500 text-white"
-            }`}>
-              {readiness.score}
-            </div>
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className={`text-xs font-bold uppercase tracking-wide ${
-                  readiness.score >= 85 ? "text-green-700 dark:text-green-400" :
-                  readiness.score >= 65 ? "text-blue-700 dark:text-blue-400" :
-                  readiness.score >= 40 ? "text-amber-700 dark:text-amber-400" :
-                  "text-red-600 dark:text-red-400"
-                }`}>Capture Strength: {readiness.label}</span>
-                <span className="text-xs text-muted-foreground">/ 100</span>
+        {/* Capture Readiness Indicator — Evidence-State Model */}
+        {readiness && (() => {
+          const state = readiness.readinessState ?? (
+            readiness.score >= 85 ? "high_confidence" :
+            readiness.score >= 65 ? "ready_for_asis" :
+            readiness.score >= 40 ? "draft_only" : "insufficient_evidence"
+          );
+          const stateStyles: Record<string, { border: string; bg: string; scoreBg: string; labelColor: string; stateLabel: string }> = {
+            high_confidence:      { border: "border-green-200 dark:border-green-500/30", bg: "bg-green-50 dark:bg-green-500/10", scoreBg: "bg-green-600 text-white", labelColor: "text-green-700 dark:text-green-400", stateLabel: "High Confidence" },
+            ready_for_asis:       { border: "border-blue-200 dark:border-blue-500/30",  bg: "bg-blue-50 dark:bg-blue-500/10",   scoreBg: "bg-blue-600 text-white",  labelColor: "text-blue-700 dark:text-blue-400",  stateLabel: "Ready for AS-IS" },
+            draft_only:           { border: "border-amber-200 dark:border-amber-500/30",bg: "bg-amber-50 dark:bg-amber-500/10", scoreBg: "bg-amber-500 text-white", labelColor: "text-amber-700 dark:text-amber-400", stateLabel: "Draft Only" },
+            insufficient_evidence:{ border: "border-red-200 dark:border-red-500/30",   bg: "bg-red-50 dark:bg-red-500/10",     scoreBg: "bg-red-500 text-white",   labelColor: "text-red-600 dark:text-red-400",    stateLabel: "Insufficient Evidence" },
+          };
+          const s = stateStyles[state] ?? stateStyles.insufficient_evidence;
+          const conditions = readiness.readinessConditions ?? {};
+          const conditionLabels: Record<string, string> = {
+            coreDefinition: "Core PDP", properlyScoped: "Properly Scoped", stepCoverage: "5+ Steps",
+            roleCoverage: "Roles", evidencePresent: "Evidence Source", conflictBurden: "Conflicts OK",
+            kpiCoverage: "Current KPIs", ownerDefined: "Owner Named", exceptionPath: "Exception Path",
+            traceMaturity: "Traces", evidenceDiversity: "2+ Sources", deepStepCoverage: "8+ Steps", targetKPIs: "Target KPIs",
+          };
+          return (
+            <div className={`rounded-xl border p-4 space-y-3 ${s.border} ${s.bg}`}>
+              {/* Header row */}
+              <div className="flex items-start gap-3">
+                <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full font-bold text-sm ${s.scoreBg}`}>
+                  {Math.round(readiness.score)}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className={`text-xs font-bold uppercase tracking-wide ${s.labelColor}`}>Evidence State: {s.stateLabel}</span>
+                    <span className="text-[10px] text-muted-foreground border px-1.5 py-0.5 rounded">Score {Math.round(readiness.score)}/100</span>
+                    {readiness.scopeStatus && (
+                      <span className={`text-[10px] px-1.5 py-0.5 rounded border font-medium ${
+                        readiness.scopeStatus === "properly_scoped" ? "bg-green-500/10 text-green-700 dark:text-green-400 border-green-500/30" :
+                        readiness.scopeStatus === "partially_scoped" ? "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30" :
+                        "bg-slate-500/10 text-slate-600 dark:text-slate-400 border-slate-500/30"
+                      }`}>
+                        {readiness.scopeStatus === "properly_scoped" ? "✓ Properly Scoped" : readiness.scopeStatus === "partially_scoped" ? "⚠ Partially Scoped" : "✗ Not Scoped"}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">{readiness.detail}</p>
+                </div>
               </div>
-              <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">{readiness.detail}</p>
-              <div className="flex flex-wrap gap-2 mt-2">
-                {Object.entries(readiness.breakdown).map(([key, b]) => (
-                  <span key={key} title={b.note} className={`inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full border ${
-                    b.points === b.max ? "bg-green-50 dark:bg-green-500/10 border-green-200 dark:border-green-500/30 text-green-700 dark:text-green-400" :
-                    b.points > 0 ? "bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30 text-amber-700 dark:text-amber-400" :
-                    "bg-red-50 dark:bg-red-500/10 border-red-200 dark:border-red-500/30 text-red-600 dark:text-red-400"
-                  }`}>
-                    {b.label} {b.points}/{b.max}
-                  </span>
-                ))}
-              </div>
-              {/* Gate status */}
-              {readiness.gateStatus && (
-                <div className="mt-2 flex flex-wrap items-center gap-2">
-                  <span className={`text-xs px-2 py-0.5 rounded-full font-medium border ${
-                    readiness.gateStatus === "open" ? "bg-green-500/10 text-green-700 dark:text-green-400 border-green-500/30" :
-                    readiness.gateStatus === "conditional" ? "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30" :
-                    "bg-red-500/10 text-red-700 dark:text-red-400 border-red-500/30"
-                  }`}>
-                    Gate: {readiness.gateStatus === "open" ? "✓ Open" : readiness.gateStatus === "conditional" ? "⚠ Conditional" : "✗ Blocked"}
-                  </span>
-                  {readiness.scopeStatus && (
-                    <span className={`text-xs px-2 py-0.5 rounded-full font-medium border ${
-                      readiness.scopeStatus === "properly_scoped" ? "bg-green-500/10 text-green-700 dark:text-green-400 border-green-500/30" :
-                      readiness.scopeStatus === "partially_scoped" ? "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30" :
-                      "bg-slate-500/10 text-slate-600 dark:text-slate-400 border-slate-500/30"
+
+              {/* Evidence conditions grid */}
+              {Object.keys(conditions).length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {Object.entries(conditions).map(([key, ok]) => (
+                    <span key={key} className={`inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full border font-medium ${
+                      ok ? "bg-green-50 dark:bg-green-500/10 border-green-200 dark:border-green-500/30 text-green-700 dark:text-green-400" :
+                           "bg-red-50 dark:bg-red-500/10 border-red-200 dark:border-red-500/30 text-red-600 dark:text-red-400"
                     }`}>
-                      Scope: {readiness.scopeStatus === "properly_scoped" ? "Properly Scoped" : readiness.scopeStatus === "partially_scoped" ? "Partially Scoped" : "Not Scoped"}
+                      {ok ? "✓" : "✗"} {conditionLabels[key] ?? key}
                     </span>
-                  )}
+                  ))}
                 </div>
               )}
+
+              {/* Missing items */}
+              {readiness.readinessMissing && readiness.readinessMissing.length > 0 && (
+                <div className="space-y-0.5">
+                  <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground mb-1">What is missing</p>
+                  {readiness.readinessMissing.map((m, i) => (
+                    <p key={i} className="text-xs text-muted-foreground flex items-start gap-1.5">
+                      <span className="shrink-0 text-red-500 mt-0.5">✗</span>{m}
+                    </p>
+                  ))}
+                </div>
+              )}
+
+              {/* Score breakdown — collapsed by default */}
+              <details className="group">
+                <summary className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground cursor-pointer list-none flex items-center gap-1 hover:text-foreground transition-colors">
+                  <span className="group-open:hidden">▸</span><span className="hidden group-open:inline">▾</span>
+                  Score breakdown ({Math.round(readiness.score)}/100)
+                </summary>
+                <div className="flex flex-wrap gap-1.5 mt-2">
+                  {Object.entries(readiness.breakdown).map(([key, b]) => (
+                    <span key={key} title={b.note} className={`inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full border ${
+                      b.points === b.max ? "bg-green-50 dark:bg-green-500/10 border-green-200 dark:border-green-500/30 text-green-700 dark:text-green-400" :
+                      b.points > 0     ? "bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30 text-amber-700 dark:text-amber-400" :
+                                         "bg-red-50 dark:bg-red-500/10 border-red-200 dark:border-red-500/30 text-red-600 dark:text-red-400"
+                    }`}>
+                      {b.label} {b.points}/{b.max}
+                    </span>
+                  ))}
+                </div>
+              </details>
+
               {/* Gate blockers */}
               {readiness.gateBlockers && readiness.gateBlockers.length > 0 && (
-                <div className="mt-1.5 space-y-0.5">
+                <div className="border-t border-current/10 pt-2 space-y-0.5">
+                  <p className="text-[10px] font-bold uppercase tracking-wide text-red-600 dark:text-red-400 mb-1">Gate blockers</p>
                   {readiness.gateBlockers.map((b, i) => (
                     <p key={i} className="text-xs text-red-600 dark:text-red-400 flex items-start gap-1">
                       <span className="shrink-0">✗</span>{b}
@@ -1768,8 +1802,8 @@ export default function CapturePage({ params }: Props) {
                 </div>
               )}
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         <SmartNextStep
           phaseKey="capture"

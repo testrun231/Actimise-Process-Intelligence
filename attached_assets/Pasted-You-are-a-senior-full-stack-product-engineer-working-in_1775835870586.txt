@@ -1,0 +1,378 @@
+You are a senior full-stack product engineer working inside the existing Actimise Process Intelligence codebase.
+
+Do NOT rebuild or broadly refactor the platform.
+Do NOT duplicate existing features.
+Do NOT add new broad modules.
+Your task is to fix ONLY the true remaining gaps from the last implementation pass.
+
+The platform is now materially stronger.
+Traces, variants, process definition fields, readiness scoring, delta logic, and provenance features already exist.
+The goal now is to finish the remaining weak points so the product becomes truly evidence-led, coherent, and hard to game.
+
+================================
+IMPORTANT CONTEXT
+================================
+
+The previous implementation already improved:
+- Process Definition Pack field wiring
+- readiness scoring dimensions
+- scope status UI
+- delta logic
+- provenance/evidence surfacing
+
+Do NOT redo those from scratch.
+
+The remaining gaps are now narrower and more specific:
+
+1. readiness is still too score-like and not enough of a strict evidence-state model
+2. phase progression is still not strict enough
+3. Process Definition Pack behaviour still relies too much on an older reduced subset instead of the fully expanded field set
+4. root-cause chaining is still not fully enforced end-to-end
+5. AS-IS layering exists in structure, but not strongly enough as a real review experience
+6. trace / variant logic still needs deeper truth behaviour
+7. delta logic is improved, but still too heuristic and not tightly enough tied to traces / variants / root causes
+
+Your job is to fix these precisely.
+
+================================
+PRIMARY OBJECTIVE
+================================
+
+Make the platform behave like a strict evidence-backed process intelligence product.
+
+That means:
+- evidence quality should drive state
+- progression should be harder to bypass
+- scoping should use the full Process Definition Pack
+- major findings should follow a strict causal chain
+- AS-IS should be reviewed in clearly distinct layers
+- traces and variants should more strongly drive truth
+- TO-BE deltas should be more explicitly tied to AS-IS truth and root causes
+
+================================
+IMPLEMENTATION RULES
+================================
+
+1. Audit the existing implementation first and only change what is necessary.
+2. Reuse all current schema/services/routes/components where sensible.
+3. Keep the changes focused and incremental.
+4. Preserve backwards compatibility where possible.
+5. Do not add surface complexity unless it directly strengthens trust or product coherence.
+6. Do not leave any logic half in UI and half missing in backend.
+7. Prefer hard product rules over cosmetic labels.
+
+================================
+PART 1 — CONVERT READINESS INTO A TRUE EVIDENCE-STATE MODEL
+================================
+
+The current readiness model is still too score-like.
+
+Strengthen it into an evidence-state system with these exact states:
+- Insufficient evidence
+- Draft only
+- Ready for AS-IS
+- High confidence
+
+Requirements:
+- these states must not just be labels
+- they must be derived from explicit evidence conditions
+- they must control behaviour
+- they must be explainable to the user
+
+Build readiness from explicit conditions such as:
+- process properly scoped using the full Process Definition Pack minimums
+- minimum trace maturity
+- minimum evidence diversity
+- minimum role and system coverage
+- minimum canonical-step confidence distribution
+- variant maturity
+- unresolved conflict burden
+- minimum diagnostic completeness
+- minimum metrics coverage where relevant
+
+Replace weak generic readiness thresholds with explicit rule-based gating where possible.
+
+Return structured readiness explanations such as:
+- current state
+- why this state was assigned
+- what is missing
+- what needs to happen to reach the next state
+
+================================
+PART 2 — MAKE PHASE PROGRESSION STRICTER
+================================
+
+The current phase gates improved, but are still too permissive.
+
+Strengthen progression logic so users cannot move forward without sufficient evidence maturity.
+
+Implement stricter gates for:
+
+1. Discovery -> Capture
+Requires proper scoping using the expanded Process Definition Pack minimums.
+
+2. Capture -> Diagnose
+Requires:
+- readiness state at least “Ready for AS-IS”
+- minimum trace maturity
+- minimum evidence diversity
+- minimum canonical-step confidence quality
+- no excessive unresolved conflict burden
+
+3. Diagnose -> Design
+Requires:
+- symptoms defined
+- evidence-linked root causes
+- AS-IS sufficiently mature
+- at least baseline diagnostic coverage
+
+4. Design -> Plan
+Requires:
+- a selected TO-BE option
+- meaningful delta population
+- impact assumptions present
+- implementation reasoning present
+
+If blocked, return:
+- blockers
+- reasons
+- next actions
+- severity / priority if helpful
+
+Allow overrides only if explicit and auditable.
+
+================================
+PART 3 — USE THE FULL PROCESS DEFINITION PACK IN PRODUCT BEHAVIOUR
+================================
+
+The expanded Process Definition Pack fields now exist in more places, but product logic still relies too much on an older reduced subset.
+
+Fix that.
+
+Audit the full expanded PDP and ensure it is genuinely used in:
+- scoping logic
+- readiness state assignment
+- phase gating
+- prompts where relevant
+- review experience
+- missing evidence planning
+
+Use the expanded fields where relevant, including:
+- processObject
+- secondaryObjects
+- objectRelationships
+- scopeBoundaries
+- inScopeItems
+- outOfScopeItems
+- accountableOwner
+- approversReviewers
+- manualToolsUsed
+- supportingDocuments
+- currentKPIs
+- targetKPIs
+- complianceRequirements
+- evidenceGaps
+- missingRolesToInterview
+- missingSystemsToCapture
+- missingDocumentsToCollect
+
+Do not just store these.
+Make them shape behaviour.
+
+================================
+PART 4 — ENFORCE THE ROOT-CAUSE CHAIN END-TO-END
+================================
+
+This is still one of the biggest remaining gaps.
+
+Enforce this chain as a reusable product structure:
+
+Symptom -> Evidence -> Root Cause -> Recommendation -> TO-BE Change -> KPI Impact
+
+This must not remain loosely implied.
+
+For major findings, ensure the platform can explicitly show:
+- symptom
+- affected canonical steps
+- linked evidence
+- linked traces / variants where relevant
+- root cause category
+- confidence
+- severity
+- impacted KPI
+- opportunity size
+- linked recommendation
+- linked TO-BE changes
+- expected KPI effect
+- status such as proven / likely / hypothesis
+
+Where needed, add linking tables/models/services/UI logic so this chain is real and reusable rather than prompt-only.
+
+================================
+PART 5 — MAKE AS-IS LAYERING A REAL REVIEW EXPERIENCE
+================================
+
+The AS-IS structure is richer now, but the product experience still feels like one analysis output with sections.
+
+Fix that by making four genuinely distinct review layers:
+
+1. Executive AS-IS
+- leadership-friendly
+- 8–15 major steps
+- biggest bottlenecks
+- biggest waits
+- biggest handoffs
+- plain-language summary
+
+2. Operational AS-IS
+- detailed path
+- roles
+- systems
+- decisions
+- controls
+- waits
+- rework
+- exception branches
+
+3. Evidence View
+Per major step:
+- evidence count
+- evidence types
+- confidence
+- trace frequency
+- timing
+- actor distribution
+- system distribution
+- observed vs inferred
+- linked conflicts
+
+4. Diagnostic Overlay
+Highlight:
+- bottlenecks
+- duplicate entry
+- handoff concentration
+- high wait states
+- rework loops
+- control-heavy areas
+- high-variance paths
+- low-confidence areas
+
+Implement this as a clearer review flow, not just as backend sections.
+
+================================
+PART 6 — DEEPEN TRACE / VARIANT TRUTH BEHAVIOUR
+================================
+
+Traces and variants already exist.
+Do not rebuild them.
+Make them smarter.
+
+Improve trace and variant behaviour in the following ways:
+
+- better provisional trace formation when case IDs are weak or absent
+- confidence-aware grouping
+- stronger canonical-step alignment across traces
+- clearer main path identification
+- clearer recurring exception path identification
+- clearer rework loop identification
+- clearer escalation / abandonment handling
+- clearer variant maturity scoring
+- clearer surfacing of low-confidence path assignment
+
+Where possible, tie these improvements into:
+- readiness
+- AS-IS evidence view
+- diagnostic overlays
+- TO-BE grounding
+
+The goal is not to invent advanced data science.
+The goal is to make process truth more believable and better structured.
+
+================================
+PART 7 — TIGHTEN DELTA LOGIC AGAINST REAL PROCESS TRUTH
+================================
+
+The delta model is better, but still too heuristic-heavy.
+
+Strengthen it by tying deltas more explicitly to:
+- AS-IS canonical steps
+- traces
+- variants
+- symptoms
+- root causes
+- TO-BE changes
+
+Each meaningful TO-BE change should clearly answer:
+- what it replaces
+- what it removes
+- what it merges
+- what it automates
+- what root cause it addresses
+- what KPI it improves
+- how difficult it is to implement
+
+Where the delta is assumption-based, label it clearly.
+Where the delta is trace-supported or evidence-supported, reflect that in confidence / provenance.
+
+Do not aim for fake precision.
+Aim for honest structured reasoning.
+
+================================
+PART 8 — KEEP PROVENANCE / CONFIRMATION CONSISTENT
+================================
+
+Provenance improved, but ensure it becomes a consistent reusable product pattern.
+
+For major findings, steps, traces, variants, root causes, and TO-BE changes, users should be able to inspect:
+- what supports this
+- what contradicts this
+- why the platform thinks this is true
+- whether it is observed or inferred
+- last confirmed date
+- who confirmed it if available
+- linked evidence
+- linked conflicts
+- linked traces / variants if relevant
+
+Do not make this a one-off.
+Make it reusable across the app.
+
+================================
+PART 9 — DELIVERABLES
+================================
+
+After implementing, return:
+
+1. what you changed
+2. what you intentionally did not change
+3. readiness state rules
+4. phase gate rules
+5. how the full Process Definition Pack now shapes behaviour
+6. how the root-cause chain is enforced
+7. how AS-IS layering is now experienced in product flow
+8. how trace / variant behaviour was strengthened
+9. how delta logic is now better tied to truth
+10. any remaining technical debt
+
+================================
+ACCEPTANCE CRITERIA
+================================
+
+The work is complete only if all of the following are true:
+
+- readiness uses explicit evidence states, not just soft score labels
+- phase progression is materially stricter
+- full Process Definition Pack fields influence behaviour, not just storage
+- root-cause chaining is explicit and reusable
+- AS-IS layers are clearly experienced as distinct review modes
+- traces and variants more strongly shape truth and confidence
+- delta logic is more explicitly grounded in AS-IS truth and root causes
+- provenance is consistent across major product objects
+- the product feels stricter, clearer, and more trustworthy
+
+FINAL INSTRUCTION
+
+This is a finish-the-core prompt, not a rebuild prompt.
+Be precise.
+Tighten only the real remaining gaps.
+Make the product feel trustworthy because the evidence model is genuinely stronger.

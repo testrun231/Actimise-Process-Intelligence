@@ -3250,29 +3250,134 @@ router.get("/capture/:engId/readiness", requireAuth, async (req, res): Promise<v
   // Note: metricsPoints don't add to score (bonus capped at 0 for now to avoid inflation) — used for gate blockers only
   breakdown.metrics = { points: metricsPoints, max: 5, label: "KPI coverage", note: hasCurrentKPIs && hasTargetKPIs ? "Current and target KPIs both defined" : hasCurrentKPIs ? "Current KPIs defined — add target KPIs" : "No KPIs defined yet" };
 
-  // ── Final label and summary ───────────────────────────────────────────────────
-  const label = score >= 85 ? "High Confidence" : score >= 65 ? "Ready" : score >= 40 ? "Draft" : "Insufficient";
-  const detail = score >= 85
-    ? "Strong, well-evidenced capture. Analysis and root cause generation will be highly reliable."
-    : score >= 65
-    ? "Good capture depth. Analysis will be well-grounded. Fill remaining gaps for full confidence."
-    : score >= 40
-    ? "Partial capture. Analysis is possible but conclusions may lack specificity — strengthen scope, exception paths, and evidence."
-    : "Thin capture. AI analysis will be generic without stronger inputs. Prioritise completing the Process Definition Pack, adding evidence sources, and defining scope boundaries.";
+  // ── Evidence-State Model ──────────────────────────────────────────────────────
+  // States are derived from explicit boolean evidence conditions — not score alone.
+  const hasCoreDefinitionForState = !!(procCtx?.processName?.trim() && procCtx?.processTrigger?.trim() && procCtx?.endState?.trim() && procCtx?.caseObject?.trim());
+  const contentStepCount = steps.filter((s: any) => s.stepType !== "start" && s.stepType !== "end").length;
+  const uniqueRolesInSteps = new Set(steps.map((s: any) => s.swimlane ?? s.ownerRole).filter(Boolean)).size;
+  const hasAnyRoles = uniqueRolesInSteps >= 1 || !!(procCtx?.rolesInvolved?.trim()) || !!(procCtx?.teamsInvolved?.trim());
+  const hasAccountableOwner = !!(procCtx?.accountableOwner?.trim());
+  const hasKpiTargets = !!(procCtx?.targetKPIs?.trim());
+
+  // Explicit conditions per state
+  const conditions = {
+    coreDefinition:    hasCoreDefinitionForState,
+    properlyScoped:    scopeStatus === "properly_scoped",
+    stepCoverage:      contentStepCount >= 5,
+    roleCoverage:      hasAnyRoles,
+    evidencePresent:   rawEvidenceSources.length >= 1,
+    conflictBurden:    openConflicts <= 2,
+    kpiCoverage:       hasCurrentKPIs,
+    ownerDefined:      hasAccountableOwner,
+    exceptionPath:     hasExceptionPath,
+    traceMaturity:     traceCount >= 1,
+    evidenceDiversity: rawEvidenceSources.length >= 2,
+    deepStepCoverage:  contentStepCount >= 8,
+    targetKPIs:        hasKpiTargets,
+  };
+
+  // "insufficient_evidence" — ANY critical condition fails
+  const isInsufficient = !conditions.coreDefinition || contentStepCount < 3 || !conditions.evidencePresent;
+
+  // "draft_only" — passes insufficient, but scope/steps/roles not yet solid
+  const isDraftOnly = !isInsufficient && (
+    !conditions.properlyScoped || !conditions.stepCoverage || !conditions.roleCoverage
+  );
+
+  // "ready_for_asis" — all core conditions met
+  const isReadyForAsis = !isInsufficient && !isDraftOnly && (
+    conditions.properlyScoped && conditions.stepCoverage && conditions.roleCoverage &&
+    conditions.evidencePresent && conditions.conflictBurden && score >= 45
+  );
+
+  // "high_confidence" — ready + depth conditions met
+  const isHighConfidence = isReadyForAsis && (
+    conditions.exceptionPath && conditions.deepStepCoverage &&
+    (conditions.traceMaturity || conditions.evidenceDiversity) && score >= 70
+  );
+
+  type ReadinessState = "insufficient_evidence" | "draft_only" | "ready_for_asis" | "high_confidence";
+  const readinessState: ReadinessState = isHighConfidence ? "high_confidence"
+    : isReadyForAsis ? "ready_for_asis"
+    : isDraftOnly ? "draft_only"
+    : "insufficient_evidence";
+
+  const stateConfig: Record<ReadinessState, { label: string; detail: string; nextState: ReadinessState | null; nextStateLabel: string | null }> = {
+    insufficient_evidence: {
+      label: "Insufficient Evidence",
+      detail: "The capture does not yet have enough substance for reliable analysis. Core process definition, a minimum of 3 steps, and at least one evidence source are all required.",
+      nextState: "draft_only",
+      nextStateLabel: "Draft Only",
+    },
+    draft_only: {
+      label: "Draft Only",
+      detail: "The basic inputs are present but the process is not yet properly scoped, does not have enough steps, or role coverage is missing. Analysis will be too shallow to be trustworthy.",
+      nextState: "ready_for_asis",
+      nextStateLabel: "Ready for AS-IS",
+    },
+    ready_for_asis: {
+      label: "Ready for AS-IS",
+      detail: "The process is properly scoped, has sufficient steps and role coverage, and at least one evidence source. AI analysis will be grounded. Deepen evidence and exception paths to reach High Confidence.",
+      nextState: "high_confidence",
+      nextStateLabel: "High Confidence",
+    },
+    high_confidence: {
+      label: "High Confidence",
+      detail: "Strong, well-evidenced capture with exception paths, trace data or evidence diversity, and deep step coverage. Root cause generation and diagnostic analysis will be highly reliable.",
+      nextState: null,
+      nextStateLabel: null,
+    },
+  };
+
+  const cfg = stateConfig[readinessState];
+  const label = cfg.label;
+  const detail = cfg.detail;
+
+  // Missing conditions for the next state
+  const readinessMissing: string[] = [];
+  if (!conditions.coreDefinition) readinessMissing.push("Process name, trigger, end state, and process object are all required in the Process Definition Pack");
+  if (contentStepCount < 3) readinessMissing.push(`Only ${contentStepCount} content steps — minimum 3 to escape Insufficient Evidence`);
+  else if (!conditions.stepCoverage) readinessMissing.push(`Only ${contentStepCount} content steps — add ${5 - contentStepCount} more to reach properly captured`);
+  else if (!conditions.deepStepCoverage) readinessMissing.push(`${contentStepCount} steps — 8 or more produces high-confidence root cause analysis`);
+  if (!conditions.evidencePresent) readinessMissing.push("No evidence sources added — add a capture session, file, or text note");
+  else if (!conditions.evidenceDiversity) readinessMissing.push("Only one evidence type — add a second source type (e.g. add data file alongside a session note)");
+  if (!conditions.properlyScoped) {
+    if (scopeStatus === "not_scoped") readinessMissing.push("Scope is not defined — add process boundaries, roles, and systems to reach 'Properly Scoped'");
+    else readinessMissing.push("Scope is partially defined — complete boundaries/in-out scope AND roles/teams AND systems to reach 'Properly Scoped'");
+  }
+  if (!conditions.roleCoverage) readinessMissing.push("No roles or teams identified — assign roles to steps or fill Roles Involved in the Context tab");
+  if (!conditions.conflictBurden) readinessMissing.push(`${openConflicts} unresolved evidence conflicts — resolve or dismiss them`);
+  if (!conditions.kpiCoverage) readinessMissing.push("No current KPIs defined — add baseline performance metrics");
+  if (!conditions.ownerDefined) readinessMissing.push("Accountable owner not named — who is responsible for this process end-to-end?");
+  if (!conditions.exceptionPath) readinessMissing.push("Exception paths not documented — capture at least one exception, rework, or escalation scenario");
+  if (!conditions.traceMaturity && !conditions.evidenceDiversity) readinessMissing.push("No case traces or event log data — add trace data or a second evidence source");
+  if (!conditions.targetKPIs) readinessMissing.push("Target KPIs not defined — add desired performance outcomes");
+
+  // Next state advice
+  const readinessNextStep = cfg.nextState === null
+    ? "This engagement is ready for full diagnostic analysis and client review."
+    : `To reach '${cfg.nextStateLabel}': ${readinessMissing.slice(0, 3).join("; ")}.`;
 
   // ── Gate assessment ───────────────────────────────────────────────────────────
-  const gateStatus = score >= 65 ? "pass" : score >= 40 ? "warn" : "fail";
+  const gateStatus: "pass" | "warn" | "fail" = readinessState === "high_confidence" ? "pass"
+    : readinessState === "ready_for_asis" ? "pass"
+    : readinessState === "draft_only" ? "warn"
+    : "fail";
+
   const gateBlockers: string[] = [];
-  if (discoveryPoints < 8) gateBlockers.push("Complete the discovery context (sector, problem statement, success criteria)");
-  if (pdpPoints < 8) gateBlockers.push("Complete the Process Definition Pack (process name, trigger, end state, ownership, roles)");
-  if (stepCount < 5) gateBlockers.push(`Add more process steps — currently ${stepCount}, minimum 5 content steps required for meaningful analysis`);
-  else if (stepCount < 8) gateBlockers.push(`Consider adding more steps — currently ${stepCount}, 8+ steps produces more reliable root cause analysis`);
-  if (scopeStatus === "not_scoped") gateBlockers.push("Define scope boundaries — what is in and out of scope, and identify roles and systems involved");
-  else if (scopeStatus === "partially_scoped") gateBlockers.push("Scope is partially defined — complete scope boundaries and add roles/teams and systems/tools to reach 'Properly Scoped'");
-  if (!hasExceptionPath) gateBlockers.push("Exception paths have not been captured — document at least one exception or rework scenario");
-  if (rawEvidenceSources.length === 0) gateBlockers.push("No evidence sources have been added — add at least one capture session, data file, or text note");
-  if (openConflicts > 2) gateBlockers.push(`${openConflicts} unresolved evidence conflicts — resolve or dismiss these before analysis`);
-  if (!hasCurrentKPIs) gateBlockers.push("No current KPIs defined — add performance metrics to enable quantified impact assessment");
+  if (!conditions.coreDefinition) gateBlockers.push("Complete the Process Definition Pack — process name, trigger, end state, and process object are all required");
+  if (!conditions.properlyScoped) {
+    if (scopeStatus === "not_scoped") gateBlockers.push("Define scope: add boundaries, roles/teams, and systems in the Context tab");
+    else gateBlockers.push("Complete scope: boundaries AND roles/teams AND systems are all needed for 'Properly Scoped'");
+  }
+  if (contentStepCount < 5) gateBlockers.push(`Add more process steps — currently ${contentStepCount} content steps, minimum 5 required`);
+  else if (!conditions.deepStepCoverage) gateBlockers.push(`${contentStepCount} steps — 8+ steps produces more reliable root cause analysis`);
+  if (!conditions.evidencePresent) gateBlockers.push("Add at least one evidence source (session, file, or note) before running analysis");
+  if (!conditions.roleCoverage) gateBlockers.push("Assign roles to process steps or list roles/teams in the Context tab");
+  if (!conditions.conflictBurden) gateBlockers.push(`${openConflicts} unresolved evidence conflicts — resolve or dismiss before proceeding`);
+  if (!conditions.kpiCoverage) gateBlockers.push("Add current KPIs in the Context tab to enable quantified impact assessment");
+  if (!conditions.exceptionPath) gateBlockers.push("Exception paths not yet captured — document at least one exception or rework scenario");
+  if (!conditions.ownerDefined) gateBlockers.push("Name the accountable owner of this process in the Process Definition Pack");
 
   // ── Persist to processContextTable ───────────────────────────────────────────
   if (rawProcCtx[0]) {
@@ -3293,7 +3398,13 @@ router.get("/capture/:engId/readiness", requireAuth, async (req, res): Promise<v
     } as any).onConflictDoNothing();
   }
 
-  res.json({ score, label, detail, breakdown, scopeStatus, gateStatus, gateBlockers });
+  res.json({
+    score, label, detail, breakdown, scopeStatus, gateStatus, gateBlockers,
+    readinessState,
+    readinessConditions: conditions,
+    readinessMissing,
+    readinessNextStep,
+  });
 });
 
 // ── Phase Gate Check — can this engagement advance to the next phase? ─────────

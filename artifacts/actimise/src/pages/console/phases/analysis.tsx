@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useGetAnalysis, useGetEngagement } from "@workspace/api-client-react";
+import { useGetAnalysis, useGetEngagement, useGetProcessSteps } from "@workspace/api-client-react";
 import { EngagementLayout } from "@/components/EngagementLayout";
 import { SmartNextStep } from "@/components/SmartNextStep";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
@@ -17,7 +17,8 @@ import {
   Play, ChevronRight, AlertTriangle, TrendingDown, Zap, CheckCircle2,
   HelpCircle, Target, Layers, ArrowRight, Info, Eye, EyeOff, AlertCircle,
   Link2, Unlink, Database, FileText, User, Search, ChevronDown, ChevronUp,
-  Loader2, Tag, GitMerge, LayoutList
+  Loader2, Tag, GitMerge, LayoutList, Clock, Activity, Route, ArrowUpDown,
+  Repeat, Settings, ShieldCheck, XCircle, BarChart3
 } from "lucide-react";
 import { EvidenceChain } from "@/components/EvidenceChain";
 import { useLocation } from "wouter";
@@ -194,6 +195,10 @@ export default function AnalysisPage({ params }: Props) {
   const [evidenceData, setEvidenceData] = useState<Record<number, { linkedSources: any[]; availableSources: any[]; linkedIds: number[] }>>({});
   const [loadingEvidenceIds, setLoadingEvidenceIds] = useState<Set<number>>(new Set());
   const [linkingEvidenceId, setLinkingEvidenceId] = useState<number | null>(null);
+
+  const { data: stepsData } = useGetProcessSteps(engId, { layer: "asis" });
+  const asisSteps: any[] = (stepsData as any) ?? [];
+  const [asIsLayer, setAsIsLayer] = useState<"executive" | "operational" | "evidence" | "diagnostic">("executive");
 
   const result = (data as any)?.result;
   const rawRootCauses: any[] = (data as any)?.rootCauses ?? [];
@@ -559,6 +564,331 @@ export default function AnalysisPage({ params }: Props) {
                 </CardHeader>
                 <CardContent>
                   <p className="text-sm whitespace-pre-line leading-relaxed">{result.benchmarkComparison}</p>
+                </CardContent>
+              </Card>
+            )}
+
+            {/* ── AS-IS Process Review — 4 Layer View ─────────────────────────── */}
+            {asisSteps.length > 0 && (
+              <Card>
+                <CardHeader className="pb-3">
+                  <div className="flex items-center gap-2">
+                    <Layers className="h-4 w-4 text-primary" />
+                    <CardTitle className="text-base">AS-IS Process Review</CardTitle>
+                  </div>
+                  <CardDescription>
+                    Four distinct review layers — switch between views to interrogate the process from different angles
+                  </CardDescription>
+                  {/* Layer switcher */}
+                  <div className="flex flex-wrap gap-1.5 mt-3">
+                    {([
+                      { id: "executive",   label: "Executive",   icon: Target,      desc: "Leadership summary" },
+                      { id: "operational", label: "Operational", icon: Route,       desc: "Full process detail" },
+                      { id: "evidence",    label: "Evidence",    icon: Database,    desc: "Per-step confidence" },
+                      { id: "diagnostic",  label: "Diagnostic",  icon: Activity,    desc: "Issues & flags" },
+                    ] as const).map(layer => (
+                      <button
+                        key={layer.id}
+                        onClick={() => setAsIsLayer(layer.id)}
+                        className={cn(
+                          "inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-full border transition-colors",
+                          asIsLayer === layer.id
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-muted/50 text-muted-foreground border-border hover:bg-muted"
+                        )}
+                      >
+                        <layer.icon className="h-3 w-3" />
+                        {layer.label}
+                        <span className={cn("text-[10px]", asIsLayer === layer.id ? "opacity-70" : "opacity-50")}>— {layer.desc}</span>
+                      </button>
+                    ))}
+                  </div>
+                </CardHeader>
+
+                <CardContent className="pt-0">
+                  {/* ── EXECUTIVE LAYER ── */}
+                  {asIsLayer === "executive" && (() => {
+                    const bottlenecks = asisSteps.filter((s: any) => s.isBottleneck);
+                    const rework = asisSteps.filter((s: any) => s.isRework);
+                    const manuals = asisSteps.filter((s: any) => s.stepClass === "manual");
+                    const nonValueAdd = asisSteps.filter((s: any) => !s.isValueAdd && s.stepType !== "start" && s.stepType !== "end");
+                    const topWait = [...asisSteps].sort((a: any, b: any) => (b.waitTimeMinutes ?? 0) - (a.waitTimeMinutes ?? 0)).slice(0, 3);
+                    const displaySteps = asisSteps
+                      .filter((s: any) => s.stepType !== "start" && s.stepType !== "end")
+                      .slice(0, 15);
+                    return (
+                      <div className="space-y-5">
+                        {/* Summary stats */}
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                          {[
+                            { label: "Total Steps", value: asisSteps.filter((s: any) => s.stepType !== "start" && s.stepType !== "end").length, note: "Content steps mapped", color: "text-foreground" },
+                            { label: "Bottlenecks", value: bottlenecks.length, note: "Steps causing delay", color: bottlenecks.length > 0 ? "text-red-600 dark:text-red-400" : "text-muted-foreground" },
+                            { label: "Rework Loops", value: rework.length, note: "Repetition identified", color: rework.length > 0 ? "text-orange-600 dark:text-orange-400" : "text-muted-foreground" },
+                            { label: "Manual Steps", value: manuals.length, note: `${asisSteps.length > 0 ? Math.round(manuals.length / asisSteps.length * 100) : 0}% of total`, color: manuals.length > asisSteps.length * 0.5 ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground" },
+                          ].map(m => (
+                            <div key={m.label} className="rounded-lg border bg-muted/30 p-3 text-center">
+                              <p className={cn("text-2xl font-bold tabular-nums", m.color)}>{m.value}</p>
+                              <p className="text-xs font-medium">{m.label}</p>
+                              <p className="text-[10px] text-muted-foreground">{m.note}</p>
+                            </div>
+                          ))}
+                        </div>
+
+                        {/* Biggest wait states */}
+                        {topWait.some((s: any) => s.waitTimeMinutes > 0) && (
+                          <div>
+                            <p className="text-xs font-bold text-muted-foreground uppercase tracking-wide mb-2 flex items-center gap-1.5">
+                              <Clock className="h-3.5 w-3.5" /> Highest Wait States
+                            </p>
+                            <div className="space-y-1.5">
+                              {topWait.filter((s: any) => s.waitTimeMinutes > 0).map((s: any) => (
+                                <div key={s.id} className="flex items-center gap-3 text-sm">
+                                  <span className="flex-1 truncate font-medium">{s.stepName}</span>
+                                  <span className="text-xs text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 px-2 py-0.5 rounded-full shrink-0">
+                                    {s.waitTimeMinutes}m wait
+                                  </span>
+                                  {s.ownerRole && <span className="text-xs text-muted-foreground shrink-0">{s.ownerRole}</span>}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Main process flow — simplified */}
+                        <div>
+                          <p className="text-xs font-bold text-muted-foreground uppercase tracking-wide mb-2 flex items-center gap-1.5">
+                            <ArrowRight className="h-3.5 w-3.5" /> Main Process Flow ({displaySteps.length} steps)
+                          </p>
+                          <div className="flex flex-col gap-1.5">
+                            {displaySteps.map((s: any, i: number) => (
+                              <div key={s.id} className={cn(
+                                "flex items-start gap-2.5 rounded-md border px-3 py-2",
+                                s.isBottleneck ? "border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10" :
+                                s.isRework ? "border-orange-200 dark:border-orange-500/30 bg-orange-50 dark:bg-orange-500/10" :
+                                !s.isValueAdd ? "border-slate-200 dark:border-slate-700 bg-muted/30" :
+                                "border-border bg-background"
+                              )}>
+                                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary text-[10px] font-bold mt-0.5">{i + 1}</span>
+                                <div className="flex-1 min-w-0">
+                                  <span className="text-sm font-medium">{s.stepName}</span>
+                                  {(s.ownerRole || s.swimlane) && (
+                                    <span className="text-[10px] text-muted-foreground ml-1.5">— {s.ownerRole ?? s.swimlane}</span>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-1 shrink-0">
+                                  {s.isBottleneck && <span className="text-[10px] text-red-700 dark:text-red-300 bg-red-100 dark:bg-red-500/20 px-1.5 py-0.5 rounded font-semibold">BOTTLENECK</span>}
+                                  {s.isRework && <span className="text-[10px] text-orange-700 dark:text-orange-300 bg-orange-100 dark:bg-orange-500/20 px-1.5 py-0.5 rounded font-semibold">REWORK</span>}
+                                  {s.handleTimeMinutes > 0 && <span className="text-[10px] text-muted-foreground">{s.handleTimeMinutes}m</span>}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                          {nonValueAdd.length > 0 && (
+                            <p className="text-xs text-muted-foreground mt-2 pl-1">
+                              {nonValueAdd.length} of {displaySteps.length} steps do not directly add value to the process output
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {/* ── OPERATIONAL LAYER ── */}
+                  {asIsLayer === "operational" && (
+                    <div className="space-y-2">
+                      <p className="text-xs text-muted-foreground mb-3">
+                        Detailed operational view — each step with role, system, controls, decision points, and path type
+                      </p>
+                      {asisSteps.map((s: any, i: number) => (
+                        <div key={s.id} className={cn(
+                          "rounded-lg border p-3 space-y-2",
+                          s.pathType === "exception" ? "border-orange-200 dark:border-orange-500/30 bg-orange-50/50 dark:bg-orange-500/5" :
+                          s.pathType === "rework" ? "border-red-200 dark:border-red-500/30 bg-red-50/50 dark:bg-red-500/5" :
+                          "border-border"
+                        )}>
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-start gap-2">
+                              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary text-[10px] font-bold mt-0.5">{i + 1}</span>
+                              <div>
+                                <span className="text-sm font-semibold">{s.stepName}</span>
+                                {s.description && <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">{s.description}</p>}
+                              </div>
+                            </div>
+                            <div className="flex flex-wrap gap-1 shrink-0">
+                              {s.stepType === "decision" && <span className="text-[10px] bg-yellow-100 dark:bg-yellow-500/20 text-yellow-800 dark:text-yellow-300 px-1.5 py-0.5 rounded font-semibold">DECISION</span>}
+                              {s.stepType === "control" && <span className="text-[10px] bg-blue-100 dark:bg-blue-500/20 text-blue-800 dark:text-blue-300 px-1.5 py-0.5 rounded font-semibold">CONTROL</span>}
+                              {s.pathType === "exception" && <span className="text-[10px] bg-orange-100 dark:bg-orange-500/20 text-orange-800 dark:text-orange-300 px-1.5 py-0.5 rounded font-semibold">EXCEPTION</span>}
+                              {s.pathType === "rework" && <span className="text-[10px] bg-red-100 dark:bg-red-500/20 text-red-800 dark:text-red-300 px-1.5 py-0.5 rounded font-semibold">REWORK</span>}
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap gap-3 text-[11px] text-muted-foreground pl-7">
+                            {(s.ownerRole || s.swimlane) && (
+                              <span className="flex items-center gap-1"><User className="h-3 w-3" />{s.ownerRole ?? s.swimlane}</span>
+                            )}
+                            {s.systemTool && (
+                              <span className="flex items-center gap-1"><Database className="h-3 w-3" />{s.systemTool}</span>
+                            )}
+                            {s.stepClass && (
+                              <span className="flex items-center gap-1"><Settings className="h-3 w-3 opacity-60" />{s.stepClass}</span>
+                            )}
+                            {s.handleTimeMinutes > 0 && (
+                              <span className="flex items-center gap-1"><Clock className="h-3 w-3" />{s.handleTimeMinutes}m handle</span>
+                            )}
+                            {s.waitTimeMinutes > 0 && (
+                              <span className="flex items-center gap-1 text-amber-600 dark:text-amber-400"><ArrowUpDown className="h-3 w-3" />{s.waitTimeMinutes}m wait</span>
+                            )}
+                          </div>
+                          {s.painPoints && (
+                            <div className="pl-7">
+                              <p className="text-[10px] font-bold uppercase tracking-wide text-red-600 dark:text-red-400 mb-0.5">Pain Points</p>
+                              <p className="text-xs text-muted-foreground leading-relaxed">{s.painPoints}</p>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* ── EVIDENCE LAYER ── */}
+                  {asIsLayer === "evidence" && (
+                    <div className="space-y-2">
+                      <p className="text-xs text-muted-foreground mb-3">
+                        Evidence view — per-step confidence assessment based on captured data, timing, and source attribution
+                      </p>
+                      {asisSteps.filter((s: any) => s.stepType !== "start" && s.stepType !== "end").map((s: any) => {
+                        const hasSource = !!(s.evidenceSource?.trim());
+                        const hasTiming = s.handleTimeMinutes > 0 || s.waitTimeMinutes > 0;
+                        const hasOwner = !!(s.ownerRole?.trim() || s.swimlane?.trim());
+                        const hasSystem = !!(s.systemTool?.trim());
+                        const hasPainPoints = !!(s.painPoints?.trim());
+                        const evidenceCount = [hasSource, hasTiming, hasOwner, hasSystem, hasPainPoints].filter(Boolean).length;
+                        const confidence = evidenceCount >= 4 ? "high" : evidenceCount >= 2 ? "medium" : "low";
+                        const confConfig = {
+                          high:   { label: "Observed", color: "text-green-700 dark:text-green-400", bg: "bg-green-50 dark:bg-green-500/10 border-green-200 dark:border-green-500/30" },
+                          medium: { label: "Partially Evidenced", color: "text-amber-700 dark:text-amber-400", bg: "bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30" },
+                          low:    { label: "Inferred", color: "text-red-600 dark:text-red-400", bg: "bg-red-50 dark:bg-red-500/10 border-red-200 dark:border-red-500/30" },
+                        }[confidence];
+                        return (
+                          <div key={s.id} className="rounded-lg border border-border p-3">
+                            <div className="flex items-start justify-between gap-2 mb-2">
+                              <span className="text-sm font-medium">{s.stepName}</span>
+                              <span className={cn("text-[10px] font-bold px-2 py-0.5 rounded-full border shrink-0", confConfig.bg, confConfig.color)}>
+                                {confConfig.label}
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
+                              {[
+                                { label: "Owner", ok: hasOwner, value: s.ownerRole ?? s.swimlane, icon: User },
+                                { label: "System", ok: hasSystem, value: s.systemTool, icon: Database },
+                                { label: "Timing", ok: hasTiming, value: hasTiming ? `${(s.handleTimeMinutes ?? 0) + (s.waitTimeMinutes ?? 0)}m total` : null, icon: Clock },
+                                { label: "Source", ok: hasSource, value: s.evidenceSource, icon: FileText },
+                                { label: "Pain Points", ok: hasPainPoints, value: hasPainPoints ? "Documented" : null, icon: AlertTriangle },
+                              ].map(attr => (
+                                <div key={attr.label} className={cn(
+                                  "rounded-md border p-2 text-center",
+                                  attr.ok ? "border-green-200 dark:border-green-500/30 bg-green-50/50 dark:bg-green-500/5" : "border-dashed border-slate-200 dark:border-slate-700 bg-muted/20"
+                                )}>
+                                  {attr.ok ? (
+                                    <CheckCircle2 className="h-3.5 w-3.5 text-green-600 dark:text-green-400 mx-auto mb-1" />
+                                  ) : (
+                                    <XCircle className="h-3.5 w-3.5 text-slate-300 dark:text-slate-600 mx-auto mb-1" />
+                                  )}
+                                  <p className="text-[10px] font-semibold text-foreground">{attr.label}</p>
+                                  {attr.ok && attr.value && (
+                                    <p className="text-[9px] text-muted-foreground truncate mt-0.5" title={String(attr.value)}>{attr.value}</p>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* ── DIAGNOSTIC LAYER ── */}
+                  {asIsLayer === "diagnostic" && (() => {
+                    const flagGroups = [
+                      {
+                        id: "bottleneck", label: "Bottlenecks", icon: AlertTriangle,
+                        color: "border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10",
+                        badge: "bg-red-100 dark:bg-red-500/20 text-red-800 dark:text-red-300",
+                        steps: asisSteps.filter((s: any) => s.isBottleneck),
+                        desc: "Steps that slow the process and accumulate work — primary targets for redesign",
+                      },
+                      {
+                        id: "rework", label: "Rework Loops", icon: Repeat,
+                        color: "border-orange-200 dark:border-orange-500/30 bg-orange-50 dark:bg-orange-500/10",
+                        badge: "bg-orange-100 dark:bg-orange-500/20 text-orange-800 dark:text-orange-300",
+                        steps: asisSteps.filter((s: any) => s.isRework || s.pathType === "rework"),
+                        desc: "Steps where work is repeated or sent back — each occurrence adds cost and time",
+                      },
+                      {
+                        id: "manual", label: "Manual-Only Steps", icon: User,
+                        color: "border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10",
+                        badge: "bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300",
+                        steps: asisSteps.filter((s: any) => s.stepClass === "manual" && s.stepType !== "start" && s.stepType !== "end"),
+                        desc: "Steps performed entirely by hand — highest automation and error risk",
+                      },
+                      {
+                        id: "automation", label: "Automation Candidates", icon: Zap,
+                        color: "border-purple-200 dark:border-purple-500/30 bg-purple-50 dark:bg-purple-500/10",
+                        badge: "bg-purple-100 dark:bg-purple-500/20 text-purple-800 dark:text-purple-300",
+                        steps: asisSteps.filter((s: any) => s.isAutomationCandidate),
+                        desc: "Steps flagged as suitable for automation — validate with the team before committing",
+                      },
+                      {
+                        id: "control", label: "Controls & Approvals", icon: ShieldCheck,
+                        color: "border-blue-200 dark:border-blue-500/30 bg-blue-50 dark:bg-blue-500/10",
+                        badge: "bg-blue-100 dark:bg-blue-500/20 text-blue-800 dark:text-blue-300",
+                        steps: asisSteps.filter((s: any) => s.stepType === "control" || s.stepType === "approval"),
+                        desc: "Control and approval steps — assess whether each is necessary and appropriately placed",
+                      },
+                      {
+                        id: "wait", label: "High-Wait Steps", icon: Clock,
+                        color: "border-yellow-200 dark:border-yellow-500/30 bg-yellow-50 dark:bg-yellow-500/10",
+                        badge: "bg-yellow-100 dark:bg-yellow-500/20 text-yellow-800 dark:text-yellow-300",
+                        steps: asisSteps.filter((s: any) => (s.waitTimeMinutes ?? 0) >= 60),
+                        desc: "Steps with waiting time over 60 minutes — significant drag on cycle time",
+                      },
+                    ].filter(g => g.steps.length > 0);
+
+                    return (
+                      <div className="space-y-4">
+                        <p className="text-xs text-muted-foreground">
+                          Diagnostic overlay — issues and flags identified across {asisSteps.length} AS-IS steps. Use this view to prioritise root cause investigation.
+                        </p>
+                        {flagGroups.length === 0 && (
+                          <div className="text-center py-8 text-muted-foreground text-sm">
+                            No issues flagged yet — ensure step attributes (bottleneck, rework, automation flags) are set when mapping process steps
+                          </div>
+                        )}
+                        {flagGroups.map(g => (
+                          <div key={g.id} className={cn("rounded-lg border p-4", g.color)}>
+                            <div className="flex items-center gap-2 mb-2">
+                              <g.icon className="h-4 w-4 shrink-0" />
+                              <span className="text-sm font-semibold">{g.label}</span>
+                              <span className={cn("text-xs font-bold px-2 py-0.5 rounded-full", g.badge)}>{g.steps.length}</span>
+                            </div>
+                            <p className="text-xs text-muted-foreground mb-3">{g.desc}</p>
+                            <div className="flex flex-wrap gap-2">
+                              {g.steps.map((s: any) => (
+                                <div key={s.id} className="flex items-center gap-1.5 bg-white/80 dark:bg-card/80 border border-current/10 rounded-md px-2.5 py-1.5">
+                                  <span className="text-xs font-medium">{s.stepName}</span>
+                                  {(s.handleTimeMinutes > 0 || s.waitTimeMinutes > 0) && (
+                                    <span className="text-[10px] text-muted-foreground">
+                                      {s.handleTimeMinutes > 0 ? `${s.handleTimeMinutes}m` : ""}{s.waitTimeMinutes > 0 ? ` +${s.waitTimeMinutes}m wait` : ""}
+                                    </span>
+                                  )}
+                                  {s.ownerRole && <span className="text-[10px] text-muted-foreground">· {s.ownerRole}</span>}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
                 </CardContent>
               </Card>
             )}
