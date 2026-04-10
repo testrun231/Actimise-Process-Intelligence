@@ -1978,14 +1978,50 @@ function computeDeltaModel(asiSteps: any[], tobeSteps: any[]): DeltaPayload {
   const estimatedPctHigh = Math.round(Math.min(75, estimatedPctLow + 15));
   const deltaEstimatedCycleTimeReduction = `${estimatedPctLow}–${estimatedPctHigh}%`;
 
+  // Waits reduced — proxy: wait state steps removed + bottlenecks removed + handoffs reduced
+  const waitsReduced = deltaWaitStatesRemoved + Math.round(deltaHandoffsReduced * 0.5);
+
+  // Controls moved — controls that shift from end-to-end vs embedded (decision steps repositioned)
+  const asiDecisionPositions = asiContent.map((s, i) => s.stepType === "decision" ? i / Math.max(1, asiContent.length) : null).filter(Boolean) as number[];
+  const tobeDecisionPositions = tobeContent.map((s, i) => s.stepType === "decision" ? i / Math.max(1, tobeContent.length) : null).filter(Boolean) as number[];
+  const controlsMoved = Math.abs(asiDecisionPositions.length - tobeDecisionPositions.length);
+
+  // Touch reduction estimate — manual step reduction + automation
+  const asiManual = asiContent.filter(s => !s.isAutomationCandidate && !s.systemTool).length;
+  const tobeManual = tobeContent.filter(s => !s.isAutomationCandidate && !s.systemTool).length;
+  const manualReduction = Math.max(0, asiManual - tobeManual);
+  const estimatedTouchReductionPct = Math.round(Math.min(70, (manualReduction / Math.max(1, asiContent.length)) * 100 + deltaStepsAutomated * 8));
+  const estimatedTouchReduction = estimatedTouchReductionPct > 0
+    ? `${estimatedTouchReductionPct}% reduction in manual touchpoints`
+    : "Minimal manual touch reduction in this option";
+
   // Quality/risk uplift
   const complianceStepsAdded = tobeContent.filter(s => (s.stepName ?? "").match(/audit|control|check|verify|compliance|review/i)).length;
+  const qualityUpliftPct = Math.min(40, complianceStepsAdded * 5 + deltaStepsAutomated * 3);
   const estimatedQualityUplift = complianceStepsAdded > 0 || deltaStepsAutomated > 0
-    ? `${Math.min(40, complianceStepsAdded * 5 + deltaStepsAutomated * 3)}% reduction in error rate (assumption-based)`
-    : "Marginal quality improvement through standardisation (assumption-based)";
+    ? `${qualityUpliftPct}% reduction in error rate`
+    : "Marginal quality improvement through standardisation";
+  const riskReductionPct = Math.min(50, deltaHandoffsReduced * 8 + deltaReworkLoopsRemoved * 10);
   const estimatedRiskReduction = deltaHandoffsReduced > 0 || deltaReworkLoopsRemoved > 0
-    ? `${Math.min(50, deltaHandoffsReduced * 8 + deltaReworkLoopsRemoved * 10)}% reduction in handoff and rework risk (assumption-based)`
-    : "Low-to-medium risk reduction through process clarification (assumption-based)";
+    ? `${riskReductionPct}% reduction in handoff and rework risk`
+    : "Low-to-medium risk reduction through process clarification";
+
+  // Per-field confidence classification
+  // measured = directly computed from step data (counts), estimated = ratio-based, assumption_based = no direct evidence
+  const fieldConfidence = {
+    stepsAdded: "measured",
+    stepsRemoved: "measured",
+    stepsAutomated: "measured",
+    handoffsReduced: "measured",
+    reworkLoopsRemoved: "measured",
+    waitStatesRemoved: "estimated",
+    waitsReduced: "estimated",
+    controlsMoved: "estimated",
+    cycleTimeReduction: "assumption_based",
+    touchReduction: "assumption_based",
+    qualityUplift: "assumption_based",
+    riskReduction: "assumption_based",
+  };
 
   return {
     deltaStepsAdded,
@@ -2011,8 +2047,12 @@ function computeDeltaModel(asiSteps: any[], tobeSteps: any[]): DeltaPayload {
       systemsRemoved,
       handoffsAsis: asiHandoffs,
       handoffsTobe: tobeHandoffs,
+      waitsReduced,
+      controlsMoved,
+      estimatedTouchReduction,
       estimatedQualityUplift,
       estimatedRiskReduction,
+      fieldConfidence,
       measurementConfidence: "assumption_based",
       computedAt: new Date().toISOString(),
     },
@@ -3134,7 +3174,7 @@ router.get("/capture/:engId/readiness", requireAuth, async (req, res): Promise<v
   breakdown.discovery = { points: discoveryPoints, max: 15, label: "Discovery context", note: `${discoveryFilled}/${DISCOVERY_FIELDS.length} discovery fields completed` };
 
   // ── Factor 2: Process Definition Pack completeness (15 pts) ──────────────────
-  const PDP_FIELDS = ["processName","caseObject","processTrigger","endState","teamsInvolved","systemsInUse","normalPathSummary","exceptionPathSummary","accountableOwner","currentKPIs"] as const;
+  const PDP_FIELDS = ["processName","caseObject","processTrigger","endState","teamsInvolved","systemsInUse","normalPathSummary","exceptionPathSummary","accountableOwner","currentKPIs","businessArea","rolesInvolved"] as const;
   const pdpFilled = procCtx ? PDP_FIELDS.filter(f => (procCtx as any)[f] && String((procCtx as any)[f]).trim().length > 0).length : 0;
   const pdpPoints = Math.round((pdpFilled / PDP_FIELDS.length) * 15);
   score += pdpPoints;

@@ -725,6 +725,91 @@ export default function DesignPage({ params }: Props) {
                       <span><strong>Estimated cycle time reduction:</strong> {latestIter.deltaEstimatedCycleTimeReduction}</span>
                     </div>
                   )}
+                  {/* Extended delta metrics */}
+                  {hasDelta && latestIter.deltaModel && (() => {
+                    const dm = latestIter.deltaModel as Record<string, any>;
+                    const fc = dm.fieldConfidence as Record<string, string> | undefined;
+                    const confidenceBadge = (field: string) => {
+                      const c = fc?.[field];
+                      if (!c) return null;
+                      const styles = c === "measured"
+                        ? "bg-green-500/10 text-green-700 dark:text-green-400 border-green-300 dark:border-green-500/30"
+                        : c === "estimated"
+                        ? "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-300 dark:border-amber-500/30"
+                        : "bg-slate-500/10 text-slate-600 dark:text-slate-400 border-slate-300 dark:border-slate-500/30";
+                      return <span className={`text-[10px] border rounded-full px-1.5 py-px font-medium ${styles}`}>{c.replace("_", " ")}</span>;
+                    };
+                    const rows = [
+                      { label: "Handoffs Reduced", value: latestIter.deltaHandoffsReduced ?? 0, field: "handoffsReduced", icon: "→" },
+                      { label: "Rework Loops Removed", value: latestIter.deltaReworkLoopsRemoved ?? 0, field: "reworkLoopsRemoved", icon: "↩" },
+                      { label: "Wait States Removed", value: latestIter.deltaWaitStatesRemoved ?? 0, field: "waitStatesRemoved", icon: "⏸" },
+                      { label: "Waits Reduced (incl. handoffs)", value: dm.waitsReduced ?? 0, field: "waitsReduced", icon: "⏱" },
+                      { label: "Controls Added", value: latestIter.deltaControlsAdded ?? 0, field: "controlsMoved", icon: "✓" },
+                      { label: "Controls Repositioned", value: dm.controlsMoved ?? 0, field: "controlsMoved", icon: "⇄" },
+                    ].filter(r => r.value > 0);
+                    return (
+                      <div className="space-y-3">
+                        {rows.length > 0 && (
+                          <Card>
+                            <CardHeader className="pb-2">
+                              <CardTitle className="text-sm font-semibold">Process Improvement Metrics</CardTitle>
+                              <CardDescription className="text-xs">Per-field measurement confidence shown inline</CardDescription>
+                            </CardHeader>
+                            <CardContent>
+                              <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+                                {rows.map(r => (
+                                  <div key={r.label} className="flex flex-col gap-1 rounded-lg bg-muted/40 border p-2.5">
+                                    <div className="flex items-center justify-between gap-1">
+                                      <span className="text-lg font-bold font-mono">{r.icon} {r.value}</span>
+                                      {confidenceBadge(r.field)}
+                                    </div>
+                                    <p className="text-xs text-muted-foreground leading-tight">{r.label}</p>
+                                  </div>
+                                ))}
+                              </div>
+                            </CardContent>
+                          </Card>
+                        )}
+                        {(dm.estimatedTouchReduction || dm.estimatedQualityUplift || dm.estimatedRiskReduction) && (
+                          <Card>
+                            <CardHeader className="pb-2">
+                              <CardTitle className="text-sm font-semibold">Impact Estimates</CardTitle>
+                              <CardDescription className="text-xs">Assumption-based projections derived from step analysis</CardDescription>
+                            </CardHeader>
+                            <CardContent className="space-y-2">
+                              {dm.estimatedTouchReduction && (
+                                <div className="flex items-center justify-between gap-2 text-sm">
+                                  <span className="text-muted-foreground">Manual touch reduction</span>
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="font-medium">{dm.estimatedTouchReduction}</span>
+                                    {confidenceBadge("touchReduction")}
+                                  </div>
+                                </div>
+                              )}
+                              {dm.estimatedQualityUplift && (
+                                <div className="flex items-center justify-between gap-2 text-sm">
+                                  <span className="text-muted-foreground">Quality uplift</span>
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="font-medium">{dm.estimatedQualityUplift}</span>
+                                    {confidenceBadge("qualityUplift")}
+                                  </div>
+                                </div>
+                              )}
+                              {dm.estimatedRiskReduction && (
+                                <div className="flex items-center justify-between gap-2 text-sm">
+                                  <span className="text-muted-foreground">Risk reduction</span>
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="font-medium">{dm.estimatedRiskReduction}</span>
+                                    {confidenceBadge("riskReduction")}
+                                  </div>
+                                </div>
+                              )}
+                            </CardContent>
+                          </Card>
+                        )}
+                      </div>
+                    );
+                  })()}
                   {/* Side-by-side step lists */}
                   <div className="grid md:grid-cols-2 gap-4">
                     <Card>

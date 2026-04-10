@@ -27,7 +27,9 @@ export const processContextTable = pgTable("process_context", {
   // Domain template
   domainTemplate: text("domain_template").default("custom"), // client_onboarding | complaint_handling | invoice_approval | support_ticket | recruitment | case_intake | custom
   // Process Definition Pack — extended fields
+  businessArea: text("business_area"),          // e.g. "Finance", "Operations", "Customer Services", "Compliance"
   processCategory: text("process_category"),    // onboarding | fulfilment | compliance | support | approval | finance | reporting | hr | custom
+  rolesInvolved: text("roles_involved"),        // All roles/job titles who participate in this process
   // Object model
   secondaryObjects: text("secondary_objects"),  // Other entities that flow through (e.g. "document, task")
   objectRelationships: text("object_relationships"), // How objects relate (e.g. "invoice → PO → supplier")

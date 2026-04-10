@@ -120,7 +120,9 @@ interface ProcessContext {
   domainTemplate?: string | null;
   hasExceptionPath?: boolean; hasTimingEvidence?: boolean; hasOwnershipConfirmed?: boolean;
   // Extended PDP fields
+  businessArea?: string | null;
   processCategory?: string | null;
+  rolesInvolved?: string | null;
   secondaryObjects?: string | null;
   objectRelationships?: string | null;
   accountableOwner?: string | null;
@@ -822,6 +824,10 @@ export default function CapturePage({ params }: Props) {
   const [tracesLoading, setTracesLoading] = useState(false);
   const [formingTraces, setFormingTraces] = useState(false);
   const [clusteringVariants, setClusteringVariants] = useState(false);
+  const [analysingVariants, setAnalysingVariants] = useState(false);
+  const [variantNarrative, setVariantNarrative] = useState<string | null>(null);
+  const [canonicalStepStats, setCanonicalStepStats] = useState<Record<string, any> | null>(null);
+  const [loadingStepStats, setLoadingStepStats] = useState(false);
 
   // Evidence conflicts
   const [conflicts, setConflicts] = useState<EvidenceConflict[]>([]);
@@ -2326,10 +2332,45 @@ export default function CapturePage({ params }: Props) {
                     </CardContent>
                   </Card>
 
+                  {/* Process Classification */}
+                  <Card>
+                    <CardHeader className="pb-3">
+                      <CardTitle className="text-sm flex items-center gap-2"><Tag className="h-4 w-4 text-violet-600" />Process Classification</CardTitle>
+                      <CardDescription className="text-xs">Classification fields help the system apply relevant benchmarks and root-cause patterns</CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                          <Label className="text-xs font-medium">Business Area</Label>
+                          <Input className="mt-1.5 text-sm" placeholder="e.g. Finance, Operations, Compliance, Customer Services" value={cd.businessArea ?? ""} onChange={e => setField("businessArea", e.target.value)} />
+                        </div>
+                        <div>
+                          <Label className="text-xs font-medium">Process Category</Label>
+                          <select
+                            className="mt-1.5 w-full text-sm rounded-md border border-input bg-background px-3 py-2 text-foreground shadow-sm focus:outline-none focus:ring-1 focus:ring-ring"
+                            value={cd.processCategory ?? ""}
+                            onChange={e => setField("processCategory", e.target.value)}
+                          >
+                            <option value="">Select a category...</option>
+                            <option value="onboarding">Onboarding</option>
+                            <option value="fulfilment">Fulfilment</option>
+                            <option value="compliance">Compliance</option>
+                            <option value="support">Support</option>
+                            <option value="approval">Approval</option>
+                            <option value="finance">Finance</option>
+                            <option value="reporting">Reporting</option>
+                            <option value="hr">HR</option>
+                            <option value="custom">Custom / Other</option>
+                          </select>
+                        </div>
+                      </div>
+                    </CardContent>
+                  </Card>
+
                   {/* Case model */}
                   <Card>
                     <CardHeader className="pb-3">
-                      <CardTitle className="text-sm flex items-center gap-2"><Tag className="h-4 w-4 text-violet-600" />Case Model</CardTitle>
+                      <CardTitle className="text-sm flex items-center gap-2"><Tag className="h-4 w-4 text-indigo-600" />Case & Object Model</CardTitle>
                       <CardDescription className="text-xs">Defining the case object helps the system avoid incorrectly merging data from different cases or processes</CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-4">
@@ -2351,6 +2392,16 @@ export default function CapturePage({ params }: Props) {
                           <Input className="mt-1.5 text-sm" placeholder="e.g. Client ID, Invoice Number, Matter Ref" value={cd.caseIdType ?? ""} onChange={e => setField("caseIdType", e.target.value)} />
                           <p className="text-xs text-muted-foreground mt-1">The field used to uniquely identify each case — used to safely link evidence across sources</p>
                         </div>
+                        <div>
+                          <Label className="text-xs font-medium">Secondary Objects</Label>
+                          <Input className="mt-1.5 text-sm" placeholder="e.g. document, task, approval, line item" value={cd.secondaryObjects ?? ""} onChange={e => setField("secondaryObjects", e.target.value)} />
+                          <p className="text-xs text-muted-foreground mt-1">Other entities that flow alongside or through the process</p>
+                        </div>
+                        <div className="sm:col-span-2">
+                          <Label className="text-xs font-medium">Object Relationships</Label>
+                          <Textarea className="mt-1.5 text-sm" rows={2} placeholder="e.g. Invoice → Purchase Order → Supplier. Claim → Policy → Customer." value={cd.objectRelationships ?? ""} onChange={e => setField("objectRelationships", e.target.value)} />
+                          <p className="text-xs text-muted-foreground mt-1">How entities relate to each other — helps AI follow the correct case chain across sources</p>
+                        </div>
                       </div>
                     </CardContent>
                   </Card>
@@ -2362,8 +2413,13 @@ export default function CapturePage({ params }: Props) {
                     </CardHeader>
                     <CardContent className="space-y-4">
                       <div>
-                        <Label className="text-xs font-medium">Teams / Roles Involved</Label>
+                        <Label className="text-xs font-medium">Teams Involved</Label>
                         <Textarea className="mt-1.5 text-sm" rows={2} placeholder="e.g. Compliance, Operations, Finance, Client Services, IT" value={cd.teamsInvolved ?? ""} onChange={e => setField("teamsInvolved", e.target.value)} />
+                      </div>
+                      <div>
+                        <Label className="text-xs font-medium">Individual Roles / Job Titles</Label>
+                        <Textarea className="mt-1.5 text-sm" rows={2} placeholder="e.g. KYC Analyst, Relationship Manager, Finance Controller, Operations Director, IT Support" value={cd.rolesInvolved ?? ""} onChange={e => setField("rolesInvolved", e.target.value)} />
+                        <p className="text-xs text-muted-foreground mt-1">Specific job titles and roles who participate — used to validate actor identification in evidence</p>
                       </div>
                       <div>
                         <Label className="text-xs font-medium">Systems in Use</Label>
@@ -3193,7 +3249,18 @@ export default function CapturePage({ params }: Props) {
               ]).map(layer => (
                 <button
                   key={layer.key}
-                  onClick={() => !layer.locked && setAsIsLayer(layer.key)}
+                  onClick={async () => {
+                    if (layer.locked) return;
+                    setAsIsLayer(layer.key);
+                    if ((layer.key === "evidence" || layer.key === "diagnostic") && !canonicalStepStats) {
+                      setLoadingStepStats(true);
+                      try {
+                        const r = await apiFetch<{ stats: Record<string, any>; totalTraces: number }>(`/capture/${engId}/canonical-step-stats`, token);
+                        if (r?.stats) setCanonicalStepStats(r.stats);
+                      } catch {}
+                      setLoadingStepStats(false);
+                    }
+                  }}
                   className={cn(
                     "flex items-center gap-1.5 px-3 py-2 text-xs font-medium border-b-2 transition-all -mb-px",
                     asIsLayer === layer.key
@@ -3309,6 +3376,88 @@ export default function CapturePage({ params }: Props) {
             {/* Diagnostic layer */}
             {asIsLayer === "diagnostic" && asIsSnapshot && (
               <div className="space-y-4">
+                {/* Computed bottleneck analysis from canonical step stats */}
+                {loadingStepStats ? (
+                  <div className="flex items-center justify-center py-6 gap-2 text-muted-foreground text-sm">
+                    <Loader2 className="h-4 w-4 animate-spin" />Loading diagnostic data...
+                  </div>
+                ) : canonicalStepStats && Object.keys(canonicalStepStats).length > 0 ? (() => {
+                  const statsArr = Object.values(canonicalStepStats) as any[];
+                  const highRework = statsArr.filter(s => s.reworkRate > 0.2);
+                  const highWait = statsArr.filter(s => s.avgWaitDurationSeconds && s.avgActiveDurationSeconds && s.avgWaitDurationSeconds > s.avgActiveDurationSeconds * 2);
+                  const lowConf = statsArr.filter(s => s.confidenceScore < 0.4);
+                  const highException = statsArr.filter(s => s.exceptionRate > 0.3);
+                  const withConflicts = statsArr.filter(s => s.conflictingEvidenceCount > 0);
+                  const hasFindings = highRework.length + highWait.length + lowConf.length + highException.length + withConflicts.length > 0;
+                  return (
+                    <>
+                      {hasFindings && (
+                        <Card className="border-red-500/20 bg-red-500/5">
+                          <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><AlertTriangle className="h-4 w-4 text-red-500" />Computed Diagnostic Flags</CardTitle></CardHeader>
+                          <CardContent className="space-y-3">
+                            {highRework.length > 0 && (
+                              <div>
+                                <p className="text-xs font-semibold text-amber-700 dark:text-amber-400 mb-1">⟳ High Rework Steps</p>
+                                {highRework.map((s: any) => (
+                                  <p key={s.canonicalStepKey} className="text-xs text-muted-foreground flex gap-2">
+                                    <span className="shrink-0 text-amber-500">▲</span>
+                                    <span><span className="font-medium capitalize">{s.canonicalStepKey.replace(/_/g, " ")}</span> — {Math.round(s.reworkRate * 100)}% rework rate, suggesting unclear handoff or insufficient first-time quality</span>
+                                  </p>
+                                ))}
+                              </div>
+                            )}
+                            {highWait.length > 0 && (
+                              <div>
+                                <p className="text-xs font-semibold text-orange-700 dark:text-orange-400 mb-1">⏱ Hidden Wait States</p>
+                                {highWait.map((s: any) => (
+                                  <p key={s.canonicalStepKey} className="text-xs text-muted-foreground flex gap-2">
+                                    <span className="shrink-0 text-orange-500">⏸</span>
+                                    <span><span className="font-medium capitalize">{s.canonicalStepKey.replace(/_/g, " ")}</span> — wait ({s.avgWaitDurationSeconds >= 60 ? `${Math.round(s.avgWaitDurationSeconds/60)}min` : `${s.avgWaitDurationSeconds}s`}) significantly exceeds active time ({s.avgActiveDurationSeconds >= 60 ? `${Math.round(s.avgActiveDurationSeconds/60)}min` : `${s.avgActiveDurationSeconds}s`})</span>
+                                  </p>
+                                ))}
+                              </div>
+                            )}
+                            {highException.length > 0 && (
+                              <div>
+                                <p className="text-xs font-semibold text-red-700 dark:text-red-400 mb-1">✗ Exception-Heavy Steps</p>
+                                {highException.map((s: any) => (
+                                  <p key={s.canonicalStepKey} className="text-xs text-muted-foreground flex gap-2">
+                                    <span className="shrink-0 text-red-500">✗</span>
+                                    <span><span className="font-medium capitalize">{s.canonicalStepKey.replace(/_/g, " ")}</span> — {Math.round(s.exceptionRate * 100)}% exception rate, indicating fragile process logic at this step</span>
+                                  </p>
+                                ))}
+                              </div>
+                            )}
+                            {lowConf.length > 0 && (
+                              <div>
+                                <p className="text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">? Low-Confidence Steps</p>
+                                {lowConf.map((s: any) => (
+                                  <p key={s.canonicalStepKey} className="text-xs text-muted-foreground flex gap-2">
+                                    <span className="shrink-0 text-slate-400">?</span>
+                                    <span><span className="font-medium capitalize">{s.canonicalStepKey.replace(/_/g, " ")}</span> — {Math.round(s.confidenceScore * 100)}% confidence. Evidence is sparse or mostly inferred — step may not exist as modelled</span>
+                                  </p>
+                                ))}
+                              </div>
+                            )}
+                            {withConflicts.length > 0 && (
+                              <div>
+                                <p className="text-xs font-semibold text-red-700 dark:text-red-400 mb-1">⚡ Steps With Conflicting Evidence</p>
+                                {withConflicts.map((s: any) => (
+                                  <p key={s.canonicalStepKey} className="text-xs text-muted-foreground flex gap-2">
+                                    <span className="shrink-0 text-red-400">⚡</span>
+                                    <span><span className="font-medium capitalize">{s.canonicalStepKey.replace(/_/g, " ")}</span> — {s.conflictingEvidenceCount} conflict{s.conflictingEvidenceCount !== 1 ? "s" : ""} detected. Sources disagree on how this step works — resolve before publishing AS-IS</span>
+                                  </p>
+                                ))}
+                              </div>
+                            )}
+                          </CardContent>
+                        </Card>
+                      )}
+                    </>
+                  );
+                })() : null}
+
+                {/* AI diagnostic layer below */}
                 <AiDraftBanner message="AI-generated diagnostic layer — findings require validation against evidence." />
                 {asIsSnapshot.diagnosticLayer && (
                   <div className="space-y-3">
@@ -3347,36 +3496,163 @@ export default function CapturePage({ params }: Props) {
               </div>
             )}
 
-            {/* Evidence Matrix layer */}
+            {/* Evidence layer — per-step canonical stats */}
             {asIsLayer === "evidence" && asIsSnapshot && (
               <div className="space-y-4">
-                <AiDraftBanner message="Evidence matrix links process observations to source data." />
-                {asIsSnapshot.evidenceMatrix && Array.isArray(asIsSnapshot.evidenceMatrix) && asIsSnapshot.evidenceMatrix.length > 0 ? (
-                  <div className="space-y-2">
-                    {asIsSnapshot.evidenceMatrix.map((e: any, i: number) => (
-                      <Card key={i}>
-                        <CardContent className="py-3 px-4">
-                          <div className="flex items-start justify-between gap-3">
-                            <div>
-                              <p className="text-sm font-medium">{e.observation || e.finding}</p>
-                              {e.sourceName && <p className="text-xs text-muted-foreground mt-1">Source: {e.sourceName}</p>}
-                              {e.confidence && (
-                                <span className={`text-xs mt-1 inline-block px-1.5 py-0.5 rounded-full ${
-                                  e.confidence === "high" ? "bg-green-500/10 text-green-700 dark:text-green-400" :
-                                  e.confidence === "medium" ? "bg-amber-500/10 text-amber-700 dark:text-amber-400" :
-                                  "bg-red-500/10 text-red-700 dark:text-red-400"
-                                }`}>{e.confidence} confidence</span>
-                              )}
-                            </div>
-                          </div>
-                        </CardContent>
-                      </Card>
-                    ))}
+                {loadingStepStats ? (
+                  <div className="flex items-center justify-center py-10 gap-2 text-muted-foreground text-sm">
+                    <Loader2 className="h-4 w-4 animate-spin" />Loading evidence data...
                   </div>
+                ) : canonicalStepStats && Object.keys(canonicalStepStats).length > 0 ? (
+                  <>
+                    <p className="text-xs text-muted-foreground">Per-step evidence strength, confidence, and observed vs inferred breakdown. Computed from trace instances and captured evidence.</p>
+                    <div className="space-y-3">
+                      {Object.values(canonicalStepStats)
+                        .sort((a: any, b: any) => (b.frequencyAcrossTraces ?? 0) - (a.frequencyAcrossTraces ?? 0))
+                        .map((stat: any, i: number) => (
+                          <Card key={i} className={`border ${
+                            stat.confidenceLabel === "high" ? "border-green-500/20" :
+                            stat.confidenceLabel === "medium" ? "border-amber-500/20" :
+                            "border-red-500/20"
+                          }`}>
+                            <CardContent className="py-3 px-4">
+                              <div className="flex items-start justify-between gap-3 mb-2">
+                                <p className="text-sm font-medium capitalize">{(stat.canonicalStepKey as string).replace(/_/g, " ")}</p>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  {stat.conflictingEvidenceCount > 0 && (
+                                    <span className="text-xs px-1.5 py-0.5 rounded-full bg-red-500/10 text-red-600 dark:text-red-400 font-medium">
+                                      {stat.conflictingEvidenceCount} conflict{stat.conflictingEvidenceCount !== 1 ? "s" : ""}
+                                    </span>
+                                  )}
+                                  <span className={`text-xs px-1.5 py-0.5 rounded-full font-medium ${
+                                    stat.confidenceLabel === "high" ? "bg-green-500/10 text-green-700 dark:text-green-400" :
+                                    stat.confidenceLabel === "medium" ? "bg-amber-500/10 text-amber-700 dark:text-amber-400" :
+                                    "bg-red-500/10 text-red-600 dark:text-red-400"
+                                  }`}>{Math.round((stat.confidenceScore ?? 0) * 100)}% confidence</span>
+                                </div>
+                              </div>
+                              <div className="h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden mb-3">
+                                <div className={`h-full rounded-full ${
+                                  stat.confidenceLabel === "high" ? "bg-green-500" :
+                                  stat.confidenceLabel === "medium" ? "bg-amber-500" : "bg-red-500"
+                                }`} style={{ width: `${Math.round((stat.confidenceScore ?? 0) * 100)}%` }} />
+                              </div>
+                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-1 text-xs">
+                                <div>
+                                  <span className="text-muted-foreground">Freq. across traces</span>
+                                  <p className="font-medium">{Math.round((stat.frequencyAcrossTraces ?? 0) * 100)}%</p>
+                                </div>
+                                <div>
+                                  <span className="text-muted-foreground">Observed vs inferred</span>
+                                  <p className="font-medium">{stat.observedVsInferredRatio ?? "unknown"}</p>
+                                </div>
+                                {stat.avgActiveDurationSeconds && (
+                                  <div>
+                                    <span className="text-muted-foreground">Avg active time</span>
+                                    <p className="font-medium">{stat.avgActiveDurationSeconds >= 3600 ? `${Math.round(stat.avgActiveDurationSeconds/3600)}h` : stat.avgActiveDurationSeconds >= 60 ? `${Math.round(stat.avgActiveDurationSeconds/60)}min` : `${stat.avgActiveDurationSeconds}s`}</p>
+                                  </div>
+                                )}
+                                {stat.avgWaitDurationSeconds && (
+                                  <div>
+                                    <span className="text-muted-foreground">Avg wait time</span>
+                                    <p className={`font-medium ${stat.avgWaitDurationSeconds > (stat.avgActiveDurationSeconds ?? 0) * 2 ? "text-red-600 dark:text-red-400" : ""}`}>
+                                      {stat.avgWaitDurationSeconds >= 3600 ? `${Math.round(stat.avgWaitDurationSeconds/3600)}h` : stat.avgWaitDurationSeconds >= 60 ? `${Math.round(stat.avgWaitDurationSeconds/60)}min` : `${stat.avgWaitDurationSeconds}s`}
+                                    </p>
+                                  </div>
+                                )}
+                                {stat.reworkRate > 0 && (
+                                  <div>
+                                    <span className="text-muted-foreground">Rework rate</span>
+                                    <p className={`font-medium ${stat.reworkRate > 0.2 ? "text-amber-600 dark:text-amber-400" : ""}`}>{Math.round(stat.reworkRate * 100)}%</p>
+                                  </div>
+                                )}
+                                {stat.exceptionRate > 0 && (
+                                  <div>
+                                    <span className="text-muted-foreground">Exception rate</span>
+                                    <p className={`font-medium ${stat.exceptionRate > 0.3 ? "text-red-600 dark:text-red-400" : ""}`}>{Math.round(stat.exceptionRate * 100)}%</p>
+                                  </div>
+                                )}
+                                <div>
+                                  <span className="text-muted-foreground">Supporting evidence</span>
+                                  <p className="font-medium">{stat.supportingEvidenceCount ?? 0} item{stat.supportingEvidenceCount !== 1 ? "s" : ""}</p>
+                                </div>
+                                {stat.traceCount > 0 && (
+                                  <div>
+                                    <span className="text-muted-foreground">Linked traces</span>
+                                    <p className="font-medium">{stat.traceCount}</p>
+                                  </div>
+                                )}
+                                {stat.firstSeenAt && (
+                                  <div>
+                                    <span className="text-muted-foreground">First seen</span>
+                                    <p className="font-medium">{new Date(stat.firstSeenAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}</p>
+                                  </div>
+                                )}
+                                {stat.lastSeenAt && stat.lastSeenAt !== stat.firstSeenAt && (
+                                  <div>
+                                    <span className="text-muted-foreground">Last seen</span>
+                                    <p className="font-medium">{new Date(stat.lastSeenAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}</p>
+                                  </div>
+                                )}
+                              </div>
+                              {/* Actor distribution */}
+                              {stat.actorDistribution && Object.keys(stat.actorDistribution).length > 0 && (
+                                <div className="mt-2">
+                                  <p className="text-xs text-muted-foreground mb-1">Actors:</p>
+                                  <div className="flex flex-wrap gap-1">
+                                    {Object.entries(stat.actorDistribution as Record<string, number>).map(([role, cnt]) => (
+                                      <span key={role} className="text-xs bg-blue-500/10 text-blue-700 dark:text-blue-400 px-1.5 py-0.5 rounded">{role} ×{cnt}</span>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+                              {/* System distribution */}
+                              {stat.systemDistribution && Object.keys(stat.systemDistribution).length > 0 && (
+                                <div className="mt-1">
+                                  <p className="text-xs text-muted-foreground mb-1">Systems:</p>
+                                  <div className="flex flex-wrap gap-1">
+                                    {Object.entries(stat.systemDistribution as Record<string, number>).map(([sys, cnt]) => (
+                                      <span key={sys} className="text-xs bg-violet-500/10 text-violet-700 dark:text-violet-400 px-1.5 py-0.5 rounded">{sys} ×{cnt}</span>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+                              {/* Provenance explanation */}
+                              <p className="text-xs text-muted-foreground mt-2 italic">
+                                {stat.observedCount > 0 && stat.inferredCount === 0
+                                  ? `All ${stat.observedCount} instance${stat.observedCount !== 1 ? "s" : ""} directly observed in source evidence.`
+                                  : stat.observedCount > 0 && stat.inferredCount > 0
+                                  ? `${stat.observedCount} observed, ${stat.inferredCount} inferred. Step presence is partially assumed — treat with caution.`
+                                  : `Step inferred from context — not directly observed in any source.`
+                                }
+                              </p>
+                            </CardContent>
+                          </Card>
+                        ))}
+                    </div>
+                    {/* AI evidence matrix below as supplementary */}
+                    {asIsSnapshot.evidenceMatrix && Array.isArray(asIsSnapshot.evidenceMatrix) && asIsSnapshot.evidenceMatrix.length > 0 && (
+                      <div className="pt-2">
+                        <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">AI Evidence Notes</p>
+                        <AiDraftBanner message="AI-generated evidence notes — verify against source data." />
+                        <div className="space-y-2 mt-2">
+                          {asIsSnapshot.evidenceMatrix.map((e: any, i: number) => (
+                            <Card key={i} className="border-dashed">
+                              <CardContent className="py-2 px-3">
+                                <p className="text-xs text-muted-foreground">{e.observation || e.finding}</p>
+                                {e.sourceName && <p className="text-xs text-muted-foreground/70 mt-0.5">Source: {e.sourceName}</p>}
+                              </CardContent>
+                            </Card>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </>
                 ) : (
                   <div className="text-center py-10 text-muted-foreground text-sm">
                     <ClipboardList className="h-8 w-8 mx-auto mb-3 opacity-30" />
-                    No evidence matrix generated yet. Click <strong>Generate AS-IS Snapshot</strong> to build it.
+                    <p>No step evidence data yet.</p>
+                    <p className="text-xs mt-1">Form traces from normalised events, then evidence stats will appear here.</p>
                   </div>
                 )}
               </div>
@@ -4104,14 +4380,14 @@ export default function CapturePage({ params }: Props) {
                 <h3 className="text-sm font-semibold">Trace & Variant Analysis</h3>
                 <p className="text-xs text-muted-foreground mt-0.5">Traces reconstruct each case's path through the process from normalised event data. Variants cluster similar paths to reveal how many distinct ways the process actually runs.</p>
               </div>
-              <div className="flex gap-2 shrink-0">
+              <div className="flex gap-2 flex-wrap shrink-0">
                 <Button
                   size="sm" variant="outline"
                   disabled={formingTraces || normalisedEvents.length === 0}
                   onClick={async () => {
                     setFormingTraces(true);
                     try {
-                      const r = await apiFetch<{ traces: any[]; formed: number }>(`/capture/${engId}/traces/form`, token, { method: "POST" });
+                      const r = await apiFetch<{ traces: any[]; tracesFormed: number }>(`/capture/${engId}/traces/form`, token, { method: "POST" });
                       if (r?.traces) setTraces(r.traces);
                     } catch {}
                     setFormingTraces(false);
@@ -4133,6 +4409,22 @@ export default function CapturePage({ params }: Props) {
                 >
                   {clusteringVariants ? <><Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />Clustering...</> : <><GitMerge className="h-3.5 w-3.5 mr-1.5" />Cluster Variants</>}
                 </Button>
+                {variants.length > 0 && (
+                  <Button
+                    size="sm" variant="outline"
+                    disabled={analysingVariants}
+                    onClick={async () => {
+                      setAnalysingVariants(true);
+                      try {
+                        const r = await apiFetch<{ narrative: string }>(`/capture/${engId}/variants/analyse`, token, { method: "POST" });
+                        if (r?.narrative) setVariantNarrative(r.narrative);
+                      } catch {}
+                      setAnalysingVariants(false);
+                    }}
+                  >
+                    {analysingVariants ? <><Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />Analysing...</> : <><ScanSearch className="h-3.5 w-3.5 mr-1.5" />Analyse Variants</>}
+                  </Button>
+                )}
               </div>
             </div>
 
@@ -4154,62 +4446,97 @@ export default function CapturePage({ params }: Props) {
               </Card>
             )}
 
+            {/* AI Variant Narrative */}
+            {variantNarrative && (
+              <Card className="border-primary/20 bg-primary/5">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm flex items-center gap-2"><ScanSearch className="h-4 w-4 text-primary" />Variant Analysis</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <AiDraftBanner message="AI-generated variant analysis — validate against trace data before sharing." />
+                  <p className="text-sm text-muted-foreground leading-relaxed whitespace-pre-line mt-2">{variantNarrative}</p>
+                </CardContent>
+              </Card>
+            )}
+
             {/* Variant summary */}
             {variants.length > 0 && (
               <div>
                 <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">Process Variants ({variants.length})</h4>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {variants.map((v: any, i: number) => (
-                    <Card key={v.id ?? i} className={`border ${
-                      v.variantType === "happy_path" ? "border-green-500/30 bg-green-500/5" :
-                      v.variantType === "exception" ? "border-red-500/30 bg-red-500/5" :
-                      v.variantType === "rework" ? "border-amber-500/30 bg-amber-500/5" :
-                      "border-slate-200 dark:border-slate-700"
-                    }`}>
-                      <CardContent className="pt-4 pb-3">
-                        <div className="flex items-start justify-between gap-2 mb-2">
-                          <span className="text-sm font-medium leading-tight">{v.variantLabel || `Variant ${i + 1}`}</span>
-                          <Badge variant="secondary" className="text-xs shrink-0">{v.caseCount ?? 0} cases</Badge>
-                        </div>
-                        {v.variantType && (
-                          <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
-                            v.variantType === "happy_path" ? "bg-green-500/10 text-green-700 dark:text-green-400" :
-                            v.variantType === "exception" ? "bg-red-500/10 text-red-700 dark:text-red-400" :
-                            v.variantType === "rework" ? "bg-amber-500/10 text-amber-700 dark:text-amber-400" :
-                            "bg-slate-500/10 text-slate-600"
-                          }`}>
-                            {v.variantType?.replace(/_/g, " ")}
+                  {variants.map((v: any, i: number) => {
+                    const pathType: string = v.pathType ?? "main_path";
+                    const frequencyPct = v.frequency != null ? Math.round(v.frequency * 100) : null;
+                    const stepSeq: string[] = Array.isArray(v.canonicalPathDefinition) ? v.canonicalPathDefinition : [];
+                    const pathColour =
+                      pathType === "main_path" ? "border-green-500/30 bg-green-500/5" :
+                      pathType === "exception_path" ? "border-red-500/30 bg-red-500/5" :
+                      pathType === "rework_loop" ? "border-amber-500/30 bg-amber-500/5" :
+                      pathType === "escalation_path" ? "border-orange-500/30 bg-orange-500/5" :
+                      pathType === "abandoned_path" ? "border-slate-500/30 bg-slate-500/5" :
+                      "border-slate-200 dark:border-slate-700";
+                    const pathBadge =
+                      pathType === "main_path" ? "bg-green-500/10 text-green-700 dark:text-green-400" :
+                      pathType === "exception_path" ? "bg-red-500/10 text-red-700 dark:text-red-400" :
+                      pathType === "rework_loop" ? "bg-amber-500/10 text-amber-700 dark:text-amber-400" :
+                      pathType === "escalation_path" ? "bg-orange-500/10 text-orange-700 dark:text-orange-400" :
+                      "bg-slate-500/10 text-slate-600 dark:text-slate-400";
+                    return (
+                      <Card key={v.id ?? i} className={`border ${pathColour}`}>
+                        <CardContent className="pt-4 pb-3">
+                          <div className="flex items-start justify-between gap-2 mb-2">
+                            <span className="text-sm font-medium leading-tight">{v.name || `Variant ${i + 1}`}</span>
+                            <Badge variant="secondary" className="text-xs shrink-0">{v.caseCount ?? 0} cases</Badge>
+                          </div>
+                          <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${pathBadge}`}>
+                            {pathType.replace(/_/g, " ")}
                           </span>
-                        )}
-                        {v.aiNarrative && (
-                          <p className="text-xs text-muted-foreground mt-2 leading-relaxed line-clamp-3">{v.aiNarrative}</p>
-                        )}
-                        {v.stepSequence && Array.isArray(v.stepSequence) && v.stepSequence.length > 0 && (
-                          <div className="mt-2 flex flex-wrap gap-1">
-                            {v.stepSequence.slice(0, 6).map((s: string, si: number) => (
-                              <span key={si} className="text-xs bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-1.5 py-0.5 rounded">
-                                {si + 1}. {s}
-                              </span>
-                            ))}
-                            {v.stepSequence.length > 6 && (
-                              <span className="text-xs text-muted-foreground">+{v.stepSequence.length - 6} more</span>
-                            )}
-                          </div>
-                        )}
-                        {v.frequencyPct != null && (
-                          <div className="mt-2">
-                            <div className="flex justify-between text-xs text-muted-foreground mb-0.5">
-                              <span>Frequency</span>
-                              <span>{v.frequencyPct.toFixed(1)}%</span>
+                          {v.confidence && (
+                            <span className={`ml-1.5 text-xs px-1.5 py-0.5 rounded-full ${
+                              v.confidence === "high" ? "bg-green-500/10 text-green-700 dark:text-green-400" :
+                              v.confidence === "medium" ? "bg-amber-500/10 text-amber-700 dark:text-amber-400" :
+                              "bg-red-500/10 text-red-600 dark:text-red-400"
+                            }`}>{v.confidence} confidence</span>
+                          )}
+                          {v.description && (
+                            <p className="text-xs text-muted-foreground mt-2 leading-relaxed line-clamp-2">{v.description}</p>
+                          )}
+                          {v.diffFromMainPath && pathType !== "main_path" && (
+                            <p className="text-xs text-amber-700 dark:text-amber-400 mt-1 italic line-clamp-2">{v.diffFromMainPath}</p>
+                          )}
+                          {stepSeq.length > 0 && (
+                            <div className="mt-2 flex flex-wrap gap-1">
+                              {stepSeq.slice(0, 5).map((s: string, si: number) => (
+                                <span key={si} className="text-xs bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-1.5 py-0.5 rounded">
+                                  {si + 1}. {s}
+                                </span>
+                              ))}
+                              {stepSeq.length > 5 && (
+                                <span className="text-xs text-muted-foreground">+{stepSeq.length - 5} more</span>
+                              )}
                             </div>
-                            <div className="h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
-                              <div className="h-full bg-primary/60 rounded-full" style={{ width: `${Math.min(100, v.frequencyPct)}%` }} />
+                          )}
+                          {frequencyPct != null && (
+                            <div className="mt-2">
+                              <div className="flex justify-between text-xs text-muted-foreground mb-0.5">
+                                <span>Frequency</span>
+                                <span>{frequencyPct}%</span>
+                              </div>
+                              <div className="h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
+                                <div className="h-full bg-primary/60 rounded-full" style={{ width: `${Math.min(100, frequencyPct)}%` }} />
+                              </div>
                             </div>
-                          </div>
-                        )}
-                      </CardContent>
-                    </Card>
-                  ))}
+                          )}
+                          {(v.avgCycleTimeSeconds || v.avgReworkCount) && (
+                            <div className="mt-2 flex gap-3 text-xs text-muted-foreground">
+                              {v.avgCycleTimeSeconds && <span>Avg cycle: {v.avgCycleTimeSeconds >= 3600 ? `${Math.round(v.avgCycleTimeSeconds/3600)}h` : `${Math.round(v.avgCycleTimeSeconds/60)}min`}</span>}
+                              {v.avgReworkCount > 0 && <span>Avg rework: {v.avgReworkCount.toFixed(1)}×</span>}
+                            </div>
+                          )}
+                        </CardContent>
+                      </Card>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -4219,47 +4546,45 @@ export default function CapturePage({ params }: Props) {
               <div>
                 <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">Case Traces ({traces.length})</h4>
                 <div className="space-y-2">
-                  {traces.map((t: any, i: number) => (
-                    <Card key={t.id ?? i} className="border border-slate-200 dark:border-slate-700">
-                      <CardContent className="py-3 px-4">
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <span className="text-sm font-mono font-medium">{t.caseId}</span>
-                              {t.conformant != null && (
-                                <span className={`text-xs px-1.5 py-0.5 rounded-full ${t.conformant ? "bg-green-500/10 text-green-700 dark:text-green-400" : "bg-red-500/10 text-red-700 dark:text-red-400"}`}>
-                                  {t.conformant ? "Conformant" : "Non-conformant"}
-                                </span>
-                              )}
-                              {t.deviationCount != null && t.deviationCount > 0 && (
-                                <span className="text-xs bg-amber-500/10 text-amber-700 dark:text-amber-400 px-1.5 py-0.5 rounded-full">
-                                  {t.deviationCount} deviation{t.deviationCount !== 1 ? "s" : ""}
-                                </span>
-                              )}
-                            </div>
-                            {t.steps && Array.isArray(t.steps) && t.steps.length > 0 && (
-                              <div className="mt-1.5 flex flex-wrap gap-1">
-                                {t.steps.map((s: any, si: number) => (
-                                  <span key={si} className="text-xs text-slate-600 dark:text-slate-400">
-                                    {si > 0 && <span className="mr-1 text-muted-foreground">→</span>}
-                                    {s.stepLabel || s.activityName || s}
-                                  </span>
-                                ))}
+                  {traces.map((t: any, i: number) => {
+                    const pathType: string = t.pathType ?? "main_path";
+                    const durationMin = t.durationSeconds ? Math.round(t.durationSeconds / 60) : null;
+                    const pathBadge =
+                      pathType === "main_path" ? "bg-green-500/10 text-green-700 dark:text-green-400" :
+                      pathType === "exception_path" ? "bg-red-500/10 text-red-600 dark:text-red-400" :
+                      pathType === "rework_loop" ? "bg-amber-500/10 text-amber-700 dark:text-amber-400" :
+                      "bg-slate-500/10 text-slate-600 dark:text-slate-400";
+                    return (
+                      <Card key={t.id ?? i} className="border border-slate-200 dark:border-slate-700">
+                        <CardContent className="py-3 px-4">
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-sm font-mono font-medium">{t.caseId ?? `Trace ${i + 1}`}</span>
+                                <span className={`text-xs px-1.5 py-0.5 rounded-full ${pathBadge}`}>{pathType.replace(/_/g, " ")}</span>
+                                {t.traceType === "reconstructed" && (
+                                  <span className="text-xs px-1.5 py-0.5 rounded-full bg-slate-500/10 text-slate-600 dark:text-slate-400">reconstructed</span>
+                                )}
+                                {t.confidence && (
+                                  <span className={`text-xs px-1.5 py-0.5 rounded-full ${
+                                    t.confidence === "high" ? "bg-green-500/10 text-green-700 dark:text-green-400" :
+                                    t.confidence === "medium" ? "bg-amber-500/10 text-amber-600 dark:text-amber-400" :
+                                    "bg-red-500/10 text-red-600 dark:text-red-400"
+                                  }`}>{t.confidence} confidence</span>
+                                )}
+                                {t.reworkCount > 0 && <span className="text-xs text-amber-600 dark:text-amber-400">{t.reworkCount} rework{t.reworkCount !== 1 ? "s" : ""}</span>}
+                                {t.exceptionCount > 0 && <span className="text-xs text-red-600 dark:text-red-400">{t.exceptionCount} exception{t.exceptionCount !== 1 ? "s" : ""}</span>}
                               </div>
-                            )}
+                            </div>
+                            <div className="text-right text-xs text-muted-foreground shrink-0 space-y-0.5">
+                              {durationMin != null && <div>{durationMin >= 60 ? `${Math.round(durationMin/60)}h` : `${durationMin}min`}</div>}
+                              {t.stepCount != null && <div>{t.stepCount} steps</div>}
+                            </div>
                           </div>
-                          <div className="text-right text-xs text-muted-foreground shrink-0">
-                            {t.durationMs != null && (
-                              <div>{Math.round(t.durationMs / 1000 / 60)} min</div>
-                            )}
-                            {t.stepCount != null && (
-                              <div>{t.stepCount} steps</div>
-                            )}
-                          </div>
-                        </div>
-                      </CardContent>
-                    </Card>
-                  ))}
+                        </CardContent>
+                      </Card>
+                    );
+                  })}
                 </div>
               </div>
             )}

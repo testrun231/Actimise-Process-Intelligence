@@ -7,6 +7,7 @@ import {
   normalisedEventsTable,
   processStepsTable,
   processContextTable,
+  evidenceConflictsTable,
 } from "@workspace/db";
 import { eq, and, asc, desc } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
@@ -378,11 +379,12 @@ router.get("/capture/:engId/canonical-step-stats", requireAuth, async (req, res)
   const engId = parseInt(req.params.engId, 10);
   if (isNaN(engId)) { res.status(400).json({ error: "Invalid engagement ID" }); return; }
 
-  const [allStepInstances, allTraces, allSteps] = await Promise.all([
+  const [allStepInstances, allTraces, allSteps, allConflicts] = await Promise.all([
     db.select().from(traceStepInstancesTable).where(eq(traceStepInstancesTable.engagementId, engId)),
     db.select().from(tracesTable).where(eq(tracesTable.engagementId, engId)),
     db.select().from(processStepsTable)
       .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis"))),
+    db.select().from(evidenceConflictsTable).where(eq(evidenceConflictsTable.engagementId, engId)),
   ]);
 
   const totalTraces = Math.max(allTraces.length, 1);
@@ -459,6 +461,22 @@ router.get("/capture/:engId/canonical-step-stats", requireAuth, async (req, res)
     const observedCount = rawSteps.filter(s => ["observed", "transcript_supported", "confirmed"].includes(s.evidenceStatus ?? "")).length;
     const inferredCount = rawSteps.filter(s => ["inferred", "needs_review"].includes(s.evidenceStatus ?? "")).length;
 
+    // Conflicting evidence count — conflicts where canonicalStepKey or stepName matches
+    const stepIds = rawSteps.map(s => s.id);
+    const conflictingEvidenceCount = allConflicts.filter(c => {
+      const meta = c.metadata as any;
+      return stepIds.includes(c.stepId as any) ||
+        (meta?.canonicalStepKey === key) ||
+        (meta?.stepName && rawSteps.some(s => s.stepName === meta.stepName));
+    }).length;
+
+    // Timestamps — first and last seen
+    const timestamps = instances
+      .filter(si => si.startTime)
+      .map(si => new Date(si.startTime!).getTime());
+    const firstSeenAt = timestamps.length > 0 ? new Date(Math.min(...timestamps)).toISOString() : null;
+    const lastSeenAt = timestamps.length > 0 ? new Date(Math.max(...timestamps)).toISOString() : null;
+
     // Confidence score: weighted blend
     const sourceDiversityScore = Math.min(1, Object.keys(sysCounts).length * 0.2 + supportingEvidenceCount * 0.1);
     const traceFrequencyScore = Math.min(1, frequencyAcrossTraces);
@@ -486,6 +504,9 @@ router.get("/capture/:engId/canonical-step-stats", requireAuth, async (req, res)
       supportingEvidenceCount,
       observedCount,
       inferredCount,
+      conflictingEvidenceCount,
+      firstSeenAt,
+      lastSeenAt,
       observedVsInferredRatio: totalInstances > 0 ? `${Math.round(observedCount / totalInstances * 100)}% observed` : "unknown",
       confidenceScore: Math.round(confidenceScore * 100) / 100,
       confidenceLabel: confidenceScore >= 0.75 ? "high" : confidenceScore >= 0.5 ? "medium" : "low",
