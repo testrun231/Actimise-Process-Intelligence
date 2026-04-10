@@ -1027,7 +1027,15 @@ export const CreateRootCauseBody = zod.object({
   description: zod.string(),
   whyChain: zod.string().optional(),
   linkedSteps: zod.string().optional(),
+  linkedStepNames: zod.string().optional(),
   category: zod.string().optional(),
+  severity: zod.string().optional(),
+  confidenceLevel: zod.string().optional(),
+  impactedKpi: zod.string().optional(),
+  opportunitySize: zod.string().optional(),
+  symptomDescription: zod.string().optional(),
+  rootCauseCategory: zod.string().optional(),
+  linkedEvidenceIds: zod.array(zod.number()).optional(),
 });
 
 /**
@@ -1039,11 +1047,19 @@ export const UpdateRootCauseParams = zod.object({
 });
 
 export const UpdateRootCauseBody = zod.object({
-  title: zod.string(),
-  description: zod.string(),
+  title: zod.string().optional(),
+  description: zod.string().optional(),
   whyChain: zod.string().optional(),
   linkedSteps: zod.string().optional(),
+  linkedStepNames: zod.string().optional(),
   category: zod.string().optional(),
+  severity: zod.string().optional(),
+  confidenceLevel: zod.string().optional(),
+  impactedKpi: zod.string().optional(),
+  opportunitySize: zod.string().optional(),
+  symptomDescription: zod.string().optional(),
+  rootCauseCategory: zod.string().optional(),
+  linkedEvidenceIds: zod.array(zod.number()).optional(),
 });
 
 export const UpdateRootCauseResponse = zod.object({

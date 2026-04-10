@@ -184,8 +184,11 @@ Return valid JSON with this exact structure. All text must be clean British busi
     {
       "title": "<short root cause title — max 8 words>",
       "description": "<2-3 plain sentences describing the root cause and why it matters>",
+      "symptomDescription": "<1-2 sentences describing the OBSERVABLE symptom that signalled this root cause — what does someone see happening that makes this a problem? E.g. 'Cases frequently re-enter the verification step after initially being marked complete, causing duplicated effort and extended cycle times.'>",
       "linkedSteps": "<comma-separated step names most affected>",
+      "linkedStepNames": "<comma-separated step names most affected — same as linkedSteps>",
       "category": "<one of: process / technology / people / governance>",
+      "rootCauseCategory": "<one of: ownership_ambiguity / too_many_handoffs / duplicate_data_entry / poor_system_integration / weak_standardisation / badly_placed_controls / poor_exception_handling / upstream_data_quality / hidden_wait_states / fragmented_communication>",
       "severity": "<one of: critical / high / medium / low — how severely this root cause degrades performance>",
       "confidenceLevel": "<one of: proven / likely / hypothesis — how well-evidenced this root cause is>",
       "impactedKpi": "<the primary KPI this root cause degrades, e.g. Cycle time / Error rate / Cost per case / Customer wait time>",
@@ -297,11 +300,14 @@ Return valid JSON with this exact structure. All text must be clean British busi
       description: rc.description ?? "",
       whyChain: rc.whyChain ?? null,
       linkedSteps: rc.linkedSteps ?? null,
+      linkedStepNames: rc.linkedStepNames ?? rc.linkedSteps ?? null,
       category: rc.category ?? null,
       severity: rc.severity ?? null,
       confidenceLevel: rc.confidenceLevel ?? null,
       impactedKpi: rc.impactedKpi ?? null,
       opportunitySize: rc.opportunitySize ?? null,
+      symptomDescription: rc.symptomDescription ?? null,
+      rootCauseCategory: rc.rootCauseCategory ?? null,
       sortOrder: typeof rc.sortOrder === "number" ? rc.sortOrder : i,
     }, RC_FIELDS));
   }
@@ -336,6 +342,32 @@ router.delete("/analysis/:engId/root-causes/:id", requireAuth, async (req, res):
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
   await db.delete(rootCausesTable).where(eq(rootCausesTable.id, id));
   res.sendStatus(204);
+});
+
+// Evidence drilldown — fetch linked evidence sources for a root cause
+router.get("/analysis/:engId/root-causes/:id/evidence", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  const [rc] = await db.select().from(rootCausesTable).where(eq(rootCausesTable.id, id));
+  if (!rc) { res.status(404).json({ error: "Not found" }); return; }
+  const linkedIds: number[] = Array.isArray(rc.linkedEvidenceIds) ? (rc.linkedEvidenceIds as number[]) : [];
+  const allSources = await db.select().from(evidenceSourcesTable).where(eq(evidenceSourcesTable.engagementId, engId));
+  const linkedSources = allSources.filter(s => linkedIds.includes(s.id));
+  const availableSources = allSources.filter(s => !linkedIds.includes(s.id));
+  res.json({ linkedSources, availableSources, linkedIds });
+});
+
+// Evidence drilldown — update linked evidence IDs for a root cause
+router.post("/analysis/:engId/root-causes/:id/evidence/link", requireAuth, async (req, res): Promise<void> => {
+  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  const { linkedEvidenceIds } = req.body as { linkedEvidenceIds: number[] };
+  if (!Array.isArray(linkedEvidenceIds)) { res.status(400).json({ error: "linkedEvidenceIds must be an array" }); return; }
+  const [rc] = await db.update(rootCausesTable)
+    .set({ linkedEvidenceIds })
+    .where(eq(rootCausesTable.id, id))
+    .returning();
+  if (!rc) { res.status(404).json({ error: "Not found" }); return; }
+  res.json({ id: rc.id, linkedEvidenceIds: rc.linkedEvidenceIds });
 });
 
 // ═══════════════════════════════════════════════════════════════════════════════

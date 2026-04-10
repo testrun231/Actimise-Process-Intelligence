@@ -14,8 +14,11 @@ import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
 import {
   Play, ChevronRight, AlertTriangle, TrendingDown, Zap, CheckCircle2,
-  HelpCircle, Target, Layers, ArrowRight, Info, Eye, EyeOff, AlertCircle
+  HelpCircle, Target, Layers, ArrowRight, Info, Eye, EyeOff, AlertCircle,
+  Link2, Unlink, Database, FileText, User, Search, ChevronDown, ChevronUp,
+  Loader2, Tag, GitMerge, LayoutList
 } from "lucide-react";
+import { EvidenceChain } from "@/components/EvidenceChain";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
 
@@ -69,6 +72,81 @@ function EvidenceLevelPill({ confidenceLevel }: { confidenceLevel?: string | nul
   );
 }
 
+// ── Visual 5-Whys Chain Renderer ─────────────────────────────────────────────
+function WhyChainRenderer({ whyChain }: { whyChain: string }) {
+  const lines = whyChain
+    .split(/\n/)
+    .map(l => l.trim())
+    .filter(l => l.length > 0);
+
+  // Parse numbered steps: "1. ...", "Why 1: ...", etc.
+  const steps = lines.map(l => l.replace(/^(why\s*\d+[:.]?\s*|\d+[.)]\s*)/i, "").trim()).filter(Boolean);
+
+  if (steps.length === 0) {
+    return <p className="text-xs text-muted-foreground whitespace-pre-line leading-relaxed">{whyChain}</p>;
+  }
+
+  const nodeColors = [
+    "bg-amber-500/10 border-amber-400/40 text-amber-800 dark:text-amber-300",
+    "bg-orange-500/10 border-orange-400/40 text-orange-800 dark:text-orange-300",
+    "bg-red-500/10 border-red-400/40 text-red-800 dark:text-red-300",
+    "bg-red-600/10 border-red-500/40 text-red-900 dark:text-red-300",
+    "bg-red-700/10 border-red-600/40 text-red-900 dark:text-red-400",
+  ];
+
+  return (
+    <div className="space-y-1">
+      {steps.map((step, i) => {
+        const isLast = i === steps.length - 1;
+        const isFirst = i === 0;
+        const colorClass = nodeColors[Math.min(i, nodeColors.length - 1)];
+        return (
+          <div key={i} className="flex items-start gap-2">
+            <div className="flex flex-col items-center shrink-0">
+              <div className={cn("flex items-center justify-center w-6 h-6 rounded-full border-2 text-[10px] font-bold shrink-0 mt-0.5", colorClass)}>
+                {isFirst ? "!" : isLast ? "✕" : i}
+              </div>
+              {!isLast && <div className="w-0.5 h-3 bg-slate-300 dark:bg-slate-600 my-0.5" />}
+            </div>
+            <div className={cn("flex-1 rounded-md border px-2.5 py-1.5 text-xs leading-relaxed", colorClass)}>
+              {isFirst && <span className="text-[10px] font-bold uppercase tracking-wide opacity-60 block mb-0.5">Observable Symptom</span>}
+              {isLast && <span className="text-[10px] font-bold uppercase tracking-wide opacity-60 block mb-0.5">Root Cause</span>}
+              {!isFirst && !isLast && <span className="text-[10px] font-bold uppercase tracking-wide opacity-60 block mb-0.5">Why {i}</span>}
+              {step}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// ── Root Cause Category Badge ─────────────────────────────────────────────────
+const RC_CATEGORY_CONFIG: Record<string, { label: string; color: string }> = {
+  ownership_ambiguity:      { label: "Ownership Ambiguity",       color: "bg-purple-500/10 text-purple-700 dark:text-purple-400 border-purple-400/30" },
+  too_many_handoffs:        { label: "Too Many Handoffs",         color: "bg-blue-500/10 text-blue-700 dark:text-blue-400 border-blue-400/30" },
+  duplicate_data_entry:     { label: "Duplicate Data Entry",      color: "bg-orange-500/10 text-orange-700 dark:text-orange-400 border-orange-400/30" },
+  poor_system_integration:  { label: "Poor System Integration",   color: "bg-red-500/10 text-red-700 dark:text-red-400 border-red-400/30" },
+  weak_standardisation:     { label: "Weak Standardisation",      color: "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-400/30" },
+  badly_placed_controls:    { label: "Badly Placed Controls",     color: "bg-pink-500/10 text-pink-700 dark:text-pink-400 border-pink-400/30" },
+  poor_exception_handling:  { label: "Poor Exception Handling",   color: "bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-400/30" },
+  upstream_data_quality:    { label: "Upstream Data Quality",     color: "bg-teal-500/10 text-teal-700 dark:text-teal-400 border-teal-400/30" },
+  hidden_wait_states:       { label: "Hidden Wait States",        color: "bg-yellow-500/10 text-yellow-700 dark:text-yellow-400 border-yellow-400/30" },
+  fragmented_communication: { label: "Fragmented Communication",  color: "bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border-indigo-400/30" },
+};
+
+function RootCauseCategoryBadge({ category }: { category?: string | null }) {
+  if (!category) return null;
+  const cfg = RC_CATEGORY_CONFIG[category];
+  if (!cfg) return null;
+  return (
+    <span className={cn("inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full border", cfg.color)}>
+      <Tag className="h-2.5 w-2.5" />
+      {cfg.label}
+    </span>
+  );
+}
+
 function EvidenceBasisBanner({ result }: { result: any }) {
   const inputs: string[] = [];
   if (result.bottleneckCount > 0) inputs.push(`${result.bottleneckCount} bottleneck step${result.bottleneckCount !== 1 ? "s" : ""} identified`);
@@ -108,6 +186,12 @@ export default function AnalysisPage({ params }: Props) {
   const [advancing, setAdvancing] = useState(false);
   const [expandedIds, setExpandedIds] = useState<Set<number>>(new Set());
 
+  // Evidence drilldown state (per root cause id)
+  const [evidencePanelIds, setEvidencePanelIds] = useState<Set<number>>(new Set());
+  const [evidenceData, setEvidenceData] = useState<Record<number, { linkedSources: any[]; availableSources: any[]; linkedIds: number[] }>>({});
+  const [loadingEvidenceIds, setLoadingEvidenceIds] = useState<Set<number>>(new Set());
+  const [linkingEvidenceId, setLinkingEvidenceId] = useState<number | null>(null);
+
   const result = (data as any)?.result;
   const rawRootCauses: any[] = (data as any)?.rootCauses ?? [];
   const rootCauses = [...rawRootCauses].sort((a, b) => {
@@ -122,6 +206,44 @@ export default function AnalysisPage({ params }: Props) {
       next.has(id) ? next.delete(id) : next.add(id);
       return next;
     });
+  };
+
+  const loadEvidence = async (rcId: number) => {
+    if (evidenceData[rcId]) {
+      setEvidencePanelIds(prev => {
+        const next = new Set(prev);
+        next.has(rcId) ? next.delete(rcId) : next.add(rcId);
+        return next;
+      });
+      return;
+    }
+    setLoadingEvidenceIds(prev => new Set([...prev, rcId]));
+    try {
+      const r = await apiFetch<any>(`/analysis/${engId}/root-causes/${rcId}/evidence`, token);
+      setEvidenceData(prev => ({ ...prev, [rcId]: r }));
+      setEvidencePanelIds(prev => new Set([...prev, rcId]));
+    } catch {}
+    setLoadingEvidenceIds(prev => { const s = new Set(prev); s.delete(rcId); return s; });
+  };
+
+  const toggleEvidenceLink = async (rcId: number, sourceId: number) => {
+    const current = evidenceData[rcId];
+    if (!current) return;
+    setLinkingEvidenceId(sourceId);
+    const isLinked = current.linkedIds.includes(sourceId);
+    const newIds = isLinked
+      ? current.linkedIds.filter(id => id !== sourceId)
+      : [...current.linkedIds, sourceId];
+    try {
+      await apiFetch(`/analysis/${engId}/root-causes/${rcId}/evidence/link`, token, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ linkedEvidenceIds: newIds }),
+      });
+      const r = await apiFetch<any>(`/analysis/${engId}/root-causes/${rcId}/evidence`, token);
+      setEvidenceData(prev => ({ ...prev, [rcId]: r }));
+    } catch {}
+    setLinkingEvidenceId(null);
   };
 
   const runAnalysis = async () => {
@@ -491,7 +613,37 @@ export default function AnalysisPage({ params }: Props) {
                           </button>
 
                           {isExpanded && (
-                            <div className="px-4 pb-4 pt-0 border-t border-current/10 space-y-3">
+                            <div className="px-4 pb-4 pt-2 border-t border-current/10 space-y-3">
+
+                              {/* Observable symptom banner */}
+                              {rc.symptomDescription && (
+                                <div className="flex items-start gap-2.5 p-3 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-lg">
+                                  <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                                  <div>
+                                    <p className="text-[10px] font-bold uppercase tracking-wide text-amber-700 dark:text-amber-400 mb-0.5">Observable Symptom</p>
+                                    <p className="text-xs text-amber-800 dark:text-amber-300 leading-relaxed">{rc.symptomDescription}</p>
+                                  </div>
+                                </div>
+                              )}
+
+                              {/* Root cause category + impacted KPI */}
+                              <div className="flex flex-wrap gap-1.5 items-center">
+                                <RootCauseCategoryBadge category={rc.rootCauseCategory} />
+                                {rc.impactedKpi && (
+                                  <span className="inline-flex items-center gap-1 text-xs text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-700/50 border border-slate-200 dark:border-slate-600 px-2 py-0.5 rounded-full">
+                                    <TrendingDown className="h-3 w-3" /> {rc.impactedKpi}
+                                  </span>
+                                )}
+                                {rc.linkedStepNames && (
+                                  rc.linkedStepNames.split(",").map((s: string) => s.trim()).filter(Boolean).map((s: string, si: number) => (
+                                    <span key={si} className="inline-flex items-center gap-1 text-xs bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-2 py-0.5 rounded-full border border-slate-200 dark:border-slate-600">
+                                      <LayoutList className="h-2.5 w-2.5 opacity-60" />{s}
+                                    </span>
+                                  ))
+                                )}
+                              </div>
+
+                              {/* Description */}
                               <p className="text-sm text-muted-foreground leading-relaxed">{rc.description}</p>
 
                               {/* Opportunity size */}
@@ -505,17 +657,110 @@ export default function AnalysisPage({ params }: Props) {
                                 </div>
                               )}
 
-                              {/* 5 Whys */}
+                              {/* 5 Whys — visual chain */}
                               {rc.whyChain && (
-                                <div className="bg-white dark:bg-card/60 rounded-md p-2.5">
-                                  <p className="text-xs font-semibold text-muted-foreground mb-1.5">5 Whys analysis</p>
-                                  <p className="text-xs text-muted-foreground whitespace-pre-line leading-relaxed">{rc.whyChain}</p>
+                                <div className="bg-white dark:bg-card/60 rounded-md p-3 border border-slate-200 dark:border-slate-700">
+                                  <p className="text-xs font-semibold text-muted-foreground mb-2.5 flex items-center gap-1.5">
+                                    <GitMerge className="h-3.5 w-3.5" />5 Whys Chain
+                                  </p>
+                                  <WhyChainRenderer whyChain={rc.whyChain} />
                                 </div>
                               )}
 
+                              {/* Evidence Drilldown */}
+                              <div className="border border-slate-200 dark:border-slate-700 rounded-lg overflow-hidden">
+                                <button
+                                  className="w-full flex items-center justify-between px-3 py-2.5 bg-slate-50 dark:bg-muted/30 text-left hover:bg-slate-100 dark:hover:bg-muted/50 transition-colors"
+                                  onClick={() => loadEvidence(rc.id)}
+                                >
+                                  <div className="flex items-center gap-2">
+                                    <Link2 className="h-3.5 w-3.5 text-slate-500" />
+                                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Evidence Sources</span>
+                                    {evidenceData[rc.id]?.linkedIds?.length ? (
+                                      <span className="text-xs bg-primary/10 text-primary px-1.5 py-0.5 rounded-full font-medium">
+                                        {evidenceData[rc.id].linkedIds.length} linked
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                  {loadingEvidenceIds.has(rc.id) ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+                                  ) : evidencePanelIds.has(rc.id) ? (
+                                    <ChevronUp className="h-3.5 w-3.5 text-muted-foreground" />
+                                  ) : (
+                                    <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
+                                  )}
+                                </button>
+
+                                {evidencePanelIds.has(rc.id) && evidenceData[rc.id] && (
+                                  <div className="p-3 space-y-3">
+                                    {/* Linked sources */}
+                                    {evidenceData[rc.id].linkedSources.length > 0 ? (
+                                      <div>
+                                        <p className="text-[10px] font-bold uppercase tracking-wide text-green-700 dark:text-green-400 mb-1.5">Linked Evidence ({evidenceData[rc.id].linkedSources.length})</p>
+                                        <div className="space-y-1.5">
+                                          {evidenceData[rc.id].linkedSources.map((s: any) => (
+                                            <div key={s.id} className="flex items-center justify-between gap-2 p-2 bg-green-50 dark:bg-green-500/10 border border-green-200 dark:border-green-500/30 rounded-md">
+                                              <div className="flex items-center gap-2 min-w-0">
+                                                <FileText className="h-3.5 w-3.5 text-green-600 shrink-0" />
+                                                <div className="min-w-0">
+                                                  <p className="text-xs font-medium truncate">{s.sourceName || s.fileName}</p>
+                                                  <p className="text-[10px] text-muted-foreground capitalize">{s.sourceType?.replace(/_/g, " ")}</p>
+                                                </div>
+                                              </div>
+                                              <button
+                                                onClick={() => toggleEvidenceLink(rc.id, s.id)}
+                                                disabled={linkingEvidenceId === s.id}
+                                                className="shrink-0 text-[10px] text-red-600 dark:text-red-400 hover:underline flex items-center gap-1"
+                                              >
+                                                {linkingEvidenceId === s.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <Unlink className="h-3 w-3" />}
+                                                Unlink
+                                              </button>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      </div>
+                                    ) : (
+                                      <p className="text-xs text-muted-foreground">No evidence sources linked yet. Link sources below to build the evidence trail for this root cause.</p>
+                                    )}
+
+                                    {/* Available sources to link */}
+                                    {evidenceData[rc.id].availableSources.length > 0 && (
+                                      <div>
+                                        <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground mb-1.5">Available Sources — click to link</p>
+                                        <div className="space-y-1.5">
+                                          {evidenceData[rc.id].availableSources.map((s: any) => (
+                                            <div key={s.id} className="flex items-center justify-between gap-2 p-2 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-md">
+                                              <div className="flex items-center gap-2 min-w-0">
+                                                <Database className="h-3.5 w-3.5 text-slate-500 shrink-0" />
+                                                <div className="min-w-0">
+                                                  <p className="text-xs font-medium truncate">{s.sourceName || s.fileName}</p>
+                                                  <p className="text-[10px] text-muted-foreground capitalize">{s.sourceType?.replace(/_/g, " ")}</p>
+                                                </div>
+                                              </div>
+                                              <button
+                                                onClick={() => toggleEvidenceLink(rc.id, s.id)}
+                                                disabled={linkingEvidenceId === s.id}
+                                                className="shrink-0 text-[10px] text-primary hover:underline flex items-center gap-1"
+                                              >
+                                                {linkingEvidenceId === s.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <Link2 className="h-3 w-3" />}
+                                                Link
+                                              </button>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      </div>
+                                    )}
+
+                                    {evidenceData[rc.id].availableSources.length === 0 && evidenceData[rc.id].linkedSources.length === 0 && (
+                                      <p className="text-xs text-muted-foreground text-center py-2">No evidence sources uploaded yet. Add sources in the Capture phase.</p>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+
                               {/* Known vs Unknown */}
                               <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                                <div className="bg-green-50 dark:bg-green-500/10/70 border border-green-100 dark:border-green-500/20 rounded-md p-2.5">
+                                <div className="bg-green-50 dark:bg-green-500/10 border border-green-100 dark:border-green-500/20 rounded-md p-2.5">
                                   <div className="flex items-center gap-1.5 mb-1.5">
                                     <CheckCircle2 className="h-3.5 w-3.5 text-green-600" />
                                     <p className="text-xs font-semibold text-green-800 dark:text-green-300">What we know</p>
@@ -528,7 +773,7 @@ export default function AnalysisPage({ params }: Props) {
                                       : "This finding is based on patterns observed in the process, but requires additional validation."}
                                   </p>
                                 </div>
-                                <div className="bg-amber-50 dark:bg-amber-500/10/70 border border-amber-100 dark:border-amber-500/20 rounded-md p-2.5">
+                                <div className="bg-amber-50 dark:bg-amber-500/10 border border-amber-100 dark:border-amber-500/20 rounded-md p-2.5">
                                   <div className="flex items-center gap-1.5 mb-1.5">
                                     <HelpCircle className="h-3.5 w-3.5 text-amber-600" />
                                     <p className="text-xs font-semibold text-amber-800 dark:text-amber-300">What's uncertain</p>
