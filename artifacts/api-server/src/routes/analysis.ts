@@ -29,7 +29,7 @@ const router = Router();
 
 const ANALYSIS_FIELDS = ["inefficiencyExplanation","keyObservations","automationOpportunities","businessCaseEstimate","benchmarkComparison","dataQualityWarning","technicalDetail"] as const;
 const RC_FIELDS = ["title","description","whyChain","linkedSteps","linkedStepNames","impactedKpi","opportunitySize","symptomDescription","rootCauseCategory","expectedKpiEffect"] as const;
-const PROC_CTX_FIELDS = ["processName","caseObject","processTrigger","endState","teamsInvolved","systemsInUse","normalPathSummary","exceptionPathSummary","accountableOwner","currentKPIs","scopeBoundaries","inScope","outOfScope","businessArea","rolesInvolved","targetKPIs","complianceRequirements","evidenceGaps","manualToolsUsed","supportingDocuments"] as const;
+const PROC_CTX_FIELDS = ["processName","caseObject","processTrigger","endState","teamsInvolved","systemsInUse","normalPathSummary","exceptionPathSummary","accountableOwner","currentKPIs","scopeBoundaries","inScope","outOfScope","businessArea","rolesInvolved","targetKPIs","complianceRequirements","evidenceGaps","manualToolsUsed","supportingDocuments","approversReviewers","secondaryObjects","objectRelationships","missingRolesToInterview","missingSystemsToCapture","missingDocumentsToCollect"] as const;
 const CTX_FIELDS = ["businessDescription","sector","companySize","geography","targetProcess","problemStatement","systemsInUse","previousAttempts","constraints","successCriteria","painPoints"] as const;
 const MSG_FIELDS = ["content"] as const;
 const METRIC_FIELDS = ["metricName","currentValue","notes"] as const;
@@ -161,8 +161,12 @@ ${procCtx ? JSON.stringify({
   owner: procCtx.accountableOwner,
   rolesInvolved: procCtx.rolesInvolved,
   teamsInvolved: procCtx.teamsInvolved,
+  approversReviewers: (procCtx as any).approversReviewers,
   systemsInUse: procCtx.systemsInUse,
   manualToolsUsed: procCtx.manualToolsUsed,
+  secondaryObjects: (procCtx as any).secondaryObjects,
+  objectRelationships: (procCtx as any).objectRelationships,
+  supportingDocuments: (procCtx as any).supportingDocuments,
   scopeBoundaries: procCtx.scopeBoundaries,
   inScope: procCtx.inScope,
   outOfScope: procCtx.outOfScope,
@@ -172,6 +176,9 @@ ${procCtx ? JSON.stringify({
   targetKPIs: procCtx.targetKPIs,
   normalPathSummary: procCtx.normalPathSummary,
   exceptionPathSummary: procCtx.exceptionPathSummary,
+  missingRolesToInterview: (procCtx as any).missingRolesToInterview,
+  missingSystemsToCapture: (procCtx as any).missingSystemsToCapture,
+  missingDocumentsToCollect: (procCtx as any).missingDocumentsToCollect,
 }, null, 2) : "Not yet completed — process context PDP has not been filled in"}
 
 CLIENT CONTEXT (Discovery):
@@ -188,6 +195,20 @@ ${stepsJson}
 
 MARKET RESEARCH:
 ${JSON.stringify(research ?? "Not available")}
+
+EVIDENCE GAPS — interviews, systems, and documents still outstanding (USE THESE to calibrate confidence levels and flag hypothesis-grade findings):
+${procCtx ? (
+  [
+    (procCtx as any).missingRolesToInterview && `Missing roles to interview: ${(procCtx as any).missingRolesToInterview}`,
+    (procCtx as any).missingSystemsToCapture && `Missing systems to capture data from: ${(procCtx as any).missingSystemsToCapture}`,
+    (procCtx as any).missingDocumentsToCollect && `Documents not yet collected: ${(procCtx as any).missingDocumentsToCollect}`,
+    (procCtx as any).approversReviewers && `Approvers and reviewers in this process: ${(procCtx as any).approversReviewers}`,
+    (procCtx as any).secondaryObjects && `Secondary objects handled: ${(procCtx as any).secondaryObjects}`,
+    (procCtx as any).objectRelationships && `Object relationships: ${(procCtx as any).objectRelationships}`,
+    (procCtx as any).supportingDocuments && `Supporting documents used: ${(procCtx as any).supportingDocuments}`,
+  ].filter(Boolean).join("\n") || "No evidence gaps documented"
+) : "No process context — evidence gaps not captured"}
+NOTE: Any root cause that depends on data from the above missing sources must be classified as confidenceLevel: "hypothesis". Root causes fully supported by available steps and evidence may be "proven" or "likely".
 
 Return valid JSON with this exact structure. All text must be clean British business English:
 {
@@ -448,16 +469,41 @@ router.post("/analysis/:engId/asis-snapshot/generate", requireAuth, async (req, 
   const totalWaitTime = asisSteps.reduce((s: number, st: any) => s + (st.waitTimeMinutes ?? 0), 0);
 
   // ── Build evidence matrix ─────────────────────────────────────────────────────
-  const evidenceMatrix = asisSteps.map((s: any) => ({
-    stepId: s.id,
-    label: s.stepName,
-    evidenceStatus: s.evidenceStatus ?? "inferred",
-    confidence: s.confidenceScore ? (s.confidenceScore >= 0.8 ? "high" : s.confidenceScore >= 0.5 ? "medium" : "low") : "low",
-    sourceCount: Array.isArray(s.linkedSourceIds) ? s.linkedSourceIds.length : 0,
-    isBottleneck: s.isBottleneck,
-    isRework: s.isRework,
-    pathType: s.pathType ?? "normal",
-  }));
+  const evidenceMatrix = asisSteps.map((s: any) => {
+    const hasOwner = !!(s.ownerRole?.trim() || s.swimlane?.trim());
+    const hasSystem = !!(s.systemTool?.trim());
+    const hasTiming = (s.handleTimeMinutes ?? 0) > 0 || (s.waitTimeMinutes ?? 0) > 0;
+    const hasSource = !!(s.evidenceSource?.trim());
+    const hasPainPoints = !!(s.painPoints?.trim());
+    const evidenceCount = [hasOwner, hasSystem, hasTiming, hasSource, hasPainPoints].filter(Boolean).length;
+    const rawStatus = s.evidenceStatus ?? "inferred";
+    const observedVsInferred: "observed" | "partially_evidenced" | "inferred" =
+      (rawStatus === "observed" || rawStatus === "confirmed") ? "observed" :
+      (evidenceCount >= 2 || rawStatus === "transcript_supported") ? "partially_evidenced" :
+      "inferred";
+    const confidence: "high" | "medium" | "low" = s.confidenceScore
+      ? (s.confidenceScore >= 0.8 ? "high" : s.confidenceScore >= 0.5 ? "medium" : "low")
+      : (evidenceCount >= 4 ? "high" : evidenceCount >= 2 ? "medium" : "low");
+    const provenanceNote =
+      hasSource ? `Sourced from: ${s.evidenceSource}` :
+      hasTiming && hasOwner ? `Timing and ownership observed (${(s.handleTimeMinutes ?? 0) + (s.waitTimeMinutes ?? 0)} min total, owned by ${s.ownerRole ?? s.swimlane})` :
+      hasTiming ? `Timing data captured (${(s.handleTimeMinutes ?? 0) + (s.waitTimeMinutes ?? 0)} min total) — owner not documented` :
+      hasOwner ? `Ownership recorded (${s.ownerRole ?? s.swimlane}) — no timing or source document` :
+      "No direct evidence — step inferred from process description or context";
+    return {
+      stepId: s.id,
+      label: s.stepName,
+      evidenceStatus: rawStatus,
+      observedVsInferred,
+      confidence,
+      sourceCount: Array.isArray(s.linkedSourceIds) ? s.linkedSourceIds.length : (hasSource ? 1 : 0),
+      isBottleneck: s.isBottleneck,
+      isRework: s.isRework,
+      pathType: s.pathType ?? "normal",
+      lastConfirmedDate: s.updatedAt ? new Date(s.updatedAt).toISOString().split("T")[0] : null,
+      provenanceNote,
+    };
+  });
 
   const observedCount = evidenceMatrix.filter((e: any) => ["observed","confirmed","transcript_supported"].includes(e.evidenceStatus)).length;
   const evidenceSummary = `${observedCount} of ${totalSteps} steps have direct evidence. ${Math.round((observedCount / totalSteps) * 100)}% of the process is evidenced from primary sources.`;

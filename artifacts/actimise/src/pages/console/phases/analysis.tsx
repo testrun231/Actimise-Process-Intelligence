@@ -961,6 +961,53 @@ export default function AnalysisPage({ params }: Props) {
                           {isExpanded && (
                             <div className="px-4 pb-4 pt-2 border-t border-current/10 space-y-3">
 
+                              {/* ── Causal Chain Flow ─────────────────────────── */}
+                              {(rc.symptomDescription || rc.impactedKpi || rc.expectedKpiEffect) && (() => {
+                                const chainNodes = [
+                                  rc.symptomDescription ? { label: "Observable Symptom", value: rc.symptomDescription, color: "bg-amber-500/10 border-amber-400/40 text-amber-800 dark:text-amber-300", dot: "bg-amber-400" } : null,
+                                  (rc.linkedCanonicalStepKeys?.length > 0 || rc.linkedStepNames) ? {
+                                    label: "Affected Steps",
+                                    value: (Array.isArray(rc.linkedCanonicalStepKeys) && rc.linkedCanonicalStepKeys.length > 0)
+                                      ? rc.linkedCanonicalStepKeys.slice(0, 2).join(", ") + (rc.linkedCanonicalStepKeys.length > 2 ? ` +${rc.linkedCanonicalStepKeys.length - 2}` : "")
+                                      : rc.linkedStepNames?.split(",").slice(0, 2).join(", ") ?? "",
+                                    color: "bg-violet-500/10 border-violet-400/40 text-violet-800 dark:text-violet-300",
+                                    dot: "bg-violet-400",
+                                  } : null,
+                                  rc.impactedKpi ? { label: "KPI Degraded", value: rc.impactedKpi, color: "bg-slate-500/10 border-slate-400/40 text-slate-700 dark:text-slate-300", dot: "bg-slate-400" } : null,
+                                  rc.expectedKpiEffect ? { label: "Expected Improvement", value: rc.expectedKpiEffect.length > 90 ? rc.expectedKpiEffect.slice(0, 87) + "…" : rc.expectedKpiEffect, color: "bg-emerald-500/10 border-emerald-400/40 text-emerald-800 dark:text-emerald-300", dot: "bg-emerald-400" } : null,
+                                  rc.confidenceLevel ? {
+                                    label: "Evidence Level",
+                                    value: rc.confidenceLevel === "proven" ? "Proven — well-evidenced" : rc.confidenceLevel === "likely" ? "Likely — partially supported" : "Hypothesis — validate before acting",
+                                    color: rc.confidenceLevel === "proven" ? "bg-green-500/10 border-green-400/40 text-green-800 dark:text-green-300" : rc.confidenceLevel === "likely" ? "bg-amber-500/10 border-amber-400/40 text-amber-800 dark:text-amber-300" : "bg-red-500/10 border-red-400/40 text-red-800 dark:text-red-300",
+                                    dot: rc.confidenceLevel === "proven" ? "bg-green-400" : rc.confidenceLevel === "likely" ? "bg-amber-400" : "bg-red-400",
+                                  } : null,
+                                ].filter(Boolean) as { label: string; value: string; color: string; dot: string }[];
+                                if (chainNodes.length < 2) return null;
+                                return (
+                                  <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-card/60 p-3">
+                                    <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-2.5 flex items-center gap-1.5">
+                                      <GitMerge className="h-3 w-3" />Causal Chain
+                                    </p>
+                                    <div className="flex flex-col gap-1">
+                                      {chainNodes.map((node, ni) => (
+                                        <div key={ni} className="flex items-start gap-2">
+                                          <div className="flex flex-col items-center shrink-0 pt-0.5">
+                                            <div className={cn("w-2 h-2 rounded-full shrink-0", node.dot)} />
+                                            {ni < chainNodes.length - 1 && (
+                                              <div className="w-0.5 h-3 bg-slate-200 dark:bg-slate-700 my-0.5" />
+                                            )}
+                                          </div>
+                                          <div className={cn("flex-1 rounded border px-2 py-1 mb-0.5", node.color)}>
+                                            <span className="text-[9px] font-bold uppercase tracking-widest block opacity-60 leading-none mb-0.5">{node.label}</span>
+                                            <span className="text-xs leading-snug">{node.value}</span>
+                                          </div>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </div>
+                                );
+                              })()}
+
                               {/* Observable symptom banner */}
                               {rc.symptomDescription && (
                                 <div className="flex items-start gap-2.5 p-3 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-lg">

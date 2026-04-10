@@ -3080,6 +3080,27 @@ Rules: Start with "start" step, end with "end" step, 6–20 steps total. Return 
       ? `~${cycleTimeReductionPct}%`
       : deltaStepsAutomated >= 3 ? "30–50% (estimated from automation)" : deltaStepsRemoved >= 2 ? "15–30% (from step elimination)" : "under review";
 
+    // ── Link root causes addressed by this TO-BE option ───────────────────────
+    const rawRootCauses = await db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId));
+    const tobeStepNamesLower = tobeContentSteps.map((s: any) => (s.stepName ?? "").toLowerCase().trim());
+    const rootCausesAddressed = rawRootCauses.map(rc => {
+      const linkedKeys: string[] = Array.isArray(rc.linkedCanonicalStepKeys)
+        ? (rc.linkedCanonicalStepKeys as string[])
+        : rc.linkedStepNames?.split(",").map((s: string) => s.trim()).filter(Boolean) ?? [];
+      const addressedSteps = linkedKeys.filter(k => tobeStepNamesLower.some(t => t.includes(k.toLowerCase()) || k.toLowerCase().includes(t)));
+      return {
+        id: rc.id,
+        title: rc.title,
+        rootCauseCategory: rc.rootCauseCategory,
+        severity: rc.severity,
+        expectedKpiEffect: rc.expectedKpiEffect,
+        linkedStepCount: linkedKeys.length,
+        addressedStepCount: addressedSteps.length,
+        fullyAddressed: linkedKeys.length > 0 && addressedSteps.length >= linkedKeys.length,
+        partiallyAddressed: addressedSteps.length > 0 && addressedSteps.length < linkedKeys.length,
+      };
+    }).filter(rc => rc.addressedStepCount > 0 || rc.linkedStepCount === 0);
+
     const deltaModel = {
       asIsStepCount: asIsContentSteps.length,
       tobeStepCount: tobeContentSteps.length,
@@ -3087,6 +3108,7 @@ Rules: Start with "start" step, end with "end" step, 6–20 steps total. Return 
       removedSteps,
       automatedSteps: automatedStepsList,
       mergedStepCount: deltaStepsMerged,
+      rootCausesAddressed,
     };
 
     const [iter] = await db.insert(tobeIterationsTable).values({
@@ -3148,7 +3170,7 @@ router.get("/design/:engId/tobe-map/options", requireAuth, async (req, res): Pro
 router.get("/capture/:engId/readiness", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
-  const [rawProcCtx, rawClientCtx, rawSteps, rawMetrics, rawConflicts, rawEvidenceSources, rawTraces] = await Promise.all([
+  const [rawProcCtx, rawClientCtx, rawSteps, rawMetrics, rawConflicts, rawEvidenceSources, rawTraces, rawVariants] = await Promise.all([
     db.select().from(processContextTable).where(eq(processContextTable.engagementId, engId)),
     db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId)),
     db.select().from(processStepsTable)
@@ -3157,6 +3179,7 @@ router.get("/capture/:engId/readiness", requireAuth, async (req, res): Promise<v
     db.select().from(evidenceConflictsTable).where(eq(evidenceConflictsTable.engagementId, engId)),
     db.select().from(evidenceSourcesTable).where(eq(evidenceSourcesTable.engagementId, engId)),
     db.select().from(tracesTable).where(eq(tracesTable.engagementId, engId)),
+    db.select().from(variantsTable).where(eq(variantsTable.engagementId, engId)),
   ]);
 
   const procCtx = rawProcCtx[0] ? decryptFields(rawProcCtx[0], PROC_CONTEXT_FIELDS) : null;
@@ -3174,7 +3197,7 @@ router.get("/capture/:engId/readiness", requireAuth, async (req, res): Promise<v
   breakdown.discovery = { points: discoveryPoints, max: 15, label: "Discovery context", note: `${discoveryFilled}/${DISCOVERY_FIELDS.length} discovery fields completed` };
 
   // ── Factor 2: Process Definition Pack completeness (15 pts) ──────────────────
-  const PDP_FIELDS = ["processName","caseObject","processTrigger","endState","teamsInvolved","systemsInUse","normalPathSummary","exceptionPathSummary","accountableOwner","currentKPIs","businessArea","rolesInvolved"] as const;
+  const PDP_FIELDS = ["processName","caseObject","processTrigger","endState","teamsInvolved","systemsInUse","normalPathSummary","exceptionPathSummary","accountableOwner","currentKPIs","businessArea","rolesInvolved","approversReviewers","secondaryObjects","objectRelationships","supportingDocuments"] as const;
   const pdpFilled = procCtx ? PDP_FIELDS.filter(f => (procCtx as any)[f] && String((procCtx as any)[f]).trim().length > 0).length : 0;
   const pdpPoints = Math.round((pdpFilled / PDP_FIELDS.length) * 15);
   score += pdpPoints;
@@ -3250,6 +3273,16 @@ router.get("/capture/:engId/readiness", requireAuth, async (req, res): Promise<v
   // Note: metricsPoints don't add to score (bonus capped at 0 for now to avoid inflation) — used for gate blockers only
   breakdown.metrics = { points: metricsPoints, max: 5, label: "KPI coverage", note: hasCurrentKPIs && hasTargetKPIs ? "Current and target KPIs both defined" : hasCurrentKPIs ? "Current KPIs defined — add target KPIs" : "No KPIs defined yet" };
 
+  // ── Bonus: Evidence gap planning (up to 3 pts) ────────────────────────────────
+  // Awarded when the consultant has documented what is still missing (roles/systems/documents to collect)
+  const hasMissingRoles = !!(procCtx?.missingRolesToInterview?.trim());
+  const hasMissingSystems = !!(procCtx?.missingSystemsToCapture?.trim());
+  const hasMissingDocs = !!(procCtx?.missingDocumentsToCollect?.trim());
+  const gapPlanningFilled = [hasMissingRoles, hasMissingSystems, hasMissingDocs].filter(Boolean).length;
+  const gapPlanningPoints = gapPlanningFilled >= 3 ? 3 : gapPlanningFilled >= 2 ? 2 : gapPlanningFilled >= 1 ? 1 : 0;
+  // These points are informational only (do not inflate the 100-pt score) but shown in breakdown
+  breakdown.evidenceGapPlanning = { points: gapPlanningPoints, max: 3, label: "Evidence gap planning", note: gapPlanningFilled === 0 ? "No evidence gaps documented — record missing roles, systems, and documents to guide further capture" : `${gapPlanningFilled}/3 gap-planning fields completed` };
+
   // ── Evidence-State Model ──────────────────────────────────────────────────────
   // States are derived from explicit boolean evidence conditions — not score alone.
   const hasCoreDefinitionForState = !!(procCtx?.processName?.trim() && procCtx?.processTrigger?.trim() && procCtx?.endState?.trim() && procCtx?.caseObject?.trim());
@@ -3271,9 +3304,11 @@ router.get("/capture/:engId/readiness", requireAuth, async (req, res): Promise<v
     ownerDefined:      hasAccountableOwner,
     exceptionPath:     hasExceptionPath,
     traceMaturity:     traceCount >= 1,
+    variantMaturity:   rawVariants.length >= 1,
     evidenceDiversity: rawEvidenceSources.length >= 2,
     deepStepCoverage:  contentStepCount >= 8,
     targetKPIs:        hasKpiTargets,
+    evidenceGapsPlanned: gapPlanningFilled >= 1,
   };
 
   // "insufficient_evidence" — ANY critical condition fails

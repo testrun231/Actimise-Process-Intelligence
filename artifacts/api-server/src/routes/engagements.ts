@@ -4,7 +4,7 @@ import {
   engagementsTable, engagementAccessTable, organisationsTable, usersTable,
   engagementPresenceTable, engagementActivityTable,
   processContextTable, processStepsTable, rootCausesTable, tobeIterationsTable,
-  evidenceSourcesTable, evidenceConflictsTable, analysisResultsTable,
+  evidenceSourcesTable, evidenceConflictsTable, analysisResultsTable, asisSnapshotTable,
 } from "@workspace/db";
 import { eq, and, sql, desc, inArray, gt } from "drizzle-orm";
 import { requireAuth, requireConsultant } from "../lib/auth";
@@ -330,32 +330,44 @@ async function checkPhaseGate(engId: number, fromPhase: number): Promise<{ block
       reasons.push("No roles have been identified — at least one role or team must be named to produce a meaningful analysis");
       actions.push("Assign swimlanes or owner roles to process steps, or list the roles involved in the Context tab");
     }
-    // If all inline conditions pass, also check persisted readiness state
-    if (hasCoreDefinition && isProperlyScoped && contentSteps.length >= 5 && rawSources.length >= 1 && hasAnyRoles) {
-      const storedState = (ctx?.captureStrengthLabel ?? "Insufficient Evidence");
-      // Accept "Ready for AS-IS" or "High Confidence"
-      const isReadyState = storedState === "Ready for AS-IS" || storedState === "High Confidence";
-      // Fall back to score if state not yet computed
-      const score = ctx?.captureStrengthScore ?? 0;
-      if (!isReadyState && score < 45) {
-        reasons.push("Capture readiness has not yet reached 'Ready for AS-IS' — re-run the readiness check to update the state, then add any missing evidence");
-        actions.push("Open the Sessions tab and run the capture readiness check to see what is still needed");
-      }
+    // Persisted readiness state must be at least "Ready for AS-IS" — strict label check, no score fallback
+    const storedState = ctx?.captureStrengthLabel ?? null;
+    const isReadyState = storedState === "Ready for AS-IS" || storedState === "High Confidence";
+    if (!isReadyState) {
+      reasons.push(
+        storedState
+          ? `Capture readiness state is "${storedState}" — must reach "Ready for AS-IS" or above before analysis can begin`
+          : "Capture readiness has not been assessed — run the readiness check in the Sessions tab to evaluate whether capture is sufficiently complete"
+      );
+      actions.push("Open the Sessions tab and run the capture readiness check, then address any flagged gaps before proceeding");
     }
   }
 
   if (fromPhase === 3) {
-    // Diagnose → Design: root causes must be meaningfully evidenced and linked
-    const rcs = await db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId));
+    // Diagnose → Design: root causes must be meaningfully evidenced, symptoms documented, and AS-IS snapshot generated
+    const [rcs, [analysisResult], [asisSnapshot]] = await Promise.all([
+      db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId)),
+      db.select({ id: analysisResultsTable.id }).from(analysisResultsTable).where(eq(analysisResultsTable.engagementId, engId)),
+      db.select({ id: asisSnapshotTable.id }).from(asisSnapshotTable).where(eq(asisSnapshotTable.engagementId, engId)),
+    ]);
+
     if (rcs.length === 0) {
       reasons.push("No root causes have been identified — run the diagnostic analysis before designing the future state");
       actions.push("Go to the Diagnose tab and run the root cause analysis");
     } else {
-      // Minimum 2 root causes with symptoms or 5-whys chains
-      const withSymptom = rcs.filter(rc => rc.symptomDescription?.trim() || rc.whyChain?.trim());
-      if (withSymptom.length < 2) {
-        reasons.push(`Only ${withSymptom.length} root cause(s) have supporting symptom descriptions or 5-whys chains — at least 2 are required for a credible diagnostic`);
-        actions.push("In the Diagnose tab, run or re-run the analysis to generate more evidence-backed root causes with symptom detail");
+      // Analysis results must be present
+      if (!analysisResult) {
+        reasons.push("No analysis has been run — the diagnostic analysis must be executed before design work can begin");
+        actions.push("In the Diagnose tab, click 'Run Analysis' to generate the diagnostic report");
+      }
+      // At least 2 root causes with observable symptom descriptions
+      const withSymptom = rcs.filter(rc => rc.symptomDescription?.trim());
+      if (withSymptom.length < 1) {
+        reasons.push("No root causes include an observable symptom description — re-run the analysis to generate findings with documented observable symptoms");
+        actions.push("In the Diagnose tab, run or re-run the analysis to produce root causes with observable symptom descriptions");
+      } else if (withSymptom.length < 2) {
+        reasons.push(`Only ${withSymptom.length} root cause has a documented observable symptom — at least 2 are needed for a credible diagnostic before designing the future state`);
+        actions.push("In the Diagnose tab, re-run the analysis or manually add symptom descriptions to root causes");
       }
       // At least one must be linked to evidence or steps
       const evidenceBacked = rcs.filter(rc => {
@@ -374,12 +386,10 @@ async function checkPhaseGate(engId: number, fromPhase: number): Promise<{ block
         reasons.push("No root causes are classified as High or Critical severity — re-run or review the analysis to ensure findings are properly prioritised");
         actions.push("Re-run the diagnostic analysis to generate severity-classified root causes, or manually set severity on existing findings");
       }
-      // Analysis results must be present
-      const [analysisResult] = await db.select({ id: analysisResultsTable.id })
-        .from(analysisResultsTable).where(eq(analysisResultsTable.engagementId, engId));
-      if (!analysisResult) {
-        reasons.push("No analysis has been run — the diagnostic analysis must be executed before design work can begin");
-        actions.push("In the Diagnose tab, click 'Run Analysis' to generate the diagnostic report");
+      // AS-IS snapshot must have been generated (confirms the 4-layer review was completed)
+      if (!asisSnapshot) {
+        reasons.push("The AS-IS process snapshot has not been generated — generate the AS-IS snapshot in the Diagnose tab to confirm the current-state review is complete");
+        actions.push("In the Diagnose tab, generate the AS-IS Process Snapshot before advancing to Design");
       }
     }
   }
@@ -401,8 +411,14 @@ async function checkPhaseGate(engId: number, fromPhase: number): Promise<{ block
         reasons.push("No approach has been selected (Lean / Practical / Optimal) — select your preferred TO-BE design option before planning");
         actions.push("In the Design tab, review the three TO-BE options and select the preferred approach");
       }
-      // Delta metrics must be present
-      const withDelta = iters.filter(i => (i.deltaStepsRemoved ?? 0) > 0 || (i.deltaStepsAutomated ?? 0) > 0 || (i.deltaHandoffsReduced ?? 0) > 0 || (i.waitsReduced ?? 0) > 0 || (i.controlsMoved ?? 0) > 0);
+      // Delta metrics must be present — use actual DB columns (deltaWaitStatesRemoved / deltaHandoffsReduced)
+      const withDelta = iters.filter(i =>
+        (i.deltaStepsRemoved ?? 0) > 0 ||
+        (i.deltaStepsAutomated ?? 0) > 0 ||
+        (i.deltaHandoffsReduced ?? 0) > 0 ||
+        (i.deltaWaitStatesRemoved ?? 0) > 0 ||
+        (i.deltaReworkLoopsRemoved ?? 0) > 0
+      );
       if (withDelta.length === 0) {
         reasons.push("The TO-BE design does not show measurable improvement over the AS-IS — regenerate the design to compute delta metrics (steps removed, handoffs reduced, waits reduced)");
         actions.push("In the Design tab, regenerate the TO-BE map to produce a design with quantified delta over the AS-IS process");
@@ -413,11 +429,15 @@ async function checkPhaseGate(engId: number, fromPhase: number): Promise<{ block
         reasons.push("No impact assumptions are present — the business case estimate must be generated before planning can be justified");
         actions.push("In the Diagnose tab, ensure analysis has been run and includes a business case estimate before proceeding to planning");
       }
-      // At least one iteration should have waitsReduced or estimatedTouchReduction as implementation reasoning
-      const withReasoning = iters.filter(i => (i.waitsReduced ?? 0) > 0 || (i.estimatedTouchReduction ?? 0) > 0 || (i.controlsMoved ?? 0) > 0);
+      // At least one iteration should have quantified wait reduction, handoff reduction, or automation reasoning
+      const withReasoning = iters.filter(i =>
+        (i.deltaWaitStatesRemoved ?? 0) > 0 ||
+        (i.deltaHandoffsReduced ?? 0) > 0 ||
+        (i.deltaStepsAutomated ?? 0) > 0
+      );
       if (withReasoning.length === 0 && iters.length > 0) {
-        reasons.push("No implementation reasoning is present in the design — at least one delta dimension (waits reduced, touch reduction, or controls moved) must be quantified");
-        actions.push("In the Design tab, ensure the TO-BE design includes waits reduced, touch reduction, or controls moved to justify the implementation plan");
+        reasons.push("No implementation reasoning is present in the design — at least one delta dimension (waits reduced, handoffs reduced, or steps automated) must be quantified");
+        actions.push("In the Design tab, regenerate the TO-BE design to ensure delta metrics are computed before advancing to planning");
       }
     }
   }

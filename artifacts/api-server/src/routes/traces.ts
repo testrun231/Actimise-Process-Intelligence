@@ -322,7 +322,13 @@ router.post("/capture/:engId/variants/cluster", requireAuth, async (req, res): P
         .where(eq(tracesTable.id, t.id));
     }
 
-    createdVariants.push({ ...variant, traceCount: count });
+    const maturityScore = count >= 4 ? 3 : count >= 2 ? 2 : 1;
+    const maturityLabel = count >= 4
+      ? "High — well-evidenced path"
+      : count >= 2
+        ? "Medium — partially evidenced"
+        : "Low — single case only";
+    createdVariants.push({ ...variant, traceCount: count, maturityScore, maturityLabel });
   }
 
   res.json({ ok: true, variants: createdVariants });
