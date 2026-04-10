@@ -95,6 +95,7 @@ export default function DesignPage({ params }: Props) {
   const [activeOption, setActiveOption] = useState<"lean" | "practical" | "optimal">("lean");
   const [selectedApproach, setSelectedApproach] = useState<ApproachType | null>(null);
   const [savingApproach, setSavingApproach] = useState(false);
+  const [generatedWithApproach, setGeneratedWithApproach] = useState<ApproachType | null>(null);
 
   const loadAll = async () => {
     try {
@@ -110,6 +111,7 @@ export default function DesignPage({ params }: Props) {
       if (eng?.currentPhase) setCurrentPhase(eng.currentPhase);
       setOptions(opts ?? { lean: null, practical: null, optimal: null });
       if (d?.selectedApproach) setSelectedApproach(d.selectedApproach as ApproachType);
+      if (d?.generatedWithApproach) setGeneratedWithApproach(d.generatedWithApproach as ApproachType);
     } finally { setLoading(false); }
   };
 
@@ -120,12 +122,15 @@ export default function DesignPage({ params }: Props) {
     try {
       const endpoints: Record<string, string> = {
         recommendations: `/design/${engId}/recommendations/generate`,
-        techRecs: `/design/${engId}/tech-recommendations/generate`,
         raci: `/design/${engId}/raci/generate`,
         changeImpact: `/design/${engId}/change-impact/generate`,
         marketIntelligence: `/design/${engId}/market-intelligence/generate`,
       };
       await apiFetch(endpoints[type], token, { method: "POST" });
+      if (type === "recommendations") {
+        // Also regenerate tech recs alongside recommendations
+        await apiFetch(`/design/${engId}/tech-recommendations/generate`, token, { method: "POST" }).catch(() => {});
+      }
       toast({ title: "Generated successfully" });
       await loadAll();
     } catch (err: any) {
@@ -230,18 +235,18 @@ export default function DesignPage({ params }: Props) {
       <div className="space-y-4">
         <StalenessAlert engagementId={engId} phase="design" />
 
-        {/* ── Programme Approach Selector ── */}
-        <div className="rounded-xl border-2 border-primary/20 bg-card p-4 space-y-3">
-          <div className="flex items-center gap-2">
-            <Layers className="h-4 w-4 text-primary" />
-            <div>
-              <p className="font-semibold text-sm">Programme Approach</p>
-              <p className="text-xs text-muted-foreground">
-                Select the improvement strategy that best fits your client's constraints and ambition.
-                This approach will guide how the Enable, Implement, and Measure phases are framed.
-              </p>
+        {/* ── Programme Approach ── */}
+        <div className="space-y-1.5">
+          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-widest">Programme Approach</p>
+          {selectedApproach && generatedWithApproach && generatedWithApproach !== selectedApproach && (
+            <div className="flex items-start gap-2.5 rounded-lg border border-amber-300 dark:border-amber-500/50 bg-amber-50 dark:bg-amber-500/10 px-3.5 py-2.5 text-sm text-amber-800 dark:text-amber-300">
+              <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
+              <span>
+                Content was generated using the <strong className="capitalize">{generatedWithApproach}</strong> approach, but you have now selected <strong className="capitalize">{selectedApproach}</strong>.
+                Regenerate recommendations to apply the updated approach.
+              </span>
             </div>
-          </div>
+          )}
           <ProgrammeApproach
             phase="design"
             selectedApproach={selectedApproach}
@@ -388,11 +393,7 @@ export default function DesignPage({ params }: Props) {
           {/* ── TECH RECOMMENDATIONS ────────────────────────────────────────── */}
           <TabsContent value="tech" className="mt-4 space-y-4">
             <div className="flex justify-between items-center">
-              <p className="text-sm text-muted-foreground">AI-recommended technology solutions based on root causes and automation opportunities</p>
-              <Button size="sm" onClick={() => generate("techRecs")} disabled={!!generating}>
-                <Play className={cn("h-4 w-4 mr-2", generating === "techRecs" && "animate-pulse")} />
-                {generating === "techRecs" ? "Generating..." : techRecs.length ? "Regenerate" : "Generate Tech Recs"}
-              </Button>
+              <p className="text-sm text-muted-foreground">AI-recommended technology solutions calibrated to the selected approach. Regenerated automatically when recommendations are generated.</p>
             </div>
             {techRecs.length === 0 ? (
               <div className="text-center py-12 border-2 border-dashed rounded-lg text-muted-foreground">

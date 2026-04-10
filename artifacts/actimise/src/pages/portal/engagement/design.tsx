@@ -68,7 +68,6 @@ export default function PortalDesignPage({ params }: Props) {
   const [sop, setSop] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
-  const [generatingTechRecs, setGeneratingTechRecs] = useState(false);
   const [generatingMap, setGeneratingMap] = useState(false);
   const [generatingSop, setGeneratingSop] = useState(false);
   const [iterating, setIterating] = useState(false);
@@ -77,6 +76,7 @@ export default function PortalDesignPage({ params }: Props) {
   const [instruction, setInstruction] = useState("");
   const [selectedApproach, setSelectedApproach] = useState<ApproachType | null>(null);
   const [savingApproach, setSavingApproach] = useState(false);
+  const [generatedWithApproach, setGeneratedWithApproach] = useState<ApproachType | null>(null);
 
   const selectApproach = async (approach: ApproachType) => {
     setSavingApproach(true);
@@ -105,36 +105,23 @@ export default function PortalDesignPage({ params }: Props) {
       setIterations(mapData?.iterations ?? []);
       setAsIsSteps((captureData?.steps ?? []).filter((s: any) => s.layer === "asis"));
       setSop(sopData);
+      if (d?.selectedApproach) setSelectedApproach(d.selectedApproach as ApproachType);
+      if (d?.generatedWithApproach) setGeneratedWithApproach(d.generatedWithApproach as ApproachType);
     } catch { } finally { setLoading(false); }
   };
 
   useEffect(() => { load(); }, [engId, token]);
-  useEffect(() => {
-    apiFetch<{ selectedApproach: string | null }>(`/design/${engId}/selected-approach`, token)
-      .then(r => { if (r?.selectedApproach) setSelectedApproach(r.selectedApproach as ApproachType); })
-      .catch(() => {});
-  }, [engId, token]);
-
   const generateDesign = async () => {
     setGenerating(true);
     try {
       await apiFetch(`/design/${engId}/recommendations/generate`, token, { method: "POST" });
-      toast({ title: "Improvements designed", description: "AI has created your process improvement recommendations." });
+      // Also regenerate tech recs in tandem so both reflect the selected approach
+      await apiFetch(`/design/${engId}/tech-recommendations/generate`, token, { method: "POST" }).catch(() => {});
+      toast({ title: "Improvements designed", description: "Recommendations and technology suggestions have been updated to reflect the selected approach." });
       await load();
     } catch (err: any) {
       toast({ title: "Generation failed", description: err.message, variant: "destructive" });
     } finally { setGenerating(false); }
-  };
-
-  const generateTechRecs = async () => {
-    setGeneratingTechRecs(true);
-    try {
-      await apiFetch(`/design/${engId}/tech-recommendations/generate`, token, { method: "POST" });
-      toast({ title: "Technology recommendations generated", description: "AI has matched tools to your process and sector." });
-      await load();
-    } catch (err: any) {
-      toast({ title: "Generation failed", description: err.message, variant: "destructive" });
-    } finally { setGeneratingTechRecs(false); }
   };
 
   const generateTobeMap = async () => {
@@ -231,16 +218,17 @@ export default function PortalDesignPage({ params }: Props) {
         </div>
 
         {/* ── Programme Approach ── */}
-        <div className="rounded-xl border-2 border-primary/20 bg-card p-4 space-y-3">
-          <div className="flex items-center gap-2">
-            <Target className="h-4 w-4 text-primary" />
-            <div>
-              <p className="font-semibold text-sm">Programme Approach</p>
-              <p className="text-xs text-muted-foreground">
-                The improvement strategy guiding this programme. Choose the approach that best fits your goals.
-              </p>
+        <div className="space-y-1.5">
+          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-widest">Programme Approach</p>
+          {selectedApproach && generatedWithApproach && generatedWithApproach !== selectedApproach && (
+            <div className="flex items-start gap-2.5 rounded-lg border border-amber-300 dark:border-amber-500/50 bg-amber-50 dark:bg-amber-500/10 px-3.5 py-2.5 text-sm text-amber-800 dark:text-amber-300">
+              <TriangleAlert className="h-4 w-4 mt-0.5 shrink-0" />
+              <span>
+                Content was generated using the <strong className="capitalize">{generatedWithApproach}</strong> approach, but you've now selected <strong className="capitalize">{selectedApproach}</strong>.
+                Use the <strong>Design Improvements</strong> button to regenerate everything with the updated approach.
+              </span>
             </div>
-          </div>
+          )}
           <ProgrammeApproach phase="design" selectedApproach={selectedApproach} onSelect={selectApproach} saving={savingApproach} />
         </div>
 
@@ -401,13 +389,9 @@ export default function PortalDesignPage({ params }: Props) {
                             <Server className="h-4 w-4 text-blue-500" /> Technology Recommendations
                           </CardTitle>
                           <CardDescription className="mt-0.5">
-                            Specific tools matched to your process, sector, and budget — AI-selected based on your diagnosis
+                            Specific tools matched to your process, sector, and selected approach — regenerated when you run Design Improvements
                           </CardDescription>
                         </div>
-                        <Button variant="outline" size="sm" onClick={generateTechRecs} disabled={generatingTechRecs} className="shrink-0">
-                          <RefreshCw className={cn("h-3.5 w-3.5 mr-1.5", generatingTechRecs && "animate-spin")} />
-                          {generatingTechRecs ? "Generating..." : techRecommendations.length > 0 ? "Regenerate" : "Generate"}
-                        </Button>
                       </div>
                     </CardHeader>
                     <CardContent>
@@ -415,13 +399,9 @@ export default function PortalDesignPage({ params }: Props) {
                         <div className="py-8 text-center text-muted-foreground">
                           <Cpu className="h-8 w-8 mx-auto mb-3 opacity-30" />
                           <p className="text-sm font-medium mb-1">No technology recommendations yet</p>
-                          <p className="text-xs max-w-sm mx-auto mb-4">
-                            AI will recommend specific, named software products based on your process steps, root causes, and sector context.
+                          <p className="text-xs max-w-sm mx-auto">
+                            Technology recommendations are generated automatically when you run Design Improvements above.
                           </p>
-                          <Button size="sm" onClick={generateTechRecs} disabled={generatingTechRecs}>
-                            <RefreshCw className={cn("h-3.5 w-3.5 mr-1.5", generatingTechRecs && "animate-spin")} />
-                            {generatingTechRecs ? "Generating..." : "Generate Tech Recommendations"}
-                          </Button>
                         </div>
                       ) : (
                         <div className="space-y-3">

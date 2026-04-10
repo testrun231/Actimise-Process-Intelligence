@@ -38,6 +38,16 @@ const CTX_FIELDS = ["businessDescription","sector","companySize","geography","ta
 const STEP_FIELDS = ["stepName","description","painPoints","inputs","outputs"] as const;
 const ANALYSIS_FIELDS = ["inefficiencyExplanation","keyObservations","automationOpportunities","businessCaseEstimate","benchmarkComparison","dataQualityWarning","technicalDetail"] as const;
 
+async function markGeneratedApproach(engId: number, approach: string | null) {
+  if (!approach) return;
+  const [existing] = await db.select({ id: processContextTable.id }).from(processContextTable).where(eq(processContextTable.engagementId, engId));
+  if (existing) {
+    await db.update(processContextTable).set({ designGeneratedWithApproach: approach }).where(eq(processContextTable.engagementId, engId));
+  } else {
+    await db.insert(processContextTable).values({ engagementId: engId, designGeneratedWithApproach: approach });
+  }
+}
+
 router.get("/design/:engId", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
   const [rawRecs, rawTechRecs, rawRaci, rawCI, [rawMI], [rawCtx]] = await Promise.all([
@@ -46,7 +56,7 @@ router.get("/design/:engId", requireAuth, async (req, res): Promise<void> => {
     db.select().from(raciMatrixTable).where(eq(raciMatrixTable.engagementId, engId)),
     db.select().from(changeImpactsTable).where(eq(changeImpactsTable.engagementId, engId)),
     db.select().from(marketIntelligenceTable).where(eq(marketIntelligenceTable.engagementId, engId)),
-    db.select({ selectedApproach: processContextTable.selectedApproach }).from(processContextTable).where(eq(processContextTable.engagementId, engId)),
+    db.select({ selectedApproach: processContextTable.selectedApproach, designGeneratedWithApproach: processContextTable.designGeneratedWithApproach }).from(processContextTable).where(eq(processContextTable.engagementId, engId)),
   ]);
   res.json({
     recommendations: decryptMany(rawRecs, REC_FIELDS),
@@ -55,6 +65,7 @@ router.get("/design/:engId", requireAuth, async (req, res): Promise<void> => {
     changeImpacts: decryptMany(rawCI, CI_FIELDS),
     marketIntelligence: rawMI ? decryptFields(rawMI, MI_FIELDS) : null,
     selectedApproach: rawCtx?.selectedApproach ?? null,
+    generatedWithApproach: rawCtx?.designGeneratedWithApproach ?? null,
   });
 });
 
@@ -170,6 +181,7 @@ Rules:
     const [rec] = await db.insert(recommendationsTable).values(encryptFields(plainRec as any, REC_FIELDS)).returning();
     inserted.push(decryptFields(rec, REC_FIELDS));
   }
+  await markGeneratedApproach(engId, selectedApproach);
   res.json(inserted);
 });
 
@@ -284,6 +296,7 @@ Return valid JSON array only:
     const [rec] = await db.insert(techRecommendationsTable).values(encryptFields(plainTech as any, TECH_FIELDS)).returning();
     inserted.push(decryptFields(rec, TECH_FIELDS));
   }
+  await markGeneratedApproach(engId, selectedApproach);
   res.json(inserted);
 });
 
@@ -368,6 +381,7 @@ Return valid JSON array:
     const [entry] = await db.insert(raciMatrixTable).values(encryptFields(plainRaci as any, RACI_FIELDS)).returning();
     inserted.push(decryptFields(entry, RACI_FIELDS));
   }
+  await markGeneratedApproach(engId, selectedApproach);
   res.json(inserted);
 });
 
@@ -428,6 +442,7 @@ Return valid JSON array:
     const [entry] = await db.insert(changeImpactsTable).values(encryptFields(plainCI as any, CI_FIELDS)).returning();
     inserted.push(decryptFields(entry, CI_FIELDS));
   }
+  await markGeneratedApproach(engId, selectedApproach);
   res.json(inserted);
 });
 
@@ -501,6 +516,7 @@ Return a JSON object with these exact keys:
     [result] = await db.insert(marketIntelligenceTable).values(encryptFields({ engagementId: engId, ...plainMI } as any, MI_FIELDS)).returning();
   }
 
+  await markGeneratedApproach(engId, selectedApproach);
   res.json(decryptFields(result, MI_FIELDS));
 });
 

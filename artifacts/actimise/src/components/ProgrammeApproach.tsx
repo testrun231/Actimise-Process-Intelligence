@@ -2,7 +2,7 @@ import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { CheckCircle2, Target, TrendingUp, Loader2, ChevronDown, ChevronRight } from "lucide-react";
+import { CheckCircle2, Target, TrendingUp, Loader2 } from "lucide-react";
 
 export type ApproachType = "lean" | "practical" | "optimal";
 
@@ -87,7 +87,6 @@ interface Props {
 
 export function ProgrammeApproach({ phase, selectedApproach, onSelect, saving }: Props) {
   const approaches: ApproachType[] = ["lean", "practical", "optimal"];
-  const [open, setOpen] = useState(true);
   const [browsing, setBrowsing] = useState<ApproachType | null>(null);
 
   const focusedApproach: ApproachType = browsing ?? selectedApproach ?? "lean";
@@ -96,155 +95,107 @@ export function ProgrammeApproach({ phase, selectedApproach, onSelect, saving }:
   const canSelect = !!onSelect;
 
   return (
-    <div className="rounded-xl border border-border overflow-hidden">
-      {/* Header — always visible, clickable to collapse */}
-      <button
-        onClick={() => setOpen(o => !o)}
-        className="w-full flex items-center justify-between px-4 py-3 bg-card hover:bg-muted/30 transition-colors text-left"
-      >
-        <div className="flex items-center gap-2.5 min-w-0">
-          {open
-            ? <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0" />
-            : <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
-          }
-          <div className="min-w-0">
-            <p className="font-semibold text-sm text-foreground">Programme Approach</p>
-            <p className="text-xs text-muted-foreground truncate">
-              {selectedApproach
-                ? `${APPROACH_META[selectedApproach].label} — ${APPROACH_META[selectedApproach].tagline} selected`
-                : canSelect
-                  ? "Choose your implementation strategy below"
-                  : "No approach selected yet"
-              }
-            </p>
-          </div>
-        </div>
-        {selectedApproach && (
-          <Badge className={cn("text-[10px] px-2 py-0.5 shrink-0 ml-2", APPROACH_META[selectedApproach].effortBadge)}>
-            {APPROACH_META[selectedApproach].label}
+    <div className={cn(
+      "rounded-xl border overflow-hidden",
+      isCurrentlySelected && selectedApproach ? focused.accentBorder : "border-border"
+    )}>
+      {/* Approach tabs strip */}
+      <div className="flex items-center gap-2 px-4 py-2.5 border-b border-border bg-muted/20 flex-wrap">
+        {approaches.map(opt => {
+          const meta = APPROACH_META[opt];
+          const isSelected = selectedApproach === opt;
+          const isFocused = focusedApproach === opt;
+          return (
+            <button
+              key={opt}
+              onClick={() => setBrowsing(isFocused && browsing !== null ? null : opt === selectedApproach ? null : opt)}
+              className={cn(
+                "flex items-center gap-1.5 px-3 py-1 rounded-lg border text-xs font-semibold transition-all",
+                isSelected
+                  ? cn(meta.accentBorder, meta.accentBg, meta.accentColor)
+                  : isFocused
+                    ? "border-border bg-card text-foreground"
+                    : "border-transparent bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground"
+              )}
+            >
+              <span className={isSelected || isFocused ? "" : "opacity-50"}>{meta.icon}</span>
+              {meta.label}
+              {isSelected && (
+                <Badge className="ml-0.5 text-[8px] px-1 py-0 h-3.5 bg-primary text-primary-foreground leading-none">✓</Badge>
+              )}
+            </button>
+          );
+        })}
+        {browsing && !isCurrentlySelected && (
+          <span className="text-[10px] text-muted-foreground italic ml-auto">Browsing — not selected</span>
+        )}
+        {selectedApproach && isCurrentlySelected && (
+          <Badge className={cn("ml-auto text-[10px] px-2 py-0.5", focused.effortBadge)}>
+            {focused.effort}
           </Badge>
         )}
-      </button>
+      </div>
 
-      {/* Collapsible body */}
-      {open && (
-        <div className="border-t border-border bg-card/50 p-4 space-y-3">
-
-          {/* Approach tabs */}
-          <div className="flex gap-2 flex-wrap">
-            {approaches.map(opt => {
-              const meta = APPROACH_META[opt];
-              const isSelected = selectedApproach === opt;
-              const isFocused = focusedApproach === opt;
-              return (
-                <button
-                  key={opt}
-                  onClick={() => setBrowsing(isFocused && !isSelected ? null : opt)}
-                  className={cn(
-                    "flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-all",
-                    isSelected
-                      ? cn(meta.accentBorder, meta.accentBg, meta.accentColor)
-                      : isFocused
-                        ? "border-border bg-muted text-foreground"
-                        : "border-transparent bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground"
-                  )}
-                >
-                  <span className={isSelected || isFocused ? "" : "opacity-60"}>{meta.icon}</span>
-                  {meta.label}
-                  {isSelected && (
-                    <Badge className="ml-0.5 text-[8px] px-1 py-0 h-3.5 bg-primary text-primary-foreground leading-none">
-                      ✓
-                    </Badge>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Focused approach card */}
-          <div className={cn(
-            "rounded-lg border overflow-hidden transition-all",
-            isCurrentlySelected ? focused.accentBorder : "border-border/70"
-          )}>
-            {/* Card header */}
-            <div className={cn("px-4 py-2.5 flex items-center gap-2 flex-wrap", isCurrentlySelected ? focused.accentHeader : "bg-muted/20")}>
-              <span className={isCurrentlySelected ? focused.accentColor : "text-muted-foreground"}>
-                {focused.icon}
-              </span>
-              <span className={cn("font-semibold text-sm", isCurrentlySelected ? focused.accentColor : "text-foreground")}>
-                {focused.label} — {focused.tagline}
-              </span>
-              <span className={cn("text-[10px] px-2 py-0.5 rounded-full font-semibold", focused.effortBadge)}>
-                {focused.effort}
-              </span>
-              {!isCurrentlySelected && browsing && (
-                <span className="text-[10px] text-muted-foreground italic">browsing — not selected</span>
-              )}
-            </div>
-
-            {/* Card body */}
-            <div className="px-4 py-3 space-y-3 bg-card">
-              <p className="text-sm text-muted-foreground leading-relaxed">{focused[phase]}</p>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                {focused.bullets.map((b, i) => (
-                  <div key={i} className="flex items-start gap-2 text-xs text-muted-foreground">
-                    <span className={cn(
-                      "mt-1.5 shrink-0 h-1.5 w-1.5 rounded-full",
-                      isCurrentlySelected
-                        ? focused.accentColor.replace("text-", "bg-").split(" ")[0]
-                        : "bg-muted-foreground/30"
-                    )} />
-                    {b}
-                  </div>
-                ))}
-              </div>
-
-              {/* Select button — only shown when onSelect is provided and this approach is not already selected */}
-              {canSelect && !isCurrentlySelected && (
-                <div className="pt-1 border-t border-border/40">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className={cn("text-xs font-semibold", focused.accentColor, focused.accentBorder)}
-                    onClick={() => onSelect(focusedApproach)}
-                    disabled={saving}
-                  >
-                    {saving
-                      ? <><Loader2 className="h-3 w-3 animate-spin mr-1.5" />Saving…</>
-                      : <>Select {focused.label} approach</>
-                    }
-                  </Button>
-                </div>
-              )}
-
-              {canSelect && isCurrentlySelected && (
-                <div className="pt-1 border-t border-border/40">
-                  <p className={cn("text-xs font-semibold flex items-center gap-1.5", focused.accentColor)}>
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    {focused.label} is your selected approach — all AI content is calibrated to this.
-                  </p>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Footer hint */}
-          {!selectedApproach && (
-            <p className="text-xs text-muted-foreground">
-              {canSelect
-                ? "Select an approach above — it shapes the timeline, depth, and tools used across every phase of your programme."
-                : "No approach has been selected for this engagement yet."
-              }
+      {/* Card body */}
+      <div className={cn("px-4 py-3 space-y-3", isCurrentlySelected ? focused.accentBg : "bg-card")}>
+        <div className="flex items-start gap-2">
+          <span className={cn("mt-0.5", isCurrentlySelected ? focused.accentColor : "text-muted-foreground")}>
+            {focused.icon}
+          </span>
+          <div className="flex-1">
+            <p className={cn("font-semibold text-sm", isCurrentlySelected ? focused.accentColor : "text-foreground")}>
+              {focused.label} — {focused.tagline}
             </p>
-          )}
-          {selectedApproach && !canSelect && (
-            <p className="text-xs text-muted-foreground">
-              Click the tabs above to explore what each approach means for this phase.
-            </p>
-          )}
+            <p className="text-sm text-muted-foreground mt-1 leading-relaxed">{focused[phase]}</p>
+          </div>
         </div>
-      )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pl-5">
+          {focused.bullets.map((b, i) => (
+            <div key={i} className="flex items-start gap-2 text-xs text-muted-foreground">
+              <span className={cn(
+                "mt-1.5 shrink-0 h-1.5 w-1.5 rounded-full",
+                isCurrentlySelected
+                  ? focused.accentColor.replace("text-", "bg-").split(" ")[0]
+                  : "bg-muted-foreground/30"
+              )} />
+              {b}
+            </div>
+          ))}
+        </div>
+
+        {/* Select / selected footer */}
+        {canSelect && (
+          <div className="pl-5 pt-1 border-t border-border/40">
+            {!isCurrentlySelected ? (
+              <Button
+                size="sm"
+                variant="outline"
+                className={cn("text-xs font-semibold", focused.accentColor, focused.accentBorder)}
+                onClick={() => onSelect(focusedApproach)}
+                disabled={saving}
+              >
+                {saving
+                  ? <><Loader2 className="h-3 w-3 animate-spin mr-1.5" />Saving…</>
+                  : <>Select {focused.label} approach</>
+                }
+              </Button>
+            ) : (
+              <p className={cn("text-xs font-semibold flex items-center gap-1.5", focused.accentColor)}>
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                {focused.label} is your selected approach — all AI content is calibrated to this.
+              </p>
+            )}
+          </div>
+        )}
+
+        {!canSelect && !selectedApproach && (
+          <p className="text-xs text-muted-foreground pl-5">No approach has been selected for this engagement yet.</p>
+        )}
+        {!canSelect && selectedApproach && (
+          <p className="text-xs text-muted-foreground pl-5">Click the tabs above to explore what each approach means for this phase.</p>
+        )}
+      </div>
     </div>
   );
 }
