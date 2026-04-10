@@ -117,6 +117,31 @@ interface ProcessContext {
   knownPainPoints?: string | null; normalPathSummary?: string | null; exceptionPathSummary?: string | null;
   domainTemplate?: string | null;
   hasExceptionPath?: boolean; hasTimingEvidence?: boolean; hasOwnershipConfirmed?: boolean;
+  // Extended PDP fields
+  processCategory?: string | null;
+  secondaryObjects?: string | null;
+  objectRelationships?: string | null;
+  accountableOwner?: string | null;
+  approversReviewers?: string | null;
+  manualToolsUsed?: string | null;
+  supportingDocuments?: string | null;
+  currentKPIs?: string | null;
+  targetKPIs?: string | null;
+  missingRolesToInterview?: string | null;
+  missingSystemsToCapture?: string | null;
+  missingDocumentsToCollect?: string | null;
+  // Scope definition
+  scopeBoundaries?: string | null;
+  inScope?: string | null;
+  outOfScope?: string | null;
+  evidenceGaps?: string | null;
+  complianceRequirements?: string | null;
+  scopeStatus?: string | null;
+  // Capture strength
+  captureStrengthScore?: number | null;
+  captureStrengthLabel?: string | null;
+  captureStrengthDetail?: string | null;
+  selectedApproach?: string | null;
 }
 
 interface DataSource {
@@ -703,6 +728,8 @@ export default function CapturePage({ params }: Props) {
 
   const [tab, setTab] = useState("sessions");
   const [confirmAdvance, setConfirmAdvance] = useState(false);
+  const [gateCheck, setGateCheck] = useState<{ allowed: boolean; gateStatus: string; blockers: string[]; criteria: any[] } | null>(null);
+  const [checkingGate, setCheckingGate] = useState(false);
   const recorder = useRecorder();
 
   const [steps, setSteps] = useState<Step[]>([]);
@@ -758,6 +785,9 @@ export default function CapturePage({ params }: Props) {
   const [applyingImport, setApplyingImport] = useState(false);
 
   const [asIsMap, setAsIsMap] = useState<{ mermaidSyntax: string } | null>(null);
+  const [asIsSnapshot, setAsIsSnapshot] = useState<any | null>(null);
+  const [generatingSnapshot, setGeneratingSnapshot] = useState(false);
+  const [asIsLayer, setAsIsLayer] = useState<"map" | "executive" | "operational" | "diagnostic" | "evidence">("map");
   const [marketResearch, setMarketResearch] = useState<any>(null);
   const [procedures, setProcedures] = useState<any[]>([]);
 
@@ -778,7 +808,18 @@ export default function CapturePage({ params }: Props) {
   const [newSourceContent, setNewSourceContent] = useState("");
 
   // Capture readiness
-  const [readiness, setReadiness] = useState<{ score: number; label: string; detail: string; breakdown: Record<string, { points: number; max: number; label: string; note?: string }> } | null>(null);
+  const [readiness, setReadiness] = useState<{
+    score: number; label: string; detail: string;
+    breakdown: Record<string, { points: number; max: number; label: string; note?: string }>;
+    scopeStatus?: string; gateStatus?: string; gateBlockers?: string[];
+  } | null>(null);
+
+  // Traces & variants
+  const [traces, setTraces] = useState<any[]>([]);
+  const [variants, setVariants] = useState<any[]>([]);
+  const [tracesLoading, setTracesLoading] = useState(false);
+  const [formingTraces, setFormingTraces] = useState(false);
+  const [clusteringVariants, setClusteringVariants] = useState(false);
 
   // Evidence conflicts
   const [conflicts, setConflicts] = useState<EvidenceConflict[]>([]);
@@ -834,6 +875,12 @@ export default function CapturePage({ params }: Props) {
       }).catch(() => {});
     apiFetch<any>(`/capture/${engId}/readiness`, token)
       .then(r => { if (r) setReadiness(r); }).catch(() => {});
+    apiFetch<{ traces: any[] }>(`/capture/${engId}/traces`, token)
+      .then(r => setTraces(r?.traces ?? [])).catch(() => {});
+    apiFetch<{ variants: any[] }>(`/capture/${engId}/variants`, token)
+      .then(r => setVariants(r?.variants ?? [])).catch(() => {});
+    apiFetch<{ snapshot: any }>(`/analysis/${engId}/asis-snapshot`, token)
+      .then(r => { if (r?.snapshot) setAsIsSnapshot(r.snapshot); }).catch(() => {});
   }, [engId, token]);
 
   const asiSteps = steps.filter(s => filterSession === null || s.captureSessionId === filterSession);
@@ -1400,6 +1447,20 @@ export default function CapturePage({ params }: Props) {
     finally { setGeneratingProcedures(false); }
   };
 
+  const checkGateAndConfirm = async () => {
+    setCheckingGate(true);
+    try {
+      const r = await apiFetch<any>(`/capture/${engId}/gate-check?toPhase=3`, token);
+      setGateCheck(r);
+      setConfirmAdvance(true);
+    } catch {
+      setGateCheck(null);
+      setConfirmAdvance(true);
+    } finally {
+      setCheckingGate(false);
+    }
+  };
+
   const advancePhase = async () => {
     setAdvancing(true);
     try {
@@ -1656,6 +1717,37 @@ export default function CapturePage({ params }: Props) {
                   </span>
                 ))}
               </div>
+              {/* Gate status */}
+              {readiness.gateStatus && (
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <span className={`text-xs px-2 py-0.5 rounded-full font-medium border ${
+                    readiness.gateStatus === "open" ? "bg-green-500/10 text-green-700 dark:text-green-400 border-green-500/30" :
+                    readiness.gateStatus === "conditional" ? "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30" :
+                    "bg-red-500/10 text-red-700 dark:text-red-400 border-red-500/30"
+                  }`}>
+                    Gate: {readiness.gateStatus === "open" ? "✓ Open" : readiness.gateStatus === "conditional" ? "⚠ Conditional" : "✗ Blocked"}
+                  </span>
+                  {readiness.scopeStatus && (
+                    <span className={`text-xs px-2 py-0.5 rounded-full font-medium border ${
+                      readiness.scopeStatus === "properly_scoped" ? "bg-green-500/10 text-green-700 dark:text-green-400 border-green-500/30" :
+                      readiness.scopeStatus === "partially_scoped" ? "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30" :
+                      "bg-slate-500/10 text-slate-600 dark:text-slate-400 border-slate-500/30"
+                    }`}>
+                      Scope: {readiness.scopeStatus === "properly_scoped" ? "Properly Scoped" : readiness.scopeStatus === "partially_scoped" ? "Partially Scoped" : "Not Scoped"}
+                    </span>
+                  )}
+                </div>
+              )}
+              {/* Gate blockers */}
+              {readiness.gateBlockers && readiness.gateBlockers.length > 0 && (
+                <div className="mt-1.5 space-y-0.5">
+                  {readiness.gateBlockers.map((b, i) => (
+                    <p key={i} className="text-xs text-red-600 dark:text-red-400 flex items-start gap-1">
+                      <span className="shrink-0">✗</span>{b}
+                    </p>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -1748,6 +1840,10 @@ export default function CapturePage({ params }: Props) {
               <TabsTrigger value="events" className="gap-1.5">
                 <Activity className="h-3.5 w-3.5" />Events
                 {normalisedEvents.length > 0 && <Badge variant="secondary" className="ml-1 px-1.5 py-0 text-xs">{normalisedEvents.length}</Badge>}
+              </TabsTrigger>
+              <TabsTrigger value="traces" className="gap-1.5">
+                <GitMerge className="h-3.5 w-3.5" />Traces
+                {traces.length > 0 && <Badge variant="secondary" className="ml-1 px-1.5 py-0 text-xs">{traces.length}</Badge>}
               </TabsTrigger>
             </TabsList>
           </div>
@@ -2240,6 +2336,129 @@ export default function CapturePage({ params }: Props) {
                       <div>
                         <Label className="text-xs font-medium">Exception Path Summary</Label>
                         <Textarea className="mt-1.5 text-sm" rows={3} placeholder="e.g. Missing documents cause rework. Failed KYC triggers compliance review. Approvals over £50k need Director sign-off..." value={cd.exceptionPathSummary ?? ""} onChange={e => setField("exceptionPathSummary", e.target.value)} />
+                      </div>
+                    </CardContent>
+                  </Card>
+
+                  {/* Ownership & Accountability */}
+                  <Card>
+                    <CardHeader className="pb-3">
+                      <CardTitle className="text-sm flex items-center gap-2"><Users className="h-4 w-4 text-indigo-600" />Ownership & Accountability</CardTitle>
+                      <CardDescription className="text-xs">Identifying who owns the process and who approves decisions is critical for root cause analysis</CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                      <div>
+                        <Label className="text-xs font-medium">Accountable Process Owner</Label>
+                        <Input className="mt-1.5 text-sm" placeholder="e.g. Head of Operations, Finance Director, Customer Services Manager" value={cd.accountableOwner ?? ""} onChange={e => setField("accountableOwner", e.target.value)} />
+                        <p className="text-xs text-muted-foreground mt-1">The single role ultimately accountable for this process end-to-end</p>
+                      </div>
+                      <div>
+                        <Label className="text-xs font-medium">Approvers / Reviewers</Label>
+                        <Textarea className="mt-1.5 text-sm" rows={2} placeholder="e.g. Head of Compliance approves KYC exceptions. Finance Director signs off invoices over £50k." value={cd.approversReviewers ?? ""} onChange={e => setField("approversReviewers", e.target.value)} />
+                      </div>
+                    </CardContent>
+                  </Card>
+
+                  {/* Tools & Documentation */}
+                  <Card>
+                    <CardHeader className="pb-3">
+                      <CardTitle className="text-sm flex items-center gap-2"><FileText className="h-4 w-4 text-teal-600" />Tools & Documentation</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                      <div>
+                        <Label className="text-xs font-medium">Manual / Offline Tools Used</Label>
+                        <Textarea className="mt-1.5 text-sm" rows={2} placeholder="e.g. Email, spreadsheets, paper forms, phone calls, WhatsApp, Post-it notes" value={cd.manualToolsUsed ?? ""} onChange={e => setField("manualToolsUsed", e.target.value)} />
+                        <p className="text-xs text-muted-foreground mt-1">Non-digital or workaround tools that exist outside the main systems</p>
+                      </div>
+                      <div>
+                        <Label className="text-xs font-medium">Existing SOPs / Documents</Label>
+                        <Textarea className="mt-1.5 text-sm" rows={2} placeholder="e.g. KYC Checklist v3.2, Finance Approval Policy, Onboarding Runbook (SharePoint)" value={cd.supportingDocuments ?? ""} onChange={e => setField("supportingDocuments", e.target.value)} />
+                        <p className="text-xs text-muted-foreground mt-1">Process documentation, policies, or checklists already in place</p>
+                      </div>
+                    </CardContent>
+                  </Card>
+
+                  {/* Performance — KPIs */}
+                  <Card>
+                    <CardHeader className="pb-3">
+                      <CardTitle className="text-sm flex items-center gap-2"><Activity className="h-4 w-4 text-emerald-600" />Performance (KPIs)</CardTitle>
+                      <CardDescription className="text-xs">Current and target performance measures — used to anchor the business case and baseline the improvement</CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                      <div>
+                        <Label className="text-xs font-medium">Current KPIs / Performance</Label>
+                        <Textarea className="mt-1.5 text-sm" rows={2} placeholder="e.g. Avg onboarding time: 12 days. Error rate: 15%. Cost per case: £180. Client satisfaction: 3.2/5." value={cd.currentKPIs ?? ""} onChange={e => setField("currentKPIs", e.target.value)} />
+                      </div>
+                      <div>
+                        <Label className="text-xs font-medium">Target KPIs / Desired Outcomes</Label>
+                        <Textarea className="mt-1.5 text-sm" rows={2} placeholder="e.g. Reduce onboarding to 5 days. Error rate below 3%. Cost per case below £80." value={cd.targetKPIs ?? ""} onChange={e => setField("targetKPIs", e.target.value)} />
+                      </div>
+                    </CardContent>
+                  </Card>
+
+                  {/* Scope Definition */}
+                  <Card>
+                    <CardHeader className="pb-3">
+                      <div className="flex items-start justify-between">
+                        <div>
+                          <CardTitle className="text-sm flex items-center gap-2">
+                            <Target className="h-4 w-4 text-orange-500" />Scope Definition
+                          </CardTitle>
+                          <CardDescription className="text-xs mt-0.5">Defining scope prevents overreach and focuses analysis on what matters</CardDescription>
+                        </div>
+                        {processContext?.scopeStatus && (
+                          <span className={`text-xs px-2 py-1 rounded-full font-medium border ${
+                            processContext.scopeStatus === "properly_scoped" ? "bg-green-500/10 text-green-700 dark:text-green-400 border-green-500/30" :
+                            processContext.scopeStatus === "partially_scoped" ? "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30" :
+                            "bg-slate-500/10 text-slate-600 dark:text-slate-400 border-slate-500/30"
+                          }`}>
+                            {processContext.scopeStatus === "properly_scoped" ? "Properly Scoped" :
+                             processContext.scopeStatus === "partially_scoped" ? "Partially Scoped" :
+                             "Not Scoped"}
+                          </span>
+                        )}
+                      </div>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                      <div>
+                        <Label className="text-xs font-medium">Scope Boundaries</Label>
+                        <Textarea className="mt-1.5 text-sm" rows={2} placeholder="e.g. This engagement covers the onboarding process from initial application to first transaction. Post-onboarding account management is out of scope." value={cd.scopeBoundaries ?? ""} onChange={e => setField("scopeBoundaries", e.target.value)} />
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                          <Label className="text-xs font-medium">In Scope</Label>
+                          <Textarea className="mt-1.5 text-sm" rows={3} placeholder="e.g. KYC process, account creation, welcome communications" value={cd.inScope ?? ""} onChange={e => setField("inScope", e.target.value)} />
+                        </div>
+                        <div>
+                          <Label className="text-xs font-medium">Out of Scope</Label>
+                          <Textarea className="mt-1.5 text-sm" rows={3} placeholder="e.g. Ongoing account management, complaints handling, cross-sell activity" value={cd.outOfScope ?? ""} onChange={e => setField("outOfScope", e.target.value)} />
+                        </div>
+                      </div>
+                      <div>
+                        <Label className="text-xs font-medium">Compliance / Regulatory Requirements</Label>
+                        <Textarea className="mt-1.5 text-sm" rows={2} placeholder="e.g. FCA regulated — must comply with COBS 2.1. AML checks required on all new clients. GDPR data retention policy applies." value={cd.complianceRequirements ?? ""} onChange={e => setField("complianceRequirements", e.target.value)} />
+                      </div>
+                    </CardContent>
+                  </Card>
+
+                  {/* Evidence Gaps — Capture Planning */}
+                  <Card>
+                    <CardHeader className="pb-3">
+                      <CardTitle className="text-sm flex items-center gap-2"><AlertTriangle className="h-4 w-4 text-amber-500" />Evidence Gaps (Capture Planning)</CardTitle>
+                      <CardDescription className="text-xs">Record what is still missing from this capture — this feeds the capture strength score and helps prioritise fieldwork</CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                      <div>
+                        <Label className="text-xs font-medium">Roles Still to Interview</Label>
+                        <Textarea className="mt-1.5 text-sm" rows={2} placeholder="e.g. Compliance Officer, L2 Support Team Lead, Finance Controller" value={cd.missingRolesToInterview ?? ""} onChange={e => setField("missingRolesToInterview", e.target.value)} />
+                      </div>
+                      <div>
+                        <Label className="text-xs font-medium">Systems Still to Observe / Map</Label>
+                        <Textarea className="mt-1.5 text-sm" rows={2} placeholder="e.g. Legacy CRM (CRM2000), Manual approval spreadsheet, Email inbox workflow" value={cd.missingSystemsToCapture ?? ""} onChange={e => setField("missingSystemsToCapture", e.target.value)} />
+                      </div>
+                      <div>
+                        <Label className="text-xs font-medium">Data / Documents Still to Collect</Label>
+                        <Textarea className="mt-1.5 text-sm" rows={2} placeholder="e.g. 12-month transaction log, complaint register, current SOP document" value={cd.missingDocumentsToCollect ?? ""} onChange={e => setField("missingDocumentsToCollect", e.target.value)} />
                       </div>
                     </CardContent>
                   </Card>
@@ -2887,27 +3106,224 @@ export default function CapturePage({ params }: Props) {
 
           {/* ── MAP ──────────────────────────────────────────────────────────── */}
           <TabsContent value="map" className="mt-4 space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h3 className="font-medium">AS-IS Process Map</h3>
-                <p className="text-sm text-muted-foreground">Professional swimlane diagram — auto-rendered from captured steps</p>
+                <p className="text-sm text-muted-foreground">Swimlane diagram, executive summary, and layered analysis from captured steps</p>
               </div>
+              <Button
+                size="sm" variant="outline"
+                disabled={generatingSnapshot || steps.filter((s: any) => s.layer === "asis").length === 0}
+                onClick={async () => {
+                  setGeneratingSnapshot(true);
+                  try {
+                    const r = await apiFetch<{ snapshot: any }>(`/analysis/${engId}/asis-snapshot/generate`, token, { method: "POST" });
+                    if (r?.snapshot) { setAsIsSnapshot(r.snapshot); setAsIsLayer("executive"); }
+                  } catch {}
+                  setGeneratingSnapshot(false);
+                }}
+              >
+                {generatingSnapshot ? <><Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />Generating...</> : <><Sparkles className="h-3.5 w-3.5 mr-1.5" />{asIsSnapshot ? "Regenerate Snapshot" : "Generate AS-IS Snapshot"}</>}
+              </Button>
             </div>
-            {steps.filter((s: any) => s.layer === "asis").length === 0 ? (
-              <div className="text-center py-16 border-2 border-dashed rounded-xl text-muted-foreground">
-                <GitMerge className="h-10 w-10 mx-auto mb-3 opacity-30" />
-                <p className="font-medium">No steps captured yet</p>
-                <p className="text-sm">Add AS-IS process steps and the map will appear here automatically</p>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                <div className="flex items-center gap-3 text-xs text-muted-foreground">
-                  <span>{steps.filter((s: any) => s.layer === "asis").length} steps — map updates as you add more</span>
-                  {steps.filter((s: any) => s.layer === "asis" && s.isBottleneck).length > 0 && (
-                    <span className="text-red-500 font-medium">⚠ {steps.filter((s: any) => s.layer === "asis" && s.isBottleneck).length} bottleneck(s)</span>
+
+            {/* Layer tabs */}
+            <div className="flex gap-1 border-b">
+              {([
+                { key: "map" as const, label: "Process Map", icon: <GitMerge className="h-3.5 w-3.5" /> },
+                { key: "executive" as const, label: "Executive", icon: <BarChart2 className="h-3.5 w-3.5" />, locked: !asIsSnapshot },
+                { key: "operational" as const, label: "Operational", icon: <LayoutList className="h-3.5 w-3.5" />, locked: !asIsSnapshot },
+                { key: "diagnostic" as const, label: "Diagnostic", icon: <Activity className="h-3.5 w-3.5" />, locked: !asIsSnapshot },
+                { key: "evidence" as const, label: "Evidence", icon: <ClipboardList className="h-3.5 w-3.5" />, locked: !asIsSnapshot },
+              ]).map(layer => (
+                <button
+                  key={layer.key}
+                  onClick={() => !layer.locked && setAsIsLayer(layer.key)}
+                  className={cn(
+                    "flex items-center gap-1.5 px-3 py-2 text-xs font-medium border-b-2 transition-all -mb-px",
+                    asIsLayer === layer.key
+                      ? "border-primary text-primary"
+                      : layer.locked
+                      ? "border-transparent text-muted-foreground/40 cursor-not-allowed"
+                      : "border-transparent text-muted-foreground hover:text-foreground hover:border-slate-300"
+                  )}
+                >
+                  {layer.icon}{layer.label}
+                  {layer.locked && <span className="text-[9px] opacity-50">🔒</span>}
+                </button>
+              ))}
+            </div>
+
+            {/* Map layer */}
+            {asIsLayer === "map" && (
+              steps.filter((s: any) => s.layer === "asis").length === 0 ? (
+                <div className="text-center py-16 border-2 border-dashed rounded-xl text-muted-foreground">
+                  <GitMerge className="h-10 w-10 mx-auto mb-3 opacity-30" />
+                  <p className="font-medium">No steps captured yet</p>
+                  <p className="text-sm">Add AS-IS process steps and the map will appear here automatically</p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                    <span>{steps.filter((s: any) => s.layer === "asis").length} steps — map updates as you add more</span>
+                    {steps.filter((s: any) => s.layer === "asis" && s.isBottleneck).length > 0 && (
+                      <span className="text-red-500 font-medium">⚠ {steps.filter((s: any) => s.layer === "asis" && s.isBottleneck).length} bottleneck(s)</span>
+                    )}
+                  </div>
+                  <ProcessMapDiagram steps={steps.filter((s: any) => s.layer === "asis")} title="AS-IS Process Map" layer="asis" />
+                </div>
+              )
+            )}
+
+            {/* Executive layer */}
+            {asIsLayer === "executive" && asIsSnapshot && (
+              <div className="space-y-4">
+                <AiDraftBanner message="AI-generated executive summary — review before client presentation." />
+                {asIsSnapshot.executiveSummary && (
+                  <Card>
+                    <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><BarChart2 className="h-4 w-4 text-blue-600" />Executive Summary</CardTitle></CardHeader>
+                    <CardContent><p className="text-sm text-muted-foreground whitespace-pre-line leading-relaxed">{asIsSnapshot.executiveSummary}</p></CardContent>
+                  </Card>
+                )}
+                {asIsSnapshot.variantSummary && (
+                  <Card>
+                    <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><GitMerge className="h-4 w-4 text-violet-600" />Process Variants</CardTitle></CardHeader>
+                    <CardContent><p className="text-sm text-muted-foreground whitespace-pre-line leading-relaxed">{asIsSnapshot.variantSummary}</p></CardContent>
+                  </Card>
+                )}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  {asIsSnapshot.stepCount != null && (
+                    <Card><CardContent className="pt-4 text-center"><p className="text-2xl font-bold">{asIsSnapshot.stepCount}</p><p className="text-xs text-muted-foreground mt-1">Process Steps</p></CardContent></Card>
+                  )}
+                  {asIsSnapshot.variantCount != null && (
+                    <Card><CardContent className="pt-4 text-center"><p className="text-2xl font-bold">{asIsSnapshot.variantCount}</p><p className="text-xs text-muted-foreground mt-1">Variants</p></CardContent></Card>
+                  )}
+                  {asIsSnapshot.bottleneckCount != null && (
+                    <Card><CardContent className="pt-4 text-center"><p className="text-2xl font-bold text-amber-500">{asIsSnapshot.bottleneckCount}</p><p className="text-xs text-muted-foreground mt-1">Bottlenecks</p></CardContent></Card>
+                  )}
+                  {asIsSnapshot.reworkLoopCount != null && (
+                    <Card><CardContent className="pt-4 text-center"><p className="text-2xl font-bold text-red-500">{asIsSnapshot.reworkLoopCount}</p><p className="text-xs text-muted-foreground mt-1">Rework Loops</p></CardContent></Card>
                   )}
                 </div>
-                <ProcessMapDiagram steps={steps.filter((s: any) => s.layer === "asis")} title="AS-IS Process Map" layer="asis" />
+              </div>
+            )}
+
+            {/* Operational layer */}
+            {asIsLayer === "operational" && asIsSnapshot && (
+              <div className="space-y-4">
+                <AiDraftBanner message="AI-generated operational analysis — verify step ownership with the client team." />
+                {asIsSnapshot.operationalSteps && Array.isArray(asIsSnapshot.operationalSteps) && asIsSnapshot.operationalSteps.length > 0 && (
+                  <div className="space-y-2">
+                    <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Step-by-Step View</h4>
+                    {asIsSnapshot.operationalSteps.map((s: any, i: number) => (
+                      <Card key={i} className={`border ${s.isBottleneck ? "border-amber-500/40" : s.isRework ? "border-red-500/30" : ""}`}>
+                        <CardContent className="py-3 px-4 flex items-start gap-3">
+                          <span className="text-xs font-bold text-muted-foreground shrink-0 w-6 text-right">{i + 1}.</span>
+                          <div className="flex-1">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="text-sm font-medium">{s.stepName}</span>
+                              {s.role && <span className="text-xs bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded">{s.role}</span>}
+                              {s.isBottleneck && <span className="text-xs bg-amber-500/10 text-amber-700 dark:text-amber-400 px-1.5 py-0.5 rounded-full">⚠ Bottleneck</span>}
+                              {s.isRework && <span className="text-xs bg-red-500/10 text-red-700 dark:text-red-400 px-1.5 py-0.5 rounded-full">↩ Rework</span>}
+                            </div>
+                            {s.description && <p className="text-xs text-muted-foreground mt-1">{s.description}</p>}
+                          </div>
+                        </CardContent>
+                      </Card>
+                    ))}
+                  </div>
+                )}
+                {asIsSnapshot.dysfunctions && Array.isArray(asIsSnapshot.dysfunctions) && asIsSnapshot.dysfunctions.length > 0 && (
+                  <div>
+                    <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">Process Dysfunctions</h4>
+                    <div className="space-y-2">
+                      {asIsSnapshot.dysfunctions.map((d: any, i: number) => (
+                        <Card key={i} className="border-red-500/20 bg-red-500/5">
+                          <CardContent className="py-3 px-4">
+                            <p className="text-sm font-medium text-red-700 dark:text-red-400">{d.name || d.label || d}</p>
+                            {d.description && <p className="text-xs text-muted-foreground mt-1">{d.description}</p>}
+                          </CardContent>
+                        </Card>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Diagnostic layer */}
+            {asIsLayer === "diagnostic" && asIsSnapshot && (
+              <div className="space-y-4">
+                <AiDraftBanner message="AI-generated diagnostic layer — findings require validation against evidence." />
+                {asIsSnapshot.diagnosticLayer && (
+                  <div className="space-y-3">
+                    {asIsSnapshot.diagnosticLayer.painPoints && asIsSnapshot.diagnosticLayer.painPoints.length > 0 && (
+                      <Card>
+                        <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><AlertTriangle className="h-4 w-4 text-amber-500" />Pain Points</CardTitle></CardHeader>
+                        <CardContent className="space-y-1">
+                          {asIsSnapshot.diagnosticLayer.painPoints.map((p: string, i: number) => (
+                            <p key={i} className="text-sm text-muted-foreground flex items-start gap-2"><span className="shrink-0 text-amber-500">⚠</span>{p}</p>
+                          ))}
+                        </CardContent>
+                      </Card>
+                    )}
+                    {asIsSnapshot.diagnosticLayer.rootCauseSignals && asIsSnapshot.diagnosticLayer.rootCauseSignals.length > 0 && (
+                      <Card>
+                        <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><ScanSearch className="h-4 w-4 text-red-500" />Root Cause Signals</CardTitle></CardHeader>
+                        <CardContent className="space-y-1">
+                          {asIsSnapshot.diagnosticLayer.rootCauseSignals.map((r: string, i: number) => (
+                            <p key={i} className="text-sm text-muted-foreground flex items-start gap-2"><span className="shrink-0 text-red-500">✗</span>{r}</p>
+                          ))}
+                        </CardContent>
+                      </Card>
+                    )}
+                    {asIsSnapshot.diagnosticLayer.improvementOpportunities && asIsSnapshot.diagnosticLayer.improvementOpportunities.length > 0 && (
+                      <Card>
+                        <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><TrendingUp className="h-4 w-4 text-green-600" />Improvement Opportunities</CardTitle></CardHeader>
+                        <CardContent className="space-y-1">
+                          {asIsSnapshot.diagnosticLayer.improvementOpportunities.map((o: string, i: number) => (
+                            <p key={i} className="text-sm text-muted-foreground flex items-start gap-2"><span className="shrink-0 text-green-600">→</span>{o}</p>
+                          ))}
+                        </CardContent>
+                      </Card>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Evidence Matrix layer */}
+            {asIsLayer === "evidence" && asIsSnapshot && (
+              <div className="space-y-4">
+                <AiDraftBanner message="Evidence matrix links process observations to source data." />
+                {asIsSnapshot.evidenceMatrix && Array.isArray(asIsSnapshot.evidenceMatrix) && asIsSnapshot.evidenceMatrix.length > 0 ? (
+                  <div className="space-y-2">
+                    {asIsSnapshot.evidenceMatrix.map((e: any, i: number) => (
+                      <Card key={i}>
+                        <CardContent className="py-3 px-4">
+                          <div className="flex items-start justify-between gap-3">
+                            <div>
+                              <p className="text-sm font-medium">{e.observation || e.finding}</p>
+                              {e.sourceName && <p className="text-xs text-muted-foreground mt-1">Source: {e.sourceName}</p>}
+                              {e.confidence && (
+                                <span className={`text-xs mt-1 inline-block px-1.5 py-0.5 rounded-full ${
+                                  e.confidence === "high" ? "bg-green-500/10 text-green-700 dark:text-green-400" :
+                                  e.confidence === "medium" ? "bg-amber-500/10 text-amber-700 dark:text-amber-400" :
+                                  "bg-red-500/10 text-red-700 dark:text-red-400"
+                                }`}>{e.confidence} confidence</span>
+                              )}
+                            </div>
+                          </div>
+                        </CardContent>
+                      </Card>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-center py-10 text-muted-foreground text-sm">
+                    <ClipboardList className="h-8 w-8 mx-auto mb-3 opacity-30" />
+                    No evidence matrix generated yet. Click <strong>Generate AS-IS Snapshot</strong> to build it.
+                  </div>
+                )}
               </div>
             )}
           </TabsContent>
@@ -3591,22 +4007,232 @@ export default function CapturePage({ params }: Props) {
             )}
           </TabsContent>
 
+          {/* ── TRACES & VARIANTS ─────────────────────────────────────────── */}
+          <TabsContent value="traces" className="mt-4 space-y-4">
+            {/* Header actions */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold">Trace & Variant Analysis</h3>
+                <p className="text-xs text-muted-foreground mt-0.5">Traces reconstruct each case's path through the process from normalised event data. Variants cluster similar paths to reveal how many distinct ways the process actually runs.</p>
+              </div>
+              <div className="flex gap-2 shrink-0">
+                <Button
+                  size="sm" variant="outline"
+                  disabled={formingTraces || normalisedEvents.length === 0}
+                  onClick={async () => {
+                    setFormingTraces(true);
+                    try {
+                      const r = await apiFetch<{ traces: any[]; formed: number }>(`/capture/${engId}/traces/form`, token, { method: "POST" });
+                      if (r?.traces) setTraces(r.traces);
+                    } catch {}
+                    setFormingTraces(false);
+                  }}
+                >
+                  {formingTraces ? <><Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />Forming...</> : <><Activity className="h-3.5 w-3.5 mr-1.5" />Form Traces</>}
+                </Button>
+                <Button
+                  size="sm" variant="outline"
+                  disabled={clusteringVariants || traces.length === 0}
+                  onClick={async () => {
+                    setClusteringVariants(true);
+                    try {
+                      const r = await apiFetch<{ variants: any[] }>(`/capture/${engId}/variants/cluster`, token, { method: "POST" });
+                      if (r?.variants) setVariants(r.variants);
+                    } catch {}
+                    setClusteringVariants(false);
+                  }}
+                >
+                  {clusteringVariants ? <><Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />Clustering...</> : <><GitMerge className="h-3.5 w-3.5 mr-1.5" />Cluster Variants</>}
+                </Button>
+              </div>
+            </div>
+
+            {normalisedEvents.length === 0 && (
+              <Card className="border-dashed">
+                <CardContent className="py-10 text-center text-muted-foreground text-sm">
+                  <Activity className="h-8 w-8 mx-auto mb-3 opacity-30" />
+                  No normalised events yet. Extract events from your data sources or recordings first, then form traces.
+                </CardContent>
+              </Card>
+            )}
+
+            {normalisedEvents.length > 0 && traces.length === 0 && (
+              <Card className="border-dashed">
+                <CardContent className="py-10 text-center text-muted-foreground text-sm">
+                  <GitMerge className="h-8 w-8 mx-auto mb-3 opacity-30" />
+                  {normalisedEvents.length} event{normalisedEvents.length !== 1 ? "s" : ""} ready. Click <strong>Form Traces</strong> to reconstruct case journeys.
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Variant summary */}
+            {variants.length > 0 && (
+              <div>
+                <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">Process Variants ({variants.length})</h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {variants.map((v: any, i: number) => (
+                    <Card key={v.id ?? i} className={`border ${
+                      v.variantType === "happy_path" ? "border-green-500/30 bg-green-500/5" :
+                      v.variantType === "exception" ? "border-red-500/30 bg-red-500/5" :
+                      v.variantType === "rework" ? "border-amber-500/30 bg-amber-500/5" :
+                      "border-slate-200 dark:border-slate-700"
+                    }`}>
+                      <CardContent className="pt-4 pb-3">
+                        <div className="flex items-start justify-between gap-2 mb-2">
+                          <span className="text-sm font-medium leading-tight">{v.variantLabel || `Variant ${i + 1}`}</span>
+                          <Badge variant="secondary" className="text-xs shrink-0">{v.caseCount ?? 0} cases</Badge>
+                        </div>
+                        {v.variantType && (
+                          <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
+                            v.variantType === "happy_path" ? "bg-green-500/10 text-green-700 dark:text-green-400" :
+                            v.variantType === "exception" ? "bg-red-500/10 text-red-700 dark:text-red-400" :
+                            v.variantType === "rework" ? "bg-amber-500/10 text-amber-700 dark:text-amber-400" :
+                            "bg-slate-500/10 text-slate-600"
+                          }`}>
+                            {v.variantType?.replace(/_/g, " ")}
+                          </span>
+                        )}
+                        {v.aiNarrative && (
+                          <p className="text-xs text-muted-foreground mt-2 leading-relaxed line-clamp-3">{v.aiNarrative}</p>
+                        )}
+                        {v.stepSequence && Array.isArray(v.stepSequence) && v.stepSequence.length > 0 && (
+                          <div className="mt-2 flex flex-wrap gap-1">
+                            {v.stepSequence.slice(0, 6).map((s: string, si: number) => (
+                              <span key={si} className="text-xs bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-1.5 py-0.5 rounded">
+                                {si + 1}. {s}
+                              </span>
+                            ))}
+                            {v.stepSequence.length > 6 && (
+                              <span className="text-xs text-muted-foreground">+{v.stepSequence.length - 6} more</span>
+                            )}
+                          </div>
+                        )}
+                        {v.frequencyPct != null && (
+                          <div className="mt-2">
+                            <div className="flex justify-between text-xs text-muted-foreground mb-0.5">
+                              <span>Frequency</span>
+                              <span>{v.frequencyPct.toFixed(1)}%</span>
+                            </div>
+                            <div className="h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
+                              <div className="h-full bg-primary/60 rounded-full" style={{ width: `${Math.min(100, v.frequencyPct)}%` }} />
+                            </div>
+                          </div>
+                        )}
+                      </CardContent>
+                    </Card>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Trace list */}
+            {traces.length > 0 && (
+              <div>
+                <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">Case Traces ({traces.length})</h4>
+                <div className="space-y-2">
+                  {traces.map((t: any, i: number) => (
+                    <Card key={t.id ?? i} className="border border-slate-200 dark:border-slate-700">
+                      <CardContent className="py-3 px-4">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="text-sm font-mono font-medium">{t.caseId}</span>
+                              {t.conformant != null && (
+                                <span className={`text-xs px-1.5 py-0.5 rounded-full ${t.conformant ? "bg-green-500/10 text-green-700 dark:text-green-400" : "bg-red-500/10 text-red-700 dark:text-red-400"}`}>
+                                  {t.conformant ? "Conformant" : "Non-conformant"}
+                                </span>
+                              )}
+                              {t.deviationCount != null && t.deviationCount > 0 && (
+                                <span className="text-xs bg-amber-500/10 text-amber-700 dark:text-amber-400 px-1.5 py-0.5 rounded-full">
+                                  {t.deviationCount} deviation{t.deviationCount !== 1 ? "s" : ""}
+                                </span>
+                              )}
+                            </div>
+                            {t.steps && Array.isArray(t.steps) && t.steps.length > 0 && (
+                              <div className="mt-1.5 flex flex-wrap gap-1">
+                                {t.steps.map((s: any, si: number) => (
+                                  <span key={si} className="text-xs text-slate-600 dark:text-slate-400">
+                                    {si > 0 && <span className="mr-1 text-muted-foreground">→</span>}
+                                    {s.stepLabel || s.activityName || s}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                          <div className="text-right text-xs text-muted-foreground shrink-0">
+                            {t.durationMs != null && (
+                              <div>{Math.round(t.durationMs / 1000 / 60)} min</div>
+                            )}
+                            {t.stepCount != null && (
+                              <div>{t.stepCount} steps</div>
+                            )}
+                          </div>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  ))}
+                </div>
+              </div>
+            )}
+          </TabsContent>
+
         </Tabs>
 
         {/* ── Advance Phase Confirmation Dialog ──────────────────────────── */}
-        <Dialog open={confirmAdvance} onOpenChange={setConfirmAdvance}>
-          <DialogContent className="max-w-sm">
+        <Dialog open={confirmAdvance} onOpenChange={open => { setConfirmAdvance(open); if (!open) setGateCheck(null); }}>
+          <DialogContent className="max-w-md">
             <DialogHeader>
               <DialogTitle>Complete Capture Phase?</DialogTitle>
               <DialogDescription>
-                This will advance the engagement to Diagnose. Make sure you've captured enough process steps and the AS-IS map is accurate before proceeding.
+                This will advance the engagement to Diagnose.
                 {totalSteps > 0 && <span className="block mt-1 text-foreground font-medium">{totalSteps} steps captured across {sessions.length} session{sessions.length !== 1 ? "s" : ""}.</span>}
               </DialogDescription>
             </DialogHeader>
+
+            {/* Gate check results */}
+            {gateCheck && (
+              <div className={`rounded-lg border p-3 space-y-2 ${
+                gateCheck.gateStatus === "open" ? "bg-green-500/5 border-green-500/30" :
+                gateCheck.gateStatus === "conditional" ? "bg-amber-500/5 border-amber-500/30" :
+                "bg-red-500/5 border-red-500/30"
+              }`}>
+                <div className="flex items-center gap-2">
+                  <span className={`text-sm font-semibold ${
+                    gateCheck.gateStatus === "open" ? "text-green-700 dark:text-green-400" :
+                    gateCheck.gateStatus === "conditional" ? "text-amber-700 dark:text-amber-400" :
+                    "text-red-700 dark:text-red-400"
+                  }`}>
+                    {gateCheck.gateStatus === "open" ? "✓ Gate Open — Ready to proceed" :
+                     gateCheck.gateStatus === "conditional" ? "⚠ Gate Conditional — Proceed with caution" :
+                     "✗ Gate Blocked — Review issues below"}
+                  </span>
+                </div>
+                {gateCheck.blockers && gateCheck.blockers.length > 0 && (
+                  <ul className="space-y-1">
+                    {gateCheck.blockers.map((b: string, i: number) => (
+                      <li key={i} className="text-xs text-red-600 dark:text-red-400 flex items-start gap-1.5">
+                        <span className="shrink-0 mt-0.5">✗</span>{b}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {gateCheck.gateStatus === "conditional" && (
+                  <p className="text-xs text-muted-foreground">You can still advance, but some criteria are not fully met. The Diagnose phase may have limited data quality.</p>
+                )}
+              </div>
+            )}
+
             <DialogFooter className="gap-2">
-              <Button variant="ghost" onClick={() => setConfirmAdvance(false)}>Keep Capturing</Button>
-              <Button onClick={() => { setConfirmAdvance(false); advancePhase(); }} disabled={advancing}>
-                {advancing ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Advancing...</> : <>Advance to Diagnose <ChevronRight className="h-4 w-4 ml-1" /></>}
+              <Button variant="ghost" onClick={() => { setConfirmAdvance(false); setGateCheck(null); }}>Keep Capturing</Button>
+              <Button
+                onClick={() => { setConfirmAdvance(false); setGateCheck(null); advancePhase(); }}
+                disabled={advancing || gateCheck?.gateStatus === "blocked"}
+                variant={gateCheck?.gateStatus === "conditional" ? "outline" : "default"}
+              >
+                {advancing ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Advancing...</> :
+                 gateCheck?.gateStatus === "blocked" ? "Gate Blocked" :
+                 gateCheck?.gateStatus === "conditional" ? <>Advance Anyway <ChevronRight className="h-4 w-4 ml-1" /></> :
+                 <>Advance to Diagnose <ChevronRight className="h-4 w-4 ml-1" /></>}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -3619,8 +4245,8 @@ export default function CapturePage({ params }: Props) {
           {eng?.currentPhase > 2 ? (
             <Badge variant="outline" className="text-xs">✓ Capture Complete</Badge>
           ) : (
-            <Button type="button" onClick={() => setConfirmAdvance(true)} variant="outline" disabled={advancing}>
-              Complete Capture → Diagnose <ChevronRight className="h-4 w-4 ml-2" />
+            <Button type="button" onClick={checkGateAndConfirm} variant="outline" disabled={advancing || checkingGate}>
+              {checkingGate ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Checking gate...</> : <>Complete Capture → Diagnose <ChevronRight className="h-4 w-4 ml-2" /></>}
             </Button>
           )}
         </div>

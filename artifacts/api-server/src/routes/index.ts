@@ -23,6 +23,7 @@ import evalRouter from "./eval";
 import freshnessRouter from "./freshness";
 import disclaimersRouter from "./disclaimers";
 import automateRouter from "./automate";
+import tracesRouter from "./traces";
 
 const router: IRouter = Router();
 
@@ -50,5 +51,6 @@ router.use(evalRouter);
 router.use(freshnessRouter);
 router.use(disclaimersRouter);
 router.use(automateRouter);
+router.use(tracesRouter);
 
 export default router;

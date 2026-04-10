@@ -84,6 +84,12 @@ export const tobeIterationsTable = pgTable("tobe_iterations", {
   deltaStepsAutomated: integer("delta_steps_automated"),
   deltaHandoffsReduced: integer("delta_handoffs_reduced"),
   deltaEstimatedCycleTimeReduction: text("delta_estimated_cycle_time_reduction"), // e.g. "30–45%"
+  // Extended delta model (computed from AS-IS vs TO-BE diff)
+  deltaStepsMerged: integer("delta_steps_merged"),            // steps consolidated into one
+  deltaControlsAdded: integer("delta_controls_added"),        // new governance/review steps
+  deltaWaitStatesRemoved: integer("delta_wait_states_removed"), // wait states eliminated
+  deltaReworkLoopsRemoved: integer("delta_rework_loops_removed"),
+  deltaModel: jsonb("delta_model"),  // Full structured diff { asIsStepCount, tobeStepCount, addedSteps: [], removedSteps: [], automatedSteps: [], mergedSteps: [], resequencedSteps: [] }
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

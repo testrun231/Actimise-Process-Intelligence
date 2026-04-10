@@ -1,4 +1,4 @@
-import { pgTable, text, serial, timestamp, integer, boolean, real } from "drizzle-orm/pg-core";
+import { pgTable, text, serial, timestamp, integer, boolean, real, jsonb } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { engagementsTable } from "./engagements";
@@ -38,11 +38,51 @@ export const rootCausesTable = pgTable("root_causes", {
   confidenceLevel: text("confidence_level"), // proven | likely | hypothesis
   impactedKpi: text("impacted_kpi"),    // e.g. "Cycle time", "Error rate", "Cost per case"
   opportunitySize: text("opportunity_size"), // e.g. "High — estimated 40% cycle time reduction"
+  // Evidence chain (Symptom → Evidence → Root Cause chain)
+  symptomDescription: text("symptom_description"),   // What observable symptom led to this root cause
+  linkedEvidenceIds: jsonb("linked_evidence_ids"),   // integer[] of evidenceItemsTable IDs that support this
+  linkedStepNames: text("linked_step_names"),        // Comma-separated step names most affected (replaces linkedSteps)
+  rootCauseCategory: text("root_cause_category"),    // ownership_ambiguity | too_many_handoffs | duplicate_data_entry | poor_system_integration | weak_standardisation | badly_placed_controls | poor_exception_handling | upstream_data_quality | hidden_wait_states | fragmented_communication
   sortOrder: integer("sort_order").notNull().default(0),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });
 
+// ── AS-IS Process Snapshot — layered view of the current-state process ────────
+// Generated from process steps + traces; four layers serve different audiences.
+export const asisSnapshotTable = pgTable("asis_snapshot", {
+  id: serial("id").primaryKey(),
+  engagementId: integer("engagement_id").notNull().references(() => engagementsTable.id).unique(),
+  // Executive layer: summarised for senior stakeholder consumption
+  executiveSummary: text("executive_summary"),        // 3–4 sentence plain-language summary
+  executiveSteps: jsonb("executive_steps"),            // Array of { stage, label, notes } — 8–12 items
+  processCharacteristics: jsonb("process_characteristics"), // { cycleTime, handoffs, touchpoints, automationLevel }
+  keyDysfunctions: jsonb("key_dysfunctions"),         // [{ label, severity, description }] top 4–6 dysfunctions
+  // Operational layer: full step-by-step with roles/systems/times
+  operationalSteps: jsonb("operational_steps"),        // Full step array (from processStepsTable, enriched)
+  swimlaneOrder: jsonb("swimlane_order"),              // string[] — ordered list of swimlanes
+  // Evidence quality layer: per-step evidence status and confidence
+  evidenceMatrix: jsonb("evidence_matrix"),            // [{ stepId, label, evidenceStatus, confidence, sourceCount }]
+  evidenceSummary: text("evidence_summary"),           // Narrative of evidence quality
+  // Diagnostic layer: root cause linkage, bottleneck heatmap, variant analysis
+  diagnosticHighlights: jsonb("diagnostic_highlights"), // [{ type, label, description, severity, linkedStepIds }]
+  variantSummary: text("variant_summary"),             // Narrative description of trace variant landscape
+  // Aggregate statistics
+  totalSteps: integer("total_steps"),
+  manualSteps: integer("manual_steps"),
+  automatedSteps: integer("automated_steps"),
+  decisionPoints: integer("decision_points"),
+  handoffCount: integer("handoff_count"),
+  bottleneckCount: integer("bottleneck_count"),
+  reworkLoopCount: integer("rework_loop_count"),
+  estimatedCycleTimeMinutes: real("estimated_cycle_time_minutes"),
+  estimatedWaitTimeMinutes: real("estimated_wait_time_minutes"),
+  isDraft: boolean("is_draft").notNull().default(true),
+  generatedAt: timestamp("generated_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
+});
+
+export type AsisSnapshot = typeof asisSnapshotTable.$inferSelect;
 export type AnalysisResult = typeof analysisResultsTable.$inferSelect;
 export type RootCause = typeof rootCausesTable.$inferSelect;
 

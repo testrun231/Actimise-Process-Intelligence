@@ -26,6 +26,26 @@ export const processContextTable = pgTable("process_context", {
   exceptionPathSummary: text("exception_path_summary"),
   // Domain template
   domainTemplate: text("domain_template").default("custom"), // client_onboarding | complaint_handling | invoice_approval | support_ticket | recruitment | case_intake | custom
+  // Process Definition Pack — extended fields
+  processCategory: text("process_category"),    // onboarding | fulfilment | compliance | support | approval | finance | reporting | hr | custom
+  // Object model
+  secondaryObjects: text("secondary_objects"),  // Other entities that flow through (e.g. "document, task")
+  objectRelationships: text("object_relationships"), // How objects relate (e.g. "invoice → PO → supplier")
+  // People
+  accountableOwner: text("accountable_owner"),        // The single owner accountable for the process
+  approversReviewers: text("approvers_reviewers"),    // Who reviews / approves decisions in this process
+  // Tools (beyond digital systems)
+  manualToolsUsed: text("manual_tools_used"),         // e.g. "email, spreadsheets, paper forms, phone"
+  supportingDocuments: text("supporting_documents"),  // SOPs, reference docs, checklists already in existence
+  // KPIs
+  currentKPIs: text("current_kpis"),                  // Current performance measures (free text)
+  targetKPIs: text("target_kpis"),                    // Target / desired performance outcomes
+  // Evidence gap fields (capture planning)
+  missingRolesToInterview: text("missing_roles_to_interview"),     // Roles not yet captured
+  missingSystemsToCapture: text("missing_systems_to_capture"),     // Systems not yet observed
+  missingDocumentsToCollect: text("missing_documents_to_collect"), // Docs/data not yet obtained
+  // Computed scope status: not_scoped | partially_scoped | properly_scoped
+  scopeStatus: text("scope_status").notNull().default("not_scoped"),
   // Scope definition (Process Definition Pack)
   scopeBoundaries: text("scope_boundaries"),    // What is in/out of scope, free-form
   inScope: text("in_scope"),                    // Sub-processes/activities included

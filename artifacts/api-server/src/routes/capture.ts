@@ -17,6 +17,8 @@ import {
   processContextTable,
   baselineMetricsTable,
   sopEntriesTable,
+  tracesTable,
+  variantsTable,
 } from "@workspace/db";
 import { eq, and, asc } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
@@ -2152,7 +2154,17 @@ router.post("/design/:engId/tobe-map/iterations/:iterId/restore", requireAuth, a
 // PROCESS CONTEXT BRIEF — Foundational context before deep analysis
 // ═══════════════════════════════════════════════════════════════════════════════
 
-const PROC_CONTEXT_FIELDS = ["processName","processDescription","caseObject","caseIdType","processTrigger","endState","successOutcome","teamsInvolved","systemsInUse","knownPainPoints","normalPathSummary","exceptionPathSummary"] as const;
+const PROC_CONTEXT_FIELDS = [
+  "processName","processDescription","caseObject","caseIdType","processTrigger","endState","successOutcome",
+  "teamsInvolved","systemsInUse","knownPainPoints","normalPathSummary","exceptionPathSummary",
+  // Scope definition (Process Definition Pack)
+  "scopeBoundaries","inScope","outOfScope","evidenceGaps","complianceRequirements",
+  // Extended PDP fields
+  "processCategory","secondaryObjects","objectRelationships",
+  "accountableOwner","approversReviewers","manualToolsUsed","supportingDocuments",
+  "currentKPIs","targetKPIs",
+  "missingRolesToInterview","missingSystemsToCapture","missingDocumentsToCollect",
+] as const;
 
 // GET — retrieve context brief for engagement
 router.get("/capture/:engId/context", requireAuth, async (req, res): Promise<void> => {
@@ -2816,11 +2828,51 @@ Rules: Start with "start" step, end with "end" step, 6–20 steps total. Return 
     const versionNumber = allIter.length + 1;
     const autoCount = tobeStepDefs.filter((s: any) => s.isAutomationCandidate).length;
 
+    // ── Compute delta model (AS-IS → TO-BE diff) ──────────────────────────────
+    const asIsContentSteps = asiSteps.filter((s: any) => s.stepType !== "start" && s.stepType !== "end");
+    const tobeContentSteps = tobeStepDefs.filter((s: any) => s.stepType !== "start" && s.stepType !== "end");
+    const asIsNameSet = new Set(asIsContentSteps.map((s: any) => (s.stepName ?? "").toLowerCase().trim()));
+    const tobeNameSet = new Set(tobeContentSteps.map((s: any) => (s.stepName ?? "").toLowerCase().trim()));
+
+    const addedSteps = tobeContentSteps.filter((s: any) => !asIsNameSet.has((s.stepName ?? "").toLowerCase().trim())).map((s: any) => s.stepName);
+    const removedSteps = asIsContentSteps.filter((s: any) => !tobeNameSet.has((s.stepName ?? "").toLowerCase().trim())).map((s: any) => s.stepName);
+    const automatedStepsList = tobeContentSteps.filter((s: any) => s.isAutomationCandidate).map((s: any) => s.stepName);
+
+    const deltaStepsAdded = addedSteps.length;
+    const deltaStepsRemoved = removedSteps.length;
+    const deltaStepsAutomated = autoCount;
+    const deltaStepsMerged = Math.max(0, asIsContentSteps.length - tobeContentSteps.length - deltaStepsAdded + deltaStepsRemoved);
+    const asIsReworkCount = asIsContentSteps.filter((s: any) => s.isRework).length;
+    const asIsWaitStepCount = asIsContentSteps.filter((s: any) => (s.waitTimeMinutes ?? 0) > 5).length;
+    const tobeWaitStepCount = tobeContentSteps.filter((s: any) => (s.waitTimeMinutes ?? 0) > 5).length;
+    const deltaReworkLoopsRemoved = Math.max(0, asIsReworkCount);
+    const deltaWaitStatesRemoved = Math.max(0, asIsWaitStepCount - tobeWaitStepCount);
+    const asIsHandoffs = asIsContentSteps.filter((s: any) => s.pathType === "handoff").length;
+    const tobeHandoffs = tobeContentSteps.filter((s: any) => s.pathType === "handoff").length;
+    const deltaHandoffsReduced = Math.max(0, asIsHandoffs - tobeHandoffs);
+
+    // Cycle time estimation: sum handle times
+    const asIsCycleTime = asIsContentSteps.reduce((sum: number, s: any) => sum + (s.handleTimeMinutes ?? 0) + (s.waitTimeMinutes ?? 0), 0);
+    const tobeCycleTime = tobeContentSteps.reduce((sum: number, s: any) => sum + (s.handleTimeMinutes ?? 15) + (s.waitTimeMinutes ?? 0), 0);
+    const cycleTimeReductionPct = asIsCycleTime > 0 ? Math.round(((asIsCycleTime - tobeCycleTime) / asIsCycleTime) * 100) : null;
+    const deltaEstimatedCycleTimeReduction = cycleTimeReductionPct !== null && cycleTimeReductionPct > 0
+      ? `~${cycleTimeReductionPct}%`
+      : deltaStepsAutomated >= 3 ? "30–50% (estimated from automation)" : deltaStepsRemoved >= 2 ? "15–30% (from step elimination)" : "under review";
+
+    const deltaModel = {
+      asIsStepCount: asIsContentSteps.length,
+      tobeStepCount: tobeContentSteps.length,
+      addedSteps,
+      removedSteps,
+      automatedSteps: automatedStepsList,
+      mergedStepCount: deltaStepsMerged,
+    };
+
     const [iter] = await db.insert(tobeIterationsTable).values({
       engagementId: engId,
       versionNumber,
       label: `${config.label} — Option`,
-      notes: `Generated from ${asiSteps.length} AS-IS steps`,
+      notes: `Generated from ${asiSteps.length} AS-IS steps. ${deltaStepsRemoved} steps removed, ${deltaStepsAutomated} automated.`,
       prompt,
       optionType,
       steps: tobeStepDefs as any,
@@ -2829,6 +2881,15 @@ Rules: Start with "start" step, end with "end" step, 6–20 steps total. Return 
         autoCount,
         bottlenecks: tobeStepDefs.filter((s: any) => s.isBottleneck).length,
       } as any,
+      deltaStepsAdded,
+      deltaStepsRemoved,
+      deltaStepsAutomated,
+      deltaHandoffsReduced,
+      deltaEstimatedCycleTimeReduction,
+      deltaStepsMerged,
+      deltaReworkLoopsRemoved,
+      deltaWaitStatesRemoved,
+      deltaModel: deltaModel as any,
     }).returning();
 
     res.json(iter);
@@ -2859,87 +2920,224 @@ router.get("/design/:engId/tobe-map/options", requireAuth, async (req, res): Pro
   });
 });
 
-// ── Capture Readiness ─────────────────────────────────────────────────────────
+// ── Capture Readiness — multi-factor scoring engine ───────────────────────────
+// Scores 9 dimensions across context, steps, scoping, evidence, traces, and quality.
+// Total: 100 pts. Persists score/label/scopeStatus back to processContextTable.
 
 router.get("/capture/:engId/readiness", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
-  const [rawCtx, rawSteps, rawMetrics, rawConflicts] = await Promise.all([
+  const [rawProcCtx, rawClientCtx, rawSteps, rawMetrics, rawConflicts, rawEvidenceSources, rawTraces] = await Promise.all([
     db.select().from(processContextTable).where(eq(processContextTable.engagementId, engId)),
+    db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId)),
     db.select().from(processStepsTable)
       .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis"))),
     db.select().from(baselineMetricsTable).where(eq(baselineMetricsTable.engagementId, engId)),
     db.select().from(evidenceConflictsTable).where(eq(evidenceConflictsTable.engagementId, engId)),
+    db.select().from(evidenceSourcesTable).where(eq(evidenceSourcesTable.engagementId, engId)),
+    db.select().from(tracesTable).where(eq(tracesTable.engagementId, engId)),
   ]);
 
-  const ctx = rawCtx[0] ? decryptFields(rawCtx[0], CTX_FIELDS) : null;
+  const procCtx = rawProcCtx[0] ? decryptFields(rawProcCtx[0], PROC_CONTEXT_FIELDS) : null;
+  const clientCtx = rawClientCtx[0] ? decryptFields(rawClientCtx[0], CTX_FIELDS) : null;
   const steps = decryptMany(rawSteps, STEP_FIELDS);
 
-  // Scoring components (out of 100)
   let score = 0;
   const breakdown: Record<string, { points: number; max: number; label: string; note?: string }> = {};
 
-  // 1. Context completeness (30 pts)
-  const CTX_FIELDS_CHECK = ["businessDescription","sector","companySize","geography","targetProcess","problemStatement","systemsInUse","successCriteria","painPoints"] as const;
-  const ctxFilled = ctx ? CTX_FIELDS_CHECK.filter(f => ctx[f] && String(ctx[f]).trim().length > 0).length : 0;
-  const ctxPoints = Math.round((ctxFilled / CTX_FIELDS_CHECK.length) * 30);
-  score += ctxPoints;
-  breakdown.context = { points: ctxPoints, max: 30, label: "Context completeness", note: `${ctxFilled}/${CTX_FIELDS_CHECK.length} fields completed` };
+  // ── Factor 1: Discovery context completeness (15 pts) ────────────────────────
+  const DISCOVERY_FIELDS = ["businessDescription","sector","companySize","geography","targetProcess","problemStatement","systemsInUse","successCriteria","painPoints"] as const;
+  const discoveryFilled = clientCtx ? DISCOVERY_FIELDS.filter(f => (clientCtx as any)[f] && String((clientCtx as any)[f]).trim().length > 0).length : 0;
+  const discoveryPoints = Math.round((discoveryFilled / DISCOVERY_FIELDS.length) * 15);
+  score += discoveryPoints;
+  breakdown.discovery = { points: discoveryPoints, max: 15, label: "Discovery context", note: `${discoveryFilled}/${DISCOVERY_FIELDS.length} discovery fields completed` };
 
-  // 2. Process steps (25 pts)
+  // ── Factor 2: Process Definition Pack completeness (15 pts) ──────────────────
+  const PDP_FIELDS = ["processName","caseObject","processTrigger","endState","teamsInvolved","systemsInUse","normalPathSummary","exceptionPathSummary","accountableOwner","currentKPIs"] as const;
+  const pdpFilled = procCtx ? PDP_FIELDS.filter(f => (procCtx as any)[f] && String((procCtx as any)[f]).trim().length > 0).length : 0;
+  const pdpPoints = Math.round((pdpFilled / PDP_FIELDS.length) * 15);
+  score += pdpPoints;
+  breakdown.pdp = { points: pdpPoints, max: 15, label: "Process Definition Pack", note: `${pdpFilled}/${PDP_FIELDS.length} PDP fields completed` };
+
+  // ── Factor 3: Scope definition (10 pts) ──────────────────────────────────────
+  const SCOPE_FIELDS = ["scopeBoundaries","inScope","outOfScope","complianceRequirements"] as const;
+  const scopeFilled = procCtx ? SCOPE_FIELDS.filter(f => (procCtx as any)[f] && String((procCtx as any)[f]).trim().length > 0).length : 0;
+  const scopePoints = scopeFilled >= 4 ? 10 : scopeFilled >= 2 ? 6 : scopeFilled >= 1 ? 3 : 0;
+  score += scopePoints;
+  breakdown.scope = { points: scopePoints, max: 10, label: "Scope definition", note: `${scopeFilled}/${SCOPE_FIELDS.length} scope fields defined` };
+
+  // Compute scopeStatus
+  const scopeStatus = scopeFilled === 0 ? "not_scoped" : scopeFilled <= 2 ? "partially_scoped" : "properly_scoped";
+
+  // ── Factor 4: Process steps captured (20 pts) ────────────────────────────────
   const stepCount = steps.length;
-  const stepPoints = stepCount >= 10 ? 25 : stepCount >= 6 ? 15 : stepCount >= 3 ? 8 : 0;
+  const stepPoints = stepCount >= 15 ? 20 : stepCount >= 10 ? 16 : stepCount >= 6 ? 10 : stepCount >= 3 ? 5 : 0;
   score += stepPoints;
-  breakdown.steps = { points: stepPoints, max: 25, label: "Process steps captured", note: `${stepCount} steps mapped` };
+  breakdown.steps = { points: stepPoints, max: 20, label: "Process steps captured", note: `${stepCount} AS-IS steps mapped` };
 
-  // 3. Role coverage (15 pts)
+  // ── Factor 5: Role & swimlane coverage (10 pts) ───────────────────────────────
   const uniqueRoles = new Set(steps.map((s: any) => s.swimlane ?? s.ownerRole).filter(Boolean)).size;
-  const rolePoints = uniqueRoles >= 3 ? 15 : uniqueRoles >= 2 ? 10 : uniqueRoles >= 1 ? 5 : 0;
+  const rolePoints = uniqueRoles >= 4 ? 10 : uniqueRoles >= 3 ? 7 : uniqueRoles >= 2 ? 4 : uniqueRoles >= 1 ? 2 : 0;
   score += rolePoints;
-  breakdown.roles = { points: rolePoints, max: 15, label: "Role / swimlane coverage", note: `${uniqueRoles} unique roles` };
+  breakdown.roles = { points: rolePoints, max: 10, label: "Role / swimlane coverage", note: `${uniqueRoles} unique roles` };
 
-  // 4. Systems captured (10 pts)
-  const uniqueSystems = new Set(steps.map((s: any) => s.systemTool).filter(Boolean)).size;
-  const systemPoints = uniqueSystems >= 3 ? 10 : uniqueSystems >= 1 ? 5 : 0;
-  score += systemPoints;
-  breakdown.systems = { points: systemPoints, max: 10, label: "Systems / tools captured", note: `${uniqueSystems} unique systems` };
+  // ── Factor 6: Trace / case evidence (10 pts) ──────────────────────────────────
+  const traceCount = rawTraces.length;
+  const observedTraceCount = rawTraces.filter(t => t.traceType === "observed").length;
+  const tracePoints = traceCount >= 5 ? 10 : traceCount >= 3 ? 7 : traceCount >= 1 ? 4 : 0;
+  score += tracePoints;
+  breakdown.traces = { points: tracePoints, max: 10, label: "Case traces / observed paths", note: traceCount > 0 ? `${traceCount} traces (${observedTraceCount} observed)` : "No case traces yet — add event log data or record observations" };
 
-  // 5. Bottlenecks / rework identified (10 pts)
+  // ── Factor 7: Evidence source diversity (10 pts) ──────────────────────────────
+  const sourceTypeSet = new Set(rawEvidenceSources.map(s => s.sourceType).filter(Boolean));
+  const uniqueSourceTypes = sourceTypeSet.size;
+  const hasTimingEvidence = rawEvidenceSources.some(s => ["event_log_csv","case_list_csv","status_history_csv","approval_log"].includes(s.sourceType ?? ""));
+  const evidencePoints = uniqueSourceTypes >= 3 ? 10 : uniqueSourceTypes >= 2 ? 7 : uniqueSourceTypes >= 1 ? (hasTimingEvidence ? 8 : 4) : 0;
+  score += evidencePoints;
+  breakdown.evidence = { points: evidencePoints, max: 10, label: "Evidence source diversity", note: `${rawEvidenceSources.length} sources across ${uniqueSourceTypes} types${hasTimingEvidence ? " (incl. timing data)" : ""}` };
+
+  // ── Factor 8: Bottlenecks / rework identified (5 pts) ────────────────────────
   const bottleneckCount = steps.filter((s: any) => s.isBottleneck).length;
   const reworkCount = steps.filter((s: any) => s.isRework).length;
-  const qualityPoints = (bottleneckCount + reworkCount) >= 3 ? 10 : (bottleneckCount + reworkCount) >= 1 ? 5 : 0;
+  const qualityPoints = (bottleneckCount + reworkCount) >= 3 ? 5 : (bottleneckCount + reworkCount) >= 1 ? 3 : 0;
   score += qualityPoints;
-  breakdown.quality = { points: qualityPoints, max: 10, label: "Bottlenecks & rework identified", note: `${bottleneckCount} bottlenecks, ${reworkCount} rework loops` };
+  breakdown.quality = { points: qualityPoints, max: 5, label: "Bottlenecks & rework identified", note: `${bottleneckCount} bottlenecks, ${reworkCount} rework loops` };
 
-  // 6. Baseline metrics (5 pts)
-  const metricCount = rawMetrics.length;
-  const metricPoints = metricCount >= 3 ? 5 : metricCount >= 1 ? 3 : 0;
-  score += metricPoints;
-  breakdown.metrics = { points: metricPoints, max: 5, label: "Baseline metrics captured", note: `${metricCount} metrics` };
-
-  // 7. Evidence conflicts resolved (5 pts — penalise for unresolved conflicts)
+  // ── Factor 9: Evidence conflicts resolved (5 pts) ────────────────────────────
   const openConflicts = rawConflicts.filter((c: any) => c.status === "open").length;
-  const conflictPoints = openConflicts === 0 ? 5 : openConflicts <= 2 ? 3 : 0;
+  const conflictPoints = openConflicts === 0 ? 5 : openConflicts <= 2 ? 3 : 1;
   score += conflictPoints;
-  breakdown.conflicts = { points: conflictPoints, max: 5, label: "Evidence conflicts resolved", note: openConflicts > 0 ? `${openConflicts} open conflicts` : "No open conflicts" };
+  breakdown.conflicts = { points: conflictPoints, max: 5, label: "Evidence conflicts resolved", note: openConflicts > 0 ? `${openConflicts} open conflicts need resolution` : "No open conflicts" };
 
-  const label = score >= 85 ? "Excellent" : score >= 65 ? "Good" : score >= 40 ? "Partial" : "Thin";
+  // ── Final label and summary ───────────────────────────────────────────────────
+  const label = score >= 85 ? "High Confidence" : score >= 65 ? "Ready" : score >= 40 ? "Draft" : "Insufficient";
   const detail = score >= 85
-    ? "Strong capture. Analysis and root cause generation will be well-evidenced."
+    ? "Strong, well-evidenced capture. Analysis and root cause generation will be highly reliable."
     : score >= 65
-    ? "Good capture. Analysis will be useful; consider filling remaining gaps for stronger evidence."
+    ? "Good capture depth. Analysis will be well-grounded. Fill remaining gaps for full confidence."
     : score >= 40
-    ? "Partial capture. Analysis is possible but conclusions may lack specificity. Strengthen context and step detail."
-    : "Thin capture. Proceed with caution — AI analysis will be generic without stronger inputs.";
+    ? "Partial capture. Analysis is possible but conclusions may lack specificity — strengthen scope definition and step evidence."
+    : "Thin capture. AI analysis will be generic without stronger inputs. Prioritise completing the Process Definition Pack and adding evidence sources.";
 
-  // Persist to processContextTable if it exists
-  if (rawCtx[0]) {
+  // ── Gate assessment ───────────────────────────────────────────────────────────
+  const gateStatus = score >= 65 ? "pass" : score >= 40 ? "warn" : "fail";
+  const gateBlockers: string[] = [];
+  if (discoveryPoints < 8) gateBlockers.push("Complete the discovery context (sector, problem statement, success criteria)");
+  if (pdpPoints < 8) gateBlockers.push("Complete the Process Definition Pack (process name, trigger, end state, ownership)");
+  if (stepCount < 6) gateBlockers.push(`Add more process steps — currently ${stepCount}, minimum 6 recommended for reliable analysis`);
+  if (scopeFilled === 0) gateBlockers.push("Define scope boundaries — what is in and out of scope for this process");
+
+  // ── Persist to processContextTable ───────────────────────────────────────────
+  if (rawProcCtx[0]) {
     await db.update(processContextTable)
-      .set({ captureStrengthScore: score, captureStrengthLabel: label, captureStrengthDetail: detail } as any)
+      .set({
+        captureStrengthScore: score,
+        captureStrengthLabel: label,
+        captureStrengthDetail: detail,
+        scopeStatus,
+      } as any)
       .where(eq(processContextTable.engagementId, engId));
+  } else if (scopeStatus !== "not_scoped") {
+    await db.insert(processContextTable).values({
+      engagementId: engId,
+      captureStrengthScore: score,
+      captureStrengthLabel: label,
+      scopeStatus,
+    } as any).onConflictDoNothing();
   }
 
-  res.json({ score, label, detail, breakdown });
+  res.json({ score, label, detail, breakdown, scopeStatus, gateStatus, gateBlockers });
+});
+
+// ── Phase Gate Check — can this engagement advance to the next phase? ─────────
+// Returns structured gate result: { allowed, gateStatus, reasons, actions }
+
+router.get("/capture/:engId/gate-check", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const toPhase = parseInt((req.query.toPhase as string) ?? "2", 10);
+
+  const [rawProcCtx, rawSteps, rawClientCtx, rawTraces, rawEvidenceSources] = await Promise.all([
+    db.select().from(processContextTable).where(eq(processContextTable.engagementId, engId)),
+    db.select().from(processStepsTable)
+      .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis"))),
+    db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId)),
+    db.select().from(tracesTable).where(eq(tracesTable.engagementId, engId)),
+    db.select().from(evidenceSourcesTable).where(eq(evidenceSourcesTable.engagementId, engId)),
+  ]);
+
+  const procCtx = rawProcCtx[0] ? decryptFields(rawProcCtx[0], PROC_CONTEXT_FIELDS) : null;
+  const clientCtx = rawClientCtx[0] ? decryptFields(rawClientCtx[0], CTX_FIELDS) : null;
+  const steps = decryptMany(rawSteps, STEP_FIELDS);
+
+  type GateCriterion = { id: string; label: string; status: "pass" | "warn" | "fail"; note: string; action?: string };
+  const criteria: GateCriterion[] = [];
+  const blockers: string[] = [];
+
+  if (toPhase === 2) {
+    // Gate: Capture → Analyse
+    const hasProcessName = !!(procCtx as any)?.processName;
+    const hasTrigger = !!(procCtx as any)?.processTrigger;
+    const hasEndState = !!(procCtx as any)?.endState;
+    const stepCount = steps.length;
+    const hasDiscovery = !!(clientCtx as any)?.problemStatement;
+
+    criteria.push({
+      id: "process_name", label: "Process named and described",
+      status: hasProcessName ? "pass" : "fail", note: hasProcessName ? "Process name defined" : "No process name set",
+      action: hasProcessName ? undefined : "Open the Context tab and complete the Process Definition Pack",
+    });
+    criteria.push({
+      id: "trigger_end", label: "Trigger and end-state defined",
+      status: hasTrigger && hasEndState ? "pass" : hasProcessName ? "warn" : "fail",
+      note: hasTrigger && hasEndState ? "Trigger and end-state defined" : "Trigger or end-state missing",
+      action: !hasTrigger || !hasEndState ? "Define what starts and ends this process in the Context tab" : undefined,
+    });
+    criteria.push({
+      id: "discovery", label: "Discovery interview completed",
+      status: hasDiscovery ? "pass" : "warn", note: hasDiscovery ? "Discovery context present" : "No discovery context — analysis will lack client framing",
+      action: !hasDiscovery ? "Complete the discovery interview first" : undefined,
+    });
+    criteria.push({
+      id: "steps", label: "Process steps captured (min. 6)",
+      status: stepCount >= 6 ? "pass" : stepCount >= 3 ? "warn" : "fail",
+      note: `${stepCount} AS-IS steps captured`,
+      action: stepCount < 6 ? `Add ${6 - stepCount} more steps — currently ${stepCount}` : undefined,
+    });
+    criteria.push({
+      id: "evidence", label: "At least one evidence source",
+      status: rawEvidenceSources.length >= 1 ? "pass" : "warn",
+      note: rawEvidenceSources.length > 0 ? `${rawEvidenceSources.length} evidence source(s) registered` : "No evidence sources — analysis will be based on manual input only",
+      action: rawEvidenceSources.length === 0 ? "Register at least one evidence source (document, recording, data file)" : undefined,
+    });
+
+    const hardBlocks = criteria.filter(c => c.status === "fail");
+    blockers.push(...hardBlocks.filter(c => c.action).map(c => c.action!));
+
+    const allowed = hardBlocks.length === 0;
+    const gateStatus: "pass" | "warn" | "fail" = hardBlocks.length > 0 ? "fail" : criteria.some(c => c.status === "warn") ? "warn" : "pass";
+
+    res.json({ allowed, gateStatus, criteria, blockers, toPhase });
+    return;
+  }
+
+  if (toPhase === 3) {
+    // Gate: Analyse → Design
+    const hasAnalysis = rawProcCtx.length > 0;
+    criteria.push({
+      id: "capture_ready", label: "Capture readiness score ≥ 65",
+      status: (rawProcCtx[0]?.captureStrengthScore ?? 0) >= 65 ? "pass" : "warn",
+      note: `Capture score: ${rawProcCtx[0]?.captureStrengthScore ?? 0}`,
+      action: (rawProcCtx[0]?.captureStrengthScore ?? 0) < 65 ? "Strengthen capture before proceeding to design" : undefined,
+    });
+
+    const allowed = true;
+    const gateStatus: "pass" | "warn" | "fail" = criteria.some(c => c.status === "fail") ? "fail" : criteria.some(c => c.status === "warn") ? "warn" : "pass";
+    res.json({ allowed, gateStatus, criteria, blockers, toPhase });
+    return;
+  }
+
+  // Default: allow with no criteria
+  res.json({ allowed: true, gateStatus: "pass", criteria: [], blockers: [], toPhase });
 });
 
 export default router;

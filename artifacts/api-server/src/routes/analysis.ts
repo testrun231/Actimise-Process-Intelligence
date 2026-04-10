@@ -12,6 +12,12 @@ import {
   engagementsTable,
   recommendationsTable,
   techRecommendationsTable,
+  asisSnapshotTable,
+  processContextTable,
+  tracesTable,
+  variantsTable,
+  evidenceSourcesTable,
+  evidenceConflictsTable,
 } from "@workspace/db";
 import { eq, asc } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
@@ -22,7 +28,8 @@ import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
 const router = Router();
 
 const ANALYSIS_FIELDS = ["inefficiencyExplanation","keyObservations","automationOpportunities","businessCaseEstimate","benchmarkComparison","dataQualityWarning","technicalDetail"] as const;
-const RC_FIELDS = ["title","description","whyChain","linkedSteps","impactedKpi","opportunitySize"] as const;
+const RC_FIELDS = ["title","description","whyChain","linkedSteps","linkedStepNames","impactedKpi","opportunitySize","symptomDescription","rootCauseCategory"] as const;
+const PROC_CTX_FIELDS = ["processName","caseObject","processTrigger","endState","teamsInvolved","systemsInUse","normalPathSummary","exceptionPathSummary","accountableOwner","currentKPIs","scopeBoundaries","inScope","outOfScope"] as const;
 const CTX_FIELDS = ["businessDescription","sector","companySize","geography","targetProcess","problemStatement","systemsInUse","previousAttempts","constraints","successCriteria","painPoints"] as const;
 const MSG_FIELDS = ["content"] as const;
 const METRIC_FIELDS = ["metricName","currentValue","notes"] as const;
@@ -329,6 +336,196 @@ router.delete("/analysis/:engId/root-causes/:id", requireAuth, async (req, res):
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
   await db.delete(rootCausesTable).where(eq(rootCausesTable.id, id));
   res.sendStatus(204);
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// AS-IS SNAPSHOT — layered view of the current-state process
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// GET — retrieve existing AS-IS snapshot
+router.get("/analysis/:engId/asis-snapshot", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const [snapshot] = await db.select().from(asisSnapshotTable).where(eq(asisSnapshotTable.engagementId, engId));
+  res.json({ snapshot: snapshot ?? null });
+});
+
+// POST — generate or regenerate the AS-IS snapshot
+router.post("/analysis/:engId/asis-snapshot/generate", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+
+  const [rawSteps, rawProcCtx, rawClientCtx, rawTraces, rawVariants, rawEvidenceSources, rawConflicts, rawRootCauses] = await Promise.all([
+    db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId)).orderBy(asc(processStepsTable.sortOrder)),
+    db.select().from(processContextTable).where(eq(processContextTable.engagementId, engId)),
+    db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId)),
+    db.select().from(tracesTable).where(eq(tracesTable.engagementId, engId)),
+    db.select().from(variantsTable).where(eq(variantsTable.engagementId, engId)),
+    db.select().from(evidenceSourcesTable).where(eq(evidenceSourcesTable.engagementId, engId)),
+    db.select().from(evidenceConflictsTable).where(eq(evidenceConflictsTable.engagementId, engId)),
+    db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId)),
+  ]);
+
+  const asisSteps = decryptMany(rawSteps.filter(s => s.layer === "asis"), STEP_FIELDS);
+  const procCtx = rawProcCtx[0] ? decryptFields(rawProcCtx[0], PROC_CTX_FIELDS) : null;
+  const clientCtx = rawClientCtx[0] ? decryptFields(rawClientCtx[0], CTX_FIELDS) : null;
+
+  if (!asisSteps.length) {
+    res.status(400).json({ error: "No AS-IS process steps captured. Add steps in the Capture phase first." });
+    return;
+  }
+
+  // ── Compute aggregate statistics ─────────────────────────────────────────────
+  const totalSteps = asisSteps.length;
+  const manualSteps = asisSteps.filter((s: any) => s.stepClass === "manual").length;
+  const automatedSteps = asisSteps.filter((s: any) => s.stepClass === "automated").length;
+  const decisionPoints = asisSteps.filter((s: any) => s.stepType === "decision" || s.stepClass === "decision").length;
+  const handoffs = asisSteps.filter((s: any) => (s.pathType === "handoff" || s.stepType === "handoff") && s.swimlane).length;
+  const bottleneckCount = asisSteps.filter((s: any) => s.isBottleneck).length;
+  const reworkLoopCount = asisSteps.filter((s: any) => s.isRework).length;
+  const totalCycleTime = asisSteps.reduce((s: number, st: any) => s + ((st.handleTimeMinutes ?? 0) + (st.waitTimeMinutes ?? 0)), 0);
+  const totalWaitTime = asisSteps.reduce((s: number, st: any) => s + (st.waitTimeMinutes ?? 0), 0);
+
+  // ── Build evidence matrix ─────────────────────────────────────────────────────
+  const evidenceMatrix = asisSteps.map((s: any) => ({
+    stepId: s.id,
+    label: s.stepName,
+    evidenceStatus: s.evidenceStatus ?? "inferred",
+    confidence: s.confidenceScore ? (s.confidenceScore >= 0.8 ? "high" : s.confidenceScore >= 0.5 ? "medium" : "low") : "low",
+    sourceCount: Array.isArray(s.linkedSourceIds) ? s.linkedSourceIds.length : 0,
+    isBottleneck: s.isBottleneck,
+    isRework: s.isRework,
+    pathType: s.pathType ?? "normal",
+  }));
+
+  const observedCount = evidenceMatrix.filter((e: any) => ["observed","confirmed","transcript_supported"].includes(e.evidenceStatus)).length;
+  const evidenceSummary = `${observedCount} of ${totalSteps} steps have direct evidence. ${Math.round((observedCount / totalSteps) * 100)}% of the process is evidenced from primary sources.`;
+
+  // ── Build diagnostic highlights ───────────────────────────────────────────────
+  const diagnosticHighlights: any[] = [];
+  if (bottleneckCount > 0) {
+    const bottleneckSteps = asisSteps.filter((s: any) => s.isBottleneck).map((s: any) => s.stepName);
+    diagnosticHighlights.push({
+      type: "bottleneck_cluster", label: `${bottleneckCount} Bottleneck${bottleneckCount > 1 ? "s" : ""} Identified`,
+      description: `Steps causing delays or queues: ${bottleneckSteps.slice(0, 3).join(", ")}${bottleneckCount > 3 ? ` +${bottleneckCount - 3} more` : ""}`,
+      severity: bottleneckCount >= 3 ? "high" : "medium",
+    });
+  }
+  if (reworkLoopCount > 0) {
+    const reworkSteps = asisSteps.filter((s: any) => s.isRework).map((s: any) => s.stepName);
+    diagnosticHighlights.push({
+      type: "rework_loop", label: `${reworkLoopCount} Rework Loop${reworkLoopCount > 1 ? "s" : ""}`,
+      description: `Steps where work recycles or is repeated: ${reworkSteps.slice(0, 3).join(", ")}`,
+      severity: reworkLoopCount >= 3 ? "high" : "medium",
+    });
+  }
+  if (rawConflicts.filter(c => c.status === "open").length > 0) {
+    const openCount = rawConflicts.filter(c => c.status === "open").length;
+    diagnosticHighlights.push({
+      type: "evidence_conflict", label: `${openCount} Unresolved Evidence Conflict${openCount > 1 ? "s" : ""}`,
+      description: "Contradictory evidence sources suggest process may operate differently to how it was described. Resolve before finalising the AS-IS model.",
+      severity: "high",
+    });
+  }
+  if (rawVariants.length > 1) {
+    diagnosticHighlights.push({
+      type: "variant_complexity", label: `${rawVariants.length} Process Variants Identified`,
+      description: `The process has ${rawVariants.length} distinct paths. The main path accounts for ${Math.round((rawVariants.find(v => v.pathType === "main_path")?.frequency ?? 0) * 100)}% of cases.`,
+      severity: rawVariants.length >= 4 ? "high" : "medium",
+    });
+  }
+
+  // ── AI generation: executive summary + executive steps ───────────────────────
+  const stepsForAI = asisSteps.slice(0, 30).map((s: any, i: number) =>
+    `${i + 1}. ${s.stepName}${s.ownerRole ? ` [${s.ownerRole}]` : ""}${s.systemTool ? ` via ${s.systemTool}` : ""}${s.isBottleneck ? " ⚠️bottleneck" : ""}${s.isRework ? " 🔁rework" : ""}`
+  ).join("\n");
+
+  const variantStr = rawVariants.length > 0
+    ? rawVariants.map(v => `- ${v.name}: ${Math.round((v.frequency ?? 0) * 100)}% of cases`).join("\n")
+    : "No variants yet identified";
+
+  const systemPrompt = `You are an expert process analyst generating an executive-layer AS-IS process snapshot for a business process intelligence platform. Be precise, insightful, and strategic. British English. No padding.`;
+
+  const userPrompt = `Process: "${(procCtx as any)?.processName ?? clientCtx?.targetProcess ?? "Unknown"}"
+Case object: ${(procCtx as any)?.caseObject ?? "case"}
+Trigger: ${(procCtx as any)?.processTrigger ?? "unknown"}
+End state: ${(procCtx as any)?.endState ?? "unknown"}
+Teams: ${(procCtx as any)?.teamsInvolved ?? "unknown"}
+Systems: ${(procCtx as any)?.systemsInUse ?? "unknown"}
+
+AS-IS steps (${totalSteps} total):
+${stepsForAI}
+
+Statistics: ${manualSteps} manual, ${automatedSteps} automated, ${bottleneckCount} bottlenecks, ${reworkLoopCount} rework loops
+Estimated cycle time: ${totalCycleTime > 0 ? `${Math.round(totalCycleTime)} minutes` : "not measured"}
+Trace variants: ${variantStr}
+
+Generate a JSON response with this exact structure:
+{
+  "executiveSummary": "3-4 sentence plain-language executive summary of the process as it currently operates, its scale, its key dysfunctions, and the opportunity",
+  "executiveSteps": [{ "stage": "string", "label": "string", "notes": "string or null" }],
+  "processCharacteristics": {
+    "cycleTime": "string description e.g. '2–5 working days'",
+    "handoffs": "string e.g. '4 team handoffs'",
+    "touchpoints": "string e.g. '8 active touchpoints'",
+    "automationLevel": "string e.g. 'Low — 80% manual'"
+  },
+  "keyDysfunctions": [{ "label": "string", "severity": "critical|high|medium|low", "description": "string" }]
+}
+
+Rules:
+- executiveSteps: consolidate the ${totalSteps} steps into 8–12 logical stages (group related steps)
+- keyDysfunctions: identify the top 3–5 systemic dysfunctions (not individual steps)
+- All text: British English, professional, board-ready`;
+
+  const rawJson = await generateText(systemPrompt, userPrompt, 1500);
+  let aiData: any = {};
+  try {
+    aiData = extractJsonObject(rawJson) ?? {};
+  } catch {}
+
+  // ── Variant summary narrative ─────────────────────────────────────────────────
+  let variantSummary = "";
+  if (rawTraces.length > 0) {
+    const mainPath = rawVariants.find(v => v.pathType === "main_path");
+    const otherPaths = rawVariants.filter(v => v.pathType !== "main_path");
+    variantSummary = mainPath
+      ? `The main path (${Math.round((mainPath.frequency ?? 0) * 100)}% of cases) represents the nominal process flow.${otherPaths.length ? ` ${otherPaths.length} variant path${otherPaths.length > 1 ? "s" : ""} exist: ${otherPaths.map(v => `${v.name} (${Math.round((v.frequency ?? 0) * 100)}%)`).join(", ")}.` : ""}`
+      : `${rawTraces.length} case traces have been identified across ${rawVariants.length} path variant${rawVariants.length !== 1 ? "s" : ""}.`;
+  }
+
+  // ── Upsert snapshot ───────────────────────────────────────────────────────────
+  const snapshotData = {
+    engagementId: engId,
+    executiveSummary: aiData.executiveSummary ?? null,
+    executiveSteps: aiData.executiveSteps ?? null,
+    processCharacteristics: aiData.processCharacteristics ?? null,
+    keyDysfunctions: aiData.keyDysfunctions ?? null,
+    operationalSteps: asisSteps.map((s: any) => ({
+      id: s.id, stepName: s.stepName, ownerRole: s.ownerRole, systemTool: s.systemTool,
+      handleTimeMinutes: s.handleTimeMinutes, waitTimeMinutes: s.waitTimeMinutes,
+      isBottleneck: s.isBottleneck, isRework: s.isRework, stepClass: s.stepClass,
+      pathType: s.pathType, evidenceStatus: s.evidenceStatus, stage: s.stage,
+    })),
+    swimlaneOrder: [...new Set(asisSteps.map((s: any) => s.swimlane ?? s.ownerRole).filter(Boolean))],
+    evidenceMatrix,
+    evidenceSummary,
+    diagnosticHighlights,
+    variantSummary,
+    totalSteps, manualSteps, automatedSteps, decisionPoints,
+    handoffCount: handoffs, bottleneckCount, reworkLoopCount,
+    estimatedCycleTimeMinutes: totalCycleTime > 0 ? totalCycleTime : null,
+    estimatedWaitTimeMinutes: totalWaitTime > 0 ? totalWaitTime : null,
+    isDraft: false,
+  } as any;
+
+  const existing = await db.select().from(asisSnapshotTable).where(eq(asisSnapshotTable.engagementId, engId));
+  let snapshot: any;
+  if (existing.length) {
+    [snapshot] = await db.update(asisSnapshotTable).set({ ...snapshotData, generatedAt: new Date() }).where(eq(asisSnapshotTable.engagementId, engId)).returning();
+  } else {
+    [snapshot] = await db.insert(asisSnapshotTable).values(snapshotData).returning();
+  }
+
+  res.json({ snapshot });
 });
 
 export default router;
