@@ -1,0 +1,621 @@
+You are a senior full-stack product engineer working inside the existing Actimise Process Intelligence codebase.
+
+Your task is to FIX the remaining core weaknesses in the platform so it becomes a serious evidence-backed process intelligence product, not just an enriched process-mapping app.
+
+Do not redesign the whole app.
+Do not create random new modules.
+Do not add surface-level fluff.
+Strengthen the core truth engine, discovery, gating, AS-IS, and TO-BE reasoning.
+
+================================
+CONTEXT: WHAT IS ALREADY GOOD
+================================
+
+The current codebase already has strong foundations including:
+- process context
+- capture sessions
+- capture data sources
+- evidence sources
+- evidence items
+- evidence conflicts
+- normalised events
+- canonical steps
+- readiness scoring
+- root-cause structures
+- 3 TO-BE option types in the UI
+- TO-BE version history
+- phase-oriented programme flow
+
+Do NOT replace these blindly.
+Audit and reuse what is already good.
+
+================================
+MAIN PROBLEM TO SOLVE
+================================
+
+Right now the product is stronger at enriching process steps than proving process truth.
+
+The biggest remaining problems are:
+
+1. No real trace model
+- no first-class Trace / TraceStepInstance / Variant model
+- no strong case-level path analysis
+- no reliable main path vs exception path vs rework path logic
+
+2. Process Definition Pack is only partly implemented
+- new process context fields exist in schema, but are not fully wired through routes, encryption/decryption, UI, and progression logic
+
+3. Readiness / confidence is soft
+- score exists, but it is not a strong product gate
+- labels are still weak and generic
+- progression is too permissive
+
+4. AS-IS is still too step-centric
+- not enough separation between executive view, operational view, evidence view, and diagnostic overlay
+
+5. TO-BE options exist, but the reasoning chain is not strong enough
+- not tightly chained from symptom -> evidence -> root cause -> recommendation -> TO-BE change -> KPI impact
+- delta model exists partly in schema but is not fully alive in generation logic
+
+6. Schema is ahead of implementation
+- some new fields are not fully wired through backend services, field encryption/decryption, UI display/edit flows, or prompts
+
+Your job is to fix these issues properly.
+
+================================
+PRIMARY OUTCOME
+================================
+
+The platform must become able to:
+- define a process properly before capture
+- capture evidence from multiple source types
+- model real execution as traces and variants
+- preserve conflicts and uncertainty
+- build an evidence-backed AS-IS model
+- derive root causes in a structured way
+- generate 3 strong TO-BE options with explicit deltas and impact logic
+- gate progression based on evidence strength, not just user choice
+
+================================
+IMPLEMENTATION RULES
+================================
+
+1. Audit first, then implement.
+Before coding, inspect the existing:
+- schema/models
+- services
+- routes
+- encryption/decryption field lists
+- UI forms/pages/components
+- readiness logic
+- phase advancement logic
+- AS-IS generation logic
+- TO-BE generation logic
+
+2. Reuse existing structures where sensible.
+
+3. Refactor weak abstractions where required.
+
+4. Add migrations safely.
+
+5. Preserve backwards compatibility where possible.
+
+6. Keep type safety strong.
+
+7. Do not leave schema-only features half wired.
+
+8. No fake demo logic in production paths.
+
+================================
+PART 1 — PROCESS DEFINITION PACK
+================================
+
+Strengthen discovery so a proper Process Definition Pack exists and is fully wired end-to-end.
+
+Make sure the following fields are properly supported in:
+- schema
+- backend create/update/read routes
+- encryption/decryption handling
+- UI forms and views
+- progression logic
+- validations
+
+Required Process Definition Pack fields:
+- processName
+- businessArea
+- processCategory
+- processObject
+- secondaryObjects
+- objectRelationships
+- triggerEvent
+- endState
+- scopeBoundaries
+- inScopeItems
+- outOfScopeItems
+- rolesInvolved
+- accountableOwner
+- approversReviewers
+- systemsUsed
+- manualToolsUsed
+- supportingDocuments
+- currentKPIs
+- targetKPIs
+- painPoints
+- complianceRequirements
+- evidenceGaps
+- missingRolesToInterview
+- missingSystemsToCapture
+- missingDocumentsToCollect
+
+Validation rules:
+A process cannot be treated as properly scoped unless at minimum it has:
+- process object
+- trigger
+- end state
+- scope boundaries
+- at least one role
+- at least one system or manual context
+
+Add UI indicators showing:
+- Not scoped
+- Partially scoped
+- Properly scoped
+
+================================
+PART 2 — TRACE / VARIANT TRUTH ENGINE
+================================
+
+This is the most important build.
+
+Create first-class process-truth entities and logic.
+
+Introduce or properly implement:
+- Trace
+- TraceStepInstance
+- Variant
+- ExceptionPath
+- AsIsModelSnapshot (or equivalent structured AS-IS object if naming differs)
+
+Minimum Trace requirements:
+Each Trace represents one observed case execution or coherent sub-process execution.
+
+Trace should include:
+- id
+- engagementId
+- processDefinitionId if needed
+- caseId
+- traceType
+- startTime
+- endTime
+- duration
+- status
+- confidence
+- sourceCoverage
+- isPrimaryPathCandidate
+- variantId if assigned
+- createdFromSourceIds / evidence linkage
+- metadata
+
+TraceStepInstance should include:
+- traceId
+- canonicalStepId
+- sequenceNumber
+- label
+- actorRole
+- actorName if available
+- systemName
+- startTime
+- endTime
+- activeDuration
+- waitDuration
+- manualSystemHybridType
+- decisionFlag
+- reworkFlag
+- exceptionFlag
+- escalationFlag
+- controlFlag
+- sourceEvidenceIds
+- sourceType
+- confidence
+- notes
+
+Variant should include:
+- id
+- engagementId
+- name
+- pathType
+- frequency
+- caseCount
+- avgCycleTime
+- avgWaitTime
+- avgReworkCount
+- canonicalPathDefinition
+- confidence
+- notes
+
+Supported path types:
+- main_path
+- exception_path
+- rework_loop
+- escalation_path
+- abandoned_path
+- approval_heavy_path
+- wait_state_path
+
+Build trace formation logic from current normalised events and evidence.
+Use existing caseId where available.
+Where exact case linkage is not possible, support provisional traces with lower confidence.
+
+Build clustering / merge logic to:
+- group events into traces
+- map trace steps to canonical steps
+- detect repeated recurring paths
+- identify likely main path
+- identify common exception paths
+- identify rework loops
+- preserve low-confidence uncertainty
+
+Do not flatten uncertainty away.
+
+================================
+PART 3 — CANONICAL STEP + EVIDENCE STRENGTHENING
+================================
+
+Upgrade canonical steps so each step becomes a real evidence-backed node, not just a label.
+
+Each canonical step should expose:
+- label
+- description
+- actorDistribution
+- systemDistribution
+- frequencyAcrossTraces
+- avgActiveDuration
+- avgWaitDuration
+- reworkRate
+- exceptionRate
+- supportingEvidenceCount
+- supportingEvidenceTypes
+- conflictingEvidenceCount
+- confidenceScore
+- observedVsInferredSplit
+- firstSeenAt
+- lastSeenAt
+
+Build confidence scoring using a weighted blend of:
+- number of supporting evidence items
+- evidence source diversity
+- direct observation vs inference
+- presence across traces
+- user confirmation
+- recency
+- conflict penalties
+
+Make confidence explainable in the UI.
+
+================================
+PART 4 — READINESS / CONFIDENCE GATING
+================================
+
+Replace or strengthen the existing readiness logic.
+
+The current scoring is too soft.
+Turn it into a real product control.
+
+Implement stronger statuses:
+- Insufficient evidence
+- Draft only
+- Ready for AS-IS
+- High confidence
+
+Build readiness from factors such as:
+- proper process definition present
+- number of traces captured
+- case coverage
+- roles represented
+- systems/manual contexts represented
+- evidence diversity
+- exception coverage
+- unresolved conflicts count
+- metric coverage
+- step confidence distribution
+- variant identification maturity
+
+Add backend gating rules:
+- no AS-IS publish unless minimum threshold is met
+- no phase advancement to diagnose/design without minimum thresholds
+- no “high confidence” label if unresolved conflicts or weak trace coverage remain
+
+Keep override support if needed, but make it explicit and auditable.
+
+================================
+PART 5 — PHASE PROGRESSION HARDENING
+================================
+
+Strengthen engagement progression logic.
+
+Progression should not be a generic status change.
+It must check whether required evidence standards are met.
+
+Implement gate checks for:
+1. Discovery -> Capture
+Requires proper Process Definition Pack minimums.
+
+2. Capture -> Diagnose / AS-IS
+Requires readiness threshold, minimum trace/evidence quality, and minimum canonical step confidence.
+
+3. Diagnose -> Design / TO-BE
+Requires root causes linked to evidence and symptoms.
+
+4. Design -> Plan
+Requires selected TO-BE option with populated deltas and impact assumptions.
+
+If progression is blocked, return structured reasons and UI-friendly actions needed.
+
+================================
+PART 6 — AS-IS MODEL UPGRADE
+================================
+
+AS-IS must become layered and evidence-backed.
+
+Build or improve 4 AS-IS layers:
+
+1. Executive AS-IS
+- 8–15 major steps
+- key handoffs
+- major waits
+- major bottlenecks
+- main pain points
+- leadership-readable
+
+2. Operational AS-IS
+- detailed path
+- roles
+- systems
+- decisions
+- waits
+- rework
+- exception branches
+- controls
+
+3. Evidence View
+Per canonical step show:
+- supporting evidence count
+- evidence types
+- confidence
+- frequency across traces
+- avg active time
+- avg wait time
+- actor distribution
+- system distribution
+- linked conflicts
+- observed vs inferred
+
+4. Diagnostic Overlay
+Highlight:
+- bottlenecks
+- duplicate entry
+- handoff concentration
+- high wait states
+- rework loops
+- control-heavy areas
+- high-variance paths
+- low-confidence areas
+
+Important:
+The diagram is not the source of truth.
+The structured AS-IS model is the source of truth.
+The visual is only one representation.
+
+If current rendering is Mermaid-based, keep it if needed, but improve labels.
+Use:
+- tasks = verb + object
+- gateways = question
+- explicit branch labels
+- clear start/end labels
+
+================================
+PART 7 — ROOT CAUSE CHAINING
+================================
+
+Strengthen the reasoning chain so findings stop feeling loosely generated.
+
+Enforce this structure:
+Symptom -> Evidence -> Root Cause -> Recommendation -> TO-BE Change -> KPI Impact
+
+Every major pain point should link to:
+- affected canonical steps
+- evidence items
+- trace or variant patterns if relevant
+- root cause category
+- confidence
+- severity
+- impacted KPI
+- opportunity size
+- whether proven / likely / hypothesis
+
+Root cause categories should include at minimum:
+- ownership ambiguity
+- too many handoffs
+- duplicate data entry
+- poor system integration
+- weak standardisation
+- badly placed controls
+- poor exception handling
+- upstream data quality issues
+- hidden wait states
+- fragmented communication
+
+================================
+PART 8 — TO-BE ENGINE STRENGTHENING
+================================
+
+Keep the 3-option TO-BE structure:
+- Lean
+- Practical
+- Optimal
+
+But make the generation logic much stronger.
+
+Each TO-BE option must be grounded in:
+- process definition
+- AS-IS model
+- variants
+- evidence confidence
+- root causes
+- existing systems
+- constraints
+- compliance requirements
+- baseline metrics
+- target outcomes
+
+For each TO-BE change, include:
+- what AS-IS step(s) it affects
+- what symptom it addresses
+- what root cause it addresses
+- whether it removes / merges / automates / standardises / re-sequences / adds control
+- role ownership
+- system ownership
+- implementation complexity
+- KPI impact
+- confidence
+
+================================
+PART 9 — DELTA MODEL ACTIVATION
+================================
+
+The schema already hints at delta fields.
+Make them real.
+
+Implement a proper delta model and populate it meaningfully.
+
+Each TO-BE option should compute and store:
+- stepsAdded
+- stepsRemoved
+- stepsMerged
+- stepsAutomated
+- handoffsReduced
+- waitsReduced
+- reworkReduced
+- controlsMoved
+- rolesAffected
+- systemsRetained
+- systemsAdded
+- systemsRemoved
+- estimatedCycleTimeReduction
+- estimatedTouchReduction
+- estimatedQualityUplift
+- estimatedRiskReduction
+
+Where data is not exact, label values as:
+- measured
+- estimated
+- assumption_based
+
+Build explicit AS-IS -> TO-BE comparison views in the UI.
+
+================================
+PART 10 — EVIDENCE DRILLDOWN / PROVENANCE
+================================
+
+Strengthen trust with deeper drilldown.
+
+For major steps and findings, users should be able to see:
+- exact linked evidence
+- source type
+- why the system believes this step exists
+- what supports it
+- what contradicts it
+- last confirmed date
+- who confirmed it if available
+- whether it is observed or inferred
+- linked conflicts
+- linked traces / variants
+
+Add or improve:
+- provenance tracking
+- conflict resolution history
+- version history where missing
+- confirmation logging
+
+================================
+PART 11 — PRIVACY / CAPTURE TRUST
+================================
+
+Add product hooks and UI states for safer real-world capture:
+- pause capture state
+- sensitive evidence flag
+- redaction hook / placeholder
+- observed vs inferred label
+- visibility of what is being captured
+
+Do not overengineer, but make the architecture ready.
+
+================================
+PART 12 — FIELD WIRING CLEANUP
+================================
+
+Find all fields added recently that are not fully wired.
+
+Specifically audit:
+- schema field exists but route omits it
+- field stored but not decrypted/read back
+- field present in backend but not editable in UI
+- field shown in UI but not used in prompts
+- field exists in schema but not included in validation/gating
+
+Fix these inconsistencies.
+
+This is especially important for:
+- new process context fields
+- readiness status fields
+- delta fields
+- root-cause supporting fields
+- evidence-gap / scope fields
+
+================================
+PART 13 — OUTPUT / DELIVERABLES
+================================
+
+After implementing, return:
+
+1. Summary of what you changed
+2. New/updated schema entities
+3. Migrations added
+4. Services/routes added or refactored
+5. UI flows/pages/components updated
+6. Readiness/gating logic explanation
+7. Trace/variant logic explanation
+8. AS-IS generation explanation
+9. TO-BE delta and impact logic explanation
+10. Any follow-up technical debt items
+
+================================
+ACCEPTANCE CRITERIA
+================================
+
+The work is complete only if the platform can now do all of the following:
+
+- process definition is fully wired and validated
+- process object is first-class
+- scope/evidence-gap fields are real in product behaviour, not schema-only
+- traces exist as first-class objects
+- trace step instances exist
+- variants exist as first-class recurring paths
+- main path vs exception path vs rework is modeled
+- readiness statuses are meaningful and enforceable
+- phase progression is gated by evidence quality
+- AS-IS is layered, not just a single step map
+- major findings have evidence drilldown
+- root causes are explicitly chained to symptoms and evidence
+- 3 TO-BE options remain, but are grounded in stronger logic
+- delta fields are meaningfully populated
+- AS-IS -> TO-BE comparison is explicit
+- uncertainty is preserved, not flattened
+- schema and implementation are aligned
+
+FINAL INSTRUCTION
+
+Be ruthless about strengthening the product spine.
+Prioritise truth, evidence, confidence, and decision quality.
+Do not chase novelty.
+Make the platform feel expensive because it is trustworthy.
