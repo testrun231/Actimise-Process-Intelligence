@@ -304,7 +304,7 @@ function OverviewView({ result, rootCauses }: { result: any; rootCauses: any[] }
                       <Zap className="h-3 w-3" />
                     </div>
                     <div>
-                      <p className="text-sm font-medium mb-0.5">{op.step}</p>
+                      <p className="text-sm font-medium mb-0.5">{op.step.replace(/\b\w/g, c => c.toUpperCase())}</p>
                       <p className="text-sm text-muted-foreground leading-relaxed">{op.opportunity}</p>
                     </div>
                   </CardContent>

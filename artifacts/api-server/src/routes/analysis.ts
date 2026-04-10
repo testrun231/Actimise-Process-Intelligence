@@ -167,7 +167,7 @@ Return valid JSON with this exact structure. All text must be clean British busi
   ],
   "automationOpportunities": [
     {
-      "step": "<step name>",
+      "step": "<step name in Title Case — e.g. 'Send Welcome Email', 'Upload Supporting Documents', 'Copy Client Details Into CRM'>",
       "opportunity": "<one concise sentence describing what to automate and the expected benefit>"
     }
   ],

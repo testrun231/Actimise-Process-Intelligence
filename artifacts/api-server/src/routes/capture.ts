@@ -23,7 +23,7 @@ import { requireAuth } from "../lib/auth";
 import { CreateProcessStepBody, UpdateProcessStepBody } from "@workspace/api-zod";
 import { sql } from "drizzle-orm";
 import { generateText } from "../lib/ai";
-import { fetchSelectedApproach, buildApproachBlock } from "../lib/approach";
+import { fetchSelectedApproach, buildApproachBlock, buildTobeMapApproachBlock } from "../lib/approach";
 import { z } from "zod";
 import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
 import {
@@ -1961,7 +1961,7 @@ router.post("/design/:engId/tobe-map/generate", requireAuth, async (req, res): P
   if (asiSteps.length === 0) { res.status(400).json({ error: "No AS-IS steps captured yet" }); return; }
 
   const selectedApproach = await fetchSelectedApproach(engId);
-  const tobeApproachBlock = selectedApproach ? buildApproachBlock(selectedApproach, "design") : "";
+  const tobeApproachBlock = selectedApproach ? buildTobeMapApproachBlock(selectedApproach) : "";
 
   const currentTobe = await db.select().from(processStepsTable)
     .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "tobe")));
@@ -2013,14 +2013,11 @@ Design an optimised TO-BE process. For each step provide:
 
 1. DESCRIPTION: 2-3 plain-English sentences explaining exactly how this step works in the future state. Write for a business client, not a technologist.
 
-2. SYSTEM TOOL: Recommend a SPECIFIC named product — not a generic category.
-   - Prefer products already in the client's existing systems list where they are fit for purpose.
-   - For NEW recommendations: choose tools appropriate for the client's sector, company size, and budget constraints. Examples by tier:
-     • Enterprise / large: Salesforce, SAP S/4HANA, ServiceNow, Workday, Microsoft Dynamics 365
-     • Mid-market: HubSpot, Zoho CRM, Monday.com, Asana, Xero, QuickBooks Enterprise
-     • SMB / budget-conscious: Zoho One, Notion, Airtable, Make (Integromat), n8n, Google Workspace, Trello
-     • Automation: Power Automate, Zapier, n8n, UiPath, Blue Prism (enterprise)
-     • Process mining: Celonis, Disco, ProM (open-source)
+2. SYSTEM TOOL: Follow the SYSTEM TOOL RULES for this programme approach (stated above). ${selectedApproach === "lean"
+  ? "You MUST only use tools from the EXISTING SYSTEMS list. If no existing tool is appropriate for a step, use 'none'. Do NOT introduce any new tool names."
+  : selectedApproach === "practical"
+  ? "Prefer existing systems. Only recommend a new tool for 1–3 high-impact steps where existing tools are fundamentally inadequate — it must be a commonly available, affordable product suitable for this client's size."
+  : "Recommend specific named products appropriate for this client's sector, size, and complexity. Every new tool must be justified by a specific AS-IS problem."}
    - Set isExistingSystem=true if the tool was in the existing systems list; false if newly recommended.
 
 3. IMPROVEMENT NOTE: One sentence explaining what this step improves or fixes vs the old process (null for start/end steps).
@@ -2700,15 +2697,19 @@ Return 0–8 conflicts. Return JSON only, no prose.`;
 
 // ── TO-BE Option generation (lean / practical / optimal) ─────────────────────
 
-const OPTION_CONFIGS: Record<string, { label: string; guidance: string }> = {
+const OPTION_CONFIGS: Record<string, { label: string; guidance: string; toolRule: string }> = {
   lean: {
     label: "Lean — Governance & Clarity",
     guidance: `You are designing a LEAN option: minimise change and investment.
 - Focus on eliminating unnecessary steps, clarifying ownership, adding lightweight governance, and standardising handoffs.
-- Avoid tool changes unless the current system is fundamentally broken for this purpose.
 - Prefer process fixes over technology fixes — re-sequencing, role clarity, checklists, templates.
 - Label every change with the specific AS-IS problem it solves.
 - This option should be implementable within 2–3 months with no new procurement.`,
+    toolRule: `LEAN SYSTEM TOOL RULE — STRICTLY ENFORCED:
+- The "systemTool" field MUST use only tools from the EXISTING SYSTEMS list above, or "none".
+- Do NOT recommend any new software, SaaS tools, identity platforms, document management systems, or any product requiring new procurement.
+- If no existing system fits a step, set systemTool to "none".
+- Set isExistingSystem=true for all tools used. isExistingSystem=false is not permitted for a Lean option.`,
   },
   practical: {
     label: "Practical — Sensible Redesign",
@@ -2718,6 +2719,10 @@ const OPTION_CONFIGS: Record<string, { label: string; guidance: string }> = {
 - Focus on fixes achievable within a 3–6 month implementation window with a small team.
 - Each step should be grounded in the AS-IS problems identified.
 - Balance ambition with pragmatism — changes must be justifiable to a cost-conscious leadership team.`,
+    toolRule: `PRACTICAL SYSTEM TOOL RULE:
+- Prefer tools from the EXISTING SYSTEMS list wherever they are fit for purpose.
+- You may recommend a new tool for 1–3 high-impact steps only — it must be commonly available, affordable, and justified by a specific problem.
+- Set isExistingSystem=true for existing tools; false for new ones.`,
   },
   optimal: {
     label: "Optimal — Best Future State",
@@ -2727,6 +2732,10 @@ const OPTION_CONFIGS: Record<string, { label: string; guidance: string }> = {
 - Every tool recommendation must be a specific named product (not a category), appropriate for the client's sector and size.
 - Justify every change by referencing a specific AS-IS problem it solves.
 - This option represents the ceiling of ambition — still realistic and implementable, not a fantasy.`,
+    toolRule: `OPTIMAL SYSTEM TOOL RULE:
+- Recommend the best-fit named product for each step, considering the client's sector, size, and budget.
+- Justify every new tool with the specific AS-IS problem it solves.
+- Set isExistingSystem=true for tools from the existing list; false for new recommendations.`,
   },
 };
 
@@ -2774,9 +2783,11 @@ router.post("/design/:engId/tobe-map/generate-option", requireAuth, async (req, 
 
 Use British English throughout.
 
+${config.toolRule}
+
 CLIENT CONTEXT:
 ${clientCtxStr}
-${asIsSystems.length > 0 ? `\nEXISTING SYSTEMS: ${asIsSystems.join(", ")}` : ""}
+${asIsSystems.length > 0 ? `\nEXISTING SYSTEMS (already in use by this client): ${asIsSystems.join(", ")}` : "\nEXISTING SYSTEMS: None recorded"}
 ${marketResearch?.technologyLandscape ? `\nTECHNOLOGY LANDSCAPE:\n${marketResearch.technologyLandscape}` : ""}
 
 AS-IS STEPS (${asiSteps.length} steps):
@@ -2785,7 +2796,7 @@ ${stepsText}
 Design a TO-BE process for the "${config.label}" option.
 For each step provide:
 1. DESCRIPTION: 2-3 plain-English sentences explaining how this step works in the future state.
-2. SYSTEM TOOL: A specific named product. Set isExistingSystem=true if already in use.
+2. SYSTEM TOOL: Follow the SYSTEM TOOL RULE above. Set isExistingSystem=true if already in use, false if new.
 3. IMPROVEMENT NOTE: One sentence on what this step fixes vs the AS-IS (null for start/end).
 
 Return ONLY a valid JSON array: ${TOBE_STEP_SCHEMA}

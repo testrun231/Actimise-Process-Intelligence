@@ -2,7 +2,7 @@ import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { CheckCircle2, Target, TrendingUp, Loader2 } from "lucide-react";
+import { CheckCircle2, Target, TrendingUp, Loader2, ChevronDown, ChevronUp } from "lucide-react";
 
 export type ApproachType = "lean" | "practical" | "optimal";
 
@@ -88,11 +88,46 @@ interface Props {
 export function ProgrammeApproach({ phase, selectedApproach, onSelect, saving }: Props) {
   const approaches: ApproachType[] = ["lean", "practical", "optimal"];
   const [browsing, setBrowsing] = useState<ApproachType | null>(null);
+  const [collapsed, setCollapsed] = useState<boolean>(!!selectedApproach);
 
   const focusedApproach: ApproachType = browsing ?? selectedApproach ?? "lean";
   const focused = APPROACH_META[focusedApproach];
   const isCurrentlySelected = focusedApproach === selectedApproach;
   const canSelect = !!onSelect;
+
+  const selectedMeta = selectedApproach ? APPROACH_META[selectedApproach] : null;
+
+  if (collapsed && selectedApproach && selectedMeta) {
+    return (
+      <div className={cn(
+        "rounded-xl border overflow-hidden",
+        selectedMeta.accentBorder
+      )}>
+        <div className={cn(
+          "flex items-center gap-3 px-4 py-2.5",
+          selectedMeta.accentBg
+        )}>
+          <span className={cn("shrink-0", selectedMeta.accentColor)}>{selectedMeta.icon}</span>
+          <div className="flex-1 min-w-0">
+            <span className={cn("text-sm font-semibold", selectedMeta.accentColor)}>
+              {selectedMeta.label}
+            </span>
+            <span className="text-xs text-muted-foreground ml-2">— {selectedMeta.tagline}</span>
+          </div>
+          <Badge className={cn("text-[10px] px-2 py-0.5 shrink-0", selectedMeta.effortBadge)}>
+            {selectedMeta.effort}
+          </Badge>
+          <button
+            onClick={() => { setCollapsed(false); setBrowsing(null); }}
+            className="shrink-0 flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors ml-1"
+            aria-label="Expand programme approach"
+          >
+            <ChevronDown className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={cn(
@@ -127,12 +162,21 @@ export function ProgrammeApproach({ phase, selectedApproach, onSelect, saving }:
           );
         })}
         {browsing && !isCurrentlySelected && (
-          <span className="text-[10px] text-muted-foreground italic ml-auto">Browsing — not selected</span>
+          <span className="text-[10px] text-muted-foreground italic">Browsing — not selected</span>
         )}
         {selectedApproach && isCurrentlySelected && (
-          <Badge className={cn("ml-auto text-[10px] px-2 py-0.5", focused.effortBadge)}>
+          <Badge className={cn("text-[10px] px-2 py-0.5", focused.effortBadge)}>
             {focused.effort}
           </Badge>
+        )}
+        {selectedApproach && (
+          <button
+            onClick={() => setCollapsed(true)}
+            className="ml-auto flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
+            aria-label="Collapse programme approach"
+          >
+            <ChevronUp className="h-4 w-4" />
+          </button>
         )}
       </div>
 
@@ -172,7 +216,7 @@ export function ProgrammeApproach({ phase, selectedApproach, onSelect, saving }:
                 size="sm"
                 variant="outline"
                 className={cn("text-xs font-semibold", focused.accentColor, focused.accentBorder)}
-                onClick={() => onSelect(focusedApproach)}
+                onClick={() => { onSelect(focusedApproach); setCollapsed(true); }}
                 disabled={saving}
               >
                 {saving
