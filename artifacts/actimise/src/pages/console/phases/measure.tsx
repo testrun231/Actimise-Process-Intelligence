@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { SmartNextStep } from "@/components/SmartNextStep";
 import { StalenessAlert } from "@/components/StalenessAlert";
 import { useGetMeasure, useGetEngagement } from "@workspace/api-client-react";
@@ -14,8 +14,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
-import { Play, TrendingUp, FileBarChart, Plus } from "lucide-react";
+import { Play, TrendingUp, FileBarChart, Plus, Layers } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ProgrammeApproach, type ApproachType } from "@/components/ProgrammeApproach";
 
 interface Props { params: { engId: string } }
 
@@ -26,6 +27,14 @@ export default function MeasurePage({ params }: Props) {
   const { data, isLoading, refetch } = useGetMeasure(engId);
   const [generating, setGenerating] = useState<string | null>(null);
   const [addingReview, setAddingReview] = useState(false);
+  const [selectedApproach, setSelectedApproach] = useState<ApproachType | null>(null);
+
+  useEffect(() => {
+    if (!token) return;
+    apiFetch<{ selectedApproach: string | null }>(`/design/${engId}/selected-approach`, token)
+      .then(r => { if (r?.selectedApproach) setSelectedApproach(r.selectedApproach as ApproachType); })
+      .catch(() => {});
+  }, [engId, token]);
 
   const reviews = (data as any)?.reviews ?? [];
   const roiSummary = (data as any)?.roiSummary;
@@ -95,6 +104,22 @@ export default function MeasurePage({ params }: Props) {
     <EngagementLayout engagementId={engId} phaseName="Phase 8: Measure" phaseKey="measure">
       <div className="space-y-4">
         <StalenessAlert engagementId={engId} phase="measure" />
+
+        {/* ── Programme Approach Context ── */}
+        <div className="rounded-xl border border-border bg-card p-4 space-y-3">
+          <div className="flex items-center gap-2">
+            <Layers className="h-4 w-4 text-primary" />
+            <div>
+              <p className="font-semibold text-sm">Programme Approach</p>
+              <p className="text-xs text-muted-foreground">
+                The measurement framework and success criteria are aligned to the selected programme approach.
+                {!selectedApproach && " No approach has been selected — visit the Design phase to choose one."}
+              </p>
+            </div>
+          </div>
+          <ProgrammeApproach phase="measure" selectedApproach={selectedApproach} mode="view" />
+        </div>
+
         <SmartNextStep
           phaseKey="measure"
           steps={[

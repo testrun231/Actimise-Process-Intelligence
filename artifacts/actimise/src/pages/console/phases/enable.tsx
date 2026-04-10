@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { SmartNextStep } from "@/components/SmartNextStep";
 import { StalenessAlert } from "@/components/StalenessAlert";
 import { useGetEnable, useGetEngagement } from "@workspace/api-client-react";
@@ -15,10 +15,11 @@ import { apiFetch } from "@/lib/api";
 import {
   Play, ChevronRight, FileText, Shield, GraduationCap,
   ChevronDown, Download, Users, Clock, Calendar, Target,
-  AlertTriangle, CheckCircle2, ArrowUp, ClipboardCheck, XCircle, Info, Rocket, UserCircle2
+  AlertTriangle, CheckCircle2, ArrowUp, ClipboardCheck, XCircle, Info, Rocket, UserCircle2, Layers
 } from "lucide-react";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
+import { ProgrammeApproach, type ApproachType } from "@/components/ProgrammeApproach";
 
 interface Props { params: { engId: string } }
 
@@ -314,6 +315,14 @@ export default function EnablePage({ params }: Props) {
   const { data: engagement } = useGetEngagement(engId);
   const [generating, setGenerating] = useState<string | null>(null);
   const [advancing, setAdvancing] = useState(false);
+  const [selectedApproach, setSelectedApproach] = useState<ApproachType | null>(null);
+
+  useEffect(() => {
+    if (!token) return;
+    apiFetch<{ selectedApproach: string | null }>(`/design/${engId}/selected-approach`, token)
+      .then(r => { if (r?.selectedApproach) setSelectedApproach(r.selectedApproach as ApproachType); })
+      .catch(() => {});
+  }, [engId, token]);
 
   const sops = (data as any)?.sops ?? [];
   const governance = (data as any)?.governance;
@@ -389,6 +398,22 @@ export default function EnablePage({ params }: Props) {
     <EngagementLayout engagementId={engId} phaseName="Phase 6: Enable" phaseKey="enable">
       <div className="space-y-4">
         <StalenessAlert engagementId={engId} phase="enable" />
+
+        {/* ── Programme Approach Context ── */}
+        <div className="rounded-xl border border-border bg-card p-4 space-y-3">
+          <div className="flex items-center gap-2">
+            <Layers className="h-4 w-4 text-primary" />
+            <div>
+              <p className="font-semibold text-sm">Programme Approach</p>
+              <p className="text-xs text-muted-foreground">
+                The enablement approach is shaped by the strategy selected in the Design phase.
+                {!selectedApproach && " No approach has been selected yet — visit the Design phase to choose one."}
+              </p>
+            </div>
+          </div>
+          <ProgrammeApproach phase="enable" selectedApproach={selectedApproach} mode="view" />
+        </div>
+
         <SmartNextStep
           phaseKey="enable"
           steps={[

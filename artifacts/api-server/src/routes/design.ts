@@ -12,6 +12,7 @@ import {
   marketIntelligenceTable,
   sopDocumentsTable,
   engagementsTable,
+  processContextTable,
 } from "@workspace/db";
 import { eq, asc } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
@@ -38,18 +39,44 @@ const ANALYSIS_FIELDS = ["inefficiencyExplanation","keyObservations","automation
 
 router.get("/design/:engId", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
-  const rawRecs = await db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId)).orderBy(asc(recommendationsTable.createdAt));
-  const rawTechRecs = await db.select().from(techRecommendationsTable).where(eq(techRecommendationsTable.engagementId, engId)).orderBy(asc(techRecommendationsTable.createdAt));
-  const rawRaci = await db.select().from(raciMatrixTable).where(eq(raciMatrixTable.engagementId, engId));
-  const rawCI = await db.select().from(changeImpactsTable).where(eq(changeImpactsTable.engagementId, engId));
-  const [rawMI] = await db.select().from(marketIntelligenceTable).where(eq(marketIntelligenceTable.engagementId, engId));
+  const [rawRecs, rawTechRecs, rawRaci, rawCI, [rawMI], [rawCtx]] = await Promise.all([
+    db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId)).orderBy(asc(recommendationsTable.createdAt)),
+    db.select().from(techRecommendationsTable).where(eq(techRecommendationsTable.engagementId, engId)).orderBy(asc(techRecommendationsTable.createdAt)),
+    db.select().from(raciMatrixTable).where(eq(raciMatrixTable.engagementId, engId)),
+    db.select().from(changeImpactsTable).where(eq(changeImpactsTable.engagementId, engId)),
+    db.select().from(marketIntelligenceTable).where(eq(marketIntelligenceTable.engagementId, engId)),
+    db.select({ selectedApproach: processContextTable.selectedApproach }).from(processContextTable).where(eq(processContextTable.engagementId, engId)),
+  ]);
   res.json({
     recommendations: decryptMany(rawRecs, REC_FIELDS),
     techRecommendations: decryptMany(rawTechRecs, TECH_FIELDS),
     raciMatrix: decryptMany(rawRaci, RACI_FIELDS),
     changeImpacts: decryptMany(rawCI, CI_FIELDS),
     marketIntelligence: rawMI ? decryptFields(rawMI, MI_FIELDS) : null,
+    selectedApproach: rawCtx?.selectedApproach ?? null,
   });
+});
+
+router.get("/design/:engId/selected-approach", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const [row] = await db.select({ selectedApproach: processContextTable.selectedApproach }).from(processContextTable).where(eq(processContextTable.engagementId, engId));
+  res.json({ selectedApproach: row?.selectedApproach ?? null });
+});
+
+router.patch("/design/:engId/selected-approach", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const { selectedApproach } = req.body as { selectedApproach: string };
+  if (!["lean", "practical", "optimal"].includes(selectedApproach)) {
+    res.status(400).json({ error: "selectedApproach must be lean | practical | optimal" });
+    return;
+  }
+  const [existing] = await db.select({ id: processContextTable.id }).from(processContextTable).where(eq(processContextTable.engagementId, engId));
+  if (existing) {
+    await db.update(processContextTable).set({ selectedApproach }).where(eq(processContextTable.engagementId, engId));
+  } else {
+    await db.insert(processContextTable).values({ engagementId: engId, selectedApproach });
+  }
+  res.json({ selectedApproach });
 });
 
 router.post("/design/:engId/recommendations/generate", requireAuth, async (req, res): Promise<void> => {

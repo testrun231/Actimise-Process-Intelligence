@@ -18,8 +18,9 @@ import {
   Play, ChevronRight, Lightbulb, Monitor, Users, AlertTriangle,
   GitMerge, Wand2, History, RotateCcw, Zap, TrendingUp, Clock,
   CheckCircle2, ArrowRight, Target, Cpu, AlertCircle, Globe,
-  Building2, BarChart3, Star, Search, ExternalLink
+  Building2, BarChart3, Star, Search, ExternalLink, Layers
 } from "lucide-react";
+import { ProgrammeApproach, type ApproachType } from "@/components/ProgrammeApproach";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
 
@@ -92,6 +93,8 @@ export default function DesignPage({ params }: Props) {
   const [currentPhase, setCurrentPhase] = useState<number | null>(null);
   const [options, setOptions] = useState<{ lean: any; practical: any; optimal: any }>({ lean: null, practical: null, optimal: null });
   const [activeOption, setActiveOption] = useState<"lean" | "practical" | "optimal">("lean");
+  const [selectedApproach, setSelectedApproach] = useState<ApproachType | null>(null);
+  const [savingApproach, setSavingApproach] = useState(false);
 
   const loadAll = async () => {
     try {
@@ -106,6 +109,7 @@ export default function DesignPage({ params }: Props) {
       setIterations(mapData?.iterations ?? []);
       if (eng?.currentPhase) setCurrentPhase(eng.currentPhase);
       setOptions(opts ?? { lean: null, practical: null, optimal: null });
+      if (d?.selectedApproach) setSelectedApproach(d.selectedApproach as ApproachType);
     } finally { setLoading(false); }
   };
 
@@ -184,6 +188,20 @@ export default function DesignPage({ params }: Props) {
     }
   };
 
+  const selectApproach = async (approach: ApproachType) => {
+    setSavingApproach(true);
+    try {
+      await apiFetch(`/design/${engId}/selected-approach`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ selectedApproach: approach }),
+      });
+      setSelectedApproach(approach);
+      toast({ title: `${approach.charAt(0).toUpperCase() + approach.slice(1)} approach selected` });
+    } catch (err: any) {
+      toast({ title: "Failed to save approach", description: err.message, variant: "destructive" });
+    } finally { setSavingApproach(false); }
+  };
+
   const advancePhase = async () => {
     setAdvancing(true);
     try {
@@ -211,6 +229,28 @@ export default function DesignPage({ params }: Props) {
     <EngagementLayout engagementId={engId} phaseName="Phase 4: Design" phaseKey="design">
       <div className="space-y-4">
         <StalenessAlert engagementId={engId} phase="design" />
+
+        {/* ── Programme Approach Selector ── */}
+        <div className="rounded-xl border-2 border-primary/20 bg-card p-4 space-y-3">
+          <div className="flex items-center gap-2">
+            <Layers className="h-4 w-4 text-primary" />
+            <div>
+              <p className="font-semibold text-sm">Programme Approach</p>
+              <p className="text-xs text-muted-foreground">
+                Select the improvement strategy that best fits your client's constraints and ambition.
+                This approach will guide how the Enable, Implement, and Measure phases are framed.
+              </p>
+            </div>
+          </div>
+          <ProgrammeApproach
+            phase="design"
+            selectedApproach={selectedApproach}
+            onSelect={selectApproach}
+            saving={savingApproach}
+            mode="select"
+          />
+        </div>
+
         <SmartNextStep
           phaseKey="design"
           steps={[
