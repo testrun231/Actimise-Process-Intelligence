@@ -14,6 +14,7 @@ import {
 import { eq, asc, desc, count, and } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
 import { generateText, extractJsonObject } from "../lib/ai";
+import { fetchSelectedApproach, buildApproachBlock } from "../lib/approach";
 import { CreatePostImplReviewBody } from "@workspace/api-zod";
 import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
 
@@ -82,6 +83,9 @@ router.patch("/measure/:engId/reviews/:id", requireAuth, async (req, res): Promi
 router.post("/measure/:engId/roi/calculate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
+  const selectedApproach = await fetchSelectedApproach(engId);
+  const measureApproachBlock = selectedApproach ? buildApproachBlock(selectedApproach, "measure") : "";
+
   const rawReviews = await db.select().from(postImplReviewsTable).where(eq(postImplReviewsTable.engagementId, engId)).orderBy(asc(postImplReviewsTable.reviewDate));
   const reviews = decryptMany(rawReviews, REVIEW_FIELDS);
   const rawMetrics = await db.select().from(baselineMetricsTable).where(eq(baselineMetricsTable.engagementId, engId));
@@ -95,7 +99,10 @@ router.post("/measure/:engId/roi/calculate", requireAuth, async (req, res): Prom
 
   const { implementationCost, engagementCost } = req.body as { implementationCost?: number; engagementCost?: number };
 
-  const prompt = `Calculate ROI and business outcomes for this process improvement engagement.
+  const prompt = `You are a senior management consultant with 50 years of experience validating business cases for process improvement programmes. Use British English throughout.
+${measureApproachBlock}
+
+Calculate ROI and business outcomes for this process improvement engagement. Frame the ROI analysis strictly according to the programme approach above.
 
 BASELINE METRICS:
 ${JSON.stringify(baseline)}
@@ -154,6 +161,9 @@ Show your working. If costs are not provided, make reasonable assumptions and st
 router.post("/measure/:engId/report/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
+  const selectedApproach = await fetchSelectedApproach(engId);
+  const measureApproachBlock = selectedApproach ? buildApproachBlock(selectedApproach, "measure") : "";
+
   const rawReviews = await db.select().from(postImplReviewsTable).where(eq(postImplReviewsTable.engagementId, engId));
   const reviews = decryptMany(rawReviews, REVIEW_FIELDS);
   const rawRoi = await db.select().from(roiSummaryTable).where(eq(roiSummaryTable.engagementId, engId));
@@ -165,7 +175,10 @@ router.post("/measure/:engId/report/generate", requireAuth, async (req, res): Pr
   const rawRoadmap = await db.select().from(roadmapItemsTable).where(eq(roadmapItemsTable.engagementId, engId));
   const roadmap = decryptMany(rawRoadmap, ROADMAP_FIELDS);
 
-  const prompt = `Generate an executive-level implementation outcomes report.
+  const prompt = `You are a senior management consultant with 50 years of experience writing executive-level reports for process improvement programmes. Use British English throughout.
+${measureApproachBlock}
+
+Generate an executive-level implementation outcomes report, written in the style and scope appropriate for the programme approach above.
 
 CLIENT CONTEXT:
 ${JSON.stringify(context ?? "Not available")}

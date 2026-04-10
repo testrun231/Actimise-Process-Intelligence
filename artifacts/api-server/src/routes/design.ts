@@ -17,6 +17,7 @@ import {
 import { eq, asc } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
 import { generateText, extractJsonObject, extractJsonArray } from "../lib/ai";
+import { fetchSelectedApproach, buildApproachBlock, buildTechApproachBlock, buildSopApproachBlock } from "../lib/approach";
 import {
   CreateRecommendationBody,
   UpdateRecommendationBody,
@@ -82,6 +83,9 @@ router.patch("/design/:engId/selected-approach", requireAuth, async (req, res): 
 router.post("/design/:engId/recommendations/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
+  const selectedApproach = await fetchSelectedApproach(engId);
+  const approachBlock = selectedApproach ? buildApproachBlock(selectedApproach, "design") : "";
+
   const rawRootCauses = await db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId));
   const rootCauses = decryptMany(rawRootCauses, RC_FIELDS);
   const rawAnalysis = await db.select().from(analysisResultsTable).where(eq(analysisResultsTable.engagementId, engId));
@@ -95,8 +99,9 @@ router.post("/design/:engId/recommendations/generate", requireAuth, async (req, 
   const reworkCount = asiSteps.filter(s => s.isRework).length;
   const automationCandidateCount = asiSteps.filter(s => s.isAutomationCandidate).length;
 
-  const prompt = `You are a senior management consultant with 30 years of BA/process improvement experience.
-Generate specific, ranked process improvement recommendations for this engagement.
+  const prompt = `You are a senior management consultant with 50 years of BA/process improvement experience. Your recommendations are precise, experience-led, and calibrated to the client's chosen improvement approach.
+${approachBlock}
+Generate specific, ranked process improvement recommendations for this engagement that strictly follow the programme approach above.
 
 ROOT CAUSES IDENTIFIED:
 ${JSON.stringify(rootCauses.map(r => ({ id: r.id, title: r.title ?? r.description ?? String(r) })))}
@@ -195,6 +200,9 @@ router.delete("/design/:engId/recommendations/:id", requireAuth, async (req, res
 router.post("/design/:engId/tech-recommendations/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
+  const selectedApproach = await fetchSelectedApproach(engId);
+  const techApproachBlock = selectedApproach ? buildTechApproachBlock(selectedApproach) : "";
+
   const rawRootCauses = await db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId));
   const rootCauses = decryptMany(rawRootCauses, RC_FIELDS);
   const rawRecs = await db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId));
@@ -205,7 +213,8 @@ router.post("/design/:engId/tech-recommendations/generate", requireAuth, async (
   const steps = decryptMany(rawSteps, STEP_FIELDS);
   const automationCandidates = steps.filter(s => s.isAutomationCandidate);
 
-  const prompt = `You are a senior technology consultant with 30 years' experience recommending specific software tools to business clients. Use British English throughout.
+  const prompt = `You are a senior technology consultant with 50 years' combined experience recommending specific software tools to business clients. Use British English throughout.
+${techApproachBlock}
 
 CLIENT CONTEXT:
 ${JSON.stringify(context ?? "Not available")}
@@ -493,6 +502,9 @@ router.get("/design/:engId/sop", requireAuth, async (req, res): Promise<void> =>
 router.post("/design/:engId/sop/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
+  const selectedApproach = await fetchSelectedApproach(engId);
+  const sopApproachBlock = selectedApproach ? buildSopApproachBlock(selectedApproach) : "";
+
   const [engagement] = await db.select().from(engagementsTable).where(eq(engagementsTable.id, engId));
   const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
   const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
@@ -549,7 +561,8 @@ Improvement: ${s.painPoints ?? "N/A"}`;
     notes: "string — 3-5 general guidelines or principles staff must follow throughout this process (as a single multi-line string, each point on a new line starting with '• ')"
   });
 
-  const prompt = `You are a senior management consultant and business analyst with 30 years of experience writing SOPs for complex organisations. Use British English throughout.
+  const prompt = `You are a senior management consultant and business analyst with 50 years of experience writing SOPs for complex organisations. Use British English throughout.
+${sopApproachBlock}
 
 CLIENT CONTEXT:
 ${clientCtx || "No context provided."}
@@ -559,7 +572,7 @@ Document date: ${today}
 TO-BE PROCESS STEPS:
 ${stepsText}
 
-Write a professional Standard Operating Procedure (SOP) document based on these TO-BE process steps.
+Write a professional Standard Operating Procedure (SOP) document based on these TO-BE process steps, calibrated to the programme approach above.
 
 Requirements:
 - Write each step's description in clear, instructional British English — as if training a new staff member

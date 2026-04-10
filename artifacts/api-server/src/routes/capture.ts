@@ -23,6 +23,7 @@ import { requireAuth } from "../lib/auth";
 import { CreateProcessStepBody, UpdateProcessStepBody } from "@workspace/api-zod";
 import { sql } from "drizzle-orm";
 import { generateText } from "../lib/ai";
+import { fetchSelectedApproach, buildApproachBlock } from "../lib/approach";
 import { z } from "zod";
 import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
 import {
@@ -1959,6 +1960,9 @@ router.post("/design/:engId/tobe-map/generate", requireAuth, async (req, res): P
 
   if (asiSteps.length === 0) { res.status(400).json({ error: "No AS-IS steps captured yet" }); return; }
 
+  const selectedApproach = await fetchSelectedApproach(engId);
+  const tobeApproachBlock = selectedApproach ? buildApproachBlock(selectedApproach, "design") : "";
+
   const currentTobe = await db.select().from(processStepsTable)
     .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "tobe")));
   if (currentTobe.length > 0) {
@@ -1991,7 +1995,10 @@ router.post("/design/:engId/tobe-map/generate", requireAuth, async (req, res): P
     context.problemStatement   && `PROBLEM STATEMENT: ${context.problemStatement}`,
   ].filter(Boolean).join("\n") : "";
 
-  const prompt = `You are a senior process improvement consultant with 30 years of experience. Use British English throughout.
+  const prompt = `You are a senior process improvement consultant with 50 years of experience. Use British English throughout.
+${tobeApproachBlock}
+
+Design a TO-BE process that strictly follows the programme approach above. The level of automation, number of steps eliminated, and technology recommendations must all be consistent with the chosen approach.
 
 CLIENT CONTEXT:
 ${clientCtxStr || "No context provided."}
@@ -2063,12 +2070,15 @@ router.post("/design/:engId/tobe-map/iterate", requireAuth, async (req, res): Pr
 
   const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
   const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
+  const iterApproach = await fetchSelectedApproach(engId);
+  const iterApproachBlock = iterApproach ? buildApproachBlock(iterApproach, "design") : "";
 
   const currentText = currentSteps.map((s, i) =>
     `${i + 1}. [${s.swimlane ?? s.ownerRole ?? "Process"}] ${s.stepName} (${s.stepType})${s.isAutomationCandidate ? " ⚡" : ""}${s.systemTool ? " via " + s.systemTool : ""}`
   ).join("\n");
 
   const prompt = `You are a senior process improvement consultant. Use British English throughout.
+${iterApproachBlock}
 
 CURRENT TO-BE PROCESS (${currentSteps.length} steps):
 ${currentText}
@@ -2078,7 +2088,7 @@ ${context ? `TARGET PROCESS: ${context.targetProcess ?? "N/A"}\nSUCCESS CRITERIA
 USER REFINEMENT INSTRUCTION:
 "${instruction}"
 
-Apply the instruction to refine the TO-BE process. Make targeted changes while keeping what's already good.
+Apply the instruction to refine the TO-BE process, keeping changes consistent with the programme approach above. Make targeted changes while keeping what's already good.
 For each step include a clear description (2-3 sentences, written for the client), the systemTool (with isExistingSystem=true if kept from before, false if newly recommended), and an improvementNote explaining what is better (null for start/end).
 Return the full updated TO-BE process as ONLY a valid JSON array: ${TOBE_STEP_SCHEMA}
 

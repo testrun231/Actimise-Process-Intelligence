@@ -12,6 +12,7 @@ import {
 import { eq, asc } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
 import { generateText, extractJsonObject, extractJsonArray } from "../lib/ai";
+import { fetchSelectedApproach, buildApproachBlock, buildSopApproachBlock } from "../lib/approach";
 import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
 
 const router = Router();
@@ -39,6 +40,10 @@ router.get("/enable/:engId", requireAuth, async (req, res): Promise<void> => {
 router.post("/enable/:engId/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
+  const selectedApproach = await fetchSelectedApproach(engId);
+  const enableApproachBlock = selectedApproach ? buildApproachBlock(selectedApproach, "enable") : "";
+  const sopApproachBlock = selectedApproach ? buildSopApproachBlock(selectedApproach) : "";
+
   const rawSteps = await db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId));
   const steps = decryptMany(rawSteps, STEP_FIELDS);
   const tobe = steps.filter(s => s.layer === "tobe");
@@ -56,7 +61,9 @@ router.post("/enable/:engId/generate", requireAuth, async (req, res): Promise<vo
     ? `PROCESS STEPS TO CREATE SOPs FOR:\n${JSON.stringify(targetSteps)}`
     : `No process steps have been captured yet. Instead, generate SOPs based on the recommendations below — create one SOP per key recommendation or logical workstream.\n\nRECOMMENDATIONS:\n${JSON.stringify(recommendations)}\n\nROADMAP ITEMS:\n${JSON.stringify(roadmap)}`;
 
-  const sopPrompt = `You are a senior process documentation specialist with 30 years of BA experience. Generate professional, industry-standard SOPs. Use British English throughout. Always generate at least 3–5 SOPs.
+  const sopPrompt = `You are a senior process documentation specialist with 50 years of BA experience. Generate professional, industry-standard SOPs. Use British English throughout. Always generate at least 3–5 SOPs.
+${enableApproachBlock}
+${sopApproachBlock}
 
 ${sopContext}
 
@@ -114,6 +121,7 @@ Return a JSON array. Each SOP must be highly specific, role-named, and actionabl
   }
 
   const govPrompt = `Generate a structured governance framework for sustainable process ownership. Use British English throughout.
+${enableApproachBlock}
 
 CLIENT CONTEXT:
 ${JSON.stringify(context ?? "Not available")}
@@ -151,7 +159,8 @@ Return valid JSON (not an array). Be specific, structured, and use named roles f
   }
 
   const trainingPrompt = `Generate structured, professional training materials based on the SOPs and client context. Use British English throughout.
-Produce TWO types of materials for each key role:
+${enableApproachBlock}
+Produce materials calibrated to the programme approach above. The type and depth of training must match the approach:
 1. A CLIENT-FACING quick reference guide (clear, jargon-free, practical steps)
 2. A CONSULTANT/FACILITATOR guide (deeper context, facilitation notes, Q&A prep, change management tips)
 
