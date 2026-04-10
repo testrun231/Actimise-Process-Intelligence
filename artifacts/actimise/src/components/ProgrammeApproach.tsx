@@ -1,3 +1,4 @@
+import { useState, useEffect } from "react";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -80,10 +81,20 @@ interface Props {
 
 export function ProgrammeApproach({ phase, selectedApproach, onSelect, saving, mode = "view" }: Props) {
   const approaches: ApproachType[] = ["lean", "practical", "optimal"];
-  const defaultTab: ApproachType = selectedApproach ?? "lean";
+
+  // Controlled active tab — starts on lean, then jumps to selectedApproach once it loads
+  const [activeTab, setActiveTab] = useState<ApproachType>(selectedApproach ?? "lean");
+  const [initialized, setInitialized] = useState(false);
+
+  useEffect(() => {
+    if (!initialized && selectedApproach) {
+      setActiveTab(selectedApproach);
+      setInitialized(true);
+    }
+  }, [selectedApproach, initialized]);
 
   return (
-    <Tabs defaultValue={defaultTab}>
+    <Tabs value={activeTab} onValueChange={v => setActiveTab(v as ApproachType)}>
       <TabsList className="w-full grid grid-cols-3 h-auto p-0 bg-transparent border-b rounded-none gap-0">
         {approaches.map(opt => {
           const meta = APPROACH_META[opt];

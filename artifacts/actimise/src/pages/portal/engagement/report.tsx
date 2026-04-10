@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { ProcessMapDiagram } from "@/components/ProcessMapDiagram";
 import { MarkdownContent } from "@/components/MarkdownContent";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
@@ -180,7 +181,7 @@ export default function EngagementReportPage({ params }: Props) {
     </div>
   );
 
-  const { engagement, context, marketResearch, analysis, asiSteps, tobeSteps, recommendations, techRecommendations, rootCauses, changeImpacts, stats } = data;
+  const { engagement, context, marketResearch, analysis, asiSteps, tobeSteps, recommendations, techRecommendations, rootCauses, changeImpacts, stats, selectedApproach } = data;
 
   const highRecs = recommendations.filter((r: any) => r.priority === "high");
   const medRecs = recommendations.filter((r: any) => r.priority === "medium");
@@ -329,6 +330,141 @@ export default function EngagementReportPage({ params }: Props) {
             )}
           </Section>
         )}
+
+        {/* ── PROGRAMME APPROACH ───────────────────────────────────────────── */}
+        <Section id="programme-approach" title="Programme Approach">
+          {(() => {
+            const APPROACHES = [
+              {
+                key: "lean",
+                label: "Lean",
+                tagline: "Governance & Clarity",
+                effort: "Low effort",
+                effortColor: "text-teal-700 dark:text-teal-300",
+                effortBg: "bg-teal-50 dark:bg-teal-500/10 border-teal-200 dark:border-teal-500/20",
+                accentBg: "bg-teal-600",
+                headerBg: "bg-teal-50 dark:bg-teal-500/10",
+                ringColor: "ring-teal-400",
+                design: "Fix ownership, eliminate redundant steps, add governance checkpoints. No new technology procurement — works entirely with what you already have.",
+                enable: "Lightweight SOPs focused on role clarity and handoff ownership. Simple one-pagers, clear RACI accountability. Low training burden — mostly awareness sessions.",
+                implement: "Minimal disruption. Changes roll out in 2–4 weeks using existing tools and team. No new system integrations or procurement required.",
+                measure: "Track governance adherence, error-rate reduction, and handoff quality. Simple before/after metrics. A monthly check-in is sufficient.",
+                bullets: ["No new technology required", "Fastest to implement (2–4 weeks)", "Focuses on ownership & governance", "Best when budget is limited or risk appetite is low"],
+              },
+              {
+                key: "practical",
+                label: "Practical",
+                tagline: "Sensible Redesign",
+                effort: "Medium effort",
+                effortColor: "text-blue-700 dark:text-blue-300",
+                effortBg: "bg-blue-50 dark:bg-blue-500/10 border-blue-200 dark:border-blue-500/20",
+                accentBg: "bg-blue-600",
+                headerBg: "bg-blue-50 dark:bg-blue-500/10",
+                ringColor: "ring-blue-400",
+                design: "Targeted automation and process improvements using mostly existing systems. Pragmatic balance between change effort and efficiency gain — addresses top root causes without a full transformation.",
+                enable: "Comprehensive SOPs with step-by-step procedures. Role-specific training for all affected teams. Governance framework with clear escalation paths and a named process owner.",
+                implement: "Phased rollout over 6–12 weeks. Mix of quick wins in the first month and medium-term changes. Structured project tracking with regular status reviews.",
+                measure: "KPIs across efficiency, quality, and cost. Full ROI calculation against implementation costs. 30/60/90-day post-implementation reviews against the pre-change baseline.",
+                bullets: ["Balanced effort-to-value ratio", "Targets root causes directly", "Uses existing systems where possible", "Recommended starting point for most engagements"],
+              },
+              {
+                key: "optimal",
+                label: "Optimal",
+                tagline: "Best Future State",
+                effort: "High effort",
+                effortColor: "text-purple-700 dark:text-purple-300",
+                effortBg: "bg-purple-50 dark:bg-purple-500/10 border-purple-200 dark:border-purple-500/20",
+                accentBg: "bg-purple-600",
+                headerBg: "bg-purple-50 dark:bg-purple-500/10",
+                ringColor: "ring-purple-400",
+                design: "Maximum efficiency with best-practice tooling. Full automation where viable, end-to-end process redesign. Highest implementation effort but greatest long-term return.",
+                enable: "Full procedure library with role-specific training paths. E-learning modules, facilitator guides, and a structured change communication plan. Governance board with executive sponsorship.",
+                implement: "3–6 month structured programme. Formal change management plan, stakeholder communication workstream, and dedicated project management. Executive steering group required.",
+                measure: "Comprehensive performance dashboard. Benchmark comparison against industry peers. Executive reporting pack. Full business-case validation at 90 days and 6 months.",
+                bullets: ["Maximum long-term return", "Full automation potential realised", "Requires dedicated change management", "Best for complex or high-volume processes with executive buy-in"],
+              },
+            ];
+            const selected = APPROACHES.find(a => a.key === selectedApproach) ?? null;
+            return (
+              <div className="space-y-6">
+                {selected ? (
+                  <div className="flex items-start gap-3 bg-primary/5 border-2 border-primary/25 rounded-xl p-5">
+                    <div className="shrink-0 h-9 w-9 rounded-full bg-primary flex items-center justify-center">
+                      <CheckCircle2 className="h-5 w-5 text-white" />
+                    </div>
+                    <div>
+                      <p className="text-xs font-bold uppercase tracking-widest text-primary mb-0.5">Selected approach</p>
+                      <p className="font-bold text-lg text-foreground">{selected.label} — {selected.tagline}</p>
+                      <p className="text-sm text-muted-foreground mt-1 leading-relaxed max-w-2xl">
+                        This approach was selected by your consultant during the Design phase and shapes how all subsequent phases — Enable, Implement, and Measure — have been framed and delivered.
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-sm text-muted-foreground italic">No programme approach has been selected for this engagement.</p>
+                )}
+
+                <p className="text-sm text-muted-foreground leading-relaxed">
+                  The three approaches below represent different levels of ambition and investment. Understanding all three helps you see what was considered and why the selected approach was chosen.
+                </p>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+                  {APPROACHES.map(ap => {
+                    const isSelected = ap.key === selectedApproach;
+                    return (
+                      <div key={ap.key} className={cn(
+                        "rounded-xl border-2 overflow-hidden transition-all",
+                        isSelected ? `ring-2 ${ap.ringColor} border-transparent shadow-lg` : "border-border/60"
+                      )}>
+                        {/* Card header */}
+                        <div className={cn("px-4 pt-4 pb-3 flex items-start justify-between gap-2", isSelected ? ap.headerBg : "bg-muted/30")}>
+                          <div>
+                            <div className="flex items-center gap-2 mb-1">
+                              <p className="font-bold text-sm text-foreground">{ap.label}</p>
+                              {isSelected && (
+                                <Badge className="text-[9px] px-1.5 py-0 h-4 bg-primary text-primary-foreground leading-none">
+                                  Selected
+                                </Badge>
+                              )}
+                            </div>
+                            <p className="text-xs text-muted-foreground">{ap.tagline}</p>
+                          </div>
+                          <span className={cn("text-[10px] font-semibold px-2 py-0.5 rounded-full border", ap.effortBg, ap.effortColor)}>
+                            {ap.effort}
+                          </span>
+                        </div>
+
+                        {/* Phase breakdown */}
+                        <div className="px-4 pt-3 pb-4 space-y-3 bg-card">
+                          {[
+                            { label: "Design", text: ap.design },
+                            { label: "Enable", text: ap.enable },
+                            { label: "Implement", text: ap.implement },
+                            { label: "Measure", text: ap.measure },
+                          ].map(({ label, text }) => (
+                            <div key={label}>
+                              <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-0.5">{label}</p>
+                              <p className="text-xs text-foreground/80 leading-relaxed">{text}</p>
+                            </div>
+                          ))}
+
+                          <div className="pt-2 border-t space-y-1.5">
+                            {ap.bullets.map((b, i) => (
+                              <div key={i} className="flex items-start gap-2 text-xs text-muted-foreground">
+                                <span className={cn("mt-1.5 shrink-0 h-1.5 w-1.5 rounded-full", isSelected ? ap.accentBg : "bg-muted-foreground/30")} />
+                                {b}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
+        </Section>
 
         {/* ── AS-IS PROCESS ────────────────────────────────────────────────── */}
         {asiSteps.length > 0 && (

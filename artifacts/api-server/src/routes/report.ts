@@ -11,6 +11,7 @@ import {
   analysisResultsTable,
   changeImpactsTable,
   tobeIterationsTable,
+  processContextTable,
 } from "@workspace/db";
 import { eq, and, asc } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
@@ -42,6 +43,7 @@ router.get("/report/:engId", requireAuth, async (req, res): Promise<void> => {
     rawRootCauses,
     rawChangeImpacts,
     tobeIterations,
+    [processCtx],
   ] = await Promise.all([
     db.select().from(engagementsTable).where(eq(engagementsTable.id, engId)),
     db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId)),
@@ -65,6 +67,7 @@ router.get("/report/:engId", requireAuth, async (req, res): Promise<void> => {
     db.select().from(tobeIterationsTable)
       .where(eq(tobeIterationsTable.engagementId, engId))
       .orderBy(asc(tobeIterationsTable.versionNumber)),
+    db.select({ selectedApproach: processContextTable.selectedApproach }).from(processContextTable).where(eq(processContextTable.engagementId, engId)),
   ]);
 
   if (!engagement) { res.status(404).json({ error: "Engagement not found" }); return; }
@@ -112,6 +115,7 @@ router.get("/report/:engId", requireAuth, async (req, res): Promise<void> => {
     changeImpacts,
     tobeIterations,
     stats,
+    selectedApproach: processCtx?.selectedApproach ?? null,
     generatedAt: new Date().toISOString(),
   });
 });

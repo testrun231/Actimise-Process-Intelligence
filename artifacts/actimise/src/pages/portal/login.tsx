@@ -8,6 +8,10 @@ import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { Loader2, Mail, Lock, ArrowRight } from "lucide-react";
 
+const BRAND_NAVY = "hsl(217 57% 12%)";
+const BRAND_NAVY_MID = "hsl(217 54% 18%)";
+const BRAND_YELLOW = "#ffd427";
+
 export default function PortalLogin() {
   const [, setLocation] = useLocation();
   const { login: setAuth } = useAuth();
@@ -31,7 +35,6 @@ export default function PortalLogin() {
         return;
       }
       setAuth(response.token, response.user);
-      // Redirect to welcome page if not yet onboarded
       if (!response.user.onboarded) {
         setLocation("/portal/welcome");
       } else {
@@ -45,92 +48,124 @@ export default function PortalLogin() {
   };
 
   return (
-    <div className="min-h-screen flex" style={{ background: "hsl(217 57% 12%)" }}>
-      {/* Left panel — branding */}
+    <div className="min-h-screen flex" style={{ background: BRAND_NAVY }}>
+
+      {/* ── Left branding panel ── */}
       <div
-        className="hidden lg:flex lg:w-[52%] flex-col justify-between p-12 relative overflow-hidden"
-        style={{ background: "linear-gradient(145deg, hsl(217 57% 12%) 0%, hsl(217 50% 19%) 100%)" }}
+        className="hidden lg:flex lg:w-[55%] flex-col justify-between p-14 relative overflow-hidden"
+        style={{ background: `linear-gradient(160deg, hsl(217 60% 10%) 0%, ${BRAND_NAVY_MID} 100%)` }}
       >
-        {/* Decorative glow */}
-        <div className="absolute inset-0 pointer-events-none">
-          <div className="absolute -top-40 -left-20 w-80 h-80 rounded-full opacity-[0.08]"
-            style={{ background: "radial-gradient(circle, hsl(217 57% 36%) 0%, transparent 70%)" }} />
-          <div className="absolute bottom-0 right-0 w-64 h-64 rounded-full opacity-[0.05]"
-            style={{ background: "radial-gradient(circle, hsl(217 57% 36%) 0%, transparent 70%)" }} />
+        {/* Geometric grid overlay */}
+        <div className="absolute inset-0 pointer-events-none overflow-hidden">
+          <svg width="100%" height="100%" className="opacity-[0.04]" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <pattern id="grid" width="48" height="48" patternUnits="userSpaceOnUse">
+                <path d="M 48 0 L 0 0 0 48" fill="none" stroke="white" strokeWidth="0.5"/>
+              </pattern>
+            </defs>
+            <rect width="100%" height="100%" fill="url(#grid)" />
+          </svg>
+          {/* Accent glow top-left */}
+          <div className="absolute -top-32 -left-32 w-[500px] h-[500px] rounded-full opacity-[0.12]"
+            style={{ background: `radial-gradient(circle, hsl(217 70% 45%) 0%, transparent 70%)` }} />
+          {/* Yellow accent bottom-right */}
+          <div className="absolute bottom-20 right-10 w-48 h-48 rounded-full opacity-[0.06]"
+            style={{ background: `radial-gradient(circle, ${BRAND_YELLOW} 0%, transparent 70%)` }} />
         </div>
 
+        {/* Logo */}
         <div className="relative flex items-center gap-2.5">
-          <div className="h-8 w-8 rounded-lg flex items-center justify-center"
+          <div className="h-9 w-9 rounded-xl flex items-center justify-center shadow-lg"
             style={{ background: "hsl(217 57% 36%)" }}>
             <span className="text-white font-bold text-sm">A</span>
           </div>
           <span className="text-white font-semibold text-base tracking-tight">Actimise</span>
         </div>
 
-        <div className="relative space-y-5">
-          <div>
-            <p className="text-xs font-medium tracking-widest uppercase mb-4" style={{ color: "hsl(48 95% 65%)" }}>Client Portal</p>
-            <p className="text-4xl font-bold text-white leading-tight">
-              Your process<br />improvement<br />journey starts here.
+        {/* Hero text */}
+        <div className="relative space-y-8">
+          <div className="space-y-4">
+            <p className="text-xs font-bold tracking-[0.2em] uppercase" style={{ color: BRAND_YELLOW }}>
+              Client Portal
             </p>
+            <h1 className="font-black text-white leading-[1.08]" style={{ fontSize: "clamp(2.4rem, 3.8vw, 3.2rem)" }}>
+              Your process<br />improvement<br />journey<br />starts here.
+            </h1>
+            <div className="w-12 h-1 rounded-full" style={{ background: BRAND_YELLOW }} />
           </div>
-          <p className="text-white/45 text-sm leading-relaxed max-w-sm">
-            Real-time visibility into your programme — every phase, every finding, every decision.
+
+          <p className="text-white/50 text-sm leading-relaxed max-w-xs">
+            Real-time visibility into your programme —<br />every phase, every finding, every decision.
           </p>
 
-          <div className="flex gap-8 pt-2">
-            {[["8", "Programme phases"], ["360°", "Process view"], ["Live", "Progress tracking"]].map(([val, desc]) => (
-              <div key={desc}>
-                <p className="text-white font-bold text-lg">{val}</p>
-                <p className="text-white/35 text-xs">{desc}</p>
+          {/* Stats */}
+          <div className="flex gap-0 pt-2">
+            {[
+              { val: "8", label: "Programme phases" },
+              { val: "360°", label: "Process visibility" },
+              { val: "Live", label: "Progress tracking" },
+            ].map(({ val, label }, i) => (
+              <div key={label} className={`flex-1 ${i > 0 ? "border-l border-white/10 pl-5" : "pr-5"}`}>
+                <p className="text-white font-black text-2xl tracking-tight">{val}</p>
+                <p className="text-white/35 text-xs mt-0.5">{label}</p>
               </div>
             ))}
           </div>
         </div>
 
-        <p className="relative text-white/20 text-xs">© {new Date().getFullYear()} Actimise. All rights reserved.</p>
+        <p className="relative text-white/15 text-xs">© {new Date().getFullYear()} Actimise. All rights reserved.</p>
       </div>
 
-      {/* Right panel — login form */}
-      <div className="flex-1 flex flex-col items-center justify-center px-6 py-12" style={{ background: "hsl(217 57% 12%)" }}>
+      {/* ── Right login panel ── */}
+      <div
+        className="flex-1 flex flex-col items-center justify-center px-6 py-12 relative"
+        style={{ background: BRAND_NAVY }}
+      >
+        {/* Subtle vertical separator line */}
+        <div className="absolute left-0 top-1/4 bottom-1/4 w-px hidden lg:block" style={{ background: "linear-gradient(to bottom, transparent, rgba(255,255,255,0.06), transparent)" }} />
+
         {/* Mobile logo */}
         <div className="flex items-center gap-2 mb-10 lg:hidden">
-          <div className="h-8 w-8 rounded-lg flex items-center justify-center" style={{ background: "hsl(217 57% 36%)" }}>
+          <div className="h-9 w-9 rounded-xl flex items-center justify-center" style={{ background: "hsl(217 57% 36%)" }}>
             <span className="text-white font-bold text-sm">A</span>
           </div>
           <span className="text-white font-semibold text-base tracking-tight">Actimise</span>
         </div>
 
-        <div className="w-full max-w-sm">
-          <h1 className="text-2xl font-bold text-white mb-1 tracking-tight">Sign in</h1>
-          <p className="text-white/40 text-sm mb-8">Access your client portal</p>
+        <div className="w-full max-w-[360px]">
+          {/* Form header */}
+          <div className="mb-8">
+            <h2 className="text-2xl font-bold text-white tracking-tight">Sign in</h2>
+            <p className="text-white/40 text-sm mt-1">Access your client portal</p>
+          </div>
 
           <form onSubmit={onSubmit} className="space-y-4">
             <div className="space-y-1.5">
-              <Label className="text-white/70 text-xs">Email address</Label>
+              <Label className="text-white/60 text-xs font-medium tracking-wide uppercase">Email address</Label>
               <div className="relative">
-                <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-white/30" />
+                <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-white/25" />
                 <Input
                   type="email"
                   value={email}
                   onChange={e => setEmail(e.target.value)}
                   placeholder="client@company.com"
-                  className="pl-9 bg-white/5 border-white/15 text-white placeholder:text-white/25 focus-visible:border-primary/60"
+                  className="pl-10 h-11 bg-white/[0.06] border-white/10 text-white placeholder:text-white/20 focus-visible:border-white/30 focus-visible:ring-0 rounded-xl"
                   required
                   autoComplete="email"
                 />
               </div>
             </div>
+
             <div className="space-y-1.5">
-              <Label className="text-white/70 text-xs">Password</Label>
+              <Label className="text-white/60 text-xs font-medium tracking-wide uppercase">Password</Label>
               <div className="relative">
-                <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-white/30" />
+                <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-white/25" />
                 <Input
                   type="password"
                   value={password}
                   onChange={e => setPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="pl-9 bg-white/5 border-white/15 text-white placeholder:text-white/25 focus-visible:border-primary/60"
+                  className="pl-10 h-11 bg-white/[0.06] border-white/10 text-white placeholder:text-white/20 focus-visible:border-white/30 focus-visible:ring-0 rounded-xl"
                   required
                   autoComplete="current-password"
                 />
@@ -138,22 +173,41 @@ export default function PortalLogin() {
             </div>
 
             {error && (
-              <p className="text-red-400 text-sm bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">
-                {error}
-              </p>
+              <div className="flex items-start gap-2.5 text-red-400 text-sm bg-red-500/10 border border-red-500/20 rounded-xl px-3.5 py-3">
+                <span className="shrink-0 mt-0.5">⚠</span>
+                <span>{error}</span>
+              </div>
             )}
 
-            <Button type="submit" disabled={loading} className="w-full h-11 font-semibold gap-2 border-0" style={{ background: "#ffd427", color: "#1c3967" }}>
-              {loading ? <><Loader2 className="h-4 w-4 animate-spin" />Signing in…</> : <>Sign In <ArrowRight className="h-4 w-4" /></>}
-            </Button>
+            <div className="pt-1">
+              <Button
+                type="submit"
+                disabled={loading}
+                className="w-full h-12 font-bold text-base gap-2 border-0 rounded-xl shadow-lg transition-all hover:brightness-105 active:scale-[0.99]"
+                style={{ background: BRAND_YELLOW, color: "#1c3967" }}
+              >
+                {loading
+                  ? <><Loader2 className="h-4 w-4 animate-spin" />Signing in…</>
+                  : <>Sign In <ArrowRight className="h-4 w-4" /></>
+                }
+              </Button>
+            </div>
           </form>
 
           <div className="mt-8 space-y-3 text-center">
+            <div className="flex items-center gap-3">
+              <div className="flex-1 h-px bg-white/8" />
+              <span className="text-white/20 text-xs">or</span>
+              <div className="flex-1 h-px bg-white/8" />
+            </div>
             <p className="text-white/30 text-xs">
               Don't have an account?{" "}
               <button
                 onClick={() => setLocation("/request-access")}
-                className="text-primary hover:text-primary/80 transition-colors font-medium"
+                className="font-semibold transition-colors"
+                style={{ color: BRAND_YELLOW + "bb" }}
+                onMouseOver={e => (e.currentTarget.style.color = BRAND_YELLOW)}
+                onMouseOut={e => (e.currentTarget.style.color = BRAND_YELLOW + "bb")}
               >
                 Request access
               </button>
@@ -162,7 +216,7 @@ export default function PortalLogin() {
               Consultant?{" "}
               <button
                 onClick={() => setLocation("/console/login")}
-                className="text-white/40 hover:text-white/60 transition-colors"
+                className="text-white/35 hover:text-white/55 transition-colors"
               >
                 Use the Console instead
               </button>

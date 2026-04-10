@@ -140,7 +140,7 @@ router.post("/eval/run", requireAuth, async (req, res): Promise<void> => {
   const [run] = await db.insert(evalRunsTable).values({
     label: label ?? `Run ${new Date().toISOString().slice(0, 16).replace("T", " ")}`,
     totalCases: cases.length,
-    modelUsed: "gpt-5.2",
+    modelUsed: "gpt-4o",
   }).returning();
 
   const SYSTEM_PROMPT = `You are a process analysis AI. Given a process description and the expected analysis output, evaluate the process and return a JSON object with your findings. Be precise and honest. Return only valid JSON.`;
