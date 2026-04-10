@@ -74,12 +74,19 @@ const APPROACH_CONSULTANT_BRIEF: Record<ApproachType, {
   },
 };
 
-export function buildApproachBlock(approach: ApproachType, phase: "design" | "enable" | "implement" | "measure"): string {
+const APPROACH_PLAN_GUIDANCE: Record<ApproachType, string> = {
+  lean: `Planning must be fast and lightweight. The implementation roadmap should target 2–4 weeks total. Structure it as a simple prioritised action list: Week 1 (assign ownership, communicate scope), Week 2 (publish SOPs, run awareness sessions), Week 3 (trial period with named process owner oversight), Week 4 (first governance check-in). All tasks must use existing team members — no new hires. No lengthy Gantt charts or formal project management apparatus. Risks should focus on adoption and behaviour change, not technology. Quick wins must be genuinely achievable in days, not weeks.`,
+  practical: `Planning should produce a structured, phased 12-week roadmap. Phase 1 (weeks 1–4): quick wins and SOP publication. Phase 2 (weeks 5–8): core process changes and any targeted system configurations. Phase 3 (weeks 9–12): full deployment, role-specific training, and first structured review. Include a RAID log (Risks, Assumptions, Issues, Dependencies). Name task owners by role. Risks should cover people, process, technology, and change management dimensions with realistic likelihood/impact scoring. Quick wins should include specific governance assignments and easy process fixes that create visible momentum.`,
+  optimal: `Planning must deliver a full programme plan across 3–6 months. Structure as named workstreams (Process Redesign, Technology Implementation, Change Management, Governance & Compliance, Training & Enablement). Include an executive steering group with fortnightly cadence. Milestone gates should include: Discovery/Sign-off, Design Freeze, Build/Configure, UAT, Training Rollout, Go-Live with Hypercare, Stabilisation and Benefits Realisation. Risks should be comprehensive — covering all dimensions including executive sponsorship, data migration, system integration, and organisational resistance. Change management must be treated as a workstream in its own right, not an afterthought. Quick wins in week 1 should be visible executive commitments that signal the programme is real.`,
+};
+
+export function buildApproachBlock(approach: ApproachType, phase: "design" | "enable" | "implement" | "plan" | "measure"): string {
   const brief = APPROACH_CONSULTANT_BRIEF[approach];
   const phaseMap: Record<string, string> = {
     design: brief.designGuidance,
     enable: brief.enableGuidance,
     implement: brief.implementGuidance,
+    plan: APPROACH_PLAN_GUIDANCE[approach],
     measure: brief.measureGuidance,
   };
   return `

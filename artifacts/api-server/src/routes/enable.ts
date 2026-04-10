@@ -216,15 +216,21 @@ Include at minimum: a quick_reference for each process role (audience: client), 
 router.post("/enable/:engId/sops/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
-  const rawSteps = await db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId));
+  const [selectedApproach, rawSteps, rawContext] = await Promise.all([
+    fetchSelectedApproach(engId),
+    db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId)),
+    db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId)),
+  ]);
   const steps = decryptMany(rawSteps, STEP_FIELDS);
   const tobe = steps.filter(s => s.layer === "tobe");
   const asis = steps.filter(s => s.layer === "asis");
   const targetSteps = tobe.length > 0 ? tobe : asis;
-  const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
   const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
+  const { buildSopApproachBlock } = await import("../lib/approach");
+  const sopApproachBlock = selectedApproach ? buildSopApproachBlock(selectedApproach) : "";
 
-  const prompt = `You are a process documentation expert. Generate detailed SOPs for each process step.
+  const prompt = `You are a process documentation expert. Generate SOPs calibrated to the programme approach specified below.
+${sopApproachBlock}
 
 PROCESS STEPS TO DOCUMENT:
 ${JSON.stringify(targetSteps)}
@@ -300,14 +306,20 @@ router.patch("/enable/:engId/sops/:id", requireAuth, async (req, res): Promise<v
 router.post("/enable/:engId/governance/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
-  const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const [selectedApproach, rawContext, rawRecs, rawRoadmap] = await Promise.all([
+    fetchSelectedApproach(engId),
+    db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId)),
+    db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId)),
+    db.select().from(roadmapItemsTable).where(eq(roadmapItemsTable.engagementId, engId)),
+  ]);
   const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
-  const rawRecs = await db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId));
   const recommendations = decryptMany(rawRecs, REC_FIELDS);
-  const rawRoadmap = await db.select().from(roadmapItemsTable).where(eq(roadmapItemsTable.engagementId, engId));
   const roadmap = decryptMany(rawRoadmap, ROADMAP_FIELDS);
+  const { buildSopApproachBlock } = await import("../lib/approach");
+  const enableApproachBlock = selectedApproach ? buildSopApproachBlock(selectedApproach) : "";
 
-  const prompt = `Generate a governance model for sustainable process management.
+  const prompt = `Generate a governance model calibrated to the programme approach specified below. The governance structure, review cadence, and KPI depth MUST match the approach.
+${enableApproachBlock}
 
 CLIENT CONTEXT:
 ${JSON.stringify(context ?? "Not available")}
@@ -363,12 +375,18 @@ router.patch("/enable/:engId/governance", requireAuth, async (req, res): Promise
 router.post("/enable/:engId/training/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
-  const rawSops = await db.select().from(sopEntriesTable).where(eq(sopEntriesTable.engagementId, engId));
+  const [selectedApproach, rawSops, rawContext] = await Promise.all([
+    fetchSelectedApproach(engId),
+    db.select().from(sopEntriesTable).where(eq(sopEntriesTable.engagementId, engId)),
+    db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId)),
+  ]);
   const sops = decryptMany(rawSops, SOP_FIELDS);
-  const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
   const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
+  const { buildSopApproachBlock } = await import("../lib/approach");
+  const trainingApproachBlock = selectedApproach ? buildSopApproachBlock(selectedApproach) : "";
 
-  const prompt = `Generate training materials based on the SOPs and client context.
+  const prompt = `Generate training materials calibrated to the programme approach below. The type, depth, and format of materials MUST match the training style defined for this approach.
+${trainingApproachBlock}
 
 SOPS:
 ${JSON.stringify(sops)}

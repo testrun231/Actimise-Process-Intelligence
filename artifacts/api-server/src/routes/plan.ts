@@ -15,6 +15,7 @@ import {
 import { eq, asc, and } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
 import { generateText, extractJsonObject, extractJsonArray } from "../lib/ai";
+import { fetchSelectedApproach, buildApproachBlock } from "../lib/approach";
 import { CreateRiskBody, UpdateRiskBody, CreateDecisionBody, CreateSuccessMetricBody } from "@workspace/api-zod";
 import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
 
@@ -69,7 +70,8 @@ router.post("/plan/:engId/readiness/generate", requireAuth, async (req, res): Pr
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
   try {
-    const [rawRecs, rawAnalysis, rawContext, rawSteps] = await Promise.all([
+    const [selectedApproach, rawRecs, rawAnalysis, rawContext, rawSteps] = await Promise.all([
+      fetchSelectedApproach(engId),
       db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId)),
       db.select().from(analysisResultsTable).where(eq(analysisResultsTable.engagementId, engId)),
       db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId)),
@@ -83,7 +85,10 @@ router.post("/plan/:engId/readiness/generate", requireAuth, async (req, res): Pr
     const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
     const tobeSteps = decryptMany(rawSteps, STEP_FIELDS);
 
+    const planApproachBlock = selectedApproach ? buildApproachBlock(selectedApproach, "plan") : "";
+
     const prompt = `You are a senior management consultant with 30 years' experience delivering process improvement programmes. Use British English throughout.
+${planApproachBlock}
 
 CLIENT CONTEXT:
 ${JSON.stringify(context ?? "Not available")}
@@ -97,7 +102,7 @@ ${recommendations.map(r => `- ${r.title}: ${r.description}`).join("\n") || "None
 TO-BE STEPS:
 ${tobeSteps.length > 0 ? tobeSteps.slice(0, 10).map(s => `${s.stepName} (${s.swimlane ?? s.ownerRole ?? "General"})`).join(", ") : "Not yet designed"}
 
-Generate a detailed Change Readiness Plan. The readinessSummary must be 4-6 sentences — a frank, consultant-quality narrative about whether this organisation and process are ready for change, what the biggest risks are, and what the critical success factors are. Write for a business audience.
+Generate a detailed Change Readiness Plan calibrated to the selected programme approach above. The readinessSummary must be 4-6 sentences — a frank, consultant-quality narrative about whether this organisation and process are ready for change, what the biggest risks are, and what the critical success factors are. Write for a business audience.
 
 Return ONLY a valid JSON object:
 {
@@ -232,14 +237,19 @@ router.patch("/plan/:engId/readiness/precondition/:idx", requireAuth, async (req
 router.post("/plan/:engId/roadmap/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
-  const rawRecs = await db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId));
+  const [selectedApproach, rawRecs, rawAnalysis, rawContext] = await Promise.all([
+    fetchSelectedApproach(engId),
+    db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId)),
+    db.select().from(analysisResultsTable).where(eq(analysisResultsTable.engagementId, engId)),
+    db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId)),
+  ]);
   const recommendations = decryptMany(rawRecs, REC_FIELDS);
-  const rawAnalysis = await db.select().from(analysisResultsTable).where(eq(analysisResultsTable.engagementId, engId));
   const analysis = rawAnalysis[0] ? decryptFields(rawAnalysis[0], ANALYSIS_FIELDS) : null;
-  const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
   const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
+  const planApproachBlock = selectedApproach ? buildApproachBlock(selectedApproach, "plan") : "";
 
-  const prompt = `Generate an implementation roadmap with three phases: Quick Wins (0-30 days), Medium Term (1-3 months), Long Term (3-6 months).
+  const prompt = `Generate an implementation roadmap. The timeline, phases, and number of tasks MUST reflect the selected programme approach below.
+${planApproachBlock}
 
 RECOMMENDATIONS:
 ${JSON.stringify(recommendations)}
@@ -328,21 +338,26 @@ router.delete("/plan/:engId/roadmap/:id", requireAuth, async (req, res): Promise
 router.post("/plan/:engId/risks/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
-  const rawRecs = await db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId));
+  const [selectedApproach, rawRecs, rawRoadmap, rawAnalysis, rawContext] = await Promise.all([
+    fetchSelectedApproach(engId),
+    db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId)),
+    db.select().from(roadmapItemsTable).where(eq(roadmapItemsTable.engagementId, engId)),
+    db.select().from(analysisResultsTable).where(eq(analysisResultsTable.engagementId, engId)),
+    db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId)),
+  ]);
   const recommendations = decryptMany(rawRecs, REC_FIELDS);
-  const rawRoadmap = await db.select().from(roadmapItemsTable).where(eq(roadmapItemsTable.engagementId, engId));
   const roadmap = decryptMany(rawRoadmap, ROADMAP_FIELDS);
-  const rawAnalysis = await db.select().from(analysisResultsTable).where(eq(analysisResultsTable.engagementId, engId));
   const analysis = rawAnalysis[0] ? decryptFields(rawAnalysis[0], ANALYSIS_FIELDS) : null;
-  const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
   const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
+  const planApproachBlock = selectedApproach ? buildApproachBlock(selectedApproach, "plan") : "";
 
   if (recommendations.length === 0 && roadmap.length === 0) {
     res.status(400).json({ error: "Generate a roadmap first before auto-generating risks." });
     return;
   }
 
-  const prompt = `You are a senior management consultant and risk specialist. Generate a comprehensive risk register for this process improvement programme.
+  const prompt = `You are a senior management consultant and risk specialist. Generate a risk register calibrated to the selected programme approach. The risks, their categories, and mitigations MUST reflect the approach selected.
+${planApproachBlock}
 
 CLIENT CONTEXT:
 ${JSON.stringify(context ?? "Not available")}

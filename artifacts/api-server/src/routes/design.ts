@@ -314,12 +314,17 @@ router.delete("/design/:engId/tech-recommendations/:id", requireAuth, async (req
 router.post("/design/:engId/raci/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
-  const rawSteps = await db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId));
+  const [selectedApproach, rawSteps, rawContext] = await Promise.all([
+    fetchSelectedApproach(engId),
+    db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId)),
+    db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId)),
+  ]);
   const steps = decryptMany(rawSteps, STEP_FIELDS);
-  const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
   const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
+  const raciApproachBlock = selectedApproach ? buildApproachBlock(selectedApproach, "design") : "";
 
-  const prompt = `Generate a RACI matrix for the redesigned process.
+  const prompt = `Generate a RACI matrix calibrated to the programme approach. Lean = lean accountability structure (fewer roles), Practical = standard RACI, Optimal = full RACI with detailed cross-functional coverage.
+${raciApproachBlock}
 
 PROCESS STEPS:
 ${JSON.stringify(steps.map(s => ({ name: s.stepName, owner: s.ownerRole, swimlane: s.swimlane })))}
@@ -375,7 +380,11 @@ router.post("/design/:engId/change-impact/generate", requireAuth, async (req, re
   const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
   const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
 
-  const prompt = `Analyse the change impacts from the recommendations.
+  const [selectedApproach] = await Promise.all([fetchSelectedApproach(engId)]);
+  const changeApproachBlock = selectedApproach ? buildApproachBlock(selectedApproach, "design") : "";
+
+  const prompt = `Analyse the change impacts from the recommendations. The depth, scope, and mitigation complexity MUST reflect the programme approach.
+${changeApproachBlock}
 
 RECOMMENDATIONS:
 ${JSON.stringify(recommendations)}
@@ -433,7 +442,11 @@ router.post("/design/:engId/market-intelligence/generate", requireAuth, async (r
   const rawRecs = await db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId));
   const recommendations = decryptMany(rawRecs, REC_FIELDS);
 
-  const prompt = `You are a senior management consultant producing a market intelligence and competitor benchmarking report. Use British English throughout.
+  const selectedApproach = await fetchSelectedApproach(engId);
+  const miApproachBlock = selectedApproach ? buildTechApproachBlock(selectedApproach) : "";
+
+  const prompt = `You are a senior management consultant producing a market intelligence and competitor benchmarking report. Use British English throughout. Calibrate technology benchmarks and best practices to the technology stance defined by the programme approach.
+${miApproachBlock}
 
 CLIENT CONTEXT:
 ${JSON.stringify(context ?? "Not available")}
