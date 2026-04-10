@@ -292,32 +292,48 @@ export default function AnalysisPage({ params }: Props) {
               );
             })()}
 
-            {/* Inefficiency Score */}
-            <Card>
-              <CardContent className="pt-4">
-                <div className="flex items-center justify-between mb-3">
-                  <div>
-                    <p className="font-semibold">Inefficiency Score</p>
-                    <p className="text-sm text-muted-foreground">0 = efficient · 100 = highly inefficient</p>
-                  </div>
-                  <div className="text-right">
-                    <div className="text-4xl font-bold text-amber-600">{result.inefficiencyScore ?? "N/A"}</div>
-                    {result.inefficiencyScore !== null && result.inefficiencyScore !== undefined && (
-                      <p className="text-xs text-muted-foreground mt-0.5">
-                        {result.inefficiencyScore >= 70 ? "High concern" : result.inefficiencyScore >= 40 ? "Moderate concern" : "Low concern"}
-                      </p>
+            {/* Overall Assessment */}
+            {(() => {
+              const score = result.inefficiencyScore;
+              const hasScore = score !== null && score !== undefined;
+              const scoreColor = !hasScore ? "text-muted-foreground" : score >= 70 ? "text-red-600 dark:text-red-400" : score >= 40 ? "text-amber-600 dark:text-amber-400" : "text-green-600 dark:text-green-400";
+              const borderColor = !hasScore ? "" : score >= 70 ? "border-red-200 dark:border-red-500/30" : score >= 40 ? "border-amber-200 dark:border-amber-500/30" : "border-green-200 dark:border-green-500/30";
+              const scoreLabel = !hasScore ? "" : score >= 70 ? "High inefficiency" : score >= 40 ? "Moderate inefficiency" : "Low inefficiency";
+              const barColor = !hasScore ? "" : score >= 70 ? "[&>div]:bg-red-500" : score >= 40 ? "[&>div]:bg-amber-500" : "[&>div]:bg-green-500";
+              return (
+                <Card className={cn("border-2", borderColor)}>
+                  <CardContent className="pt-5">
+                    <div className="flex items-start justify-between gap-4 mb-4">
+                      <div>
+                        <p className="font-semibold text-base">Overall Assessment</p>
+                        <p className="text-xs text-muted-foreground mt-0.5">Process health indicator · 0 = efficient · 100 = highly inefficient</p>
+                      </div>
+                      <div className="text-right shrink-0">
+                        {hasScore ? (
+                          <>
+                            <div className="flex items-baseline gap-1 justify-end">
+                              <span className={cn("text-5xl font-black tabular-nums", scoreColor)}>{score}</span>
+                              <span className="text-lg text-muted-foreground font-medium">/ 100</span>
+                            </div>
+                            <p className={cn("text-xs font-semibold mt-0.5", scoreColor)}>{scoreLabel}</p>
+                          </>
+                        ) : (
+                          <span className="text-muted-foreground text-sm">Not scored</span>
+                        )}
+                      </div>
+                    </div>
+                    {hasScore && <Progress value={score} className={cn("h-3 mb-4 rounded-full", barColor)} />}
+                    <EvidenceBasisBanner result={result} />
+                    {result.inefficiencyExplanation && (
+                      <div className="mt-4 rounded-lg border bg-muted/30 p-3.5">
+                        <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-2">What this score means for you</p>
+                        <p className="text-sm text-muted-foreground leading-relaxed">{result.inefficiencyExplanation}</p>
+                      </div>
                     )}
-                  </div>
-                </div>
-                {result.inefficiencyScore !== null && result.inefficiencyScore !== undefined && (
-                  <Progress value={result.inefficiencyScore} className="h-2 mb-3" />
-                )}
-                <EvidenceBasisBanner result={result} />
-                {result.inefficiencyExplanation && (
-                  <p className="text-sm text-muted-foreground mt-3">{result.inefficiencyExplanation}</p>
-                )}
-              </CardContent>
-            </Card>
+                  </CardContent>
+                </Card>
+              );
+            })()}
 
             {/* Computed metrics */}
             {(result.totalCycleTimeMinutes || result.valueAddRatio !== null) && (
@@ -370,11 +386,18 @@ export default function AnalysisPage({ params }: Props) {
             {/* Business case */}
             {result.businessCaseEstimate && (
               <Card>
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-base">Business Case Estimate</CardTitle>
-                  <CardDescription>Indicative — based on inferred data. Validate against actuals before presenting</CardDescription>
+                <CardHeader className="pb-3">
+                  <div className="flex items-center gap-2">
+                    <Target className="h-4 w-4 text-primary" />
+                    <CardTitle className="text-base">Business Case Estimate</CardTitle>
+                  </div>
+                  <CardDescription>Indicative — based on your process data, sector benchmarks, and typical improvement rates from comparable engagements. These represent potential value over 12 months once improvements are fully embedded — treat them as a direction of travel, not a guarantee.</CardDescription>
                 </CardHeader>
-                <CardContent>
+                <CardContent className="space-y-4">
+                  <div className="rounded-lg border bg-muted/30 p-3.5">
+                    <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-2">How to read these figures</p>
+                    <p className="text-xs text-muted-foreground leading-relaxed">Your consultant will refine them as the Design and Plan phases progress — treat them as a direction of travel, not a guarantee.</p>
+                  </div>
                   <p className="text-sm whitespace-pre-line leading-relaxed">{result.businessCaseEstimate}</p>
                 </CardContent>
               </Card>
