@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useGetPlan, useGetEngagement } from "@workspace/api-client-react";
 import { EngagementLayout } from "@/components/EngagementLayout";
 import { SmartNextStep } from "@/components/SmartNextStep";
 import { StalenessAlert } from "@/components/StalenessAlert";
+import { ProgrammeApproach, type ApproachType } from "@/components/ProgrammeApproach";
+import { Layers } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -53,6 +55,13 @@ export default function PlanPage({ params }: Props) {
   const [generating, setGenerating] = useState(false);
   const [generatingRisks, setGeneratingRisks] = useState(false);
   const [advancing, setAdvancing] = useState(false);
+  const [selectedApproach, setSelectedApproach] = useState<ApproachType | null>(null);
+
+  useEffect(() => {
+    apiFetch<{ selectedApproach: string | null }>(`/design/${engId}/selected-approach`, token)
+      .then(r => { if (r?.selectedApproach) setSelectedApproach(r.selectedApproach as ApproachType); })
+      .catch(() => {});
+  }, [engId, token]);
 
   // Risk dialog
   const [showRiskDialog, setShowRiskDialog] = useState(false);
@@ -156,6 +165,20 @@ export default function PlanPage({ params }: Props) {
     <EngagementLayout engagementId={engId} phaseName="Phase 5: Plan" phaseKey="plan">
       <div className="space-y-4">
         <StalenessAlert engagementId={engId} phase="plan" />
+
+        {/* Programme Approach — informs roadmap framing */}
+        <div className="rounded-xl border-2 border-primary/20 bg-card p-4 space-y-3">
+          <div className="flex items-center gap-2">
+            <Layers className="h-4 w-4 text-primary" />
+            <div>
+              <p className="font-semibold text-sm">Programme Approach</p>
+              <p className="text-xs text-muted-foreground">
+                The selected approach shapes how the implementation roadmap, timeline, and risk posture are framed.
+              </p>
+            </div>
+          </div>
+          <ProgrammeApproach phase="plan" selectedApproach={selectedApproach} mode="view" />
+        </div>
         <SmartNextStep
           phaseKey="plan"
           steps={[

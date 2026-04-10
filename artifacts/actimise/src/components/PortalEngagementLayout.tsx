@@ -316,9 +316,16 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
           </Button>
           <div className="h-4 w-px bg-border" />
           <div className="flex items-center gap-2 flex-1 min-w-0">
-            <div className="h-6 w-6 rounded bg-primary flex items-center justify-center shrink-0">
-              <span className="text-primary-foreground font-bold text-xs">A</span>
-            </div>
+            <img
+              src={`${import.meta.env.BASE_URL}actimise-logo.png`}
+              alt="Actimise"
+              className="h-5 w-auto object-contain shrink-0 hidden sm:block"
+            />
+            <img
+              src={`${import.meta.env.BASE_URL}favicon.png`}
+              alt="A"
+              className="h-6 w-6 object-contain rounded shrink-0 sm:hidden"
+            />
             <div className="min-w-0">
               <p className="font-semibold text-sm truncate">{engagement?.title ?? "Loading…"}</p>
               {engagement?.organisationName && (

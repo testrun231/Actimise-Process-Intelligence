@@ -66,16 +66,20 @@ export function ConsoleLayout({ children, title }: ConsoleLayoutProps) {
 
           {/* Brand mark */}
           <div
-            className="flex items-center gap-2.5 cursor-pointer pr-6 mr-2 border-r border-border shrink-0"
+            className="flex items-center gap-3 cursor-pointer pr-6 mr-2 border-r border-border shrink-0"
             onClick={() => setLocation("/console")}
           >
-            <div className="h-7 w-7 rounded-md bg-primary flex items-center justify-center">
-              <span className="text-primary-foreground font-bold text-[13px] leading-none">A</span>
-            </div>
-            <div className="hidden sm:block">
-              <span className="font-semibold text-sm tracking-tight text-foreground">Actimise</span>
-              <span className="text-[10px] font-medium tracking-widest text-muted-foreground uppercase ml-1.5">Console</span>
-            </div>
+            <img
+              src={`${import.meta.env.BASE_URL}actimise-logo.png`}
+              alt="Actimise"
+              className="h-6 w-auto object-contain hidden sm:block"
+            />
+            <img
+              src={`${import.meta.env.BASE_URL}favicon.png`}
+              alt="A"
+              className="h-7 w-7 object-contain rounded sm:hidden"
+            />
+            <span className="text-[10px] font-bold tracking-widest text-muted-foreground uppercase hidden sm:block">Console</span>
             {title && (
               <span className="text-sm text-muted-foreground truncate max-w-40 hidden md:block">{title}</span>
             )}

@@ -74,12 +74,13 @@ export default function PortalLogin() {
         </div>
 
         {/* Logo */}
-        <div className="relative flex items-center gap-2.5">
-          <div className="h-9 w-9 rounded-xl flex items-center justify-center shadow-lg"
-            style={{ background: "hsl(217 57% 36%)" }}>
-            <span className="text-white font-bold text-sm">A</span>
-          </div>
-          <span className="text-white font-semibold text-base tracking-tight">Actimise</span>
+        <div className="relative">
+          <img
+            src={`${import.meta.env.BASE_URL}actimise-logo.png`}
+            alt="Actimise"
+            className="h-10 w-auto object-contain"
+            style={{ filter: "drop-shadow(0 1px 4px rgba(0,0,0,0.3))" }}
+          />
         </div>
 
         {/* Hero text */}
@@ -88,8 +89,8 @@ export default function PortalLogin() {
             <p className="text-xs font-bold tracking-[0.2em] uppercase" style={{ color: BRAND_YELLOW }}>
               Client Portal
             </p>
-            <h1 className="font-black text-white leading-[1.08]" style={{ fontSize: "clamp(2.4rem, 3.8vw, 3.2rem)" }}>
-              Your process<br />improvement<br />journey<br />starts here.
+            <h1 className="font-black text-white leading-[1.06]" style={{ fontSize: "clamp(2.6rem, 3.5vw, 3.4rem)" }}>
+              Your process<br />improvement journey<br />starts here.
             </h1>
             <div className="w-12 h-1 rounded-full" style={{ background: BRAND_YELLOW }} />
           </div>
@@ -125,11 +126,12 @@ export default function PortalLogin() {
         <div className="absolute left-0 top-1/4 bottom-1/4 w-px hidden lg:block" style={{ background: "linear-gradient(to bottom, transparent, rgba(255,255,255,0.06), transparent)" }} />
 
         {/* Mobile logo */}
-        <div className="flex items-center gap-2 mb-10 lg:hidden">
-          <div className="h-9 w-9 rounded-xl flex items-center justify-center" style={{ background: "hsl(217 57% 36%)" }}>
-            <span className="text-white font-bold text-sm">A</span>
-          </div>
-          <span className="text-white font-semibold text-base tracking-tight">Actimise</span>
+        <div className="mb-10 lg:hidden">
+          <img
+            src={`${import.meta.env.BASE_URL}actimise-logo.png`}
+            alt="Actimise"
+            className="h-8 w-auto object-contain"
+          />
         </div>
 
         <div className="w-full max-w-[360px]">

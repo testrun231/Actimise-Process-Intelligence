@@ -65,13 +65,14 @@ export default function ConsoleLogin() {
         </div>
 
         {/* Logo */}
-        <div className="relative flex items-center gap-3">
-          <div className="h-9 w-9 rounded-lg flex items-center justify-center"
-            style={{ background: "hsl(217 57% 36%)" }}>
-            <span className="text-white font-bold text-base leading-none">A</span>
-          </div>
-          <span className="text-white font-semibold text-lg tracking-tight">Actimise</span>
-          <span className="text-xs text-white/40 font-medium tracking-widest uppercase ml-1 mt-0.5">Console</span>
+        <div className="relative flex items-center gap-2">
+          <img
+            src={`${import.meta.env.BASE_URL}actimise-logo.png`}
+            alt="Actimise"
+            className="h-9 w-auto object-contain"
+            style={{ filter: "drop-shadow(0 1px 4px rgba(0,0,0,0.3))" }}
+          />
+          <span className="text-xs text-white/35 font-bold tracking-[0.15em] uppercase mt-0.5">Console</span>
         </div>
 
         {/* Main copy */}
@@ -111,12 +112,12 @@ export default function ConsoleLogin() {
       <div className="flex-1 flex items-center justify-center p-8 bg-white">
         <div className="w-full max-w-sm">
           {/* Mobile logo */}
-          <div className="flex items-center gap-2 mb-10 lg:hidden">
-            <div className="h-8 w-8 rounded-lg flex items-center justify-center"
-              style={{ background: "hsl(217 57% 36%)" }}>
-              <span className="text-white font-bold text-sm">A</span>
-            </div>
-            <span className="font-semibold">Actimise Console</span>
+          <div className="mb-10 lg:hidden">
+            <img
+              src={`${import.meta.env.BASE_URL}actimise-logo.png`}
+              alt="Actimise"
+              className="h-8 w-auto object-contain"
+            />
           </div>
 
           <div className="mb-8">

@@ -3,6 +3,8 @@ import { PortalEngagementLayout } from "@/components/PortalEngagementLayout";
 import { PhaseGuide } from "@/components/PhaseGuide";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
 import { StalenessAlert } from "@/components/StalenessAlert";
+import { ProgrammeApproach, type ApproachType } from "@/components/ProgrammeApproach";
+import { Layers } from "lucide-react";
 import { PageSectionNav } from "@/components/PageSectionNav";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -90,6 +92,13 @@ export default function PortalPlanPage({ params }: Props) {
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [togglingIdx, setTogglingIdx] = useState<number | null>(null);
+  const [selectedApproach, setSelectedApproach] = useState<ApproachType | null>(null);
+
+  useEffect(() => {
+    apiFetch<{ selectedApproach: string | null }>(`/design/${engId}/selected-approach`, token)
+      .then(r => { if (r?.selectedApproach) setSelectedApproach(r.selectedApproach as ApproachType); })
+      .catch(() => {});
+  }, [engId, token]);
 
   const load = useCallback(async () => {
     try {
@@ -147,6 +156,20 @@ export default function PortalPlanPage({ params }: Props) {
     <PortalEngagementLayout engagementId={engId} phaseKey="plan">
       <div className="space-y-5">
         <StalenessAlert engagementId={engId} phase="plan" />
+
+        {/* Programme Approach */}
+        <div className="rounded-xl border-2 border-primary/20 bg-card p-4 space-y-3">
+          <div className="flex items-center gap-2">
+            <Layers className="h-4 w-4 text-primary" />
+            <div>
+              <p className="font-semibold text-sm">Programme Approach</p>
+              <p className="text-xs text-muted-foreground">
+                Your implementation strategy — defines the pace and scope of change.{!selectedApproach && " No approach has been selected yet — ask your consultant to choose one."}
+              </p>
+            </div>
+          </div>
+          <ProgrammeApproach phase="plan" selectedApproach={selectedApproach} mode="view" />
+        </div>
         <PhaseGuide phaseKey="plan" />
 
         <div className="flex items-start justify-between gap-4">
