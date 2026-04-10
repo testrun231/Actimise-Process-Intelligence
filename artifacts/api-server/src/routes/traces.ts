@@ -461,13 +461,13 @@ router.get("/capture/:engId/canonical-step-stats", requireAuth, async (req, res)
     const observedCount = rawSteps.filter(s => ["observed", "transcript_supported", "confirmed"].includes(s.evidenceStatus ?? "")).length;
     const inferredCount = rawSteps.filter(s => ["inferred", "needs_review"].includes(s.evidenceStatus ?? "")).length;
 
-    // Conflicting evidence count — conflicts where canonicalStepKey or stepName matches
+    // Conflicting evidence count — conflicts where relatedStepId or canonicalStepKey matches
     const stepIds = rawSteps.map(s => s.id);
     const conflictingEvidenceCount = allConflicts.filter(c => {
-      const meta = c.metadata as any;
-      return stepIds.includes(c.stepId as any) ||
-        (meta?.canonicalStepKey === key) ||
-        (meta?.stepName && rawSteps.some(s => s.stepName === meta.stepName));
+      if (c.relatedStepId && stepIds.includes(c.relatedStepId)) return true;
+      // Check description for step name mentions as fallback
+      const desc = (c.description ?? "").toLowerCase();
+      return rawSteps.some(s => s.stepName && desc.includes(s.stepName.toLowerCase()));
     }).length;
 
     // Timestamps — first and last seen

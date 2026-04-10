@@ -3187,8 +3187,15 @@ router.get("/capture/:engId/readiness", requireAuth, async (req, res): Promise<v
   score += scopePoints;
   breakdown.scope = { points: scopePoints, max: 10, label: "Scope definition", note: `${scopeFilled}/${SCOPE_FIELDS.length} scope fields defined` };
 
-  // Compute scopeStatus
-  const scopeStatus = scopeFilled === 0 ? "not_scoped" : scopeFilled <= 2 ? "partially_scoped" : "properly_scoped";
+  // Compute scopeStatus — requires core process definition + scope + roles + context
+  // "properly_scoped" requires: core PDP (object+trigger+endState), scope boundaries OR in/out scope, roles/teams, and system context
+  const hasCoreDefinition = !!(procCtx?.caseObject?.trim() && procCtx?.processTrigger?.trim() && procCtx?.endState?.trim());
+  const hasScopeBoundary = !!(procCtx?.scopeBoundaries?.trim() || (procCtx?.inScope?.trim() && procCtx?.outOfScope?.trim()));
+  const hasRoleContext = !!(procCtx?.rolesInvolved?.trim() || procCtx?.teamsInvolved?.trim());
+  const hasSystemContext = !!(procCtx?.systemsInUse?.trim() || procCtx?.manualToolsUsed?.trim());
+  const scopeStatus = (!procCtx || !hasCoreDefinition) ? "not_scoped"
+    : (hasCoreDefinition && hasScopeBoundary && hasRoleContext && hasSystemContext) ? "properly_scoped"
+    : "partially_scoped";
 
   // ── Factor 4: Process steps captured (20 pts) ────────────────────────────────
   const stepCount = steps.length;
@@ -3217,18 +3224,31 @@ router.get("/capture/:engId/readiness", requireAuth, async (req, res): Promise<v
   score += evidencePoints;
   breakdown.evidence = { points: evidencePoints, max: 10, label: "Evidence source diversity", note: `${rawEvidenceSources.length} sources across ${uniqueSourceTypes} types${hasTimingEvidence ? " (incl. timing data)" : ""}` };
 
-  // ── Factor 8: Bottlenecks / rework identified (5 pts) ────────────────────────
+  // ── Factor 8: Process quality signals (6 pts) ─────────────────────────────────
   const bottleneckCount = steps.filter((s: any) => s.isBottleneck).length;
   const reworkCount = steps.filter((s: any) => s.isRework).length;
-  const qualityPoints = (bottleneckCount + reworkCount) >= 3 ? 5 : (bottleneckCount + reworkCount) >= 1 ? 3 : 0;
+  const hasExceptionPath = steps.some((s: any) => s.pathType === "exception" || s.stepStatus === "exception") || !!(procCtx?.hasExceptionPath) || !!(procCtx?.exceptionPathSummary?.trim());
+  const hasTimingData = steps.some((s: any) => s.handleTimeMinutes || s.waitTimeMinutes) || !!(procCtx?.hasTimingEvidence);
+  let qualityPoints = 0;
+  if (bottleneckCount > 0 || reworkCount > 0) qualityPoints += 2;
+  if ((bottleneckCount + reworkCount) >= 3) qualityPoints += 1;
+  if (hasExceptionPath) qualityPoints += 2;
+  if (hasTimingData) qualityPoints += 1;
   score += qualityPoints;
-  breakdown.quality = { points: qualityPoints, max: 5, label: "Bottlenecks & rework identified", note: `${bottleneckCount} bottlenecks, ${reworkCount} rework loops` };
+  breakdown.quality = { points: qualityPoints, max: 6, label: "Process quality signals", note: `${bottleneckCount} bottlenecks, ${reworkCount} rework loops${hasExceptionPath ? ", exception paths captured" : ""}${hasTimingData ? ", timing data present" : ""}` };
 
-  // ── Factor 9: Evidence conflicts resolved (5 pts) ────────────────────────────
+  // ── Factor 9: Evidence conflicts resolved (4 pts) ────────────────────────────
   const openConflicts = rawConflicts.filter((c: any) => c.status === "open").length;
-  const conflictPoints = openConflicts === 0 ? 5 : openConflicts <= 2 ? 3 : 1;
+  const conflictPoints = openConflicts === 0 ? 4 : openConflicts <= 2 ? 2 : 0;
   score += conflictPoints;
-  breakdown.conflicts = { points: conflictPoints, max: 5, label: "Evidence conflicts resolved", note: openConflicts > 0 ? `${openConflicts} open conflicts need resolution` : "No open conflicts" };
+  breakdown.conflicts = { points: conflictPoints, max: 4, label: "Evidence conflicts resolved", note: openConflicts > 0 ? `${openConflicts} open conflicts reduce confidence — resolve or dismiss before proceeding` : "No open conflicts" };
+
+  // ── Bonus: Metrics coverage (up to 5 pts) ────────────────────────────────────
+  const hasCurrentKPIs = !!(procCtx?.currentKPIs?.trim());
+  const hasTargetKPIs = !!(procCtx?.targetKPIs?.trim());
+  const metricsPoints = hasCurrentKPIs && hasTargetKPIs ? 5 : hasCurrentKPIs || hasTargetKPIs ? 2 : 0;
+  // Note: metricsPoints don't add to score (bonus capped at 0 for now to avoid inflation) — used for gate blockers only
+  breakdown.metrics = { points: metricsPoints, max: 5, label: "KPI coverage", note: hasCurrentKPIs && hasTargetKPIs ? "Current and target KPIs both defined" : hasCurrentKPIs ? "Current KPIs defined — add target KPIs" : "No KPIs defined yet" };
 
   // ── Final label and summary ───────────────────────────────────────────────────
   const label = score >= 85 ? "High Confidence" : score >= 65 ? "Ready" : score >= 40 ? "Draft" : "Insufficient";
@@ -3237,16 +3257,22 @@ router.get("/capture/:engId/readiness", requireAuth, async (req, res): Promise<v
     : score >= 65
     ? "Good capture depth. Analysis will be well-grounded. Fill remaining gaps for full confidence."
     : score >= 40
-    ? "Partial capture. Analysis is possible but conclusions may lack specificity — strengthen scope definition and step evidence."
-    : "Thin capture. AI analysis will be generic without stronger inputs. Prioritise completing the Process Definition Pack and adding evidence sources.";
+    ? "Partial capture. Analysis is possible but conclusions may lack specificity — strengthen scope, exception paths, and evidence."
+    : "Thin capture. AI analysis will be generic without stronger inputs. Prioritise completing the Process Definition Pack, adding evidence sources, and defining scope boundaries.";
 
   // ── Gate assessment ───────────────────────────────────────────────────────────
   const gateStatus = score >= 65 ? "pass" : score >= 40 ? "warn" : "fail";
   const gateBlockers: string[] = [];
   if (discoveryPoints < 8) gateBlockers.push("Complete the discovery context (sector, problem statement, success criteria)");
-  if (pdpPoints < 8) gateBlockers.push("Complete the Process Definition Pack (process name, trigger, end state, ownership)");
-  if (stepCount < 6) gateBlockers.push(`Add more process steps — currently ${stepCount}, minimum 6 recommended for reliable analysis`);
-  if (scopeFilled === 0) gateBlockers.push("Define scope boundaries — what is in and out of scope for this process");
+  if (pdpPoints < 8) gateBlockers.push("Complete the Process Definition Pack (process name, trigger, end state, ownership, roles)");
+  if (stepCount < 5) gateBlockers.push(`Add more process steps — currently ${stepCount}, minimum 5 content steps required for meaningful analysis`);
+  else if (stepCount < 8) gateBlockers.push(`Consider adding more steps — currently ${stepCount}, 8+ steps produces more reliable root cause analysis`);
+  if (scopeStatus === "not_scoped") gateBlockers.push("Define scope boundaries — what is in and out of scope, and identify roles and systems involved");
+  else if (scopeStatus === "partially_scoped") gateBlockers.push("Scope is partially defined — complete scope boundaries and add roles/teams and systems/tools to reach 'Properly Scoped'");
+  if (!hasExceptionPath) gateBlockers.push("Exception paths have not been captured — document at least one exception or rework scenario");
+  if (rawEvidenceSources.length === 0) gateBlockers.push("No evidence sources have been added — add at least one capture session, data file, or text note");
+  if (openConflicts > 2) gateBlockers.push(`${openConflicts} unresolved evidence conflicts — resolve or dismiss these before analysis`);
+  if (!hasCurrentKPIs) gateBlockers.push("No current KPIs defined — add performance metrics to enable quantified impact assessment");
 
   // ── Persist to processContextTable ───────────────────────────────────────────
   if (rawProcCtx[0]) {

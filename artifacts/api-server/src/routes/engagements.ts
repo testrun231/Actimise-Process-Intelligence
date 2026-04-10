@@ -4,6 +4,7 @@ import {
   engagementsTable, engagementAccessTable, organisationsTable, usersTable,
   engagementPresenceTable, engagementActivityTable,
   processContextTable, processStepsTable, rootCausesTable, tobeIterationsTable,
+  evidenceSourcesTable,
 } from "@workspace/db";
 import { eq, and, sql, desc, inArray, gt } from "drizzle-orm";
 import { requireAuth, requireConsultant } from "../lib/auth";
@@ -246,66 +247,121 @@ async function checkPhaseGate(engId: number, fromPhase: number): Promise<{ block
   const actions: string[] = [];
 
   if (fromPhase === 1) {
-    // Discovery → Capture: PDP minimums
+    // Discovery → Capture: PDP minimums — process must be meaningfully described
     const [ctx] = await db.select().from(processContextTable).where(eq(processContextTable.engagementId, engId));
     const missing: string[] = [];
-    if (!ctx?.processName) missing.push("process name");
-    if (!ctx?.processTrigger) missing.push("trigger event");
-    if (!ctx?.endState) missing.push("end state");
-    if (!ctx?.caseObject) missing.push("process object");
+    if (!ctx?.processName?.trim()) missing.push("process name");
+    if (!ctx?.processTrigger?.trim()) missing.push("trigger event (what starts the process)");
+    if (!ctx?.endState?.trim()) missing.push("end state (what does done look like)");
+    if (!ctx?.caseObject?.trim()) missing.push("process object (what flows through the process — e.g. client, invoice, claim)");
     if (missing.length > 0) {
       reasons.push(`Process Definition Pack is incomplete — missing: ${missing.join(", ")}`);
-      actions.push("Complete the Process Definition Pack in the Context tab: set the process name, trigger, end state, and process object before capturing");
+      actions.push("Open the Context tab and complete the missing Process Definition Pack fields before starting capture");
+    }
+    // Also require at least one role or team identified
+    if (ctx && !ctx.teamsInvolved?.trim() && !ctx.rolesInvolved?.trim()) {
+      reasons.push("No teams or roles have been identified — the process needs at least one team or role to be described");
+      actions.push("In the Context tab, add the teams or roles involved in this process");
     }
   }
 
   if (fromPhase === 2) {
-    // Capture → Diagnose: readiness minimum + step count
-    const [[ctx], steps] = await Promise.all([
-      db.select({ score: processContextTable.captureStrengthScore, name: processContextTable.processName })
-        .from(processContextTable).where(eq(processContextTable.engagementId, engId)),
+    // Capture → Diagnose: stronger readiness gates
+    const [[ctx], steps, rawSources] = await Promise.all([
+      db.select().from(processContextTable).where(eq(processContextTable.engagementId, engId)),
       db.select().from(processStepsTable)
         .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis"))),
+      db.select({ id: sql<number>`id`, sourceType: evidenceSourcesTable.sourceType })
+        .from(evidenceSourcesTable).where(eq(evidenceSourcesTable.engagementId, engId)),
     ]);
-    if (!ctx?.name) {
-      reasons.push("Process has not been named — complete the Process Definition Pack first");
-      actions.push("Open the Context tab and add a process name, trigger, and end state");
+
+    // PDP core fields
+    if (!ctx?.processName?.trim() || !ctx?.processTrigger?.trim() || !ctx?.endState?.trim()) {
+      reasons.push("Process Definition Pack is missing core fields — process name, trigger event, and end state are all required");
+      actions.push("Return to the Context tab and complete the Process Definition Pack before proceeding");
     }
-    if (steps.length < 3) {
-      reasons.push(`Only ${steps.length} AS-IS step(s) captured — minimum 3 required to run a meaningful analysis`);
-      actions.push(`Add at least ${3 - steps.length} more process step(s) before proceeding to diagnosis`);
+    // Scope: at least scope boundaries must be defined
+    if (!ctx?.scopeBoundaries?.trim() && !ctx?.inScope?.trim()) {
+      reasons.push("Scope boundaries have not been defined — what is inside and outside scope must be stated before analysis");
+      actions.push("In the Context tab, fill in the Scope Boundaries or In Scope / Out of Scope fields");
     }
-    const score = ctx?.score ?? 0;
-    if (score < 25) {
-      reasons.push(`Capture readiness score is ${Math.round(score)}/100 — too low for reliable analysis (minimum 25)`);
-      actions.push("Strengthen the capture by adding more process steps, evidence sources, or completing the Process Definition Pack");
+    // Steps: minimum 5 meaningful AS-IS steps
+    const contentSteps = steps.filter(s => s.stepType !== "start" && s.stepType !== "end");
+    if (contentSteps.length < 5) {
+      reasons.push(`Only ${contentSteps.length} AS-IS content step(s) captured — minimum 5 required for a meaningful diagnostic`);
+      actions.push(`Map at least ${5 - contentSteps.length} more process steps in the AS-IS map before running analysis`);
+    }
+    // Evidence sources: at least one source must exist
+    if (rawSources.length === 0) {
+      reasons.push("No evidence sources have been added — analysis requires at least one captured evidence source (session, file, or note)");
+      actions.push("Add an evidence source in the Sources tab — upload a process log, add a capture session, or paste a text note");
+    }
+    // Readiness score minimum
+    const score = ctx?.captureStrengthScore ?? 0;
+    if (score < 40) {
+      reasons.push(`Capture readiness score is ${Math.round(score)}/100 — minimum 40 required for diagnostic analysis. Strengthen evidence depth, step coverage, and context completeness`);
+      actions.push("Review the readiness breakdown in the Sessions tab to see which areas need strengthening");
+    }
+    // Role coverage: at least 2 distinct roles in steps or context
+    const uniqueRoles = new Set(steps.map(s => s.swimlane ?? s.ownerRole).filter(Boolean)).size;
+    if (uniqueRoles < 2 && !ctx?.teamsInvolved?.trim() && !ctx?.rolesInvolved?.trim()) {
+      reasons.push("Role coverage is too thin — at least 2 distinct roles must be identified to produce a meaningful analysis");
+      actions.push("Assign owner roles or swimlanes to process steps, or list the roles involved in the Context tab");
     }
   }
 
   if (fromPhase === 3) {
-    // Diagnose → Design: root causes must exist + at least one linked to evidence
+    // Diagnose → Design: root causes must be meaningful and linked
     const rcs = await db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId));
     if (rcs.length === 0) {
-      reasons.push("No root causes have been identified — run the analysis to generate findings before designing solutions");
-      actions.push("Go to the Analysis tab and run the root cause analysis");
+      reasons.push("No root causes have been identified — run the diagnostic analysis before designing the future state");
+      actions.push("Go to the Diagnose tab and run the root cause analysis");
     } else {
+      // At least one must have a symptom description (meaningful, not just auto-generated stub)
+      const withSymptom = rcs.filter(rc => rc.symptomDescription?.trim() || rc.whyChain?.trim());
+      if (withSymptom.length === 0) {
+        reasons.push("Root causes exist but none have supporting symptom descriptions — analysis needs to be run or deepened");
+        actions.push("In the Diagnose tab, run or re-run the analysis to generate evidence-backed root causes");
+      }
+      // At least one must be linked to evidence or steps
       const evidenceBacked = rcs.filter(rc => {
         const ids = rc.linkedEvidenceIds as any;
-        return Array.isArray(ids) && ids.length > 0;
+        const names = rc.linkedStepNames?.trim();
+        return (Array.isArray(ids) && ids.length > 0) || !!names;
       });
       if (evidenceBacked.length === 0) {
-        reasons.push("No root causes are linked to evidence sources — at least one finding must be evidence-backed before designing solutions");
-        actions.push("In the Analysis tab, expand a root cause and link it to at least one evidence source using the Evidence Sources panel");
+        reasons.push("No root causes are linked to process steps or evidence — at least one finding must trace back to specific evidence");
+        actions.push("In the Diagnose tab, expand a root cause and link it to evidence sources or affected process steps");
+      }
+      // At least one root cause must have a severity set
+      const withSeverity = rcs.filter(rc => rc.severity && ["critical","high","medium"].includes(rc.severity));
+      if (withSeverity.length === 0) {
+        reasons.push("No root causes have meaningful severity ratings — re-run the analysis to generate properly classified findings");
+        actions.push("Re-run the diagnostic analysis to ensure root causes are classified with severity levels");
       }
     }
   }
 
   if (fromPhase === 4) {
-    // Design → Plan: at least one TO-BE iteration must exist
+    // Design → Plan: TO-BE option must be substantive
     const iters = await db.select().from(tobeIterationsTable).where(eq(tobeIterationsTable.engagementId, engId));
     if (iters.length === 0) {
-      reasons.push("No TO-BE process design has been generated — you must design the future state before planning implementation");
+      reasons.push("No TO-BE process design has been generated — design the future state before planning implementation");
       actions.push("Go to the Design tab and generate at least one TO-BE process option");
+    } else {
+      // Selected approach must be set on the context
+      const [ctx] = await db.select({ approach: processContextTable.selectedApproach })
+        .from(processContextTable).where(eq(processContextTable.engagementId, engId));
+      if (!ctx?.approach) {
+        reasons.push("No approach has been selected (Lean / Practical / Optimal) — select your preferred TO-BE design option before planning");
+        actions.push("In the Design tab, review the three TO-BE options and select the preferred approach");
+      }
+      // At least one iteration must have meaningful delta
+      const withDelta = iters.filter(i => (i.deltaStepsRemoved ?? 0) > 0 || (i.deltaStepsAutomated ?? 0) > 0 || (i.deltaHandoffsReduced ?? 0) > 0);
+      if (withDelta.length === 0) {
+        reasons.push("The TO-BE design does not yet show measurable improvement over the AS-IS — regenerate the design to compute delta metrics");
+        actions.push("In the Design tab, regenerate the TO-BE map to produce a design with quantified improvement over the AS-IS process");
+      }
     }
   }
 

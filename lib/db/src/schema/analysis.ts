@@ -43,6 +43,10 @@ export const rootCausesTable = pgTable("root_causes", {
   linkedEvidenceIds: jsonb("linked_evidence_ids"),   // integer[] of evidenceItemsTable IDs that support this
   linkedStepNames: text("linked_step_names"),        // Comma-separated step names most affected (replaces linkedSteps)
   rootCauseCategory: text("root_cause_category"),    // ownership_ambiguity | too_many_handoffs | duplicate_data_entry | poor_system_integration | weak_standardisation | badly_placed_controls | poor_exception_handling | upstream_data_quality | hidden_wait_states | fragmented_communication
+  // Root cause chaining — links this finding forward to the design / plan
+  linkedCanonicalStepKeys: jsonb("linked_canonical_step_keys"), // string[] of canonical step keys most affected
+  linkedToBeChangeIds: jsonb("linked_tobe_change_ids"),        // string[] of TO-BE step names that address this root cause
+  expectedKpiEffect: text("expected_kpi_effect"),              // e.g. "Cycle time reduced by 30–45%" — quantified expected outcome
   sortOrder: integer("sort_order").notNull().default(0),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),

@@ -2560,16 +2560,24 @@ export default function CapturePage({ params }: Props) {
                     </CardHeader>
                     <CardContent className="space-y-4">
                       <div>
-                        <Label className="text-xs font-medium">Roles Still to Interview</Label>
-                        <Textarea className="mt-1.5 text-sm" rows={2} placeholder="e.g. Compliance Officer, L2 Support Team Lead, Finance Controller" value={cd.missingRolesToInterview ?? ""} onChange={e => setField("missingRolesToInterview", e.target.value)} />
+                        <Label className="text-xs font-medium">Evidence Gaps Summary</Label>
+                        <p className="text-[11px] text-muted-foreground mb-1.5">High-level statement of what evidence is still needed — this text feeds the AI analysis prompt directly</p>
+                        <Textarea className="mt-1 text-sm" rows={3} placeholder="e.g. No timing data yet for the verification step. Exception path for rejected applications not yet observed. Compliance team interview still to be scheduled." value={cd.evidenceGaps ?? ""} onChange={e => setField("evidenceGaps", e.target.value)} />
                       </div>
-                      <div>
-                        <Label className="text-xs font-medium">Systems Still to Observe / Map</Label>
-                        <Textarea className="mt-1.5 text-sm" rows={2} placeholder="e.g. Legacy CRM (CRM2000), Manual approval spreadsheet, Email inbox workflow" value={cd.missingSystemsToCapture ?? ""} onChange={e => setField("missingSystemsToCapture", e.target.value)} />
-                      </div>
-                      <div>
-                        <Label className="text-xs font-medium">Data / Documents Still to Collect</Label>
-                        <Textarea className="mt-1.5 text-sm" rows={2} placeholder="e.g. 12-month transaction log, complaint register, current SOP document" value={cd.missingDocumentsToCollect ?? ""} onChange={e => setField("missingDocumentsToCollect", e.target.value)} />
+                      <div className="border-t pt-4 space-y-4">
+                        <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">Detailed Gap Tracking</p>
+                        <div>
+                          <Label className="text-xs font-medium">Roles Still to Interview</Label>
+                          <Textarea className="mt-1.5 text-sm" rows={2} placeholder="e.g. Compliance Officer, L2 Support Team Lead, Finance Controller" value={cd.missingRolesToInterview ?? ""} onChange={e => setField("missingRolesToInterview", e.target.value)} />
+                        </div>
+                        <div>
+                          <Label className="text-xs font-medium">Systems Still to Observe / Map</Label>
+                          <Textarea className="mt-1.5 text-sm" rows={2} placeholder="e.g. Legacy CRM (CRM2000), Manual approval spreadsheet, Email inbox workflow" value={cd.missingSystemsToCapture ?? ""} onChange={e => setField("missingSystemsToCapture", e.target.value)} />
+                        </div>
+                        <div>
+                          <Label className="text-xs font-medium">Data / Documents Still to Collect</Label>
+                          <Textarea className="mt-1.5 text-sm" rows={2} placeholder="e.g. 12-month transaction log, complaint register, current SOP document" value={cd.missingDocumentsToCollect ?? ""} onChange={e => setField("missingDocumentsToCollect", e.target.value)} />
+                        </div>
                       </div>
                     </CardContent>
                   </Card>

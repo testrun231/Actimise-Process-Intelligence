@@ -28,8 +28,8 @@ import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
 const router = Router();
 
 const ANALYSIS_FIELDS = ["inefficiencyExplanation","keyObservations","automationOpportunities","businessCaseEstimate","benchmarkComparison","dataQualityWarning","technicalDetail"] as const;
-const RC_FIELDS = ["title","description","whyChain","linkedSteps","linkedStepNames","impactedKpi","opportunitySize","symptomDescription","rootCauseCategory"] as const;
-const PROC_CTX_FIELDS = ["processName","caseObject","processTrigger","endState","teamsInvolved","systemsInUse","normalPathSummary","exceptionPathSummary","accountableOwner","currentKPIs","scopeBoundaries","inScope","outOfScope"] as const;
+const RC_FIELDS = ["title","description","whyChain","linkedSteps","linkedStepNames","impactedKpi","opportunitySize","symptomDescription","rootCauseCategory","expectedKpiEffect"] as const;
+const PROC_CTX_FIELDS = ["processName","caseObject","processTrigger","endState","teamsInvolved","systemsInUse","normalPathSummary","exceptionPathSummary","accountableOwner","currentKPIs","scopeBoundaries","inScope","outOfScope","businessArea","rolesInvolved","targetKPIs","complianceRequirements","evidenceGaps","manualToolsUsed","supportingDocuments"] as const;
 const CTX_FIELDS = ["businessDescription","sector","companySize","geography","targetProcess","problemStatement","systemsInUse","previousAttempts","constraints","successCriteria","painPoints"] as const;
 const MSG_FIELDS = ["content"] as const;
 const METRIC_FIELDS = ["metricName","currentValue","notes"] as const;
@@ -69,6 +69,9 @@ router.post("/analysis/:engId/run", requireAuth, async (req, res): Promise<void>
 
   const rawResearch = await db.select().from(marketResearchTable).where(eq(marketResearchTable.engagementId, engId));
   const research = rawResearch[0] ? decryptFields(rawResearch[0], RESEARCH_FIELDS) : null;
+
+  const rawProcCtx = await db.select().from(processContextTable).where(eq(processContextTable.engagementId, engId));
+  const procCtx = rawProcCtx[0] ? decryptFields(rawProcCtx[0], PROC_CTX_FIELDS) : null;
 
   let totalCycleTime = 0;
   let totalHandleTime = 0;
@@ -148,7 +151,30 @@ LANGUAGE RULES — strictly enforced for all text fields:
 COMPUTED PROCESS METRICS:
 ${JSON.stringify(computedMetrics, null, 2)}
 
-CLIENT CONTEXT:
+PROCESS DEFINITION PACK (PDP) — official scoping of the process under analysis:
+${procCtx ? JSON.stringify({
+  processName: procCtx.processName,
+  businessArea: procCtx.businessArea,
+  caseObject: procCtx.caseObject,
+  trigger: procCtx.processTrigger,
+  endState: procCtx.endState,
+  owner: procCtx.accountableOwner,
+  rolesInvolved: procCtx.rolesInvolved,
+  teamsInvolved: procCtx.teamsInvolved,
+  systemsInUse: procCtx.systemsInUse,
+  manualToolsUsed: procCtx.manualToolsUsed,
+  scopeBoundaries: procCtx.scopeBoundaries,
+  inScope: procCtx.inScope,
+  outOfScope: procCtx.outOfScope,
+  complianceRequirements: procCtx.complianceRequirements,
+  evidenceGaps: procCtx.evidenceGaps,
+  currentKPIs: procCtx.currentKPIs,
+  targetKPIs: procCtx.targetKPIs,
+  normalPathSummary: procCtx.normalPathSummary,
+  exceptionPathSummary: procCtx.exceptionPathSummary,
+}, null, 2) : "Not yet completed — process context PDP has not been filled in"}
+
+CLIENT CONTEXT (Discovery):
 ${JSON.stringify(context ?? "Not provided")}
 
 BASELINE METRICS:
@@ -193,6 +219,8 @@ Return valid JSON with this exact structure. All text must be clean British busi
       "confidenceLevel": "<one of: proven / likely / hypothesis — how well-evidenced this root cause is>",
       "impactedKpi": "<the primary KPI this root cause degrades, e.g. Cycle time / Error rate / Cost per case / Customer wait time>",
       "opportunitySize": "<a concise, specific statement of what fixing this root cause could deliver, e.g. 'Estimated 35–50% reduction in approval wait time affecting all cases'>",
+      "expectedKpiEffect": "<a specific, quantified or qualified statement of the expected improvement to the impacted KPI if this root cause is resolved — e.g. 'Resolving duplicate data entry could reduce cycle time by 20–30% and eliminate rework on an estimated 40% of cases' — include a confidence qualifier if speculative>",
+      "linkedCanonicalStepKeys": [<array of step name strings from the AS-IS process steps list above that are directly implicated in this root cause — copy names exactly as given>],
       "sortOrder": <integer, 0 = highest severity, order by severity then opportunity>
     }
   ],
@@ -294,6 +322,7 @@ Return valid JSON with this exact structure. All text must be clean British busi
   await db.delete(rootCausesTable).where(eq(rootCausesTable.engagementId, engId));
   for (let i = 0; i < rootCauses.length; i++) {
     const rc = rootCauses[i];
+    const linkedCanonicalStepKeys = Array.isArray(rc.linkedCanonicalStepKeys) ? rc.linkedCanonicalStepKeys : null;
     await db.insert(rootCausesTable).values(encryptFields({
       engagementId: engId,
       title: rc.title ?? "Root Cause",
@@ -308,6 +337,8 @@ Return valid JSON with this exact structure. All text must be clean British busi
       opportunitySize: rc.opportunitySize ?? null,
       symptomDescription: rc.symptomDescription ?? null,
       rootCauseCategory: rc.rootCauseCategory ?? null,
+      expectedKpiEffect: rc.expectedKpiEffect ?? null,
+      linkedCanonicalStepKeys: linkedCanonicalStepKeys as any,
       sortOrder: typeof rc.sortOrder === "number" ? rc.sortOrder : i,
     }, RC_FIELDS));
   }

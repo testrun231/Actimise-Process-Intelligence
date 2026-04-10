@@ -673,6 +673,31 @@ export default function AnalysisPage({ params }: Props) {
                                 </div>
                               )}
 
+                              {/* Expected KPI effect */}
+                              {rc.expectedKpiEffect && (
+                                <div className="flex items-start gap-2.5 p-3 bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 rounded-lg">
+                                  <TrendingDown className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5 rotate-180" />
+                                  <div>
+                                    <p className="text-xs font-semibold text-emerald-800 dark:text-emerald-300 mb-0.5">Expected KPI Effect if Resolved</p>
+                                    <p className="text-xs text-emerald-700 dark:text-emerald-400 leading-relaxed">{rc.expectedKpiEffect}</p>
+                                  </div>
+                                </div>
+                              )}
+
+                              {/* Canonical step keys from AI */}
+                              {Array.isArray(rc.linkedCanonicalStepKeys) && rc.linkedCanonicalStepKeys.length > 0 && (
+                                <div>
+                                  <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground mb-1.5">Implicated Process Steps</p>
+                                  <div className="flex flex-wrap gap-1">
+                                    {(rc.linkedCanonicalStepKeys as string[]).map((s, si) => (
+                                      <span key={si} className="inline-flex items-center gap-1 text-xs bg-violet-50 dark:bg-violet-500/10 text-violet-800 dark:text-violet-300 border border-violet-200 dark:border-violet-500/30 px-2 py-0.5 rounded-full">
+                                        <LayoutList className="h-2.5 w-2.5 opacity-60" />{s}
+                                      </span>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+
                               {/* 5 Whys — visual chain */}
                               {rc.whyChain && (
                                 <div className="bg-white dark:bg-card/60 rounded-md p-3 border border-slate-200 dark:border-slate-700">
