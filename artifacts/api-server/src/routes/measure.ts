@@ -14,7 +14,7 @@ import {
 import { eq, asc, desc, count, and } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
 import { generateText, extractJsonObject } from "../lib/ai";
-import { fetchSelectedApproach, buildApproachBlock } from "../lib/approach";
+import { fetchSelectedApproach, buildApproachBlock, markPhaseGeneratedApproach } from "../lib/approach";
 import { CreatePostImplReviewBody } from "@workspace/api-zod";
 import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
 
@@ -155,6 +155,7 @@ Show your working. If costs are not provided, make reasonable assumptions and st
   } else {
     [result] = await db.insert(roiSummaryTable).values(encryptFields({ engagementId: engId, ...plainRoi } as any, ROI_FIELDS)).returning();
   }
+  await markPhaseGeneratedApproach(engId, "measure", selectedApproach);
   res.json(decryptFields(result, ROI_FIELDS));
 });
 
@@ -212,6 +213,7 @@ Format as clear prose with section headings. Be specific about results achieved.
     content,
     isDraft: true,
   } as any, REPORT_FIELDS)).returning();
+  await markPhaseGeneratedApproach(engId, "measure", selectedApproach);
   res.json(decryptFields(report, REPORT_FIELDS));
 });
 

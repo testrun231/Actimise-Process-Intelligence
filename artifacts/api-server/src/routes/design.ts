@@ -71,8 +71,22 @@ router.get("/design/:engId", requireAuth, async (req, res): Promise<void> => {
 
 router.get("/design/:engId/selected-approach", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
-  const [row] = await db.select({ selectedApproach: processContextTable.selectedApproach }).from(processContextTable).where(eq(processContextTable.engagementId, engId));
-  res.json({ selectedApproach: row?.selectedApproach ?? null });
+  const [row] = await db.select({
+    selectedApproach: processContextTable.selectedApproach,
+    designGeneratedWithApproach: processContextTable.designGeneratedWithApproach,
+    planGeneratedWithApproach: processContextTable.planGeneratedWithApproach,
+    enableGeneratedWithApproach: processContextTable.enableGeneratedWithApproach,
+    implementGeneratedWithApproach: processContextTable.implementGeneratedWithApproach,
+    measureGeneratedWithApproach: processContextTable.measureGeneratedWithApproach,
+  }).from(processContextTable).where(eq(processContextTable.engagementId, engId));
+  res.json({
+    selectedApproach: row?.selectedApproach ?? null,
+    designGeneratedWithApproach: row?.designGeneratedWithApproach ?? null,
+    planGeneratedWithApproach: row?.planGeneratedWithApproach ?? null,
+    enableGeneratedWithApproach: row?.enableGeneratedWithApproach ?? null,
+    implementGeneratedWithApproach: row?.implementGeneratedWithApproach ?? null,
+    measureGeneratedWithApproach: row?.measureGeneratedWithApproach ?? null,
+  });
 });
 
 router.patch("/design/:engId/selected-approach", requireAuth, async (req, res): Promise<void> => {

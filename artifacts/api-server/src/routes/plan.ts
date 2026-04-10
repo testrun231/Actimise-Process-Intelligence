@@ -15,7 +15,7 @@ import {
 import { eq, asc, and } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
 import { generateText, extractJsonObject, extractJsonArray } from "../lib/ai";
-import { fetchSelectedApproach, buildApproachBlock } from "../lib/approach";
+import { fetchSelectedApproach, buildApproachBlock, markPhaseGeneratedApproach } from "../lib/approach";
 import { CreateRiskBody, UpdateRiskBody, CreateDecisionBody, CreateSuccessMetricBody } from "@workspace/api-zod";
 import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
 
@@ -203,6 +203,7 @@ Rules:
     await db.delete(planReadinessTable).where(eq(planReadinessTable.engagementId, engId));
     const [row] = await db.insert(planReadinessTable).values(encrypted).returning();
 
+    await markPhaseGeneratedApproach(engId, "plan", selectedApproach);
     res.json({
       ...row,
       readinessSummary: plainRecord.readinessSummary,
@@ -308,6 +309,7 @@ Generate 12-18 specific items. Each must:
     const [entry] = await db.insert(roadmapItemsTable).values(encryptFields(plainItem as any, ROADMAP_FIELDS)).returning();
     inserted.push(decryptFields(entry, ROADMAP_FIELDS));
   }
+  await markPhaseGeneratedApproach(engId, "plan", selectedApproach);
   res.json(inserted);
 });
 
@@ -426,6 +428,7 @@ Ensure a spread of risk types — do not cluster all risks around one theme.`;
     const [entry] = await db.insert(risksTable).values(encryptFields(plainRisk as any, RISK_FIELDS)).returning();
     inserted.push(decryptFields(entry, RISK_FIELDS));
   }
+  await markPhaseGeneratedApproach(engId, "plan", selectedApproach);
   res.json(inserted);
 });
 

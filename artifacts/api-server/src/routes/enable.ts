@@ -12,7 +12,7 @@ import {
 import { eq, asc } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
 import { generateText, extractJsonObject, extractJsonArray } from "../lib/ai";
-import { fetchSelectedApproach, buildApproachBlock, buildSopApproachBlock } from "../lib/approach";
+import { fetchSelectedApproach, buildApproachBlock, buildSopApproachBlock, markPhaseGeneratedApproach } from "../lib/approach";
 import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
 
 const router = Router();
@@ -206,6 +206,7 @@ Include at minimum: a quick_reference for each process role (audience: client), 
   }
 
   const [finalGov] = await db.select().from(governanceModelTable).where(eq(governanceModelTable.engagementId, engId));
+  await markPhaseGeneratedApproach(engId, "enable", selectedApproach);
   res.json({
     sops: insertedSops,
     governance: finalGov ? decryptFields(finalGov, GOV_FIELDS) : null,

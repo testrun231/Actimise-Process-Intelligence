@@ -3,6 +3,55 @@ import { processContextTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 
 export type ApproachType = "lean" | "practical" | "optimal";
+export type TrackedPhase = "design" | "plan" | "enable" | "implement" | "measure";
+
+const PHASE_COL_MAP: Record<TrackedPhase, keyof typeof processContextTable> = {
+  design: "designGeneratedWithApproach" as any,
+  plan: "planGeneratedWithApproach" as any,
+  enable: "enableGeneratedWithApproach" as any,
+  implement: "implementGeneratedWithApproach" as any,
+  measure: "measureGeneratedWithApproach" as any,
+};
+
+export async function markPhaseGeneratedApproach(engId: number, phase: TrackedPhase, approach: string | null): Promise<void> {
+  if (!approach) return;
+  const col = PHASE_COL_MAP[phase];
+  const setObj: Record<string, string> = {};
+  setObj[col as string] = approach;
+  const [existing] = await db.select({ id: processContextTable.id }).from(processContextTable).where(eq(processContextTable.engagementId, engId));
+  if (existing) {
+    await db.update(processContextTable).set(setObj as any).where(eq(processContextTable.engagementId, engId));
+  } else {
+    await db.insert(processContextTable).values({ engagementId: engId, ...(setObj as any) });
+  }
+}
+
+export async function fetchApproachContext(engId: number): Promise<{
+  selectedApproach: ApproachType | null;
+  designGeneratedWithApproach: string | null;
+  planGeneratedWithApproach: string | null;
+  enableGeneratedWithApproach: string | null;
+  implementGeneratedWithApproach: string | null;
+  measureGeneratedWithApproach: string | null;
+}> {
+  const [row] = await db.select({
+    selectedApproach: processContextTable.selectedApproach,
+    designGeneratedWithApproach: processContextTable.designGeneratedWithApproach,
+    planGeneratedWithApproach: processContextTable.planGeneratedWithApproach,
+    enableGeneratedWithApproach: processContextTable.enableGeneratedWithApproach,
+    implementGeneratedWithApproach: processContextTable.implementGeneratedWithApproach,
+    measureGeneratedWithApproach: processContextTable.measureGeneratedWithApproach,
+  }).from(processContextTable).where(eq(processContextTable.engagementId, engId));
+  const s = row?.selectedApproach;
+  return {
+    selectedApproach: (s === "lean" || s === "practical" || s === "optimal") ? s : null,
+    designGeneratedWithApproach: row?.designGeneratedWithApproach ?? null,
+    planGeneratedWithApproach: row?.planGeneratedWithApproach ?? null,
+    enableGeneratedWithApproach: row?.enableGeneratedWithApproach ?? null,
+    implementGeneratedWithApproach: row?.implementGeneratedWithApproach ?? null,
+    measureGeneratedWithApproach: row?.measureGeneratedWithApproach ?? null,
+  };
+}
 
 export async function fetchSelectedApproach(engId: number): Promise<ApproachType | null> {
   const [row] = await db

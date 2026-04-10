@@ -4,7 +4,6 @@ import { PhaseGuide } from "@/components/PhaseGuide";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
 import { StalenessAlert } from "@/components/StalenessAlert";
 import { ProgrammeApproach, type ApproachType } from "@/components/ProgrammeApproach";
-import { Layers } from "lucide-react";
 import { PageSectionNav } from "@/components/PageSectionNav";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -93,12 +92,31 @@ export default function PortalPlanPage({ params }: Props) {
   const [generating, setGenerating] = useState(false);
   const [togglingIdx, setTogglingIdx] = useState<number | null>(null);
   const [selectedApproach, setSelectedApproach] = useState<ApproachType | null>(null);
+  const [generatedWithApproach, setGeneratedWithApproach] = useState<ApproachType | null>(null);
+  const [savingApproach, setSavingApproach] = useState(false);
 
   useEffect(() => {
-    apiFetch<{ selectedApproach: string | null }>(`/design/${engId}/selected-approach`, token)
-      .then(r => { if (r?.selectedApproach) setSelectedApproach(r.selectedApproach as ApproachType); })
+    if (!token) return;
+    apiFetch<any>(`/design/${engId}/selected-approach`, token)
+      .then(r => {
+        if (r?.selectedApproach) setSelectedApproach(r.selectedApproach as ApproachType);
+        if (r?.planGeneratedWithApproach) setGeneratedWithApproach(r.planGeneratedWithApproach as ApproachType);
+      })
       .catch(() => {});
   }, [engId, token]);
+
+  const selectApproach = async (approach: ApproachType) => {
+    setSavingApproach(true);
+    try {
+      await apiFetch(`/design/${engId}/selected-approach`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ selectedApproach: approach }),
+      });
+      setSelectedApproach(approach);
+    } catch (err: any) {
+      toast({ title: "Failed to save approach", description: err.message, variant: "destructive" });
+    } finally { setSavingApproach(false); }
+  };
 
   const load = useCallback(async () => {
     try {
@@ -158,17 +176,15 @@ export default function PortalPlanPage({ params }: Props) {
         <StalenessAlert engagementId={engId} phase="plan" />
 
         {/* Programme Approach */}
-        <div className="rounded-xl border-2 border-primary/20 bg-card p-4 space-y-3">
-          <div className="flex items-center gap-2">
-            <Layers className="h-4 w-4 text-primary" />
-            <div>
-              <p className="font-semibold text-sm">Programme Approach</p>
-              <p className="text-xs text-muted-foreground">
-                Your implementation strategy — defines the pace and scope of change.{!selectedApproach && " No approach has been selected yet — ask your consultant to choose one."}
-              </p>
+        <div className="space-y-2">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground px-0.5">Programme Approach</p>
+          {generatedWithApproach && selectedApproach && generatedWithApproach !== selectedApproach && (
+            <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-400">
+              <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
+              <p>Your readiness plan was generated using the <strong className="capitalize">{generatedWithApproach}</strong> approach, but <strong className="capitalize">{selectedApproach}</strong> is now selected. Ask your consultant to regenerate the plan to align with the updated approach.</p>
             </div>
-          </div>
-          <ProgrammeApproach phase="plan" selectedApproach={selectedApproach} />
+          )}
+          <ProgrammeApproach phase="plan" selectedApproach={selectedApproach} onSelect={selectApproach} saving={savingApproach} />
         </div>
         <PhaseGuide phaseKey="plan" />
 

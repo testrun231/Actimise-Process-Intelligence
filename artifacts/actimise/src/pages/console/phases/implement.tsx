@@ -39,13 +39,27 @@ export default function ImplementPage({ params }: Props) {
   const [advancing, setAdvancing] = useState(false);
   const [updatingId, setUpdatingId] = useState<number | null>(null);
   const [selectedApproach, setSelectedApproach] = useState<ApproachType | null>(null);
+  const [savingApproach, setSavingApproach] = useState(false);
 
   useEffect(() => {
     if (!token) return;
-    apiFetch<{ selectedApproach: string | null }>(`/design/${engId}/selected-approach`, token)
+    apiFetch<any>(`/design/${engId}/selected-approach`, token)
       .then(r => { if (r?.selectedApproach) setSelectedApproach(r.selectedApproach as ApproachType); })
       .catch(() => {});
   }, [engId, token]);
+
+  const selectApproach = async (approach: ApproachType) => {
+    setSavingApproach(true);
+    try {
+      await apiFetch(`/design/${engId}/selected-approach`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ selectedApproach: approach }),
+      });
+      setSelectedApproach(approach);
+    } catch (err: any) {
+      toast({ title: "Failed to save approach", description: err.message, variant: "destructive" });
+    } finally { setSavingApproach(false); }
+  };
 
   const roadmap = (data as any)?.roadmap ?? [];
   const issues = (data as any)?.issues ?? [];
@@ -139,18 +153,9 @@ export default function ImplementPage({ params }: Props) {
         <StalenessAlert engagementId={engId} phase="implement" />
 
         {/* ── Programme Approach Context ── */}
-        <div className="rounded-xl border border-border bg-card p-4 space-y-3">
-          <div className="flex items-center gap-2">
-            <Layers className="h-4 w-4 text-primary" />
-            <div>
-              <p className="font-semibold text-sm">Programme Approach</p>
-              <p className="text-xs text-muted-foreground">
-                The selected approach shapes the implementation timeline, resource requirements, and change management needed.
-                {!selectedApproach && " No approach has been selected — visit the Design phase to choose one."}
-              </p>
-            </div>
-          </div>
-          <ProgrammeApproach phase="implement" selectedApproach={selectedApproach} />
+        <div className="space-y-2">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground px-0.5">Programme Approach</p>
+          <ProgrammeApproach phase="implement" selectedApproach={selectedApproach} onSelect={selectApproach} saving={savingApproach} />
         </div>
 
         <SmartNextStep

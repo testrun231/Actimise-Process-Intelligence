@@ -14,7 +14,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
-import { Play, TrendingUp, FileBarChart, Plus, Layers } from "lucide-react";
+import { Play, TrendingUp, FileBarChart, Plus, Layers, AlertTriangle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ProgrammeApproach, type ApproachType } from "@/components/ProgrammeApproach";
 
@@ -28,13 +28,31 @@ export default function MeasurePage({ params }: Props) {
   const [generating, setGenerating] = useState<string | null>(null);
   const [addingReview, setAddingReview] = useState(false);
   const [selectedApproach, setSelectedApproach] = useState<ApproachType | null>(null);
+  const [generatedWithApproach, setGeneratedWithApproach] = useState<ApproachType | null>(null);
+  const [savingApproach, setSavingApproach] = useState(false);
 
   useEffect(() => {
     if (!token) return;
-    apiFetch<{ selectedApproach: string | null }>(`/design/${engId}/selected-approach`, token)
-      .then(r => { if (r?.selectedApproach) setSelectedApproach(r.selectedApproach as ApproachType); })
+    apiFetch<any>(`/design/${engId}/selected-approach`, token)
+      .then(r => {
+        if (r?.selectedApproach) setSelectedApproach(r.selectedApproach as ApproachType);
+        if (r?.measureGeneratedWithApproach) setGeneratedWithApproach(r.measureGeneratedWithApproach as ApproachType);
+      })
       .catch(() => {});
   }, [engId, token]);
+
+  const selectApproach = async (approach: ApproachType) => {
+    setSavingApproach(true);
+    try {
+      await apiFetch(`/design/${engId}/selected-approach`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ selectedApproach: approach }),
+      });
+      setSelectedApproach(approach);
+    } catch (err: any) {
+      toast({ title: "Failed to save approach", description: err.message, variant: "destructive" });
+    } finally { setSavingApproach(false); }
+  };
 
   const reviews = (data as any)?.reviews ?? [];
   const roiSummary = (data as any)?.roiSummary;
@@ -73,6 +91,7 @@ export default function MeasurePage({ params }: Props) {
         }),
       });
       toast({ title: "ROI calculated" });
+      setGeneratedWithApproach(selectedApproach);
       await refetch();
     } catch (err: any) {
       toast({ title: "Failed", description: err.message, variant: "destructive" });
@@ -86,6 +105,7 @@ export default function MeasurePage({ params }: Props) {
     try {
       await apiFetch(`/measure/${engId}/report/generate`, token, { method: "POST" });
       toast({ title: "Report generated" });
+      setGeneratedWithApproach(selectedApproach);
       await refetch();
     } catch (err: any) {
       toast({ title: "Failed", description: err.message, variant: "destructive" });
@@ -106,18 +126,15 @@ export default function MeasurePage({ params }: Props) {
         <StalenessAlert engagementId={engId} phase="measure" />
 
         {/* ── Programme Approach Context ── */}
-        <div className="rounded-xl border border-border bg-card p-4 space-y-3">
-          <div className="flex items-center gap-2">
-            <Layers className="h-4 w-4 text-primary" />
-            <div>
-              <p className="font-semibold text-sm">Programme Approach</p>
-              <p className="text-xs text-muted-foreground">
-                The measurement framework and success criteria are aligned to the selected programme approach.
-                {!selectedApproach && " No approach has been selected — visit the Design phase to choose one."}
-              </p>
+        <div className="space-y-2">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground px-0.5">Programme Approach</p>
+          {generatedWithApproach && selectedApproach && generatedWithApproach !== selectedApproach && (
+            <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-400">
+              <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
+              <p>Measure content was generated using the <strong className="capitalize">{generatedWithApproach}</strong> approach, but <strong className="capitalize">{selectedApproach}</strong> is now selected. Regenerate the ROI analysis or outcomes report to reflect the updated approach.</p>
             </div>
-          </div>
-          <ProgrammeApproach phase="measure" selectedApproach={selectedApproach} />
+          )}
+          <ProgrammeApproach phase="measure" selectedApproach={selectedApproach} onSelect={selectApproach} saving={savingApproach} />
         </div>
 
         <SmartNextStep

@@ -56,12 +56,31 @@ export default function PlanPage({ params }: Props) {
   const [generatingRisks, setGeneratingRisks] = useState(false);
   const [advancing, setAdvancing] = useState(false);
   const [selectedApproach, setSelectedApproach] = useState<ApproachType | null>(null);
+  const [generatedWithApproach, setGeneratedWithApproach] = useState<ApproachType | null>(null);
+  const [savingApproach, setSavingApproach] = useState(false);
 
   useEffect(() => {
-    apiFetch<{ selectedApproach: string | null }>(`/design/${engId}/selected-approach`, token)
-      .then(r => { if (r?.selectedApproach) setSelectedApproach(r.selectedApproach as ApproachType); })
+    if (!token) return;
+    apiFetch<any>(`/design/${engId}/selected-approach`, token)
+      .then(r => {
+        if (r?.selectedApproach) setSelectedApproach(r.selectedApproach as ApproachType);
+        if (r?.planGeneratedWithApproach) setGeneratedWithApproach(r.planGeneratedWithApproach as ApproachType);
+      })
       .catch(() => {});
   }, [engId, token]);
+
+  const selectApproach = async (approach: ApproachType) => {
+    setSavingApproach(true);
+    try {
+      await apiFetch(`/design/${engId}/selected-approach`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ selectedApproach: approach }),
+      });
+      setSelectedApproach(approach);
+    } catch (err: any) {
+      toast({ title: "Failed to save approach", description: err.message, variant: "destructive" });
+    } finally { setSavingApproach(false); }
+  };
 
   // Risk dialog
   const [showRiskDialog, setShowRiskDialog] = useState(false);
@@ -82,6 +101,7 @@ export default function PlanPage({ params }: Props) {
     try {
       await apiFetch(`/plan/${engId}/roadmap/generate`, token, { method: "POST" });
       toast({ title: "Roadmap generated" });
+      setGeneratedWithApproach(selectedApproach);
       await refetch();
     } catch (err: any) {
       toast({ title: "Failed", description: err.message, variant: "destructive" });
@@ -93,6 +113,7 @@ export default function PlanPage({ params }: Props) {
     try {
       await apiFetch(`/plan/${engId}/risks/generate`, token, { method: "POST" });
       toast({ title: "Risk register generated" });
+      setGeneratedWithApproach(selectedApproach);
       await refetch();
     } catch (err: any) {
       toast({ title: "Failed", description: err.message, variant: "destructive" });
@@ -167,17 +188,15 @@ export default function PlanPage({ params }: Props) {
         <StalenessAlert engagementId={engId} phase="plan" />
 
         {/* Programme Approach — informs roadmap framing */}
-        <div className="rounded-xl border-2 border-primary/20 bg-card p-4 space-y-3">
-          <div className="flex items-center gap-2">
-            <Layers className="h-4 w-4 text-primary" />
-            <div>
-              <p className="font-semibold text-sm">Programme Approach</p>
-              <p className="text-xs text-muted-foreground">
-                The selected approach shapes how the implementation roadmap, timeline, and risk posture are framed.
-              </p>
+        <div className="space-y-2">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground px-0.5">Programme Approach</p>
+          {generatedWithApproach && selectedApproach && generatedWithApproach !== selectedApproach && (
+            <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-400">
+              <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
+              <p>Plan content was generated using the <strong className="capitalize">{generatedWithApproach}</strong> approach, but <strong className="capitalize">{selectedApproach}</strong> is now selected. Regenerate the roadmap and risk register to align with the updated approach.</p>
             </div>
-          </div>
-          <ProgrammeApproach phase="plan" selectedApproach={selectedApproach} />
+          )}
+          <ProgrammeApproach phase="plan" selectedApproach={selectedApproach} onSelect={selectApproach} saving={savingApproach} />
         </div>
         <SmartNextStep
           phaseKey="plan"

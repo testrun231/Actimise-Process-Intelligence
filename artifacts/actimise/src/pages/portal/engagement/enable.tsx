@@ -698,6 +698,8 @@ export default function PortalEnablePage({ params }: Props) {
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [selectedApproach, setSelectedApproach] = useState<ApproachType | null>(null);
+  const [generatedWithApproach, setGeneratedWithApproach] = useState<ApproachType | null>(null);
+  const [savingApproach, setSavingApproach] = useState(false);
 
   const load = async () => {
     try {
@@ -708,16 +710,34 @@ export default function PortalEnablePage({ params }: Props) {
 
   useEffect(() => { load(); }, [engId, token]);
   useEffect(() => {
-    apiFetch<{ selectedApproach: string | null }>(`/design/${engId}/selected-approach`, token)
-      .then(r => { if (r?.selectedApproach) setSelectedApproach(r.selectedApproach as ApproachType); })
+    if (!token) return;
+    apiFetch<any>(`/design/${engId}/selected-approach`, token)
+      .then(r => {
+        if (r?.selectedApproach) setSelectedApproach(r.selectedApproach as ApproachType);
+        if (r?.enableGeneratedWithApproach) setGeneratedWithApproach(r.enableGeneratedWithApproach as ApproachType);
+      })
       .catch(() => {});
   }, [engId, token]);
+
+  const selectApproach = async (approach: ApproachType) => {
+    setSavingApproach(true);
+    try {
+      await apiFetch(`/design/${engId}/selected-approach`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ selectedApproach: approach }),
+      });
+      setSelectedApproach(approach);
+    } catch (err: any) {
+      toast({ title: "Failed to save approach", description: err.message, variant: "destructive" });
+    } finally { setSavingApproach(false); }
+  };
 
   const generateContent = async () => {
     setGenerating(true);
     try {
       await apiFetch(`/enable/${engId}/generate`, token, { method: "POST" });
       toast({ title: "Enablement pack created", description: "SOPs, governance framework and training materials are ready." });
+      setGeneratedWithApproach(selectedApproach);
       await load();
     } catch (err: any) {
       toast({ title: "Generation failed", description: err.message, variant: "destructive" });
@@ -758,18 +778,15 @@ export default function PortalEnablePage({ params }: Props) {
         </div>
 
         {/* ── Programme Approach ── */}
-        <div className="rounded-xl border-2 border-primary/20 bg-card p-4 space-y-3">
-          <div className="flex items-center gap-2">
-            <Target className="h-4 w-4 text-primary" />
-            <div>
-              <p className="font-semibold text-sm">Programme Approach</p>
-              <p className="text-xs text-muted-foreground">
-                The enablement approach is shaped by the strategy selected in the Design phase.
-                {!selectedApproach && " No approach has been selected yet — ask your consultant to choose one."}
-              </p>
+        <div className="space-y-2">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground px-0.5">Programme Approach</p>
+          {generatedWithApproach && selectedApproach && generatedWithApproach !== selectedApproach && (
+            <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-400">
+              <TriangleAlert className="h-4 w-4 mt-0.5 shrink-0" />
+              <p>Your enablement pack (SOPs, governance, training) was generated using the <strong className="capitalize">{generatedWithApproach}</strong> approach, but <strong className="capitalize">{selectedApproach}</strong> is now selected. Ask your consultant to regenerate the pack to align with the updated approach.</p>
             </div>
-          </div>
-          <ProgrammeApproach phase="enable" selectedApproach={selectedApproach} />
+          )}
+          <ProgrammeApproach phase="enable" selectedApproach={selectedApproach} onSelect={selectApproach} saving={savingApproach} />
         </div>
 
         {!hasContent ? (

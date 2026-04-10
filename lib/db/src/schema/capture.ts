@@ -42,7 +42,11 @@ export const processContextTable = pgTable("process_context", {
   captureStrengthDetail: jsonb("capture_strength_detail"),       // per-criterion breakdown
   // Programme approach selection
   selectedApproach: text("selected_approach"),                    // lean | practical | optimal
-  designGeneratedWithApproach: text("design_generated_with_approach"), // approach used when design content was last generated
+  designGeneratedWithApproach: text("design_generated_with_approach"),     // approach used when design content was last generated
+  planGeneratedWithApproach: text("plan_generated_with_approach"),         // approach used when plan content was last generated
+  enableGeneratedWithApproach: text("enable_generated_with_approach"),     // approach used when enable content was last generated
+  implementGeneratedWithApproach: text("implement_generated_with_approach"), // approach used when implement content was last generated
+  measureGeneratedWithApproach: text("measure_generated_with_approach"),   // approach used when measure content was last generated
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });
