@@ -725,9 +725,11 @@ export default function DesignPage({ params }: Props) {
                     </div>
                   )}
                 </div>
+              </>
+            )}
 
-                {/* ── Three TO-BE Design Options ── */}
-                <Card className="border-2 border-primary/20">
+            {/* ── Three TO-BE Design Options ── always visible ── */}
+            <Card className="border-2 border-primary/20">
                   <CardHeader className="pb-3">
                     <CardTitle className="text-sm flex items-center gap-2">
                       <Star className="h-4 w-4 text-primary" /> Design Options
@@ -811,8 +813,6 @@ export default function DesignPage({ params }: Props) {
                     </Tabs>
                   </CardContent>
                 </Card>
-              </>
-            )}
           </TabsContent>
         </Tabs>
 
