@@ -131,7 +131,16 @@ export default function AnalysisPage({ params }: Props) {
       toast({ title: "Analysis complete" });
       await refetch();
     } catch (err: any) {
-      toast({ title: "Analysis failed", description: err.message, variant: "destructive" });
+      if (err.message === "insufficient_data") {
+        toast({
+          title: "Not enough data to analyse",
+          description: "Please add at least one process step, upload a transcript, or enter client context before running the analysis.",
+          variant: "destructive",
+          duration: 8000,
+        });
+      } else {
+        toast({ title: "Analysis failed", description: err.message, variant: "destructive" });
+      }
     } finally { setRunning(false); }
   };
 

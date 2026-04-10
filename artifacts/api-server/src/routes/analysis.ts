@@ -91,6 +91,16 @@ router.post("/analysis/:engId/run", requireAuth, async (req, res): Promise<void>
   if (!transcript) warnings.push("No discovery interview transcript");
   const dataQualityWarning = warnings.length > 0 ? `Data quality issues: ${warnings.join("; ")}` : null;
 
+  // Hard block: refuse to generate if there is literally no substantive data to analyse
+  const hasSubstantiveData = asisSteps.length > 0 || (transcript && transcript.length > 50) || context;
+  if (!hasSubstantiveData) {
+    res.status(422).json({
+      error: "insufficient_data",
+      message: "The analysis cannot run because no process data has been captured yet. Complete the Capture phase (add process steps) and run a Discovery session before generating the diagnostic report.",
+    });
+    return;
+  }
+
   const stepsJson = JSON.stringify(asisSteps.map(s => ({
     name: s.stepName,
     description: s.description,

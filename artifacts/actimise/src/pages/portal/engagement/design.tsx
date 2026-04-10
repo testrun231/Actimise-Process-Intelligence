@@ -23,6 +23,7 @@ import {
 import { Link } from "wouter";
 import { cn } from "@/lib/utils";
 import { printDesignSop } from "@/lib/print-sop";
+import { ProgrammeApproach, type ApproachType } from "@/components/ProgrammeApproach";
 
 interface Props { params: { engId: string } }
 
@@ -74,6 +75,7 @@ export default function PortalDesignPage({ params }: Props) {
   const [showHistory, setShowHistory] = useState(false);
   const [showBreakdown, setShowBreakdown] = useState(true);
   const [instruction, setInstruction] = useState("");
+  const [selectedApproach, setSelectedApproach] = useState<ApproachType | null>(null);
 
   const load = async () => {
     try {
@@ -92,6 +94,11 @@ export default function PortalDesignPage({ params }: Props) {
   };
 
   useEffect(() => { load(); }, [engId, token]);
+  useEffect(() => {
+    apiFetch<{ selectedApproach: string | null }>(`/design/${engId}/selected-approach`, token)
+      .then(r => { if (r?.selectedApproach) setSelectedApproach(r.selectedApproach as ApproachType); })
+      .catch(() => {});
+  }, [engId, token]);
 
   const generateDesign = async () => {
     setGenerating(true);
@@ -206,6 +213,20 @@ export default function PortalDesignPage({ params }: Props) {
               </Button>
             </Link>
           </div>
+        </div>
+
+        {/* ── Programme Approach ── */}
+        <div className="rounded-xl border-2 border-primary/20 bg-card p-4 space-y-3">
+          <div className="flex items-center gap-2">
+            <Target className="h-4 w-4 text-primary" />
+            <div>
+              <p className="font-semibold text-sm">Programme Approach</p>
+              <p className="text-xs text-muted-foreground">
+                The improvement strategy guiding this programme. Selected by your consultant in the Design phase.
+              </p>
+            </div>
+          </div>
+          <ProgrammeApproach phase="design" selectedApproach={selectedApproach} mode="view" />
         </div>
 
         <Tabs defaultValue="recommendations">
