@@ -152,7 +152,7 @@ export default function PortalMeasurePage({ params }: Props) {
               </p>
             </div>
           </div>
-          <ProgrammeApproach phase="measure" selectedApproach={selectedApproach} mode="view" />
+          <ProgrammeApproach phase="measure" selectedApproach={selectedApproach} />
         </div>
 
         {/* Programme Progress at a Glance */}

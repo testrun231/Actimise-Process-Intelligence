@@ -1,8 +1,8 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { CheckCircle2, Target, TrendingUp, Loader2 } from "lucide-react";
+import { CheckCircle2, Target, TrendingUp, Loader2, ChevronDown, ChevronRight } from "lucide-react";
 
 export type ApproachType = "lean" | "practical" | "optimal";
 
@@ -29,46 +29,46 @@ const APPROACH_META: Record<ApproachType, ApproachMeta> = {
     label: "Lean",
     tagline: "Governance & Clarity",
     effort: "Low effort",
-    accentColor: "text-teal-700 dark:text-teal-400",
+    accentColor: "text-teal-600 dark:text-teal-400",
     accentBg: "bg-teal-50 dark:bg-teal-500/10",
     accentBorder: "border-teal-400 dark:border-teal-500",
-    accentHeader: "bg-teal-50 dark:bg-teal-500/15",
-    effortBadge: "bg-teal-100 text-teal-800 dark:bg-teal-500/10 dark:text-teal-300 border-teal-200 dark:border-teal-500/30",
-    icon: <CheckCircle2 className="h-4 w-4" />,
-    design: "Fix ownership, eliminate redundant steps, add governance checkpoints. No new technology procurement — works entirely with what you already have.",
-    enable: "Lightweight SOPs focused on role clarity and handoff ownership. Simple one-pagers, clear RACI accountability. Low training burden — mostly awareness sessions rather than formal courses.",
-    plan: "A simple prioritised action list with named owners and two-to-four week delivery sprints. Uses existing team capacity — no dedicated project resource required.",
+    accentHeader: "bg-teal-50/60 dark:bg-teal-500/10",
+    effortBadge: "bg-teal-100 text-teal-800 dark:bg-teal-500/10 dark:text-teal-300 border border-teal-200 dark:border-teal-500/30",
+    icon: <CheckCircle2 className="h-3.5 w-3.5" />,
+    design: "Fix ownership, eliminate redundant steps, add governance checkpoints. No new technology procurement — works entirely with what you already have. Fast to deliver, low cost, low disruption.",
+    enable: "Lightweight SOPs focused on role clarity and handoff ownership. Simple one-pagers and quick reference cards. Brief awareness sessions rather than formal courses — low training burden.",
+    plan: "A simple prioritised action list with named owners and 2–4 week delivery sprints. Uses existing team capacity — no dedicated project resource required.",
     implement: "Minimal disruption. Changes roll out in 2–4 weeks using existing tools and team. No new system integrations or procurement required.",
-    measure: "Track governance adherence, error-rate reduction, and handoff quality. Simple before/after metrics. Low reporting overhead — a monthly check-in is sufficient.",
+    measure: "Simple before/after KPIs: error-rate reduction, handoff quality, governance adherence. Monthly check-in is sufficient. No complex dashboard or reporting infrastructure required.",
     bullets: ["No new technology or procurement", "Fastest to deliver — 2 to 4 weeks", "Focuses on ownership and governance", "Ideal when budget is limited or risk appetite is low"],
   },
   practical: {
     label: "Practical",
     tagline: "Sensible Redesign",
     effort: "Medium effort",
-    accentColor: "text-blue-700 dark:text-blue-400",
+    accentColor: "text-blue-600 dark:text-blue-400",
     accentBg: "bg-blue-50 dark:bg-blue-500/10",
     accentBorder: "border-blue-400 dark:border-blue-500",
-    accentHeader: "bg-blue-50 dark:bg-blue-500/15",
-    effortBadge: "bg-blue-100 text-blue-800 dark:bg-blue-500/10 dark:text-blue-300 border-blue-200 dark:border-blue-500/30",
-    icon: <Target className="h-4 w-4" />,
+    accentHeader: "bg-blue-50/60 dark:bg-blue-500/10",
+    effortBadge: "bg-blue-100 text-blue-800 dark:bg-blue-500/10 dark:text-blue-300 border border-blue-200 dark:border-blue-500/30",
+    icon: <Target className="h-3.5 w-3.5" />,
     design: "Targeted automation and process improvements using mostly existing systems. Pragmatic balance between change effort and efficiency gain — addresses the top root causes without a full transformation.",
     enable: "Comprehensive SOPs with step-by-step procedures. Role-specific training for all affected teams. Governance framework with clear escalation paths and a named process owner.",
     plan: "A phased 12-week roadmap — quick wins in month one, structural changes in months two and three. Includes a RAID log, named owners per workstream, and regular steering check-ins.",
     implement: "Phased rollout over 6–12 weeks. Mix of quick wins in the first month and medium-term changes. Structured project tracking with regular status reviews.",
-    measure: "KPIs across efficiency, quality, and cost. Full ROI calculation against implementation costs. 30/60/90-day post-implementation reviews compared against the pre-change baseline.",
+    measure: "KPIs across efficiency, quality, and cost. Full ROI calculation. 30/60/90-day post-implementation reviews compared against the pre-change baseline.",
     bullets: ["Balanced effort-to-value ratio", "Targets root causes directly", "Uses existing systems where possible", "The recommended starting point for most engagements"],
   },
   optimal: {
     label: "Optimal",
     tagline: "Best Future State",
     effort: "High effort",
-    accentColor: "text-purple-700 dark:text-purple-400",
+    accentColor: "text-purple-600 dark:text-purple-400",
     accentBg: "bg-purple-50 dark:bg-purple-500/10",
     accentBorder: "border-purple-400 dark:border-purple-500",
-    accentHeader: "bg-purple-50 dark:bg-purple-500/15",
-    effortBadge: "bg-purple-100 text-purple-800 dark:bg-purple-500/10 dark:text-purple-300 border-purple-200 dark:border-purple-500/30",
-    icon: <TrendingUp className="h-4 w-4" />,
+    accentHeader: "bg-purple-50/60 dark:bg-purple-500/10",
+    effortBadge: "bg-purple-100 text-purple-800 dark:bg-purple-500/10 dark:text-purple-300 border border-purple-200 dark:border-purple-500/30",
+    icon: <TrendingUp className="h-3.5 w-3.5" />,
     design: "Maximum efficiency with best-practice tooling. Full automation where viable, end-to-end process redesign. Highest implementation effort but greatest long-term return and competitive differentiation.",
     enable: "Full procedure library with role-specific training paths. E-learning modules, facilitator guides, and a structured change communication plan. Governance board with executive sponsorship.",
     plan: "A full programme plan with named workstreams, executive steering group, milestone gates, and a dedicated PMO track. Formal change management woven into every phase.",
@@ -83,202 +83,167 @@ interface Props {
   selectedApproach: ApproachType | null;
   onSelect?: (approach: ApproachType) => void;
   saving?: boolean;
-  mode?: "select" | "view";
 }
 
-export function ProgrammeApproach({ phase, selectedApproach, onSelect, saving, mode = "view" }: Props) {
+export function ProgrammeApproach({ phase, selectedApproach, onSelect, saving }: Props) {
   const approaches: ApproachType[] = ["lean", "practical", "optimal"];
+  const [open, setOpen] = useState(true);
   const [browsing, setBrowsing] = useState<ApproachType | null>(null);
 
-  // Reset browsing state when selected approach changes
-  useEffect(() => {
-    setBrowsing(null);
-  }, [selectedApproach]);
+  const focusedApproach: ApproachType = browsing ?? selectedApproach ?? "lean";
+  const focused = APPROACH_META[focusedApproach];
+  const isCurrentlySelected = focusedApproach === selectedApproach;
+  const canSelect = !!onSelect;
 
-  const focusedApproach = browsing ?? selectedApproach ?? "practical";
+  return (
+    <div className="rounded-xl border border-border overflow-hidden">
+      {/* Header — always visible, clickable to collapse */}
+      <button
+        onClick={() => setOpen(o => !o)}
+        className="w-full flex items-center justify-between px-4 py-3 bg-card hover:bg-muted/30 transition-colors text-left"
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          {open
+            ? <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0" />
+            : <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
+          }
+          <div className="min-w-0">
+            <p className="font-semibold text-sm text-foreground">Programme Approach</p>
+            <p className="text-xs text-muted-foreground truncate">
+              {selectedApproach
+                ? `${APPROACH_META[selectedApproach].label} — ${APPROACH_META[selectedApproach].tagline} selected`
+                : canSelect
+                  ? "Choose your implementation strategy below"
+                  : "No approach selected yet"
+              }
+            </p>
+          </div>
+        </div>
+        {selectedApproach && (
+          <Badge className={cn("text-[10px] px-2 py-0.5 shrink-0 ml-2", APPROACH_META[selectedApproach].effortBadge)}>
+            {APPROACH_META[selectedApproach].label}
+          </Badge>
+        )}
+      </button>
 
-  // ── SELECT MODE (consultant design page) ──────────────────────────────────
-  if (mode === "select") {
-    return (
-      <div className="space-y-3">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          {approaches.map(opt => {
-            const meta = APPROACH_META[opt];
-            const isSelected = selectedApproach === opt;
-            return (
-              <div
-                key={opt}
-                className={cn(
-                  "relative rounded-xl border-2 overflow-hidden flex flex-col transition-all cursor-pointer group",
-                  isSelected
-                    ? `${meta.accentBorder} shadow-md`
-                    : "border-border hover:border-border/80 hover:shadow-sm"
-                )}
-                onClick={() => !saving && onSelect && onSelect(opt)}
-              >
-                {/* Header */}
-                <div className={cn("px-4 pt-4 pb-3", isSelected ? meta.accentHeader : "bg-muted/20")}>
-                  <div className="flex items-start justify-between gap-2 mb-2">
-                    <div className="flex items-center gap-2">
-                      <span className={isSelected ? meta.accentColor : "text-muted-foreground"}>
-                        {meta.icon}
-                      </span>
-                      <span className={cn("font-bold text-sm", isSelected ? meta.accentColor : "text-foreground")}>
-                        {meta.label}
-                      </span>
-                    </div>
-                    {isSelected && (
-                      <Badge className="text-[10px] px-1.5 py-0 h-4 bg-primary text-primary-foreground leading-none shrink-0">
-                        ✓ Selected
-                      </Badge>
-                    )}
+      {/* Collapsible body */}
+      {open && (
+        <div className="border-t border-border bg-card/50 p-4 space-y-3">
+
+          {/* Approach tabs */}
+          <div className="flex gap-2 flex-wrap">
+            {approaches.map(opt => {
+              const meta = APPROACH_META[opt];
+              const isSelected = selectedApproach === opt;
+              const isFocused = focusedApproach === opt;
+              return (
+                <button
+                  key={opt}
+                  onClick={() => setBrowsing(isFocused && !isSelected ? null : opt)}
+                  className={cn(
+                    "flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-all",
+                    isSelected
+                      ? cn(meta.accentBorder, meta.accentBg, meta.accentColor)
+                      : isFocused
+                        ? "border-border bg-muted text-foreground"
+                        : "border-transparent bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground"
+                  )}
+                >
+                  <span className={isSelected || isFocused ? "" : "opacity-60"}>{meta.icon}</span>
+                  {meta.label}
+                  {isSelected && (
+                    <Badge className="ml-0.5 text-[8px] px-1 py-0 h-3.5 bg-primary text-primary-foreground leading-none">
+                      ✓
+                    </Badge>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Focused approach card */}
+          <div className={cn(
+            "rounded-lg border overflow-hidden transition-all",
+            isCurrentlySelected ? focused.accentBorder : "border-border/70"
+          )}>
+            {/* Card header */}
+            <div className={cn("px-4 py-2.5 flex items-center gap-2 flex-wrap", isCurrentlySelected ? focused.accentHeader : "bg-muted/20")}>
+              <span className={isCurrentlySelected ? focused.accentColor : "text-muted-foreground"}>
+                {focused.icon}
+              </span>
+              <span className={cn("font-semibold text-sm", isCurrentlySelected ? focused.accentColor : "text-foreground")}>
+                {focused.label} — {focused.tagline}
+              </span>
+              <span className={cn("text-[10px] px-2 py-0.5 rounded-full font-semibold", focused.effortBadge)}>
+                {focused.effort}
+              </span>
+              {!isCurrentlySelected && browsing && (
+                <span className="text-[10px] text-muted-foreground italic">browsing — not selected</span>
+              )}
+            </div>
+
+            {/* Card body */}
+            <div className="px-4 py-3 space-y-3 bg-card">
+              <p className="text-sm text-muted-foreground leading-relaxed">{focused[phase]}</p>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                {focused.bullets.map((b, i) => (
+                  <div key={i} className="flex items-start gap-2 text-xs text-muted-foreground">
+                    <span className={cn(
+                      "mt-1.5 shrink-0 h-1.5 w-1.5 rounded-full",
+                      isCurrentlySelected
+                        ? focused.accentColor.replace("text-", "bg-").split(" ")[0]
+                        : "bg-muted-foreground/30"
+                    )} />
+                    {b}
                   </div>
-                  <p className="text-xs text-muted-foreground font-medium">{meta.tagline}</p>
-                  <span className={cn("inline-flex mt-1.5 text-[10px] px-2 py-0.5 rounded-full border font-semibold", meta.effortBadge)}>
-                    {meta.effort}
-                  </span>
-                </div>
+                ))}
+              </div>
 
-                {/* Description */}
-                <div className="px-4 py-3 flex-1 space-y-3">
-                  <p className="text-xs text-muted-foreground leading-relaxed">{meta[phase]}</p>
-
-                  <div className="space-y-1.5">
-                    {meta.bullets.map((b, i) => (
-                      <div key={i} className="flex items-start gap-2 text-xs text-muted-foreground">
-                        <span className={cn("mt-1.5 shrink-0 h-1.5 w-1.5 rounded-full", isSelected ? meta.accentColor.replace("text-", "bg-").split(" ")[0] : "bg-muted-foreground/30")} />
-                        {b}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Select button */}
-                <div className="px-4 pb-4 pt-2 border-t border-border/40">
+              {/* Select button — only shown when onSelect is provided and this approach is not already selected */}
+              {canSelect && !isCurrentlySelected && (
+                <div className="pt-1 border-t border-border/40">
                   <Button
                     size="sm"
-                    variant={isSelected ? "default" : "outline"}
-                    className={cn(
-                      "w-full text-xs font-semibold",
-                      !isSelected && "group-hover:border-primary/50"
-                    )}
-                    onClick={e => { e.stopPropagation(); !saving && onSelect && onSelect(opt); }}
+                    variant="outline"
+                    className={cn("text-xs font-semibold", focused.accentColor, focused.accentBorder)}
+                    onClick={() => onSelect(focusedApproach)}
                     disabled={saving}
                   >
-                    {saving && selectedApproach === opt
-                      ? <><Loader2 className="h-3 w-3 animate-spin mr-1" />Saving…</>
-                      : isSelected
-                        ? "✓ This approach is selected"
-                        : "Select this approach"
+                    {saving
+                      ? <><Loader2 className="h-3 w-3 animate-spin mr-1.5" />Saving…</>
+                      : <>Select {focused.label} approach</>
                     }
                   </Button>
                 </div>
-              </div>
-            );
-          })}
-        </div>
-        {selectedApproach && (
-          <p className="text-xs text-muted-foreground">
-            The <span className="font-semibold text-foreground">{APPROACH_META[selectedApproach].label}</span> approach is selected. All AI-generated content across Design, Enable, Implement, and Measure will be calibrated to this approach. You can change it at any time — just regenerate the relevant sections afterwards.
-          </p>
-        )}
-        {!selectedApproach && (
-          <p className="text-xs text-amber-700 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded-lg px-3 py-2">
-            No approach selected yet. Choose one above to unlock approach-specific AI generation across all phases.
-          </p>
-        )}
-      </div>
-    );
-  }
-
-  // ── VIEW MODE (portal and non-design console pages) ────────────────────────
-  const selected = selectedApproach ? APPROACH_META[selectedApproach] : null;
-  const focused = APPROACH_META[focusedApproach];
-
-  return (
-    <div className="space-y-3">
-      {/* Approach selector tabs */}
-      <div className="flex gap-2 flex-wrap">
-        {approaches.map(opt => {
-          const meta = APPROACH_META[opt];
-          const isSelected = selectedApproach === opt;
-          const isFocused = focusedApproach === opt;
-          return (
-            <button
-              key={opt}
-              onClick={() => setBrowsing(opt === browsing ? null : opt)}
-              className={cn(
-                "flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-all",
-                isSelected
-                  ? `${meta.accentBorder} ${meta.accentBg} ${meta.accentColor} shadow-sm`
-                  : isFocused
-                    ? "border-border bg-muted text-foreground"
-                    : "border-transparent bg-muted/40 text-muted-foreground hover:bg-muted"
               )}
-            >
-              <span>{meta.icon}</span>
-              {meta.label}
-              {isSelected && (
-                <Badge className="ml-0.5 text-[8px] px-1 py-0 h-3.5 bg-primary text-primary-foreground leading-none">
-                  Selected
-                </Badge>
+
+              {canSelect && isCurrentlySelected && (
+                <div className="pt-1 border-t border-border/40">
+                  <p className={cn("text-xs font-semibold flex items-center gap-1.5", focused.accentColor)}>
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    {focused.label} is your selected approach — all AI content is calibrated to this.
+                  </p>
+                </div>
               )}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Focused approach card */}
-      <div className={cn(
-        "rounded-xl border-2 overflow-hidden",
-        selectedApproach === focusedApproach && focused
-          ? `${focused.accentBorder}`
-          : "border-border/60"
-      )}>
-        <div className={cn(
-          "px-4 pt-4 pb-3",
-          selectedApproach === focusedApproach ? focused.accentHeader : "bg-muted/20"
-        )}>
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className={selectedApproach === focusedApproach ? focused.accentColor : "text-muted-foreground"}>
-              {focused.icon}
-            </span>
-            <span className={cn("font-bold text-sm", selectedApproach === focusedApproach ? focused.accentColor : "text-foreground")}>
-              {focused.label} — {focused.tagline}
-            </span>
-            <span className={cn("text-[10px] px-2 py-0.5 rounded-full border font-semibold", focused.effortBadge)}>
-              {focused.effort}
-            </span>
-            {selectedApproach !== focusedApproach && (
-              <span className="text-[10px] text-muted-foreground italic ml-1">
-                (browsing — not selected)
-              </span>
-            )}
+            </div>
           </div>
-        </div>
 
-        <div className="px-4 py-3 space-y-3 bg-card">
-          <p className="text-sm text-muted-foreground leading-relaxed">{focused[phase]}</p>
-          <div className="grid grid-cols-2 gap-2">
-            {focused.bullets.map((b, i) => (
-              <div key={i} className="flex items-start gap-2 text-xs text-muted-foreground">
-                <span className={cn(
-                  "mt-1.5 shrink-0 h-1.5 w-1.5 rounded-full",
-                  selectedApproach === focusedApproach
-                    ? focused.accentColor.replace("text-", "bg-").split(" ")[0]
-                    : "bg-muted-foreground/30"
-                )} />
-                {b}
-              </div>
-            ))}
-          </div>
+          {/* Footer hint */}
+          {!selectedApproach && (
+            <p className="text-xs text-muted-foreground">
+              {canSelect
+                ? "Select an approach above — it shapes the timeline, depth, and tools used across every phase of your programme."
+                : "No approach has been selected for this engagement yet."
+              }
+            </p>
+          )}
+          {selectedApproach && !canSelect && (
+            <p className="text-xs text-muted-foreground">
+              Click the tabs above to explore what each approach means for this phase.
+            </p>
+          )}
         </div>
-      </div>
-
-      {!selectedApproach && (
-        <p className="text-xs text-muted-foreground italic">
-          No approach has been selected for this engagement yet — ask your consultant to choose one in the Design phase.
-        </p>
       )}
     </div>
   );

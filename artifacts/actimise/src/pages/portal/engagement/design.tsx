@@ -76,6 +76,21 @@ export default function PortalDesignPage({ params }: Props) {
   const [showBreakdown, setShowBreakdown] = useState(true);
   const [instruction, setInstruction] = useState("");
   const [selectedApproach, setSelectedApproach] = useState<ApproachType | null>(null);
+  const [savingApproach, setSavingApproach] = useState(false);
+
+  const selectApproach = async (approach: ApproachType) => {
+    setSavingApproach(true);
+    try {
+      await apiFetch(`/design/${engId}/selected-approach`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ selectedApproach: approach }),
+      });
+      setSelectedApproach(approach);
+      toast({ title: `${approach.charAt(0).toUpperCase() + approach.slice(1)} approach selected`, description: "Regenerate content on each phase to apply this approach." });
+    } catch (err: any) {
+      toast({ title: "Failed to save approach", description: err.message, variant: "destructive" });
+    } finally { setSavingApproach(false); }
+  };
 
   const load = async () => {
     try {
@@ -222,11 +237,11 @@ export default function PortalDesignPage({ params }: Props) {
             <div>
               <p className="font-semibold text-sm">Programme Approach</p>
               <p className="text-xs text-muted-foreground">
-                The improvement strategy guiding this programme. Selected by your consultant in the Design phase.
+                The improvement strategy guiding this programme. Choose the approach that best fits your goals.
               </p>
             </div>
           </div>
-          <ProgrammeApproach phase="design" selectedApproach={selectedApproach} mode="view" />
+          <ProgrammeApproach phase="design" selectedApproach={selectedApproach} onSelect={selectApproach} saving={savingApproach} />
         </div>
 
         <Tabs defaultValue="recommendations">

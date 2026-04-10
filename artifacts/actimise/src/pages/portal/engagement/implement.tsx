@@ -163,7 +163,7 @@ export default function PortalImplementPage({ params }: Props) {
               </p>
             </div>
           </div>
-          <ProgrammeApproach phase="implement" selectedApproach={selectedApproach} mode="view" />
+          <ProgrammeApproach phase="implement" selectedApproach={selectedApproach} />
         </div>
 
         {roadmap.length === 0 ? (

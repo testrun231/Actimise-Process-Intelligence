@@ -168,7 +168,7 @@ export default function PortalPlanPage({ params }: Props) {
               </p>
             </div>
           </div>
-          <ProgrammeApproach phase="plan" selectedApproach={selectedApproach} mode="view" />
+          <ProgrammeApproach phase="plan" selectedApproach={selectedApproach} />
         </div>
         <PhaseGuide phaseKey="plan" />
 

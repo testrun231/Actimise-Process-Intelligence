@@ -247,7 +247,6 @@ export default function DesignPage({ params }: Props) {
             selectedApproach={selectedApproach}
             onSelect={selectApproach}
             saving={savingApproach}
-            mode="select"
           />
         </div>
 

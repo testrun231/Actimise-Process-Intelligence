@@ -769,7 +769,7 @@ export default function PortalEnablePage({ params }: Props) {
               </p>
             </div>
           </div>
-          <ProgrammeApproach phase="enable" selectedApproach={selectedApproach} mode="view" />
+          <ProgrammeApproach phase="enable" selectedApproach={selectedApproach} />
         </div>
 
         {!hasContent ? (

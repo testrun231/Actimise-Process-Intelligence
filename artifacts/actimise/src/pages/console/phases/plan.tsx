@@ -177,7 +177,7 @@ export default function PlanPage({ params }: Props) {
               </p>
             </div>
           </div>
-          <ProgrammeApproach phase="plan" selectedApproach={selectedApproach} mode="view" />
+          <ProgrammeApproach phase="plan" selectedApproach={selectedApproach} />
         </div>
         <SmartNextStep
           phaseKey="plan"
