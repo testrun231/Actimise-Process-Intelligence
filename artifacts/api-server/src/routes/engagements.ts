@@ -1,6 +1,10 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
-import { engagementsTable, engagementAccessTable, organisationsTable, usersTable, engagementPresenceTable, engagementActivityTable } from "@workspace/db";
+import {
+  engagementsTable, engagementAccessTable, organisationsTable, usersTable,
+  engagementPresenceTable, engagementActivityTable,
+  processContextTable, processStepsTable, rootCausesTable, tobeIterationsTable,
+} from "@workspace/db";
 import { eq, and, sql, desc, inArray, gt } from "drizzle-orm";
 import { requireAuth, requireConsultant } from "../lib/auth";
 import { logActivity } from "../lib/activity";
@@ -234,12 +238,110 @@ router.patch("/engagements/:id", requireConsultant, async (req, res): Promise<vo
   res.json(result[0]);
 });
 
+const PHASE_LABELS = ["", "Discovery", "Capture", "Diagnose", "Design", "Plan", "Enable", "Implement", "Measure"];
+
+// ── Gate check logic per phase transition ──────────────────────────────────────
+async function checkPhaseGate(engId: number, fromPhase: number): Promise<{ blocked: boolean; reasons: string[]; actions: string[] }> {
+  const reasons: string[] = [];
+  const actions: string[] = [];
+
+  if (fromPhase === 1) {
+    // Discovery → Capture: PDP minimums
+    const [ctx] = await db.select().from(processContextTable).where(eq(processContextTable.engagementId, engId));
+    const missing: string[] = [];
+    if (!ctx?.processName) missing.push("process name");
+    if (!ctx?.processTrigger) missing.push("trigger event");
+    if (!ctx?.endState) missing.push("end state");
+    if (!ctx?.caseObject) missing.push("process object");
+    if (missing.length > 0) {
+      reasons.push(`Process Definition Pack is incomplete — missing: ${missing.join(", ")}`);
+      actions.push("Complete the Process Definition Pack in the Context tab: set the process name, trigger, end state, and process object before capturing");
+    }
+  }
+
+  if (fromPhase === 2) {
+    // Capture → Diagnose: readiness minimum + step count
+    const [[ctx], steps] = await Promise.all([
+      db.select({ score: processContextTable.captureStrengthScore, name: processContextTable.processName })
+        .from(processContextTable).where(eq(processContextTable.engagementId, engId)),
+      db.select().from(processStepsTable)
+        .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis"))),
+    ]);
+    if (!ctx?.name) {
+      reasons.push("Process has not been named — complete the Process Definition Pack first");
+      actions.push("Open the Context tab and add a process name, trigger, and end state");
+    }
+    if (steps.length < 3) {
+      reasons.push(`Only ${steps.length} AS-IS step(s) captured — minimum 3 required to run a meaningful analysis`);
+      actions.push(`Add at least ${3 - steps.length} more process step(s) before proceeding to diagnosis`);
+    }
+    const score = ctx?.score ?? 0;
+    if (score < 25) {
+      reasons.push(`Capture readiness score is ${Math.round(score)}/100 — too low for reliable analysis (minimum 25)`);
+      actions.push("Strengthen the capture by adding more process steps, evidence sources, or completing the Process Definition Pack");
+    }
+  }
+
+  if (fromPhase === 3) {
+    // Diagnose → Design: root causes must exist + at least one linked to evidence
+    const rcs = await db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId));
+    if (rcs.length === 0) {
+      reasons.push("No root causes have been identified — run the analysis to generate findings before designing solutions");
+      actions.push("Go to the Analysis tab and run the root cause analysis");
+    } else {
+      const evidenceBacked = rcs.filter(rc => {
+        const ids = rc.linkedEvidenceIds as any;
+        return Array.isArray(ids) && ids.length > 0;
+      });
+      if (evidenceBacked.length === 0) {
+        reasons.push("No root causes are linked to evidence sources — at least one finding must be evidence-backed before designing solutions");
+        actions.push("In the Analysis tab, expand a root cause and link it to at least one evidence source using the Evidence Sources panel");
+      }
+    }
+  }
+
+  if (fromPhase === 4) {
+    // Design → Plan: at least one TO-BE iteration must exist
+    const iters = await db.select().from(tobeIterationsTable).where(eq(tobeIterationsTable.engagementId, engId));
+    if (iters.length === 0) {
+      reasons.push("No TO-BE process design has been generated — you must design the future state before planning implementation");
+      actions.push("Go to the Design tab and generate at least one TO-BE process option");
+    }
+  }
+
+  return { blocked: reasons.length > 0, reasons, actions };
+}
+
 router.post("/engagements/:id/advance-phase", requireConsultant, async (req, res): Promise<void> => {
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  const { override = false } = (req.body ?? {}) as { override?: boolean };
+
   const [eng] = await db.select().from(engagementsTable).where(eq(engagementsTable.id, id));
   if (!eng) { res.status(404).json({ error: "Not found" }); return; }
+  if (eng.currentPhase >= 8) { res.status(400).json({ error: "Already at final phase" }); return; }
+
+  // Run gate check (consultants can override with explicit flag)
+  if (!override) {
+    const gate = await checkPhaseGate(id, eng.currentPhase);
+    if (gate.blocked) {
+      res.status(422).json({ blocked: true, fromPhase: eng.currentPhase, reasons: gate.reasons, actions: gate.actions });
+      return;
+    }
+  }
+
   const newPhase = Math.min(eng.currentPhase + 1, 8);
   await db.update(engagementsTable).set({ currentPhase: newPhase }).where(eq(engagementsTable.id, id));
+
+  const user = req.user!;
+  const [userRow] = await db.select({ name: usersTable.name }).from(usersTable).where(eq(usersTable.id, user.userId));
+  await logActivity({
+    engagementId: id, userId: user.userId, userName: userRow?.name ?? user.email,
+    action: "phase_advanced",
+    detail: override
+      ? `[Override] Moved from Phase ${eng.currentPhase}: ${PHASE_LABELS[eng.currentPhase]} to Phase ${newPhase}: ${PHASE_LABELS[newPhase]}`
+      : `Moved from Phase ${eng.currentPhase}: ${PHASE_LABELS[eng.currentPhase]} to Phase ${newPhase}: ${PHASE_LABELS[newPhase]}`,
+  });
+
   const result = await baseQuery().where(eq(engagementsTable.id, id));
   res.json(result[0]);
 });
@@ -261,16 +363,19 @@ router.post("/engagements/:id/client-advance-phase", requireAuth, async (req, re
   if (!eng) { res.status(404).json({ error: "Not found" }); return; }
   if (eng.currentPhase >= 8) { res.status(400).json({ error: "Already at final phase" }); return; }
 
-  const PHASE_LABELS = ["", "Discovery", "Capture", "Diagnose", "Design", "Plan", "Enable", "Implement", "Measure"];
+  // Run gate check (clients cannot override — gate is enforced)
+  const gate = await checkPhaseGate(id, eng.currentPhase);
+  if (gate.blocked) {
+    res.status(422).json({ blocked: true, fromPhase: eng.currentPhase, reasons: gate.reasons, actions: gate.actions });
+    return;
+  }
+
   const newPhase = eng.currentPhase + 1;
   await db.update(engagementsTable).set({ currentPhase: newPhase }).where(eq(engagementsTable.id, id));
 
-  // Look up user name for activity log
   const [userRow] = await db.select({ name: usersTable.name }).from(usersTable).where(eq(usersTable.id, user.userId));
   await logActivity({
-    engagementId: id,
-    userId: user.userId,
-    userName: userRow?.name ?? user.email,
+    engagementId: id, userId: user.userId, userName: userRow?.name ?? user.email,
     action: "phase_advanced",
     detail: `Moved from Phase ${eng.currentPhase}: ${PHASE_LABELS[eng.currentPhase]} to Phase ${newPhase}: ${PHASE_LABELS[newPhase]}`,
   });

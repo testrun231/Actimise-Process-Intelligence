@@ -373,4 +373,126 @@ Be specific and analytical. Reference the variants by name. Do not pad. British 
   res.json({ narrative });
 });
 
+// ── GET canonical step statistics (aggregated from trace step instances) ─────
+router.get("/capture/:engId/canonical-step-stats", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(req.params.engId, 10);
+  if (isNaN(engId)) { res.status(400).json({ error: "Invalid engagement ID" }); return; }
+
+  const [allStepInstances, allTraces, allSteps] = await Promise.all([
+    db.select().from(traceStepInstancesTable).where(eq(traceStepInstancesTable.engagementId, engId)),
+    db.select().from(tracesTable).where(eq(tracesTable.engagementId, engId)),
+    db.select().from(processStepsTable)
+      .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis"))),
+  ]);
+
+  const totalTraces = Math.max(allTraces.length, 1);
+
+  // Group trace step instances by canonicalStepKey
+  const byKey = new Map<string, typeof allStepInstances>();
+  for (const si of allStepInstances) {
+    const key = si.canonicalStepKey ?? si.label ?? "unknown";
+    if (!byKey.has(key)) byKey.set(key, []);
+    byKey.get(key)!.push(si);
+  }
+
+  // Also gather stats from raw process steps for steps not in traces
+  const stepsByKey = new Map<string, typeof allSteps>();
+  for (const s of allSteps) {
+    const key = s.canonicalStepKey ?? s.stepName ?? "unknown";
+    if (!stepsByKey.has(key)) stepsByKey.set(key, []);
+    stepsByKey.get(key)!.push(s);
+  }
+
+  const allKeys = new Set([...byKey.keys(), ...stepsByKey.keys()]);
+  const stats: Record<string, any> = {};
+
+  for (const key of allKeys) {
+    const instances = byKey.get(key) ?? [];
+    const rawSteps = stepsByKey.get(key) ?? [];
+
+    // Actor distribution from trace instances + raw steps
+    const actorCounts: Record<string, number> = {};
+    for (const si of instances) {
+      if (si.actorRole) actorCounts[si.actorRole] = (actorCounts[si.actorRole] ?? 0) + 1;
+    }
+    for (const s of rawSteps) {
+      const role = s.swimlane ?? s.ownerRole;
+      if (role) actorCounts[role] = (actorCounts[role] ?? 0) + 1;
+    }
+
+    // System distribution
+    const sysCounts: Record<string, number> = {};
+    for (const si of instances) {
+      if (si.systemName) sysCounts[si.systemName] = (sysCounts[si.systemName] ?? 0) + 1;
+    }
+    for (const s of rawSteps) {
+      if (s.systemTool) sysCounts[s.systemTool] = (sysCounts[s.systemTool] ?? 0) + 1;
+    }
+
+    // Timing
+    const activeDurations = instances.filter(si => si.activeDurationSeconds).map(si => si.activeDurationSeconds!);
+    const waitDurations = instances.filter(si => si.waitDurationSeconds).map(si => si.waitDurationSeconds!);
+    const rawHandleTimes = rawSteps.filter(s => s.handleTimeMinutes).map(s => s.handleTimeMinutes! * 60);
+    const rawWaitTimes = rawSteps.filter(s => s.waitTimeMinutes).map(s => s.waitTimeMinutes! * 60);
+
+    const allActive = [...activeDurations, ...rawHandleTimes];
+    const allWait = [...waitDurations, ...rawWaitTimes];
+    const avgActiveDuration = allActive.length > 0 ? allActive.reduce((a, b) => a + b, 0) / allActive.length : null;
+    const avgWaitDuration = allWait.length > 0 ? allWait.reduce((a, b) => a + b, 0) / allWait.length : null;
+
+    // Rates
+    const totalInstances = Math.max(instances.length, rawSteps.length, 1);
+    const reworkCount = instances.filter(si => si.isRework).length + rawSteps.filter(s => s.isRework).length;
+    const exceptionCount = instances.filter(si => si.isException).length;
+    const reworkRate = reworkCount / totalInstances;
+    const exceptionRate = exceptionCount / totalInstances;
+
+    // Frequency across traces (what % of traces include this step)
+    const traceIdsWithStep = new Set(instances.map(si => si.traceId));
+    const frequencyAcrossTraces = traceIdsWithStep.size / totalTraces;
+
+    // Evidence count (from raw process steps)
+    const supportingEvidenceCount = rawSteps.reduce((sum, s) => {
+      const ids = s.linkedSourceIds as any;
+      return sum + (Array.isArray(ids) ? ids.length : 0);
+    }, 0);
+    const observedCount = rawSteps.filter(s => ["observed", "transcript_supported", "confirmed"].includes(s.evidenceStatus ?? "")).length;
+    const inferredCount = rawSteps.filter(s => ["inferred", "needs_review"].includes(s.evidenceStatus ?? "")).length;
+
+    // Confidence score: weighted blend
+    const sourceDiversityScore = Math.min(1, Object.keys(sysCounts).length * 0.2 + supportingEvidenceCount * 0.1);
+    const traceFrequencyScore = Math.min(1, frequencyAcrossTraces);
+    const evidenceDirectnessScore = totalInstances > 0 ? observedCount / totalInstances : 0.3;
+    const reworkPenalty = Math.min(0.3, reworkRate * 0.5);
+    const confidenceScore = Math.max(0.1, Math.min(1,
+      0.35 * traceFrequencyScore +
+      0.25 * sourceDiversityScore +
+      0.25 * evidenceDirectnessScore +
+      0.15 * Math.min(1, totalInstances / 5) -
+      reworkPenalty
+    ));
+
+    stats[key] = {
+      canonicalStepKey: key,
+      frequencyAcrossTraces: Math.round(frequencyAcrossTraces * 100) / 100,
+      traceCount: traceIdsWithStep.size,
+      instanceCount: instances.length + rawSteps.length,
+      actorDistribution: actorCounts,
+      systemDistribution: sysCounts,
+      avgActiveDurationSeconds: avgActiveDuration ? Math.round(avgActiveDuration) : null,
+      avgWaitDurationSeconds: avgWaitDuration ? Math.round(avgWaitDuration) : null,
+      reworkRate: Math.round(reworkRate * 100) / 100,
+      exceptionRate: Math.round(exceptionRate * 100) / 100,
+      supportingEvidenceCount,
+      observedCount,
+      inferredCount,
+      observedVsInferredRatio: totalInstances > 0 ? `${Math.round(observedCount / totalInstances * 100)}% observed` : "unknown",
+      confidenceScore: Math.round(confidenceScore * 100) / 100,
+      confidenceLabel: confidenceScore >= 0.75 ? "high" : confidenceScore >= 0.5 ? "medium" : "low",
+    };
+  }
+
+  res.json({ stats, totalTraces, totalStepKeys: allKeys.size });
+});
+
 export default router;

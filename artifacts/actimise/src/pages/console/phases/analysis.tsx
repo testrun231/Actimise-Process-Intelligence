@@ -11,7 +11,8 @@ import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, ApiError } from "@/lib/api";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   Play, ChevronRight, AlertTriangle, TrendingDown, Zap, CheckCircle2,
   HelpCircle, Target, Layers, ArrowRight, Info, Eye, EyeOff, AlertCircle,
@@ -184,6 +185,8 @@ export default function AnalysisPage({ params }: Props) {
   const { data: engagement } = useGetEngagement(engId);
   const [running, setRunning] = useState(false);
   const [advancing, setAdvancing] = useState(false);
+  const [gateBlocked, setGateBlocked] = useState<{ reasons: string[]; actions: string[] } | null>(null);
+  const [overriding, setOverriding] = useState(false);
   const [expandedIds, setExpandedIds] = useState<Set<number>>(new Set());
 
   // Evidence drilldown state (per root cause id)
@@ -266,14 +269,27 @@ export default function AnalysisPage({ params }: Props) {
     } finally { setRunning(false); }
   };
 
-  const advancePhase = async () => {
+  const advancePhase = async (override = false) => {
     setAdvancing(true);
     try {
-      await apiFetch(`/engagements/${engId}/advance-phase`, token, { method: "POST" });
+      await apiFetch(`/engagements/${engId}/advance-phase`, token, {
+        method: "POST",
+        body: override ? JSON.stringify({ override: true }) : undefined,
+      });
+      setGateBlocked(null);
       setLocation(`/console/engagement/${engId}/design`);
     } catch (err: any) {
-      toast({ title: "Failed", description: err.message, variant: "destructive" });
-    } finally { setAdvancing(false); }
+      if (err instanceof ApiError && err.status === 422 && err.data?.blocked) {
+        setGateBlocked({ reasons: err.data.reasons ?? [], actions: err.data.actions ?? [] });
+      } else {
+        toast({ title: "Failed", description: err.message, variant: "destructive" });
+      }
+    } finally { setAdvancing(false); setOverriding(false); }
+  };
+
+  const overrideGate = async () => {
+    setOverriding(true);
+    await advancePhase(true);
   };
 
   if (isLoading) return (
@@ -807,12 +823,57 @@ export default function AnalysisPage({ params }: Props) {
         )}
 
         <div className="flex justify-end pt-4 border-t">
-          <Button onClick={advancePhase} disabled={advancing || (engagement as any)?.currentPhase > 3}>
+          <Button onClick={() => advancePhase()} disabled={advancing || (engagement as any)?.currentPhase > 3}>
             {(engagement as any)?.currentPhase > 3 ? "Already Advanced" : advancing ? "Advancing…" : "Complete Diagnose → Design"}
             {!advancing && (engagement as any)?.currentPhase === 3 && <ChevronRight className="h-4 w-4 ml-2" />}
           </Button>
         </div>
       </div>
+
+      {/* Phase Gate Blocker Dialog */}
+      <Dialog open={!!gateBlocked} onOpenChange={open => { if (!open) setGateBlocked(null); }}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-amber-700 dark:text-amber-400">
+              <AlertTriangle className="h-5 w-5" />
+              Phase Gate — Requirements Not Met
+            </DialogTitle>
+            <DialogDescription>
+              The following criteria must be met before advancing to the Design phase. You may override as the consultant.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            {gateBlocked?.reasons.length ? (
+              <div className="rounded-lg border border-red-200 dark:border-red-500/30 bg-red-500/5 p-3 space-y-1.5">
+                <p className="text-xs font-semibold uppercase tracking-wider text-red-700 dark:text-red-400">Blockers</p>
+                {gateBlocked.reasons.map((r, i) => (
+                  <div key={i} className="flex items-start gap-2 text-sm text-red-800 dark:text-red-300">
+                    <AlertCircle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
+                    <span>{r}</span>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+            {gateBlocked?.actions.length ? (
+              <div className="rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-500/5 p-3 space-y-1.5">
+                <p className="text-xs font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-400">Recommended Actions</p>
+                {gateBlocked.actions.map((a, i) => (
+                  <div key={i} className="flex items-start gap-2 text-sm text-amber-800 dark:text-amber-300">
+                    <ChevronRight className="h-3.5 w-3.5 mt-0.5 shrink-0" />
+                    <span>{a}</span>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+          </div>
+          <DialogFooter className="gap-2">
+            <Button variant="ghost" onClick={() => setGateBlocked(null)}>Go Back</Button>
+            <Button variant="destructive" onClick={overrideGate} disabled={overriding || advancing}>
+              {overriding ? "Overriding…" : "Override Gate & Advance"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </EngagementLayout>
   );
 }

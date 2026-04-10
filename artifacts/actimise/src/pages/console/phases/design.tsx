@@ -13,7 +13,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, ApiError } from "@/lib/api";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   Play, ChevronRight, Lightbulb, Monitor, Users, AlertTriangle,
   GitMerge, Wand2, History, RotateCcw, Zap, TrendingUp, Clock,
@@ -85,6 +86,9 @@ export default function DesignPage({ params }: Props) {
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState<string | null>(null);
   const [advancing, setAdvancing] = useState(false);
+  const [gateBlocked, setGateBlocked] = useState<{ reasons: string[]; actions: string[] } | null>(null);
+  const [overriding, setOverriding] = useState(false);
+  const [asiSteps, setAsiSteps] = useState<any[]>([]);
   const [tobeSteps, setTobeSteps] = useState<any[]>([]);
   const [iterations, setIterations] = useState<any[]>([]);
   const [showHistory, setShowHistory] = useState(false);
@@ -99,15 +103,17 @@ export default function DesignPage({ params }: Props) {
 
   const loadAll = async () => {
     try {
-      const [d, mapData, eng, opts] = await Promise.all([
+      const [d, mapData, eng, opts, stepsData] = await Promise.all([
         apiFetch<any>(`/design/${engId}`, token),
         apiFetch<any>(`/design/${engId}/tobe-map`, token).catch(() => ({ steps: [], iterations: [] })),
         apiFetch<any>(`/engagements/${engId}`, token).catch(() => null),
         apiFetch<any>(`/design/${engId}/tobe-map/options`, token).catch(() => ({ lean: null, practical: null, optimal: null })),
+        apiFetch<any>(`/capture/${engId}/steps`, token).catch(() => []),
       ]);
       setData(d);
       setTobeSteps(mapData?.steps ?? []);
       setIterations(mapData?.iterations ?? []);
+      setAsiSteps(Array.isArray(stepsData) ? stepsData : (stepsData?.steps ?? []));
       if (eng?.currentPhase) setCurrentPhase(eng.currentPhase);
       setOptions(opts ?? { lean: null, practical: null, optimal: null });
       if (d?.selectedApproach) setSelectedApproach(d.selectedApproach as ApproachType);
@@ -207,14 +213,27 @@ export default function DesignPage({ params }: Props) {
     } finally { setSavingApproach(false); }
   };
 
-  const advancePhase = async () => {
+  const advancePhase = async (override = false) => {
     setAdvancing(true);
     try {
-      await apiFetch(`/engagements/${engId}/advance-phase`, token, { method: "POST" });
+      await apiFetch(`/engagements/${engId}/advance-phase`, token, {
+        method: "POST",
+        body: override ? JSON.stringify({ override: true }) : undefined,
+      });
+      setGateBlocked(null);
       setLocation(`/console/engagement/${engId}/plan`);
     } catch (err: any) {
-      toast({ title: "Failed", description: err.message, variant: "destructive" });
-    } finally { setAdvancing(false); }
+      if (err instanceof ApiError && err.status === 422 && err.data?.blocked) {
+        setGateBlocked({ reasons: err.data.reasons ?? [], actions: err.data.actions ?? [] });
+      } else {
+        toast({ title: "Failed", description: err.message, variant: "destructive" });
+      }
+    } finally { setAdvancing(false); setOverriding(false); }
+  };
+
+  const overrideGate = async () => {
+    setOverriding(true);
+    await advancePhase(true);
   };
 
   const recommendations = data?.recommendations ?? [];
@@ -295,6 +314,9 @@ export default function DesignPage({ params }: Props) {
             </TabsTrigger>
             <TabsTrigger value="raci">RACI Matrix</TabsTrigger>
             <TabsTrigger value="change">Change Impact</TabsTrigger>
+            <TabsTrigger value="delta" className="gap-1.5">
+              <TrendingUp className="h-3.5 w-3.5" />AS-IS vs TO-BE
+            </TabsTrigger>
             <TabsTrigger value="tobe" className="gap-1.5">
               <GitMerge className="h-3.5 w-3.5" />TO-BE Map
               {tobeSteps.length > 0 && <span className="ml-1 text-xs bg-primary/10 text-primary rounded-full px-1.5">{tobeSteps.length}</span>}
@@ -657,6 +679,141 @@ export default function DesignPage({ params }: Props) {
             )}
           </TabsContent>
 
+          {/* ── AS-IS vs TO-BE DELTA ────────────────────────────────────────── */}
+          <TabsContent value="delta" className="mt-4 space-y-4">
+            {(() => {
+              const latestIter = iterations[iterations.length - 1];
+              const hasDelta = latestIter && (
+                latestIter.deltaStepsAdded != null ||
+                latestIter.deltaStepsRemoved != null ||
+                latestIter.deltaStepsAutomated != null
+              );
+              const asiContent = asiSteps.filter(s => s.stepType !== "start" && s.stepType !== "end");
+              const tobeContent = tobeSteps.filter(s => s.stepType !== "start" && s.stepType !== "end");
+              if (asiContent.length === 0 && tobeContent.length === 0) {
+                return (
+                  <div className="text-center py-12 border-2 border-dashed rounded-lg text-muted-foreground">
+                    <TrendingUp className="h-10 w-10 mx-auto mb-3 opacity-40" />
+                    <p>No process data yet. Complete the Capture and Design phases first.</p>
+                  </div>
+                );
+              }
+              const asiNames = new Set(asiContent.map(s => (s.stepName ?? "").toLowerCase().trim()));
+              const tobeNames = new Set(tobeContent.map(s => (s.stepName ?? "").toLowerCase().trim()));
+              const removed  = asiContent.filter(s => !tobeNames.has((s.stepName ?? "").toLowerCase().trim()));
+              const added    = tobeContent.filter(s => !asiNames.has((s.stepName ?? "").toLowerCase().trim()));
+              const automated = tobeContent.filter(s => s.isAutomationCandidate && asiNames.has((s.stepName ?? "").toLowerCase().trim()));
+              return (
+                <div className="space-y-4">
+                  {/* Headline metrics */}
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                    {[
+                      { label: "AS-IS Steps", value: asiContent.length, color: "text-slate-700 dark:text-slate-300", bg: "bg-slate-500/5 border-slate-200 dark:border-slate-500/30" },
+                      { label: "TO-BE Steps", value: tobeContent.length, color: "text-blue-700 dark:text-blue-300", bg: "bg-blue-500/5 border-blue-200 dark:border-blue-500/30" },
+                      { label: "Steps Removed", value: hasDelta ? (latestIter.deltaStepsRemoved ?? removed.length) : removed.length, color: "text-red-700 dark:text-red-400", bg: "bg-red-500/5 border-red-200 dark:border-red-500/30" },
+                      { label: "Steps Automated", value: hasDelta ? (latestIter.deltaStepsAutomated ?? automated.length) : automated.length, color: "text-purple-700 dark:text-purple-400", bg: "bg-purple-500/5 border-purple-200 dark:border-purple-500/30" },
+                    ].map(m => (
+                      <div key={m.label} className={`rounded-lg border p-3 ${m.bg}`}>
+                        <p className="text-2xl font-bold font-mono">{m.value}</p>
+                        <p className={`text-xs font-medium mt-0.5 ${m.color}`}>{m.label}</p>
+                      </div>
+                    ))}
+                  </div>
+                  {hasDelta && latestIter.deltaEstimatedCycleTimeReduction && (
+                    <div className="flex items-center gap-2.5 rounded-lg border border-green-200 dark:border-green-500/30 bg-green-500/5 px-3.5 py-2.5 text-sm text-green-800 dark:text-green-300">
+                      <Clock className="h-4 w-4 shrink-0" />
+                      <span><strong>Estimated cycle time reduction:</strong> {latestIter.deltaEstimatedCycleTimeReduction}</span>
+                    </div>
+                  )}
+                  {/* Side-by-side step lists */}
+                  <div className="grid md:grid-cols-2 gap-4">
+                    <Card>
+                      <CardHeader className="pb-2">
+                        <CardTitle className="text-sm font-semibold text-muted-foreground uppercase tracking-wider">AS-IS Process ({asiContent.length} steps)</CardTitle>
+                      </CardHeader>
+                      <CardContent className="space-y-1.5">
+                        {asiContent.map((s, i) => {
+                          const inTobe = tobeNames.has((s.stepName ?? "").toLowerCase().trim());
+                          return (
+                            <div key={s.id} className={`flex items-start gap-2.5 rounded-md px-2.5 py-1.5 text-sm ${inTobe ? "bg-muted/30" : "bg-red-500/5 border border-red-200 dark:border-red-500/20"}`}>
+                              <span className="text-xs text-muted-foreground w-4 shrink-0 mt-0.5">{i + 1}</span>
+                              <div className="flex-1 min-w-0">
+                                <p className="font-medium leading-tight">{s.stepName}</p>
+                                {s.actor && <p className="text-xs text-muted-foreground">{s.actor}</p>}
+                              </div>
+                              {!inTobe && <Badge variant="outline" className="text-xs border-red-300 text-red-600 dark:text-red-400 shrink-0">Removed</Badge>}
+                            </div>
+                          );
+                        })}
+                      </CardContent>
+                    </Card>
+                    <Card>
+                      <CardHeader className="pb-2">
+                        <CardTitle className="text-sm font-semibold text-muted-foreground uppercase tracking-wider">TO-BE Process ({tobeContent.length} steps)</CardTitle>
+                      </CardHeader>
+                      <CardContent className="space-y-1.5">
+                        {tobeContent.map((s, i) => {
+                          const isNew = !asiNames.has((s.stepName ?? "").toLowerCase().trim());
+                          const isAuto = s.isAutomationCandidate;
+                          return (
+                            <div key={s.id} className={`flex items-start gap-2.5 rounded-md px-2.5 py-1.5 text-sm ${isNew ? "bg-blue-500/5 border border-blue-200 dark:border-blue-500/20" : "bg-muted/30"}`}>
+                              <span className="text-xs text-muted-foreground w-4 shrink-0 mt-0.5">{i + 1}</span>
+                              <div className="flex-1 min-w-0">
+                                <p className="font-medium leading-tight">{s.stepName}</p>
+                                {s.systemTool && <p className="text-xs text-muted-foreground">{s.systemTool}</p>}
+                                {s.improvementNote && <p className="text-xs text-muted-foreground/70 line-clamp-1 mt-0.5">{s.improvementNote}</p>}
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0">
+                                {isNew && <Badge variant="outline" className="text-xs border-blue-300 text-blue-600 dark:text-blue-400">New</Badge>}
+                                {isAuto && <Badge variant="outline" className="text-xs border-purple-300 text-purple-600 dark:text-purple-400"><Zap className="h-2.5 w-2.5 mr-0.5" />Auto</Badge>}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </CardContent>
+                    </Card>
+                  </div>
+                  {/* Removed steps summary */}
+                  {removed.length > 0 && (
+                    <Card className="border-red-200 dark:border-red-500/30">
+                      <CardHeader className="pb-2">
+                        <CardTitle className="text-sm font-semibold text-red-700 dark:text-red-400">Steps Eliminated ({removed.length})</CardTitle>
+                        <CardDescription>These AS-IS steps have no equivalent in the TO-BE design and will be removed.</CardDescription>
+                      </CardHeader>
+                      <CardContent>
+                        <div className="flex flex-wrap gap-2">
+                          {removed.map(s => (
+                            <span key={s.id} className="inline-flex items-center gap-1 text-xs rounded-full bg-red-500/10 text-red-700 dark:text-red-400 px-2.5 py-0.5 border border-red-200 dark:border-red-500/30">
+                              {s.stepName}
+                            </span>
+                          ))}
+                        </div>
+                      </CardContent>
+                    </Card>
+                  )}
+                  {/* New steps summary */}
+                  {added.length > 0 && (
+                    <Card className="border-blue-200 dark:border-blue-500/30">
+                      <CardHeader className="pb-2">
+                        <CardTitle className="text-sm font-semibold text-blue-700 dark:text-blue-400">New Steps Introduced ({added.length})</CardTitle>
+                        <CardDescription>These TO-BE steps address root causes or introduce new capabilities not present in the AS-IS process.</CardDescription>
+                      </CardHeader>
+                      <CardContent>
+                        <div className="flex flex-wrap gap-2">
+                          {added.map(s => (
+                            <span key={s.id} className="inline-flex items-center gap-1 text-xs rounded-full bg-blue-500/10 text-blue-700 dark:text-blue-400 px-2.5 py-0.5 border border-blue-200 dark:border-blue-500/30">
+                              {s.stepName}
+                            </span>
+                          ))}
+                        </div>
+                      </CardContent>
+                    </Card>
+                  )}
+                </div>
+              );
+            })()}
+          </TabsContent>
+
           {/* ── TO-BE MAP ───────────────────────────────────────────────────── */}
           <TabsContent value="tobe" className="mt-4 space-y-4">
             {tobeSteps.length === 0 ? (
@@ -857,12 +1014,57 @@ export default function DesignPage({ params }: Props) {
         </Tabs>
 
         <div className="flex justify-end pt-4 border-t">
-          <Button onClick={advancePhase} disabled={advancing || (currentPhase !== null && currentPhase > 4)}>
+          <Button onClick={() => advancePhase()} disabled={advancing || (currentPhase !== null && currentPhase > 4)}>
             {currentPhase !== null && currentPhase > 4 ? "Already Advanced" : advancing ? "Advancing..." : "Complete Design → Plan"}
             {!advancing && (currentPhase === null || currentPhase === 4) && <ChevronRight className="h-4 w-4 ml-2" />}
           </Button>
         </div>
       </div>
+
+      {/* Phase Gate Blocker Dialog */}
+      <Dialog open={!!gateBlocked} onOpenChange={open => { if (!open) setGateBlocked(null); }}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-amber-700 dark:text-amber-400">
+              <AlertTriangle className="h-5 w-5" />
+              Phase Gate — Requirements Not Met
+            </DialogTitle>
+            <DialogDescription>
+              The following criteria must be met before advancing to the Plan phase. You may override as the consultant.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            {gateBlocked?.reasons.length ? (
+              <div className="rounded-lg border border-red-200 dark:border-red-500/30 bg-red-500/5 p-3 space-y-1.5">
+                <p className="text-xs font-semibold uppercase tracking-wider text-red-700 dark:text-red-400">Blockers</p>
+                {gateBlocked.reasons.map((r, i) => (
+                  <div key={i} className="flex items-start gap-2 text-sm text-red-800 dark:text-red-300">
+                    <AlertCircle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
+                    <span>{r}</span>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+            {gateBlocked?.actions.length ? (
+              <div className="rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-500/5 p-3 space-y-1.5">
+                <p className="text-xs font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-400">Recommended Actions</p>
+                {gateBlocked.actions.map((a, i) => (
+                  <div key={i} className="flex items-start gap-2 text-sm text-amber-800 dark:text-amber-300">
+                    <ChevronRight className="h-3.5 w-3.5 mt-0.5 shrink-0" />
+                    <span>{a}</span>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+          </div>
+          <DialogFooter className="gap-2">
+            <Button variant="ghost" onClick={() => setGateBlocked(null)}>Go Back</Button>
+            <Button variant="destructive" onClick={overrideGate} disabled={overriding || advancing}>
+              {overriding ? "Overriding…" : "Override Gate & Advance"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </EngagementLayout>
   );
 }

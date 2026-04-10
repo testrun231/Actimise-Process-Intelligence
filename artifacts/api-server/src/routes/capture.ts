@@ -19,6 +19,7 @@ import {
   sopEntriesTable,
   tracesTable,
   variantsTable,
+  rootCausesTable,
 } from "@workspace/db";
 import { eq, and, asc } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
@@ -89,6 +90,7 @@ const PROC_FIELDS = ["processStep","procedure"] as const;
 const MAP_FIELDS = ["mermaidSyntax","description"] as const;
 const CTX_FIELDS = ["businessDescription","sector","companySize","geography","targetProcess","problemStatement","systemsInUse","previousAttempts","constraints","successCriteria","painPoints"] as const;
 const RESEARCH_FIELDS = ["sectorBenchmarks","bestPractices","regulatoryContext","technologyLandscape"] as const;
+const RC_FIELDS_DECRYPT = ["title","description","whyChain","linkedSteps","linkedStepNames","impactedKpi","opportunitySize","symptomDescription","rootCauseCategory"] as const;
 
 // ── Mermaid sanitizer — fixes common AI-generated syntax errors ───────────────
 function sanitizeMermaid(raw: string): string {
@@ -1896,7 +1898,128 @@ async function upsertTobeSteps(engId: number, tobeStepDefs: any[]) {
   ).returning();
 }
 
-async function saveIteration(engId: number, steps: any[], label: string, notes: string, prompt?: string) {
+interface DeltaPayload {
+  deltaStepsAdded?: number;
+  deltaStepsRemoved?: number;
+  deltaStepsAutomated?: number;
+  deltaHandoffsReduced?: number;
+  deltaEstimatedCycleTimeReduction?: string;
+  deltaStepsMerged?: number;
+  deltaControlsAdded?: number;
+  deltaWaitStatesRemoved?: number;
+  deltaReworkLoopsRemoved?: number;
+  deltaModel?: Record<string, any>;
+  optionType?: string;
+  optionRationale?: string;
+}
+
+function computeDeltaModel(asiSteps: any[], tobeSteps: any[]): DeltaPayload {
+  const asiContent = asiSteps.filter(s => !["start","end"].includes(s.stepType ?? "task"));
+  const tobeContent = tobeSteps.filter(s => !["start","end"].includes(s.stepType ?? "task"));
+
+  // Step name sets (normalised)
+  const asiNames = new Set(asiContent.map(s => (s.stepName ?? "").toLowerCase().trim()));
+  const tobeNames = new Set(tobeContent.map(s => (s.stepName ?? "").toLowerCase().trim()));
+
+  const stepsAddedNames = tobeContent.filter(s => !asiNames.has((s.stepName ?? "").toLowerCase().trim())).map(s => s.stepName).filter(Boolean);
+  const stepsRemovedNames = asiContent.filter(s => !tobeNames.has((s.stepName ?? "").toLowerCase().trim())).map(s => s.stepName).filter(Boolean);
+  const automatedStepNames = tobeContent.filter(s => s.isAutomationCandidate).map(s => s.stepName).filter(Boolean);
+
+  const deltaStepsAdded = stepsAddedNames.length;
+  const deltaStepsRemoved = stepsRemovedNames.length;
+  const deltaStepsAutomated = automatedStepNames.length;
+
+  // Rework loops removed
+  const asiRework = asiContent.filter(s => s.isRework).length;
+  const tobeRework = tobeContent.filter(s => s.isRework).length;
+  const deltaReworkLoopsRemoved = Math.max(0, asiRework - tobeRework);
+
+  // Wait states removed (bottleneck flags as proxy)
+  const asiWait = asiContent.filter(s => s.pathType === "wait" || s.isBottleneck).length;
+  const tobeWait = tobeContent.filter(s => s.isBottleneck).length;
+  const deltaWaitStatesRemoved = Math.max(0, asiWait - tobeWait);
+
+  // Controls added (review/decision steps added in TO-BE not in AS-IS)
+  const tobeDecisions = tobeContent.filter(s => s.stepType === "decision").length;
+  const asiDecisions = asiContent.filter(s => s.stepType === "decision").length;
+  const deltaControlsAdded = Math.max(0, tobeDecisions - asiDecisions);
+
+  // Handoffs: count role-to-role transitions
+  const countHandoffs = (steps: any[]) => {
+    let h = 0;
+    for (let i = 1; i < steps.length; i++) {
+      const prev = steps[i-1].swimlane ?? steps[i-1].ownerRole ?? "";
+      const curr = steps[i].swimlane ?? steps[i].ownerRole ?? "";
+      if (prev && curr && prev !== curr) h++;
+    }
+    return h;
+  };
+  const asiHandoffs = countHandoffs(asiContent);
+  const tobeHandoffs = countHandoffs(tobeContent);
+  const deltaHandoffsReduced = Math.max(0, asiHandoffs - tobeHandoffs);
+
+  // Systems
+  const asiSystems = [...new Set(asiContent.map(s => s.systemTool).filter(Boolean))];
+  const tobeSystems = [...new Set(tobeContent.map(s => s.systemTool).filter(Boolean))];
+  const systemsRetained = asiSystems.filter(s => tobeSystems.includes(s));
+  const systemsAdded = tobeContent.filter(s => s.systemTool && s.isExistingSystem === false).map(s => s.systemTool).filter((v, i, a) => a.indexOf(v) === i);
+  const systemsRemoved = asiSystems.filter(s => !tobeSystems.includes(s));
+
+  // Roles
+  const asiRoles = [...new Set(asiContent.map(s => s.swimlane ?? s.ownerRole).filter(Boolean))];
+  const tobeRoles = [...new Set(tobeContent.map(s => s.swimlane ?? s.ownerRole).filter(Boolean))];
+  const rolesAffected = asiRoles.filter(r => !tobeRoles.includes(r));
+  const rolesAdded = tobeRoles.filter(r => !asiRoles.includes(r));
+
+  // Cycle time estimate (assumption-based)
+  const removalRatio = asiContent.length > 0 ? stepsRemovedNames.length / asiContent.length : 0;
+  const automationRatio = tobeContent.length > 0 ? deltaStepsAutomated / tobeContent.length : 0;
+  const estimatedPctLow = Math.round(Math.max(5, (removalRatio * 35 + automationRatio * 40)));
+  const estimatedPctHigh = Math.round(Math.min(75, estimatedPctLow + 15));
+  const deltaEstimatedCycleTimeReduction = `${estimatedPctLow}–${estimatedPctHigh}%`;
+
+  // Quality/risk uplift
+  const complianceStepsAdded = tobeContent.filter(s => (s.stepName ?? "").match(/audit|control|check|verify|compliance|review/i)).length;
+  const estimatedQualityUplift = complianceStepsAdded > 0 || deltaStepsAutomated > 0
+    ? `${Math.min(40, complianceStepsAdded * 5 + deltaStepsAutomated * 3)}% reduction in error rate (assumption-based)`
+    : "Marginal quality improvement through standardisation (assumption-based)";
+  const estimatedRiskReduction = deltaHandoffsReduced > 0 || deltaReworkLoopsRemoved > 0
+    ? `${Math.min(50, deltaHandoffsReduced * 8 + deltaReworkLoopsRemoved * 10)}% reduction in handoff and rework risk (assumption-based)`
+    : "Low-to-medium risk reduction through process clarification (assumption-based)";
+
+  return {
+    deltaStepsAdded,
+    deltaStepsRemoved,
+    deltaStepsAutomated,
+    deltaHandoffsReduced,
+    deltaEstimatedCycleTimeReduction,
+    deltaStepsMerged: 0,
+    deltaControlsAdded,
+    deltaWaitStatesRemoved,
+    deltaReworkLoopsRemoved,
+    deltaModel: {
+      asIsStepCount: asiContent.length,
+      tobeStepCount: tobeContent.length,
+      stepsAddedNames,
+      stepsRemovedNames,
+      automatedStepNames,
+      mergedStepCount: 0,
+      rolesAffected,
+      rolesAdded,
+      systemsRetained,
+      systemsAdded,
+      systemsRemoved,
+      handoffsAsis: asiHandoffs,
+      handoffsTobe: tobeHandoffs,
+      estimatedQualityUplift,
+      estimatedRiskReduction,
+      measurementConfidence: "assumption_based",
+      computedAt: new Date().toISOString(),
+    },
+  };
+}
+
+async function saveIteration(engId: number, steps: any[], label: string, notes: string, prompt?: string, delta?: DeltaPayload) {
   // Decrypt steps before storing in JSONB so iterations contain plaintext
   const plainSteps = steps.map((s: any) => {
     try { return decryptFields(s, STEP_FIELDS); } catch { return s; }
@@ -1913,6 +2036,7 @@ async function saveIteration(engId: number, steps: any[], label: string, notes: 
     prompt: prompt ?? null,
     steps: plainSteps as any,
     statsSummary: { stepsTotal: plainSteps.length, autoCount, bottlenecks: plainSteps.filter((s: any) => s.isBottleneck).length } as any,
+    ...(delta ?? {}),
   }).returning();
   return iter;
 }
@@ -1971,13 +2095,23 @@ router.post("/design/:engId/tobe-map/generate", requireAuth, async (req, res): P
     await saveIteration(engId, currentTobe, "Auto-saved before regeneration", "Previous TO-BE saved automatically");
   }
 
-  const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const [rawContext, rawResearch, rawProcCtx, rawVariants, rawRootCauses, rawTraces] = await Promise.all([
+    db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId)),
+    db.select().from(marketResearchTable).where(eq(marketResearchTable.engagementId, engId)),
+    db.select().from(processContextTable).where(eq(processContextTable.engagementId, engId)),
+    db.select().from(variantsTable).where(eq(variantsTable.engagementId, engId)),
+    db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId)),
+    db.select().from(tracesTable).where(eq(tracesTable.engagementId, engId)),
+  ]);
   const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
-  const rawResearch = await db.select().from(marketResearchTable).where(eq(marketResearchTable.engagementId, engId));
   const marketResearch = rawResearch[0] ? decryptFields(rawResearch[0], RESEARCH_FIELDS) : null;
+  const procCtx = rawProcCtx[0] ? decryptFields(rawProcCtx[0], PROC_CONTEXT_FIELDS) : null;
+  const variants = rawVariants;
+  const rootCauses = decryptMany(rawRootCauses, RC_FIELDS_DECRYPT);
+  const traces = rawTraces;
 
   const stepsText = asiSteps.map((s, i) =>
-    `${i + 1}. role="${s.swimlane ?? s.ownerRole ?? "Process"}" name="${s.stepName}" type="${s.stepType}" system="${s.systemTool ?? "none"}" bottleneck=${s.isBottleneck} rework=${s.isRework} autoCandidate=${s.isAutomationCandidate}`
+    `${i + 1}. role="${s.swimlane ?? s.ownerRole ?? "Process"}" name="${s.stepName}" type="${s.stepType}" system="${s.systemTool ?? "none"}" bottleneck=${s.isBottleneck} rework=${s.isRework} autoCandidate=${s.isAutomationCandidate} evidenceStatus="${s.evidenceStatus ?? "inferred"}"`
   ).join("\n");
 
   const asIsSystems = [...new Set(asiSteps.map(s => s.systemTool).filter(Boolean))];
@@ -1997,23 +2131,65 @@ router.post("/design/:engId/tobe-map/generate", requireAuth, async (req, res): P
     context.problemStatement   && `PROBLEM STATEMENT: ${context.problemStatement}`,
   ].filter(Boolean).join("\n") : "";
 
+  // Build trace/variant intelligence block
+  const traceIntelBlock = (() => {
+    if (!traces.length) return "";
+    const mainTrace = traces.filter(t => t.pathType === "main_path");
+    const exceptionTraces = traces.filter(t => t.pathType === "exception_path");
+    const reworkTraces = traces.filter(t => t.pathType === "rework_loop");
+    const avgDuration = traces.filter(t => t.durationSeconds).reduce((s, t) => s + (t.durationSeconds ?? 0), 0) / Math.max(1, traces.filter(t => t.durationSeconds).length);
+    const lines = [
+      `TRACE INTELLIGENCE (${traces.length} traces observed):`,
+      mainTrace.length ? `  Main path: ${mainTrace.length} cases` : null,
+      exceptionTraces.length ? `  Exception paths: ${exceptionTraces.length} cases` : null,
+      reworkTraces.length ? `  Rework loops: ${reworkTraces.length} cases` : null,
+      avgDuration > 0 ? `  Average cycle time: ${Math.round(avgDuration / 60)} minutes` : null,
+    ].filter(Boolean);
+    if (variants.length > 0) {
+      lines.push("PROCESS VARIANTS:");
+      for (const v of variants) {
+        lines.push(`  - ${v.name} (${Math.round((v.frequency ?? 0) * 100)}% of cases): ${v.description ?? ""}`);
+      }
+    }
+    return lines.join("\n");
+  })();
+
+  // Build root cause block for TO-BE grounding
+  const rootCauseBlock = rootCauses.length > 0
+    ? `ROOT CAUSES TO ADDRESS IN TO-BE DESIGN:\n${rootCauses.map(rc => `  - ${rc.title}: ${rc.description ?? ""} [category: ${(rc as any).rootCauseCategory ?? "unknown"}, severity: ${rc.severity ?? "medium"}]`).join("\n")}`
+    : "";
+
+  // Build PDP constraints block
+  const pdpBlock = procCtx ? [
+    (procCtx as any).complianceRequirements && `COMPLIANCE REQUIREMENTS: ${(procCtx as any).complianceRequirements}`,
+    (procCtx as any).currentKPIs && `CURRENT KPIs: ${(procCtx as any).currentKPIs}`,
+    (procCtx as any).targetKPIs && `TARGET KPIs: ${(procCtx as any).targetKPIs}`,
+    (procCtx as any).accountableOwner && `ACCOUNTABLE OWNER: ${(procCtx as any).accountableOwner}`,
+  ].filter(Boolean).join("\n") : "";
+
   const prompt = `You are a senior process improvement consultant with 50 years of experience. Use British English throughout.
 ${tobeApproachBlock}
 
 Design a TO-BE process that strictly follows the programme approach above. The level of automation, number of steps eliminated, and technology recommendations must all be consistent with the chosen approach.
+
+Your design MUST directly address the root causes and variant patterns identified below. Ground every significant TO-BE change in a specific AS-IS problem.
 
 CLIENT CONTEXT:
 ${clientCtxStr || "No context provided."}
 ${existingSystemsStr ? "\n" + existingSystemsStr : ""}
 ${marketResearch?.technologyLandscape ? `\nTECHNOLOGY LANDSCAPE FOR THIS SECTOR:\n${marketResearch.technologyLandscape}` : ""}
 ${marketResearch?.bestPractices ? `\nBEST PRACTICES:\n${marketResearch.bestPractices}` : ""}
+${pdpBlock ? `\n${pdpBlock}` : ""}
 
-AS-IS STEPS (${asiSteps.length} steps):
+${traceIntelBlock ? `\n${traceIntelBlock}\n` : ""}
+${rootCauseBlock ? `\n${rootCauseBlock}\n` : ""}
+
+AS-IS STEPS (${asiSteps.length} steps — evidence status shown):
 ${stepsText}
 
 Design an optimised TO-BE process. For each step provide:
 
-1. DESCRIPTION: 2-3 plain-English sentences explaining exactly how this step works in the future state. Write for a business client, not a technologist.
+1. DESCRIPTION: 2-3 plain-English sentences explaining exactly how this step works in the future state. Write for a business client, not a technologist. Where this step directly addresses a root cause or symptom, say so explicitly.
 
 2. SYSTEM TOOL: Follow the SYSTEM TOOL RULES for this programme approach (stated above). ${selectedApproach === "lean"
   ? "You MUST only use tools from the EXISTING SYSTEMS list. If no existing tool is appropriate for a step, use 'none'. Do NOT introduce any new tool names."
@@ -2022,7 +2198,7 @@ Design an optimised TO-BE process. For each step provide:
   : "Recommend specific named products appropriate for this client's sector, size, and complexity. Every new tool must be justified by a specific AS-IS problem."}
    - Set isExistingSystem=true if the tool was in the existing systems list; false if newly recommended.
 
-3. IMPROVEMENT NOTE: One sentence explaining what this step improves or fixes vs the old process (null for start/end steps).
+3. IMPROVEMENT NOTE: One sentence naming which root cause, symptom, or variant pattern this step directly resolves, and what benefit it delivers. Be specific — reference the symptom or root cause. (null for start/end steps).
 
 Return ONLY a valid JSON array: ${TOBE_STEP_SCHEMA}
 
@@ -2038,9 +2214,12 @@ Rules: Start with "start" step, end with "end" step, 6–20 steps total. Return 
 
   const newSteps = await upsertTobeSteps(engId, tobeStepDefs);
 
+  // Compute full delta model comparing AS-IS to generated TO-BE
+  const delta = computeDeltaModel(asiSteps, tobeStepDefs);
+
   const iterations = await db.select().from(tobeIterationsTable).where(eq(tobeIterationsTable.engagementId, engId));
   const versionNumber = iterations.length + 1;
-  await saveIteration(engId, newSteps, `v${versionNumber} — Initial AI generation`, `Generated from ${asiSteps.length} AS-IS steps`);
+  await saveIteration(engId, newSteps, `v${versionNumber} — Initial AI generation`, `Generated from ${asiSteps.length} AS-IS steps with ${rootCauses.length} root causes and ${variants.length} variants`, undefined, delta);
 
   const allIterations = await db.select().from(tobeIterationsTable)
     .where(eq(tobeIterationsTable.engagementId, engId))
@@ -2299,7 +2478,7 @@ router.patch("/capture/:engId/evidence-sources/:id", requireAuth, async (req, re
     sourceStatus, reviewRequired, classificationConfidence,
     mappedCaseIdColumns, mappedTimestampColumns, mappedActivityColumns,
     mappedActorColumns, mappedStatusColumns, mappingConfidence, userConfirmedMapping,
-    rawContent,
+    rawContent, sensitiveEvidence, observedVsInferred,
   } = req.body as Record<string, any>;
 
   const updateObj: Record<string, unknown> = {};
@@ -2319,6 +2498,8 @@ router.patch("/capture/:engId/evidence-sources/:id", requireAuth, async (req, re
   if (mappingConfidence !== undefined) updateObj.mappingConfidence = mappingConfidence;
   if (userConfirmedMapping !== undefined) updateObj.userConfirmedMapping = userConfirmedMapping;
   if (rawContent !== undefined) updateObj.rawContent = rawContent;
+  if (sensitiveEvidence !== undefined) updateObj.sensitiveEvidence = Boolean(sensitiveEvidence);
+  if (observedVsInferred !== undefined) updateObj.observedVsInferred = observedVsInferred;
 
   const [src] = await db.update(evidenceSourcesTable).set(encryptFields(updateObj as any, ES_FIELDS)).where(eq(evidenceSourcesTable.id, id)).returning();
   if (!src) { res.status(404).json({ error: "Not found" }); return; }

@@ -54,6 +54,8 @@ interface EvidenceSource {
   mappedStatusColumns?: string | null; mappingConfidence?: string | null;
   userConfirmedMapping: boolean; linkedSessionId?: number | null; linkedDataSourceId?: number | null;
   sortOrder: number; createdAt: string;
+  sensitiveEvidence?: boolean | null;
+  observedVsInferred?: string | null;
 }
 
 interface EvidenceConflict {
@@ -956,6 +958,17 @@ export default function CapturePage({ params }: Props) {
     try {
       const updated = await apiFetch<EvidenceSource>(`/capture/${engId}/evidence-sources/${id}`, token, {
         method: "PATCH", body: JSON.stringify({ sourceStatus, reviewRequired: sourceStatus !== "classified" }),
+      });
+      setEvidenceSources(prev => prev.map(s => s.id === id ? updated : s));
+    } catch (err: any) {
+      toast({ title: "Update failed", description: err.message, variant: "destructive" });
+    }
+  };
+
+  const updateSourceTrust = async (id: number, patch: { sensitiveEvidence?: boolean; observedVsInferred?: string }) => {
+    try {
+      const updated = await apiFetch<EvidenceSource>(`/capture/${engId}/evidence-sources/${id}`, token, {
+        method: "PATCH", body: JSON.stringify(patch),
       });
       setEvidenceSources(prev => prev.map(s => s.id === id ? updated : s));
     } catch (err: any) {
@@ -2207,6 +2220,48 @@ export default function CapturePage({ params }: Props) {
                         <p className="text-sm font-medium text-amber-800 dark:text-amber-300">Context brief is incomplete</p>
                         <p className="text-xs text-amber-700 dark:text-amber-400 mt-0.5">Process name, case object, trigger, and end state are required for accurate AI analysis. AI will still work without them but results will be less accurate.</p>
                       </div>
+                    </div>
+                  )}
+
+                  {/* PDP Scope Indicator */}
+                  {(cd.inScope || cd.outOfScope || cd.accountableOwner || cd.captureStatus) && (
+                    <div className="rounded-lg border border-primary/20 bg-primary/5 px-4 py-3 space-y-2.5">
+                      <p className="text-xs font-semibold uppercase tracking-wider text-primary">Process Scope at a Glance</p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {cd.accountableOwner && (
+                          <div className="flex items-start gap-1.5 text-sm">
+                            <span className="text-muted-foreground text-xs shrink-0 mt-0.5">Owner:</span>
+                            <span className="font-medium text-xs">{cd.accountableOwner}</span>
+                          </div>
+                        )}
+                        {cd.captureStatus && (
+                          <div className="flex items-center gap-1.5">
+                            <span className={`text-xs px-1.5 py-0.5 rounded border font-medium ${cd.captureStatus === "active" ? "bg-green-50 dark:bg-green-500/10 border-green-200 dark:border-green-500/30 text-green-700 dark:text-green-400" : "bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30 text-amber-700 dark:text-amber-400"}`}>
+                              {cd.captureStatus === "active" ? "● Capture Active" : "⏸ Capture Paused"}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                      {cd.inScope && (
+                        <div>
+                          <p className="text-xs font-medium text-green-700 dark:text-green-400 mb-1">In Scope</p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {cd.inScope.split(/[,\n;]+/).map(s => s.trim()).filter(Boolean).map((item, i) => (
+                              <span key={i} className="inline-flex text-xs rounded-full bg-green-500/10 text-green-700 dark:text-green-400 px-2 py-0.5 border border-green-200 dark:border-green-500/30">{item}</span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      {cd.outOfScope && (
+                        <div>
+                          <p className="text-xs font-medium text-slate-500 mb-1">Out of Scope</p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {cd.outOfScope.split(/[,\n;]+/).map(s => s.trim()).filter(Boolean).map((item, i) => (
+                              <span key={i} className="inline-flex text-xs rounded-full bg-slate-500/10 text-slate-600 dark:text-slate-400 px-2 py-0.5 border border-slate-200 dark:border-slate-500/30 line-through">{item}</span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -3524,6 +3579,40 @@ export default function CapturePage({ params }: Props) {
                                       <span className="text-xs text-muted-foreground">Confidence: {src.classificationConfidence}</span>
                                     )}
                                     {src.notes && <span className="text-xs text-muted-foreground italic">"{src.notes}"</span>}
+                                  </div>
+                                  {/* T008: Observed vs Inferred + Sensitive Evidence */}
+                                  <div className="flex flex-wrap items-center gap-2 mt-2 pt-2 border-t border-dashed">
+                                    <span className="text-xs text-muted-foreground">Trust:</span>
+                                    {["observed", "inferred", "confirmed"].map(v => (
+                                      <button
+                                        key={v}
+                                        type="button"
+                                        onClick={() => updateSourceTrust(src.id, { observedVsInferred: src.observedVsInferred === v ? undefined : v })}
+                                        className={cn(
+                                          "text-xs px-2 py-0.5 rounded border transition-colors",
+                                          src.observedVsInferred === v
+                                            ? v === "observed" ? "bg-green-500/10 border-green-300 dark:border-green-500/50 text-green-700 dark:text-green-400 font-medium"
+                                              : v === "inferred" ? "bg-violet-500/10 border-violet-300 dark:border-violet-500/50 text-violet-700 dark:text-violet-400 font-medium"
+                                              : "bg-blue-500/10 border-blue-300 dark:border-blue-500/50 text-blue-700 dark:text-blue-400 font-medium"
+                                            : "border-slate-200 dark:border-slate-600 text-muted-foreground hover:border-slate-400"
+                                        )}
+                                      >
+                                        {v === "observed" ? "👁 Observed" : v === "inferred" ? "◈ Inferred" : "✓ Confirmed"}
+                                      </button>
+                                    ))}
+                                    <button
+                                      type="button"
+                                      onClick={() => updateSourceTrust(src.id, { sensitiveEvidence: !src.sensitiveEvidence })}
+                                      className={cn(
+                                        "ml-auto text-xs px-2 py-0.5 rounded border transition-colors flex items-center gap-1",
+                                        src.sensitiveEvidence
+                                          ? "bg-red-500/10 border-red-300 dark:border-red-500/50 text-red-700 dark:text-red-400 font-medium"
+                                          : "border-slate-200 dark:border-slate-600 text-muted-foreground hover:border-slate-400"
+                                      )}
+                                    >
+                                      <ShieldAlert className="h-3 w-3" />
+                                      {src.sensitiveEvidence ? "Sensitive" : "Mark Sensitive"}
+                                    </button>
                                   </div>
                                   <div className="flex gap-2 mt-2">
                                     {src.reviewRequired && (

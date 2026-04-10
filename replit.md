@@ -171,4 +171,31 @@ All engagement phase routes follow: `/console/engagement/:engId/<phase>`
 - **Events tab** in console Capture page (after Gaps tab): refresh + "Extract from Steps" AI button, summary grid (total/exceptions/rework/waits), event cards with flags, actor, system, confidence
 - **API**: `GET/POST/PATCH/DELETE /api/engagements/:engId/normalised-events`, `POST /api/engagements/:engId/normalised-events/extract`
 
+## Process Intelligence Upgrades (13-part Architectural Upgrade)
+
+### Phase Gate Enforcement
+- **`checkPhaseGate()`** in `engagements.ts`: enforces Discovery→Capture (PDP minimums), Capture→Diagnose (readiness score ≥25, ≥3 steps), Diagnose→Design (root causes + evidence), Design→Plan (TO-BE iteration exists)
+- Returns HTTP 422 `{ blocked, fromPhase, reasons, actions }` on block; consultants can override with `{ override: true }`
+- **ApiError class** in `src/lib/api.ts`: extends Error with `status` and `data` — allows UI to detect 422s and show gate blocker dialogs
+- **Phase Gate Blocker Dialog**: added to `analysis.tsx` (Diagnose→Design) and `design.tsx` (Design→Plan) — shows blockers, recommended actions, consultant-only override button
+
+### Trace / Variant Intelligence in TO-BE Generation
+- `GET /capture/:engId/canonical-step-stats` — per-step aggregation (actor/system distribution, frequency across traces, rework rate, exception rate, confidence score)
+- TO-BE generate route now fetches traces, variants, root causes, and process context; injects `traceIntelBlock`, `rootCauseBlock`, `pdpBlock` into the AI prompt
+- Post-generation delta model computed via `computeDeltaModel(asiSteps, tobeSteps)` and saved on the iteration record
+- `saveIteration()` extended to accept `DeltaPayload` (stepsAdded/Removed/Automated, handoffsReduced, cycleTimeReduction, etc.)
+
+### AS-IS vs TO-BE Delta Comparison (Design Phase)
+- New "AS-IS vs TO-BE" tab in `design.tsx` — shows headline metrics (step counts, removed, automated), cycle time reduction banner, side-by-side step lists with colour-coded Added/Removed/Automated badges, summary chips for eliminated and new steps
+- Loads AS-IS steps from `/capture/:engId/steps` during design page initialisation
+
+### PDP Scoping Indicator (Capture Phase Context Tab)
+- Compact "Process Scope at a Glance" panel in the Context tab — shows accountableOwner, captureStatus pill, in-scope chips (green), out-of-scope chips (strikethrough/grey)
+- Renders only when at least one PDP field is populated
+
+### Evidence Trust Fields (Capture Phase Sources Tab)
+- `EvidenceSource` schema extended with `sensitiveEvidence` (boolean) and `observedVsInferred` (text)
+- Evidence source cards now show trust row: Observed / Inferred / Confirmed toggle buttons (single-select, colour-coded) + "Mark Sensitive" toggle
+- `updateSourceTrust()` function PATCHes fields to API; backend PATCH handler already handles both fields
+
 See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and package details.

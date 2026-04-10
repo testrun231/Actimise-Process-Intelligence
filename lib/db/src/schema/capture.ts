@@ -52,6 +52,8 @@ export const processContextTable = pgTable("process_context", {
   outOfScope: text("out_of_scope"),             // Explicitly excluded items
   evidenceGaps: text("evidence_gaps"),          // What evidence is still needed
   complianceRequirements: text("compliance_requirements"), // Regulatory/control requirements
+  // Capture session control
+  captureStatus: text("capture_status").notNull().default("active"), // active | paused
   // Readiness signals
   hasExceptionPath: boolean("has_exception_path").notNull().default(false),
   hasTimingEvidence: boolean("has_timing_evidence").notNull().default(false),
@@ -224,6 +226,9 @@ export const evidenceSourcesTable = pgTable("evidence_sources", {
   // Links to existing records
   linkedSessionId: integer("linked_session_id"),
   linkedDataSourceId: integer("linked_data_source_id"),
+  // Privacy / capture trust
+  sensitiveEvidence: boolean("sensitive_evidence").notNull().default(false),
+  observedVsInferred: text("observed_vs_inferred").notNull().default("observed"), // observed | inferred | reconstructed
   sortOrder: integer("sort_order").notNull().default(0),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
