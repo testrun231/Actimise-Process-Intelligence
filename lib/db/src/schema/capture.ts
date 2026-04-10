@@ -26,10 +26,20 @@ export const processContextTable = pgTable("process_context", {
   exceptionPathSummary: text("exception_path_summary"),
   // Domain template
   domainTemplate: text("domain_template").default("custom"), // client_onboarding | complaint_handling | invoice_approval | support_ticket | recruitment | case_intake | custom
+  // Scope definition (Process Definition Pack)
+  scopeBoundaries: text("scope_boundaries"),    // What is in/out of scope, free-form
+  inScope: text("in_scope"),                    // Sub-processes/activities included
+  outOfScope: text("out_of_scope"),             // Explicitly excluded items
+  evidenceGaps: text("evidence_gaps"),          // What evidence is still needed
+  complianceRequirements: text("compliance_requirements"), // Regulatory/control requirements
   // Readiness signals
   hasExceptionPath: boolean("has_exception_path").notNull().default(false),
   hasTimingEvidence: boolean("has_timing_evidence").notNull().default(false),
   hasOwnershipConfirmed: boolean("has_ownership_confirmed").notNull().default(false),
+  // Capture strength / completeness
+  captureStrengthScore: real("capture_strength_score"),          // 0–100
+  captureStrengthLabel: text("capture_strength_label"),          // Insufficient | Draft | Ready | High Confidence
+  captureStrengthDetail: jsonb("capture_strength_detail"),       // per-criterion breakdown
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });

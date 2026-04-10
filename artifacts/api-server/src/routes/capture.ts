@@ -15,6 +15,7 @@ import {
   evidenceSourcesTable,
   evidenceConflictsTable,
   processContextTable,
+  baselineMetricsTable,
 } from "@workspace/db";
 import { eq, and, asc } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
@@ -2683,6 +2684,239 @@ Return 0–8 conflicts. Return JSON only, no prose.`;
   }
 
   res.json({ conflicts: decryptMany(inserted, CONFLICT_FIELDS), count: inserted.length });
+});
+
+// ── TO-BE Option generation (lean / practical / optimal) ─────────────────────
+
+const OPTION_CONFIGS: Record<string, { label: string; guidance: string }> = {
+  lean: {
+    label: "Lean — Governance & Clarity",
+    guidance: `You are designing a LEAN option: minimise change and investment.
+- Focus on eliminating unnecessary steps, clarifying ownership, adding lightweight governance, and standardising handoffs.
+- Avoid tool changes unless the current system is fundamentally broken for this purpose.
+- Prefer process fixes over technology fixes — re-sequencing, role clarity, checklists, templates.
+- Label every change with the specific AS-IS problem it solves.
+- This option should be implementable within 2–3 months with no new procurement.`,
+  },
+  practical: {
+    label: "Practical — Sensible Redesign",
+    guidance: `You are designing a PRACTICAL option: realistic operational improvement with targeted automation.
+- Keep most existing systems unless a clear better fit exists.
+- Add targeted automation for the highest-impact manual steps (1–3 key automations only).
+- Focus on fixes achievable within a 3–6 month implementation window with a small team.
+- Each step should be grounded in the AS-IS problems identified.
+- Balance ambition with pragmatism — changes must be justifiable to a cost-conscious leadership team.`,
+  },
+  optimal: {
+    label: "Optimal — Best Future State",
+    guidance: `You are designing an OPTIMAL option: the best-practice future state with appropriate tooling.
+- Consider replacing or augmenting systems where current tools are a fundamental constraint.
+- Design for maximum efficiency, automation coverage, and data quality.
+- Every tool recommendation must be a specific named product (not a category), appropriate for the client's sector and size.
+- Justify every change by referencing a specific AS-IS problem it solves.
+- This option represents the ceiling of ambition — still realistic and implementable, not a fantasy.`,
+  },
+};
+
+router.post("/design/:engId/tobe-map/generate-option", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const { optionType } = req.body as { optionType?: string };
+
+  if (!optionType || !["lean", "practical", "optimal"].includes(optionType)) {
+    res.status(400).json({ error: "optionType must be one of: lean, practical, optimal" });
+    return;
+  }
+
+  try {
+    const rawAsis = await db.select().from(processStepsTable)
+      .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis")))
+      .orderBy(asc(processStepsTable.sortOrder));
+    const asiSteps = decryptMany(rawAsis, STEP_FIELDS);
+
+    if (asiSteps.length === 0) { res.status(400).json({ error: "No AS-IS steps captured yet" }); return; }
+
+    const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+    const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
+    const rawResearch = await db.select().from(marketResearchTable).where(eq(marketResearchTable.engagementId, engId));
+    const marketResearch = rawResearch[0] ? decryptFields(rawResearch[0], RESEARCH_FIELDS) : null;
+
+    const stepsText = asiSteps.map((s, i) =>
+      `${i + 1}. role="${s.swimlane ?? s.ownerRole ?? "Process"}" name="${s.stepName}" type="${s.stepType}" system="${s.systemTool ?? "none"}" bottleneck=${s.isBottleneck} rework=${s.isRework} autoCandidate=${s.isAutomationCandidate}`
+    ).join("\n");
+
+    const asIsSystems = [...new Set(asiSteps.map((s: any) => s.systemTool).filter(Boolean))];
+    const config = OPTION_CONFIGS[optionType];
+
+    const clientCtxStr = context ? [
+      context.targetProcess      && `TARGET PROCESS: ${context.targetProcess}`,
+      context.sector             && `SECTOR: ${context.sector}`,
+      context.companySize        && `COMPANY SIZE: ${context.companySize}`,
+      context.geography          && `GEOGRAPHY: ${context.geography}`,
+      context.systemsInUse       && `SYSTEMS IN USE: ${context.systemsInUse}`,
+      context.constraints        && `CONSTRAINTS / BUDGET: ${context.constraints}`,
+      context.successCriteria    && `SUCCESS CRITERIA: ${context.successCriteria}`,
+      context.problemStatement   && `PROBLEM STATEMENT: ${context.problemStatement}`,
+    ].filter(Boolean).join("\n") : "No context provided.";
+
+    const prompt = `${config.guidance}
+
+Use British English throughout.
+
+CLIENT CONTEXT:
+${clientCtxStr}
+${asIsSystems.length > 0 ? `\nEXISTING SYSTEMS: ${asIsSystems.join(", ")}` : ""}
+${marketResearch?.technologyLandscape ? `\nTECHNOLOGY LANDSCAPE:\n${marketResearch.technologyLandscape}` : ""}
+
+AS-IS STEPS (${asiSteps.length} steps):
+${stepsText}
+
+Design a TO-BE process for the "${config.label}" option.
+For each step provide:
+1. DESCRIPTION: 2-3 plain-English sentences explaining how this step works in the future state.
+2. SYSTEM TOOL: A specific named product. Set isExistingSystem=true if already in use.
+3. IMPROVEMENT NOTE: One sentence on what this step fixes vs the AS-IS (null for start/end).
+
+Return ONLY a valid JSON array: ${TOBE_STEP_SCHEMA}
+
+Rules: Start with "start" step, end with "end" step, 6–20 steps total. Return JSON only.`;
+
+    const raw = await generateText("You are a process improvement expert. Return only valid JSON.", prompt, 4096);
+    const jsonMatch = raw.match(/\[[\s\S]*\]/);
+    if (!jsonMatch) { res.status(500).json({ error: "AI did not return a valid step list" }); return; }
+
+    let tobeStepDefs: any[];
+    try { tobeStepDefs = JSON.parse(jsonMatch[0]); }
+    catch { res.status(500).json({ error: "Failed to parse AI response" }); return; }
+
+    // Save directly as a named iteration (does NOT overwrite live tobe steps)
+    const allIter = await db.select().from(tobeIterationsTable).where(eq(tobeIterationsTable.engagementId, engId));
+    const versionNumber = allIter.length + 1;
+    const autoCount = tobeStepDefs.filter((s: any) => s.isAutomationCandidate).length;
+
+    const [iter] = await db.insert(tobeIterationsTable).values({
+      engagementId: engId,
+      versionNumber,
+      label: `${config.label} — Option`,
+      notes: `Generated from ${asiSteps.length} AS-IS steps`,
+      prompt,
+      optionType,
+      steps: tobeStepDefs as any,
+      statsSummary: {
+        stepsTotal: tobeStepDefs.length,
+        autoCount,
+        bottlenecks: tobeStepDefs.filter((s: any) => s.isBottleneck).length,
+      } as any,
+    }).returning();
+
+    res.json(iter);
+  } catch (err: any) {
+    console.error("[generate-option]", err);
+    res.status(500).json({ error: err.message ?? "Generation failed" });
+  }
+});
+
+router.get("/design/:engId/tobe-map/options", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+
+  const allIter = await db.select().from(tobeIterationsTable)
+    .where(eq(tobeIterationsTable.engagementId, engId))
+    .orderBy(asc(tobeIterationsTable.versionNumber));
+
+  // Return latest iteration per option type
+  const byType: Record<string, any> = {};
+  for (const iter of allIter) {
+    const ot = (iter as any).optionType as string | null;
+    if (ot) byType[ot] = iter;
+  }
+
+  res.json({
+    lean: byType.lean ?? null,
+    practical: byType.practical ?? null,
+    optimal: byType.optimal ?? null,
+  });
+});
+
+// ── Capture Readiness ─────────────────────────────────────────────────────────
+
+router.get("/capture/:engId/readiness", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+
+  const [rawCtx, rawSteps, rawMetrics, rawConflicts] = await Promise.all([
+    db.select().from(processContextTable).where(eq(processContextTable.engagementId, engId)),
+    db.select().from(processStepsTable)
+      .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis"))),
+    db.select().from(baselineMetricsTable).where(eq(baselineMetricsTable.engagementId, engId)),
+    db.select().from(evidenceConflictsTable).where(eq(evidenceConflictsTable.engagementId, engId)),
+  ]);
+
+  const ctx = rawCtx[0] ? decryptFields(rawCtx[0], CTX_FIELDS) : null;
+  const steps = decryptMany(rawSteps, STEP_FIELDS);
+
+  // Scoring components (out of 100)
+  let score = 0;
+  const breakdown: Record<string, { points: number; max: number; label: string; note?: string }> = {};
+
+  // 1. Context completeness (30 pts)
+  const CTX_FIELDS_CHECK = ["businessDescription","sector","companySize","geography","targetProcess","problemStatement","systemsInUse","successCriteria","painPoints"] as const;
+  const ctxFilled = ctx ? CTX_FIELDS_CHECK.filter(f => ctx[f] && String(ctx[f]).trim().length > 0).length : 0;
+  const ctxPoints = Math.round((ctxFilled / CTX_FIELDS_CHECK.length) * 30);
+  score += ctxPoints;
+  breakdown.context = { points: ctxPoints, max: 30, label: "Context completeness", note: `${ctxFilled}/${CTX_FIELDS_CHECK.length} fields completed` };
+
+  // 2. Process steps (25 pts)
+  const stepCount = steps.length;
+  const stepPoints = stepCount >= 10 ? 25 : stepCount >= 6 ? 15 : stepCount >= 3 ? 8 : 0;
+  score += stepPoints;
+  breakdown.steps = { points: stepPoints, max: 25, label: "Process steps captured", note: `${stepCount} steps mapped` };
+
+  // 3. Role coverage (15 pts)
+  const uniqueRoles = new Set(steps.map((s: any) => s.swimlane ?? s.ownerRole).filter(Boolean)).size;
+  const rolePoints = uniqueRoles >= 3 ? 15 : uniqueRoles >= 2 ? 10 : uniqueRoles >= 1 ? 5 : 0;
+  score += rolePoints;
+  breakdown.roles = { points: rolePoints, max: 15, label: "Role / swimlane coverage", note: `${uniqueRoles} unique roles` };
+
+  // 4. Systems captured (10 pts)
+  const uniqueSystems = new Set(steps.map((s: any) => s.systemTool).filter(Boolean)).size;
+  const systemPoints = uniqueSystems >= 3 ? 10 : uniqueSystems >= 1 ? 5 : 0;
+  score += systemPoints;
+  breakdown.systems = { points: systemPoints, max: 10, label: "Systems / tools captured", note: `${uniqueSystems} unique systems` };
+
+  // 5. Bottlenecks / rework identified (10 pts)
+  const bottleneckCount = steps.filter((s: any) => s.isBottleneck).length;
+  const reworkCount = steps.filter((s: any) => s.isRework).length;
+  const qualityPoints = (bottleneckCount + reworkCount) >= 3 ? 10 : (bottleneckCount + reworkCount) >= 1 ? 5 : 0;
+  score += qualityPoints;
+  breakdown.quality = { points: qualityPoints, max: 10, label: "Bottlenecks & rework identified", note: `${bottleneckCount} bottlenecks, ${reworkCount} rework loops` };
+
+  // 6. Baseline metrics (5 pts)
+  const metricCount = rawMetrics.length;
+  const metricPoints = metricCount >= 3 ? 5 : metricCount >= 1 ? 3 : 0;
+  score += metricPoints;
+  breakdown.metrics = { points: metricPoints, max: 5, label: "Baseline metrics captured", note: `${metricCount} metrics` };
+
+  // 7. Evidence conflicts resolved (5 pts — penalise for unresolved conflicts)
+  const openConflicts = rawConflicts.filter((c: any) => c.status === "open").length;
+  const conflictPoints = openConflicts === 0 ? 5 : openConflicts <= 2 ? 3 : 0;
+  score += conflictPoints;
+  breakdown.conflicts = { points: conflictPoints, max: 5, label: "Evidence conflicts resolved", note: openConflicts > 0 ? `${openConflicts} open conflicts` : "No open conflicts" };
+
+  const label = score >= 85 ? "Excellent" : score >= 65 ? "Good" : score >= 40 ? "Partial" : "Thin";
+  const detail = score >= 85
+    ? "Strong capture. Analysis and root cause generation will be well-evidenced."
+    : score >= 65
+    ? "Good capture. Analysis will be useful; consider filling remaining gaps for stronger evidence."
+    : score >= 40
+    ? "Partial capture. Analysis is possible but conclusions may lack specificity. Strengthen context and step detail."
+    : "Thin capture. Proceed with caution — AI analysis will be generic without stronger inputs.";
+
+  // Persist to processContextTable if it exists
+  if (rawCtx[0]) {
+    await db.update(processContextTable)
+      .set({ captureStrengthScore: score, captureStrengthLabel: label, captureStrengthDetail: detail } as any)
+      .where(eq(processContextTable.engagementId, engId));
+  }
+
+  res.json({ score, label, detail, breakdown });
 });
 
 export default router;

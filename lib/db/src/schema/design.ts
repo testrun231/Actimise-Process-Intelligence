@@ -16,6 +16,11 @@ export const recommendationsTable = pgTable("recommendations", {
   category: text("category"),            // automation | elimination | consolidation | resequence | digitise | governance
   expectedBenefit: text("expected_benefit"),    // e.g. "Saves 4 hrs/week per FTE"
   affectedSteps: text("affected_steps"), // comma-separated step names this addresses
+  // Three TO-BE options: which option this rec belongs to (null = all options)
+  optionType: text("option_type"),       // lean | practical | optimal | null (applies to all)
+  // Root cause linkage enrichment
+  addressesRootCause: text("addresses_root_cause"), // description of which root cause this addresses
+  changeType: text("change_type"),       // removes | consolidates | automates | standardises | resequences | governs
   isDraft: boolean("is_draft").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
@@ -71,6 +76,14 @@ export const tobeIterationsTable = pgTable("tobe_iterations", {
   prompt: text("prompt"),         // The user's refinement instruction (if AI-refined)
   steps: jsonb("steps").notNull(), // Array of step objects (snapshot)
   statsSummary: jsonb("stats_summary"), // { stepsIn, stepsOut, autoCount, bottlenecksRemoved }
+  // Three TO-BE options support
+  optionType: text("option_type").notNull().default("practical"), // lean | practical | optimal
+  optionRationale: text("option_rationale"), // Why this option, what trade-offs it makes
+  deltaStepsAdded: integer("delta_steps_added"),
+  deltaStepsRemoved: integer("delta_steps_removed"),
+  deltaStepsAutomated: integer("delta_steps_automated"),
+  deltaHandoffsReduced: integer("delta_handoffs_reduced"),
+  deltaEstimatedCycleTimeReduction: text("delta_estimated_cycle_time_reduction"), // e.g. "30–45%"
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

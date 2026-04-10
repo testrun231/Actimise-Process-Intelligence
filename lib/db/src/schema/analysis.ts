@@ -33,6 +33,12 @@ export const rootCausesTable = pgTable("root_causes", {
   whyChain: text("why_chain"),
   linkedSteps: text("linked_steps"),
   category: text("category"),
+  // Enhanced root cause fields
+  severity: text("severity"),           // critical | high | medium | low
+  confidenceLevel: text("confidence_level"), // proven | likely | hypothesis
+  impactedKpi: text("impacted_kpi"),    // e.g. "Cycle time", "Error rate", "Cost per case"
+  opportunitySize: text("opportunity_size"), // e.g. "High — estimated 40% cycle time reduction"
+  sortOrder: integer("sort_order").notNull().default(0),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });

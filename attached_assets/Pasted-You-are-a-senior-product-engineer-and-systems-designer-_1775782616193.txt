@@ -1,0 +1,616 @@
+You are a senior product engineer and systems designer working on the existing Actimise Process Intelligence platform.
+
+Your job is to UPGRADE the core product spine so the platform becomes extremely strong at:
+1. Discovery
+2. Capture
+3. AS-IS modelling
+4. Root-cause diagnosis
+5. TO-BE design
+
+Do not redesign the whole app from scratch.
+Do not add random new modules.
+Do not bloat the surface area.
+Tighten the core.
+
+The platform should feel like a serious process intelligence product, not just an AI process mapper.
+
+PRIMARY GOAL
+
+Make the system able to:
+- define a process properly
+- capture how it actually operates
+- merge messy evidence into a trustworthy current-state model
+- show variants, exceptions, uncertainty, and evidence
+- produce strong, practical future-state designs tied to measurable outcomes
+
+The product should make the client feel:
+“This understands how our process really works, where it breaks, and what the redesigned version should be — with evidence.”
+
+NON-NEGOTIABLE PRINCIPLES
+
+1. Evidence over opinion
+Every output must be grounded in evidence sources, not just transcript summaries.
+
+2. Process model over step list
+Do not treat the process as a flat list of steps.
+Model it as a structured process object with traces, canonical steps, variants, exceptions, roles, systems, timings, and confidence.
+
+3. Reality over happy path
+The system must explicitly capture exceptions, rework loops, wait states, and conflicting evidence.
+
+4. Confidence and completeness
+The system must never present low-confidence findings as certain.
+Every major object should carry confidence, evidence count, and completeness signals.
+
+5. Constrained TO-BE
+TO-BE should not be generic “AI improvement ideas”.
+It must be based on the AS-IS, root causes, constraints, systems, and desired outcomes.
+
+6. Preserve current app
+Work within the current codebase and architecture where possible.
+Refactor where needed, but do not break existing routing or core flows.
+Use sensible migrations.
+
+TARGET PRODUCT SHAPE
+
+The core should be organized mentally and structurally as:
+
+A. Capture Engine
+Collects interviews, walkthroughs, recordings, logs, CSVs, screenshots, SOPs, notes, and manual inputs.
+
+B. Truth Engine
+Turns raw evidence into:
+- canonical steps
+- trace instances
+- variants
+- exceptions
+- conflict records
+- confidence scores
+- metrics
+- a structured AS-IS process object
+
+C. Design Engine
+Generates:
+- layered AS-IS views
+- pain points
+- bottlenecks
+- root causes
+- 3 TO-BE options
+- quantified delta estimates
+- implementation implications
+
+==================================================
+PART 1 — DISCOVERY UPGRADE
+==================================================
+
+Upgrade the discovery phase so it produces a formal “Process Definition Pack” before full capture begins.
+
+Create or improve the following discovery outputs:
+
+1. Process Definition
+- process name
+- business area
+- process category
+- process object (the item moving through the workflow)
+- trigger/start event
+- end state/outcome
+- scope boundaries
+- in-scope sub-processes
+- out-of-scope items
+
+2. Actor Definition
+- roles involved
+- teams involved
+- internal vs external actors
+- role responsibilities
+- approvers/reviewers
+- owners/accountable roles
+
+3. System Definition
+- systems used
+- spreadsheets/manual tools
+- inboxes/shared mailboxes
+- portals/forms
+- supporting documents/templates/checklists
+
+4. Outcome Definition
+- what “good” looks like
+- current KPIs if known
+- target KPIs if known
+- pain points
+- known risks
+- compliance/control requirements
+
+5. Evidence Plan
+- what evidence is still missing
+- what data sources should be captured next
+- what roles still need walkthroughs
+- what systems still need trace evidence
+
+Make these required before capture can be marked as “properly scoped”.
+
+Important:
+The process object must become a first-class field everywhere.
+Example:
+- onboarding application
+- support ticket
+- invoice
+- mortgage case
+- claim
+- client file
+
+Also add support for secondary objects and object relationships:
+- one-to-one
+- one-to-many
+- many-to-many
+
+Add validation:
+A discovery pack cannot be “approved” unless start, end, scope, process object, at least one role, and at least one system/manual context are defined.
+
+==================================================
+PART 2 — CAPTURE UPGRADE
+==================================================
+
+The current app already supports guided discovery, evidence, capture, and analysis.
+Strengthen it so capture is trace-based and evidence-led.
+
+Do NOT treat capture as just “collect steps”.
+Treat capture as “collect execution evidence”.
+
+Implement or improve support for the following evidence categories:
+
+1. Narrative evidence
+- interviews
+- walkthrough transcripts
+- role-by-role answers
+- workshop notes
+- manual step descriptions
+
+2. Desktop/task evidence
+- screen recordings
+- task sequences
+- app switching
+- repetitive action clusters
+- manual workarounds
+- clipboard-heavy sequences
+- re-entry patterns
+
+3. System evidence
+- CSV imports
+- timestamped status changes
+- audit logs
+- queue states
+- approvals
+- rejections
+- reopens
+- reassignment events
+
+4. Document evidence
+- SOPs
+- forms
+- checklists
+- screenshots
+- email examples
+- templates
+
+5. Governance evidence
+- controls
+- approvals
+- policies
+- owner/accountability
+- escalation points
+
+DATA MODEL REQUIREMENT
+
+Introduce or tighten these core entities:
+
+- ProcessDefinition
+- EvidenceItem
+- Trace
+- TraceStepInstance
+- CanonicalStep
+- Variant
+- ExceptionPath
+- ConflictRecord
+- ProcessMetric
+- AsIsModel
+- RootCause
+- ToBeOption
+- ToBeDelta
+- CaptureCompletenessScore
+
+Each Trace should represent one observed execution or one coherent sub-process execution.
+
+Each TraceStepInstance should contain as many of these as possible:
+- step label
+- actor/role
+- system/tool
+- timestamp start
+- timestamp end
+- duration if known
+- wait time if known
+- manual/system/hybrid classification
+- decision flag
+- rework flag
+- exception flag
+- evidence reference(s)
+- source type
+- confidence
+
+CanonicalStep should be the merged abstraction of similar step instances across traces.
+
+Variant should represent a recurring path pattern.
+
+ConflictRecord should capture contradictory evidence such as:
+- same step described differently by different users
+- order disagreement
+- timing disagreement
+- actor disagreement
+- same work happening in multiple tools unexpectedly
+
+MERGING LOGIC
+
+Implement merge logic so the system can:
+- normalize similar step names
+- cluster repeated actions
+- preserve source evidence
+- distinguish canonical step vs trace instance
+- identify duplicates
+- identify conflicting evidence
+- track which sources support which finding
+
+Do not flatten away uncertainty.
+Uncertainty must be visible.
+
+Add step confidence scoring using a weighted blend of:
+- number of supporting sources
+- source diversity
+- frequency across traces
+- recency if relevant
+- direct observation vs inferred
+- user confirmation
+- conflict penalties
+
+Add variant identification logic:
+The system should explicitly label and show:
+- main path
+- exception path
+- rework loop
+- wait state
+- approval/control step
+- abandoned/dead-end path
+- escalation path
+
+CAPTURE COMPLETENESS
+
+Implement a capture readiness / completeness gate.
+Before AS-IS is publishable, calculate a Capture Strength Score from factors such as:
+- process scope defined
+- process object defined
+- start/end defined
+- minimum number of traces captured
+- minimum number of roles represented
+- minimum number of systems/manual contexts represented
+- exceptions captured
+- conflicts resolved or accepted
+- metrics coverage
+- evidence coverage
+
+Status options:
+- Insufficient evidence
+- Draft only
+- Ready for AS-IS
+- High confidence
+
+==================================================
+PART 3 — AS-IS UPGRADE
+==================================================
+
+Do not make AS-IS just a diagram.
+AS-IS must become a structured evidence-backed model with layered views.
+
+Create 4 layers of AS-IS output:
+
+1. Executive AS-IS
+- simple, readable
+- 8–15 major steps
+- focuses on flow, bottlenecks, handoffs, waits, and major pain points
+
+2. Operational AS-IS
+- full flow
+- roles
+- systems
+- decisions
+- waits
+- rework loops
+- exception branches
+
+3. Evidence View
+For each canonical step show:
+- supporting evidence count
+- source types
+- confidence score
+- frequency across traces
+- average duration if known
+- wait time if known
+- actor distribution
+- system distribution
+- key pain points
+- linked evidence items
+
+4. Diagnostic Overlay
+Highlight:
+- bottlenecks
+- queues
+- excessive handoffs
+- duplicate entry
+- repetitive manual tasks
+- rework loops
+- high variance areas
+- control-heavy areas
+- low-confidence areas
+
+VISUAL RULES
+
+Use better process notation discipline even if existing rendering remains Mermaid-based.
+Apply these naming rules:
+- tasks = verb + object
+- gateways = question
+- start/end events clearly named
+- outputs/branches clearly labelled
+- avoid vague labels like “check”, “review”, “update”, “process”
+
+Examples:
+Bad:
+- Check
+- Review
+- Update system
+
+Good:
+- Review submitted documents
+- Application approved?
+- Update CRM client record
+
+UNDERLYING MODEL RULE
+
+The diagram is not the source of truth.
+The underlying structured AS-IS model is the source of truth.
+The diagram is only a view of that model.
+
+==================================================
+PART 4 — ROOT CAUSE ENGINE
+==================================================
+
+Add or improve a root-cause layer that sits between AS-IS and TO-BE.
+
+The system should infer and/or assist users in defining root causes from evidence, including:
+- unclear ownership
+- too many handoffs
+- duplicate data entry
+- missing standardisation
+- poor system integration
+- control steps in the wrong place
+- poor exception handling
+- manual rework caused by upstream errors
+- hidden wait states
+- fragmented evidence and communication channels
+
+Each pain point should be linked to:
+- affected canonical step(s)
+- supporting evidence
+- likely impact
+- confidence
+- suspected root cause category
+- whether it is proven, likely, or hypothesis-level
+
+Add a root-cause board or structured section so users can review:
+- symptom
+- likely root cause
+- evidence
+- impacted KPI
+- severity
+- confidence
+- opportunity size
+
+==================================================
+PART 5 — TO-BE UPGRADE
+==================================================
+
+TO-BE generation must be constrained, practical, and tied to measurable outcomes.
+
+Do not generate only one future state.
+Generate 3 future-state options:
+
+1. Lean TO-BE
+- low change burden
+- mostly process/governance/clarity fixes
+- minimal tooling change
+
+2. Practical TO-BE
+- realistic operational redesign
+- uses current systems where possible
+- adds sensible automation/standardisation
+
+3. Optimal TO-BE
+- best future-state design
+- may involve more tooling/process change
+- should still be realistic, not fantasy
+
+Each TO-BE option must be based on:
+- AS-IS model
+- root causes
+- scope
+- process object
+- roles
+- systems currently in use
+- stated constraints
+- compliance/control needs
+- baseline metrics
+- target metrics if known
+- evidence confidence
+
+For every TO-BE canonical step or change, include:
+- what it replaces or improves
+- which AS-IS pain point it addresses
+- which root cause it addresses
+- whether it removes, consolidates, automates, standardises, or re-sequences work
+- role ownership
+- system ownership
+- control impact
+- likely KPI impact
+- implementation complexity
+
+Create a ToBeDelta model showing:
+- added steps
+- removed steps
+- merged steps
+- automated steps
+- moved controls
+- reduced handoffs
+- reduced waits
+- reduced rework
+- affected roles/systems
+
+Quantify where possible:
+- estimated step reduction
+- estimated handoff reduction
+- estimated wait reduction
+- estimated rework reduction
+- estimated touch reduction
+- automation coverage uplift
+
+Where values are not fully proven, explicitly label them as:
+- measured
+- estimated
+- assumption-based
+
+==================================================
+PART 6 — UX / PRODUCT FLOW
+==================================================
+
+Tighten the user flow so the experience becomes:
+
+1. Define process
+2. Capture evidence
+3. Merge and validate truth
+4. Review AS-IS
+5. Confirm root causes
+6. Compare TO-BE options
+7. Select implementation path
+
+Add obvious status markers throughout:
+- low confidence
+- missing evidence
+- unresolved conflict
+- draft
+- validated
+- high confidence
+
+Add evidence drilldown on all major findings.
+
+Do not overwhelm the UI.
+Keep the surface clean.
+Use progressive disclosure:
+- executive summary first
+- details beneath
+- evidence beneath that
+
+==================================================
+PART 7 — TRUST, PRIVACY, AND AUDITABILITY
+==================================================
+
+Strengthen trust in capture and analysis.
+
+Add or improve:
+- evidence provenance tracking
+- per-step evidence links
+- who confirmed what and when
+- version history for AS-IS and TO-BE
+- conflict resolution logging
+- confidence score transparency
+- capture pause controls for recordings
+- sensitive evidence flags
+- redaction support hooks/placeholders if not already present
+
+Make it clear what is observed vs inferred.
+
+==================================================
+PART 8 — IMPLEMENTATION RULES
+==================================================
+
+You are working in an existing codebase.
+Your task is to implement this carefully and incrementally.
+
+Do the following:
+
+1. Audit the existing schema, services, routes, and UI components that already support:
+- discovery
+- evidence
+- capture sessions
+- transcript extraction
+- process maps
+- recommendations
+- TO-BE generation
+- metrics
+- iteration history
+
+2. Reuse what is already good.
+Do not duplicate logic unnecessarily.
+
+3. Refactor weak abstractions where required so the app becomes more coherent.
+
+4. Add migrations safely.
+
+5. Preserve backwards compatibility where possible.
+
+6. Avoid fake/demo logic in production flows.
+
+7. Maintain clean type safety and consistent domain naming.
+
+8. Improve permissions if current access control is too loose around engagement/client data.
+
+==================================================
+PART 9 — DELIVERABLES
+==================================================
+
+Implement the upgrade and return:
+
+1. A summary of the changes made
+2. The updated domain/data model
+3. New or changed database schema/migrations
+4. New or changed backend services and endpoints
+5. New or changed UI flows/components
+6. Explanation of how confidence, variants, and completeness are calculated
+7. Explanation of how AS-IS is built from evidence
+8. Explanation of how TO-BE options are generated and linked to root causes
+9. Any technical debt or follow-up items
+
+==================================================
+PART 10 — ACCEPTANCE CRITERIA
+==================================================
+
+The work is only complete if the platform can do all of the following:
+
+- Require a properly scoped process definition before full capture
+- Treat process object as a first-class concept
+- Ingest multiple evidence types
+- Model traces separately from canonical steps
+- Detect variants and exceptions
+- Preserve conflicts rather than flattening them
+- Show confidence and evidence on major findings
+- Prevent weak capture from being presented as high-confidence AS-IS
+- Produce layered AS-IS outputs, not just a diagram
+- Generate root causes linked to evidence and pain points
+- Generate 3 TO-BE options, not 1
+- Show delta from AS-IS to TO-BE
+- Show quantified or explicitly estimated impacts
+- Keep the UX cleaner and more trustworthy
+- Fit within the existing platform without unnecessary sprawl
+
+IMPORTANT FINAL INSTRUCTION
+
+Build this as a serious product improvement, not a prototype.
+Be pragmatic.
+Focus on the product spine.
+Do not chase novelty.
+Make discovery, capture, AS-IS, and TO-BE extremely strong.

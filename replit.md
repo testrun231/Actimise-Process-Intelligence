@@ -69,6 +69,18 @@ All engagement phase routes follow: `/console/engagement/:engId/<phase>`
 - Enable: AI SOPs, governance model, training materials
 - Measure: ROI calculator, executive report generation
 
+## Product Spine Upgrade (latest session)
+
+- **Root cause schema extended**: `severity` (critical/high/medium/low), `confidenceLevel` (proven/likely/hypothesis), `impactedKpi`, `opportunitySize`, `sortOrder` added to `rootCausesTable`
+- **TO-BE iterations extended**: `optionType` (lean/practical/optimal) added to `tobeIterationsTable` — enables 3-option storage
+- **Process context extended**: `captureStrengthScore`, `captureStrengthLabel`, `captureStrengthDetail`, `scopeBoundaries`, `inScope`, `outOfScope`, `evidenceGaps`, `complianceRequirements` added to `processContextTable`
+- **AI prompt upgrade**: Root cause generation now extracts severity, confidenceLevel, impactedKpi, opportunitySize, sortOrder — stored and encrypted correctly
+- **Three TO-BE design options**: New `POST /api/design/:engId/tobe-map/generate-option` + `GET /api/design/:engId/tobe-map/options` endpoints; each generates Lean / Practical / Optimal variant stored as a `tobeIteration` with `optionType`
+- **Capture readiness scoring**: `GET /api/capture/:engId/readiness` — dynamic 0–100 score from context completeness (30pts), step count (25pts), role coverage (15pts), systems (10pts), bottleneck/rework quality (10pts), metrics (5pts), conflict resolution (5pts). Persisted to `processContextTable`
+- **Root cause board UI**: Now shows severity badges (colour-coded: Critical/High/Medium/Low), `EvidenceLevelPill` (Proven/Likely/Hypothesis) from the new `confidenceLevel` field, `impactedKpi` chip, and opportunity size box (blue callout) in the expanded view. Root causes sorted by `sortOrder`
+- **Three TO-BE options UI**: "Design Options" card in the Design phase TO-BE tab with Lean/Practical/Optimal tabs; generate each independently, shows step list with improvement notes
+- **Capture readiness indicator**: Banner above SmartNextStep in Capture phase — shows score ring (coloured by tier), label, detail, and per-criterion chips with hover notes
+
 ## UI Improvements (latest session)
 
 - **Discovery Coverage card**: 7-dimension progress tracker at top of Context tab showing % complete and what's missing

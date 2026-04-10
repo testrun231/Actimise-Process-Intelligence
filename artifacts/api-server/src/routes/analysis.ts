@@ -22,7 +22,7 @@ import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
 const router = Router();
 
 const ANALYSIS_FIELDS = ["inefficiencyExplanation","keyObservations","automationOpportunities","businessCaseEstimate","benchmarkComparison","dataQualityWarning","technicalDetail"] as const;
-const RC_FIELDS = ["title","description","whyChain","linkedSteps"] as const;
+const RC_FIELDS = ["title","description","whyChain","linkedSteps","impactedKpi","opportunitySize"] as const;
 const CTX_FIELDS = ["businessDescription","sector","companySize","geography","targetProcess","problemStatement","systemsInUse","previousAttempts","constraints","successCriteria","painPoints"] as const;
 const MSG_FIELDS = ["content"] as const;
 const METRIC_FIELDS = ["metricName","currentValue","notes"] as const;
@@ -168,7 +168,12 @@ Return valid JSON with this exact structure. All text must be clean British busi
       "title": "<short root cause title — max 8 words>",
       "description": "<2-3 plain sentences describing the root cause and why it matters>",
       "linkedSteps": "<comma-separated step names most affected>",
-      "category": "<one of: process / technology / people / governance>"
+      "category": "<one of: process / technology / people / governance>",
+      "severity": "<one of: critical / high / medium / low — how severely this root cause degrades performance>",
+      "confidenceLevel": "<one of: proven / likely / hypothesis — how well-evidenced this root cause is>",
+      "impactedKpi": "<the primary KPI this root cause degrades, e.g. Cycle time / Error rate / Cost per case / Customer wait time>",
+      "opportunitySize": "<a concise, specific statement of what fixing this root cause could deliver, e.g. 'Estimated 35–50% reduction in approval wait time affecting all cases'>",
+      "sortOrder": <integer, 0 = highest severity, order by severity then opportunity>
     }
   ],
   "technicalDetail": {
@@ -267,7 +272,8 @@ Return valid JSON with this exact structure. All text must be clean British busi
     .set({ linkedRootCauseId: null } as any)
     .where(eq(techRecommendationsTable.engagementId, engId));
   await db.delete(rootCausesTable).where(eq(rootCausesTable.engagementId, engId));
-  for (const rc of rootCauses) {
+  for (let i = 0; i < rootCauses.length; i++) {
+    const rc = rootCauses[i];
     await db.insert(rootCausesTable).values(encryptFields({
       engagementId: engId,
       title: rc.title ?? "Root Cause",
@@ -275,6 +281,11 @@ Return valid JSON with this exact structure. All text must be clean British busi
       whyChain: rc.whyChain ?? null,
       linkedSteps: rc.linkedSteps ?? null,
       category: rc.category ?? null,
+      severity: rc.severity ?? null,
+      confidenceLevel: rc.confidenceLevel ?? null,
+      impactedKpi: rc.impactedKpi ?? null,
+      opportunitySize: rc.opportunitySize ?? null,
+      sortOrder: typeof rc.sortOrder === "number" ? rc.sortOrder : i,
     }, RC_FIELDS));
   }
 

@@ -777,6 +777,9 @@ export default function CapturePage({ params }: Props) {
   const [newSourceType, setNewSourceType] = useState("text_note");
   const [newSourceContent, setNewSourceContent] = useState("");
 
+  // Capture readiness
+  const [readiness, setReadiness] = useState<{ score: number; label: string; detail: string; breakdown: Record<string, { points: number; max: number; label: string; note?: string }> } | null>(null);
+
   // Evidence conflicts
   const [conflicts, setConflicts] = useState<EvidenceConflict[]>([]);
   const [detectingConflicts, setDetectingConflicts] = useState(false);
@@ -829,6 +832,8 @@ export default function CapturePage({ params }: Props) {
       .then(r => {
         if (r?.context) { setProcessContext(r.context); setContextDraft(r.context); }
       }).catch(() => {});
+    apiFetch<any>(`/capture/${engId}/readiness`, token)
+      .then(r => { if (r) setReadiness(r); }).catch(() => {});
   }, [engId, token]);
 
   const asiSteps = steps.filter(s => filterSession === null || s.captureSessionId === filterSession);
@@ -1612,6 +1617,48 @@ export default function CapturePage({ params }: Props) {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+
+        {/* Capture Readiness Indicator */}
+        {readiness && (
+          <div className={`flex items-start gap-3 p-3 rounded-xl border ${
+            readiness.score >= 85 ? "bg-green-50 dark:bg-green-500/10 border-green-200 dark:border-green-500/30" :
+            readiness.score >= 65 ? "bg-blue-50 dark:bg-blue-500/10 border-blue-200 dark:border-blue-500/30" :
+            readiness.score >= 40 ? "bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30" :
+            "bg-red-50 dark:bg-red-500/10 border-red-200 dark:border-red-500/30"
+          }`}>
+            <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full font-bold text-sm ${
+              readiness.score >= 85 ? "bg-green-600 text-white" :
+              readiness.score >= 65 ? "bg-blue-600 text-white" :
+              readiness.score >= 40 ? "bg-amber-500 text-white" :
+              "bg-red-500 text-white"
+            }`}>
+              {readiness.score}
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className={`text-xs font-bold uppercase tracking-wide ${
+                  readiness.score >= 85 ? "text-green-700 dark:text-green-400" :
+                  readiness.score >= 65 ? "text-blue-700 dark:text-blue-400" :
+                  readiness.score >= 40 ? "text-amber-700 dark:text-amber-400" :
+                  "text-red-600 dark:text-red-400"
+                }`}>Capture Strength: {readiness.label}</span>
+                <span className="text-xs text-muted-foreground">/ 100</span>
+              </div>
+              <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">{readiness.detail}</p>
+              <div className="flex flex-wrap gap-2 mt-2">
+                {Object.entries(readiness.breakdown).map(([key, b]) => (
+                  <span key={key} title={b.note} className={`inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full border ${
+                    b.points === b.max ? "bg-green-50 dark:bg-green-500/10 border-green-200 dark:border-green-500/30 text-green-700 dark:text-green-400" :
+                    b.points > 0 ? "bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30 text-amber-700 dark:text-amber-400" :
+                    "bg-red-50 dark:bg-red-500/10 border-red-200 dark:border-red-500/30 text-red-600 dark:text-red-400"
+                  }`}>
+                    {b.label} {b.points}/{b.max}
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
 
         <SmartNextStep
           phaseKey="capture"
