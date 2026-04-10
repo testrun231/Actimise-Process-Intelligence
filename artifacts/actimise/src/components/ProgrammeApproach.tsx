@@ -13,6 +13,7 @@ interface ApproachMeta {
   effortColor: string;
   icon: React.ReactNode;
   accentColor: string;
+  accentBg: string;
   triggerSelected: string;
   design: string;
   enable: string;
@@ -21,7 +22,7 @@ interface ApproachMeta {
   bullets: string[];
 }
 
-export const APPROACH_META: Record<ApproachType, ApproachMeta> = {
+const APPROACH_META: Record<ApproachType, ApproachMeta> = {
   lean: {
     label: "Lean",
     tagline: "Governance & Clarity",
@@ -29,6 +30,7 @@ export const APPROACH_META: Record<ApproachType, ApproachMeta> = {
     effortColor: "bg-teal-100 text-teal-800 dark:bg-teal-500/10 dark:text-teal-300 border-teal-200 dark:border-teal-500/30",
     icon: <CheckCircle2 className="h-4 w-4" />,
     accentColor: "text-teal-700 dark:text-teal-400",
+    accentBg: "bg-teal-600 dark:bg-teal-400",
     triggerSelected: "data-[state=active]:text-teal-700 dark:data-[state=active]:text-teal-400 data-[state=active]:border-b-teal-600",
     design:    "Fix ownership, eliminate redundant steps, add governance checkpoints. No new technology procurement — works entirely with what you already have.",
     enable:    "Lightweight SOPs focused on role clarity and handoff ownership. Simple one-pagers, clear RACI accountability. Low training burden — mostly awareness sessions rather than formal courses.",
@@ -43,6 +45,7 @@ export const APPROACH_META: Record<ApproachType, ApproachMeta> = {
     effortColor: "bg-blue-100 text-blue-800 dark:bg-blue-500/10 dark:text-blue-300 border-blue-200 dark:border-blue-500/30",
     icon: <Target className="h-4 w-4" />,
     accentColor: "text-blue-700 dark:text-blue-400",
+    accentBg: "bg-blue-600 dark:bg-blue-400",
     triggerSelected: "data-[state=active]:text-blue-700 dark:data-[state=active]:text-blue-400 data-[state=active]:border-b-blue-600",
     design:    "Targeted automation and process improvements using mostly existing systems. Pragmatic balance between change effort and efficiency gain — addresses the top root causes without a full transformation.",
     enable:    "Comprehensive SOPs with step-by-step procedures. Role-specific training for all affected teams. Governance framework with clear escalation paths and a named process owner.",
@@ -57,6 +60,7 @@ export const APPROACH_META: Record<ApproachType, ApproachMeta> = {
     effortColor: "bg-purple-100 text-purple-800 dark:bg-purple-500/10 dark:text-purple-300 border-purple-200 dark:border-purple-500/30",
     icon: <TrendingUp className="h-4 w-4" />,
     accentColor: "text-purple-700 dark:text-purple-400",
+    accentBg: "bg-purple-600 dark:bg-purple-400",
     triggerSelected: "data-[state=active]:text-purple-700 dark:data-[state=active]:text-purple-400 data-[state=active]:border-b-purple-600",
     design:    "Maximum efficiency with best-practice tooling. Full automation where viable, end-to-end process redesign. Highest implementation effort but greatest long-term return and competitive differentiation.",
     enable:    "Full procedure library with role-specific training paths. E-learning modules, facilitator guides, and a structured change communication plan. Governance board with executive sponsorship.",
@@ -137,7 +141,7 @@ export function ProgrammeApproach({ phase, selectedApproach, onSelect, saving, m
             <div className="grid grid-cols-2 gap-2">
               {meta.bullets.map((b, i) => (
                 <div key={i} className="flex items-start gap-2 text-xs text-muted-foreground">
-                  <span className={cn("mt-1 shrink-0 h-1.5 w-1.5 rounded-full", isSelected ? meta.accentColor.replace("text-", "bg-") : "bg-muted-foreground/40")} />
+                  <span className={cn("mt-1 shrink-0 h-1.5 w-1.5 rounded-full", isSelected ? meta.accentBg : "bg-muted-foreground/40")} />
                   {b}
                 </div>
               ))}
