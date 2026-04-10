@@ -16,6 +16,7 @@ import {
   evidenceConflictsTable,
   processContextTable,
   baselineMetricsTable,
+  sopEntriesTable,
 } from "@workspace/db";
 import { eq, and, asc } from "drizzle-orm";
 import { requireAuth } from "../lib/auth";
@@ -1867,6 +1868,7 @@ Return valid JSON ONLY:
 // ── Shared helpers ─────────────────────────────────────────────────────────────
 
 async function upsertTobeSteps(engId: number, tobeStepDefs: any[]) {
+  await db.delete(sopEntriesTable).where(eq(sopEntriesTable.engagementId, engId));
   await db.delete(processStepsTable)
     .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "tobe")));
   return db.insert(processStepsTable).values(
