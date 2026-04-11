@@ -9,7 +9,7 @@ import {
   marketResearchTable,
 } from "@workspace/db";
 import { eq, asc } from "drizzle-orm";
-import { requireAuth } from "../lib/auth";
+import { requireAuth, requireEngagementAccess } from "../lib/auth";
 import { generateText, streamText } from "../lib/ai";
 import { textToSpeech, speechToText, ensureCompatibleFormat } from "@workspace/integrations-openai-ai-server/audio";
 import {
@@ -22,6 +22,10 @@ import {
 import { encrypt, decrypt, encryptFields, decryptFields, decryptMany } from "../lib/crypto";
 
 const router = Router();
+
+// Apply auth to all routes; check per-engagement access for any :engId param.
+router.use(requireAuth);
+router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next));
 
 const MSG_FIELDS = ["content"] as const;
 const CTX_FIELDS = ["businessDescription","sector","companySize","geography","targetProcess","problemStatement","systemsInUse","previousAttempts","constraints","successCriteria","painPoints","processObject","knownGaps"] as const;

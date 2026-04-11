@@ -1,4 +1,4 @@
-import { Router } from "express";
+import express, { Router } from "express";
 import { db } from "@workspace/db";
 import {
   captureSessionsTable,
@@ -22,7 +22,7 @@ import {
   rootCausesTable,
 } from "@workspace/db";
 import { eq, and, asc } from "drizzle-orm";
-import { requireAuth } from "../lib/auth";
+import { requireAuth, requireEngagementAccess } from "../lib/auth";
 import { CreateProcessStepBody, UpdateProcessStepBody } from "@workspace/api-zod";
 import { sql } from "drizzle-orm";
 import { generateText } from "../lib/ai";
@@ -48,6 +48,10 @@ const CreateSessionBody = z.object({
 });
 
 const router = Router();
+
+// Apply auth to all routes; check per-engagement access for any :engId param.
+router.use(requireAuth);
+router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next));
 
 // ── Import preview store (in-memory, TTL 30 min) ─────────────────────────────
 interface ImportPreview {
@@ -525,7 +529,7 @@ Return valid JSON:
 
 // ── AI: Screen capture analysis ──────────────────────────────────────────────
 
-router.post("/capture/:engId/analyse-screenshots", requireAuth, async (req, res): Promise<void> => {
+router.post("/capture/:engId/analyse-screenshots", requireAuth, express.json({ limit: "50mb" }), async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
   const { screenshots, transcript, sessionId, processContext } = req.body as {
     screenshots: string[];
@@ -707,7 +711,7 @@ Return valid JSON (no markdown):
 
 // ── AI: Analyse uploaded images (process diagrams, photos, docs) ─────────────
 
-router.post("/capture/:engId/upload-images", requireAuth, async (req, res): Promise<void> => {
+router.post("/capture/:engId/upload-images", requireAuth, express.json({ limit: "50mb" }), async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
   const { images, description, sessionId } = req.body as {
     images: string[];

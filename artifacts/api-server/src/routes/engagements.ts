@@ -135,33 +135,34 @@ router.post("/portal/engagements", requireAuth, async (req, res): Promise<void> 
 
   const { companyName, sector, country, size, title } = body.data;
 
-  // Create the organisation
-  const [org] = await db.insert(organisationsTable).values({
-    name: companyName.trim(),
-    sector: sector ?? null,
-    country: country ?? null,
-    size: size ?? null,
-  }).returning();
+  // Wrap org + engagement + access creation in a transaction to prevent partial state.
+  const eng = await db.transaction(async (tx) => {
+    const [org] = await tx.insert(organisationsTable).values({
+      name: companyName.trim(),
+      sector: sector ?? null,
+      country: country ?? null,
+      size: size ?? null,
+    }).returning();
 
-  // Create the engagement
-  const engTitle = title?.trim() || `${companyName.trim()} — Process Improvement Programme`;
-  const [eng] = await db.insert(engagementsTable).values({
-    title: engTitle,
-    organisationId: org.id,
-    leadConsultantId: null,
-  }).returning();
+    const engTitle = title?.trim() || `${companyName.trim()} — Process Improvement Programme`;
+    const [eng] = await tx.insert(engagementsTable).values({
+      title: engTitle,
+      organisationId: org.id,
+      leadConsultantId: null,
+    }).returning();
 
-  // Grant this user client_owner access
-  await db.insert(engagementAccessTable).values({
-    engagementId: eng.id,
-    userId: user.userId,
-    role: "client_owner",
+    await tx.insert(engagementAccessTable).values({
+      engagementId: eng.id,
+      userId: user.userId,
+      role: "client_owner",
+    });
+
+    await tx.update(usersTable)
+      .set({ organisationId: org.id })
+      .where(and(eq(usersTable.id, user.userId), sql`${usersTable.organisationId} IS NULL`));
+
+    return eng;
   });
-
-  // Set user's organisationId if not already set
-  await db.update(usersTable)
-    .set({ organisationId: org.id })
-    .where(and(eq(usersTable.id, user.userId), sql`${usersTable.organisationId} IS NULL`));
 
   const result = await baseQuery().where(eq(engagementsTable.id, eng.id));
   res.status(201).json({ ...result[0], engagementCount: count + 1 });

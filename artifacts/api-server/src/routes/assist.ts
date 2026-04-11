@@ -1,4 +1,4 @@
-import { Router } from "express";
+import express, { Router } from "express";
 import { db } from "@workspace/db";
 import {
   clientContextTable,
@@ -9,11 +9,15 @@ import {
   engagementsTable,
 } from "@workspace/db";
 import { eq } from "drizzle-orm";
-import { requireAuth } from "../lib/auth";
+import { requireAuth, requireEngagementAccess } from "../lib/auth";
 import { openai } from "@workspace/integrations-openai-ai-server";
 import { decryptFields, decryptMany } from "../lib/crypto";
 
 const router = Router();
+
+// Apply auth to all routes; check per-engagement access for any :engId param.
+router.use(requireAuth);
+router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next));
 
 const CTX_FIELDS = ["businessDescription","sector","companySize","geography","targetProcess","problemStatement","systemsInUse","previousAttempts","constraints","successCriteria","painPoints"] as const;
 const RC_FIELDS = ["title","description","whyChain","linkedSteps"] as const;
@@ -21,7 +25,7 @@ const REC_FIELDS = ["title","description","expectedBenefit","affectedSteps"] as 
 const TECH_FIELDS = ["productName","problemSolved","integrationConsiderations","alternatives"] as const;
 const ROADMAP_FIELDS = ["description","owner","timeline","dependencies"] as const;
 
-router.post("/assist/:engId", requireAuth, async (req, res): Promise<void> => {
+router.post("/assist/:engId", requireAuth, express.json({ limit: "50mb" }), async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
   const { message, imageBase64, imageMimeType, history } = req.body as {
     message: string;

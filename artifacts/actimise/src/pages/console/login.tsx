@@ -20,7 +20,7 @@ export default function ConsoleLogin() {
     e.preventDefault();
     setLoading(true);
     try {
-      const response = await apiFetch<{ token: string; user: any }>(
+      const response = await apiFetch<{ user: any }>(
         "/auth/login",
         null,
         {
@@ -36,7 +36,7 @@ export default function ConsoleLogin() {
         });
         return;
       }
-      setAuth(response.token, response.user);
+      setAuth(response.user);
       setLocation("/console");
       toast({ title: "Welcome back", description: "Successfully logged in." });
     } catch (error: any) {

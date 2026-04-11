@@ -20,12 +20,16 @@ import {
   evidenceConflictsTable,
 } from "@workspace/db";
 import { eq, asc } from "drizzle-orm";
-import { requireAuth } from "../lib/auth";
+import { requireAuth, requireEngagementAccess } from "../lib/auth";
 import { generateText, extractJsonObject } from "../lib/ai";
 import { CreateRootCauseBody, UpdateRootCauseBody } from "@workspace/api-zod";
 import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
 
 const router = Router();
+
+// Apply auth to all routes; check per-engagement access for any :engId param.
+router.use(requireAuth);
+router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next));
 
 const ANALYSIS_FIELDS = ["inefficiencyExplanation","keyObservations","automationOpportunities","businessCaseEstimate","benchmarkComparison","dataQualityWarning","technicalDetail"] as const;
 const RC_FIELDS = ["title","description","whyChain","linkedSteps","linkedStepNames","impactedKpi","opportunitySize","symptomDescription","rootCauseCategory","expectedKpiEffect"] as const;

@@ -2,10 +2,14 @@ import { Router } from "express";
 import { db } from "@workspace/db";
 import { normalisedEventsTable, evidenceItemsTable } from "@workspace/db";
 import { eq, asc, desc } from "drizzle-orm";
-import { requireAuth } from "../lib/auth";
+import { requireAuth, requireEngagementAccess } from "../lib/auth";
 import { generateText } from "../lib/ai";
 
 const router = Router();
+
+// Apply auth to all routes; check per-engagement access for any :engId param.
+router.use(requireAuth);
+router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next));
 
 // ── Evidence Items ────────────────────────────────────────────────────────────
 

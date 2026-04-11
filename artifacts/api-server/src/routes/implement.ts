@@ -2,11 +2,15 @@ import { Router } from "express";
 import { db } from "@workspace/db";
 import { issuesTable, roadmapItemsTable } from "@workspace/db";
 import { eq, asc, desc } from "drizzle-orm";
-import { requireAuth } from "../lib/auth";
+import { requireAuth, requireEngagementAccess } from "../lib/auth";
 import { CreateIssueBody } from "@workspace/api-zod";
 import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
 
 const router = Router();
+
+// Apply auth to all routes; check per-engagement access for any :engId param.
+router.use(requireAuth);
+router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next));
 
 const ISSUE_FIELDS = ["title","description","owner"] as const;
 const ROADMAP_FIELDS = ["description","owner","timeline","dependencies"] as const;

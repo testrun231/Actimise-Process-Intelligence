@@ -10,11 +10,15 @@ import {
   evidenceConflictsTable,
 } from "@workspace/db";
 import { eq, and, asc, desc } from "drizzle-orm";
-import { requireAuth } from "../lib/auth";
+import { requireAuth, requireEngagementAccess } from "../lib/auth";
 import { generateText } from "../lib/ai";
 import { decryptFields } from "../lib/crypto";
 
 const router = Router();
+
+// Apply auth to all routes; check per-engagement access for any :engId param.
+router.use(requireAuth);
+router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next));
 
 const PROC_CTX_FIELDS = ["processName", "caseObject", "processTrigger", "endState"] as const;
 

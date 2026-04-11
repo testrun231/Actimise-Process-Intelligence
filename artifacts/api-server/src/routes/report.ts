@@ -14,10 +14,15 @@ import {
   processContextTable,
 } from "@workspace/db";
 import { eq, and, asc } from "drizzle-orm";
-import { requireAuth } from "../lib/auth";
+import { requireAuth, requireEngagementAccess } from "../lib/auth";
 import { decryptFields, decryptMany } from "../lib/crypto";
+import { asyncRoute } from "../lib/router";
 
 const router = Router();
+
+// Apply auth to all routes; check per-engagement access for any :engId param.
+router.use(requireAuth);
+router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next));
 
 const STEP_FIELDS = ["stepName","description","painPoints","inputs","outputs"] as const;
 const CTX_FIELDS = ["businessDescription","sector","companySize","geography","targetProcess","problemStatement","systemsInUse","previousAttempts","constraints","successCriteria","painPoints"] as const;
@@ -28,7 +33,7 @@ const TECH_FIELDS = ["productName","problemSolved","integrationConsiderations","
 const RC_FIELDS = ["title","description","whyChain","linkedSteps"] as const;
 const CI_FIELDS = ["area","description","affectedRoles","mitigationActions"] as const;
 
-router.get("/report/:engId", requireAuth, async (req, res): Promise<void> => {
+router.get("/report/:engId", requireAuth, asyncRoute(async (req, res) => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
   const [
@@ -118,6 +123,6 @@ router.get("/report/:engId", requireAuth, async (req, res): Promise<void> => {
     selectedApproach: processCtx?.selectedApproach ?? null,
     generatedAt: new Date().toISOString(),
   });
-});
+}));
 
 export default router;

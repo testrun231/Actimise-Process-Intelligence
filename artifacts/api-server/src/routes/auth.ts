@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { rateLimit } from "express-rate-limit";
 import { db } from "@workspace/db";
 import { usersTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
@@ -20,7 +21,17 @@ function setAuthCookie(res: any, token: string) {
   });
 }
 
-router.post("/auth/login", async (req, res): Promise<void> => {
+// Brute-force protection: max 10 login attempts per IP per 15 minutes.
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  skipSuccessfulRequests: true,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many login attempts. Please try again in 15 minutes." },
+});
+
+router.post("/auth/login", loginLimiter, async (req, res): Promise<void> => {
   const parsed = LoginBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
@@ -40,12 +51,10 @@ router.post("/auth/login", async (req, res): Promise<void> => {
   }
   const token = signToken({ userId: user.id, role: user.role, email: user.email, name: user.name });
 
-  // Set httpOnly cookie (XSS-safe) — also return token in body for
-  // backward-compatibility with localStorage-based clients during transition.
+  // Set httpOnly cookie — token is NOT returned in the response body to avoid XSS exposure.
   setAuthCookie(res, token);
 
   res.json({
-    token,
     user: { id: user.id, email: user.email, name: user.name, role: user.role, organisationId: user.organisationId, jobTitle: user.jobTitle, onboarded: user.onboarded, createdAt: user.createdAt },
   });
 });

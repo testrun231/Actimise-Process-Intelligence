@@ -46,7 +46,7 @@ export function decrypt(ciphertext: string | null | undefined): string | null {
     decipher.setAuthTag(tag);
     return Buffer.concat([decipher.update(encrypted), decipher.final()]).toString("utf8");
   } catch {
-    return ciphertext;
+    return null;
   }
 }
 

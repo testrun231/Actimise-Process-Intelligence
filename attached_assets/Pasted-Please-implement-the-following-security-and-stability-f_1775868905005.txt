@@ -1,0 +1,119 @@
+Please implement the following security and stability fixes across the Actimise platform. Work through them in priority order. Do not change any business logic, UI, or AI prompt content — these are infrastructure and security fixes only.
+
+---
+
+PRIORITY 1 — CRITICAL SECURITY: Fix IDOR vulnerability (engagement access)
+
+Every phase route (capture, analysis, design, plan, enable, implement, measure, report, discovery, normalised-events, traces, assist, chat) uses requireAuth but does NOT check whether the authenticated user actually has access to the requested engagementId. A portal client can read any other client's data by changing the engId in the URL.
+
+Fix: Create a reusable middleware or helper function called requireEngagementAccess(engId, user) in artifacts/api-server/src/lib/auth.ts that:
+- If the user role is actimise_admin or actimise_consultant → passes immediately (consultants see all)
+- Otherwise → queries engagementAccessTable to verify the user has a row for that engagementId
+- If no access row exists → returns 403 { error: "Forbidden" }
+
+Apply this check at the top of every route handler that takes an :engId parameter across ALL phase route files. The check should run before any DB queries.
+
+---
+
+PRIORITY 2 — CRITICAL SECURITY: Fix CORS configuration
+
+In artifacts/api-server/src/app.ts, cors({ origin: true }) allows any origin to make credentialed requests.
+
+Fix: Replace with an explicit allowlist:
+const ALLOWED_ORIGINS = process.env.ALLOWED_ORIGINS
+  ? process.env.ALLOWED_ORIGINS.split(",").map(o => o.trim())
+  : ["http://localhost:25213", "http://localhost:5173"];
+
+app.use(cors({
+  origin: (origin, cb) => {
+    if (!origin || ALLOWED_ORIGINS.includes(origin)) return cb(null, true);
+    cb(new Error("Not allowed by CORS"));
+  },
+  credentials: true,
+}));
+
+---
+
+PRIORITY 3 — CRITICAL SECURITY: Add brute-force protection on login
+
+In artifacts/api-server/src/routes/auth.ts, the login route has no rate limiting or lockout. Install express-rate-limit and apply a limiter to POST /auth/login:
+- Max 10 attempts per IP per 15 minutes
+- Return 429 with { error: "Too many login attempts. Please try again in 15 minutes." }
+- Skip successful requests from the counter
+
+---
+
+PRIORITY 4 — HIGH: Add global async error handler
+
+Currently unhandled promise rejections in route handlers crash Express silently or return HTML error pages. 
+
+Fix: 
+1. Create a wrapper in artifacts/api-server/src/lib/router.ts:
+   export const asyncRoute = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+2. Add an Express error handler at the bottom of artifacts/api-server/src/app.ts (before export):
+   app.use((err, req, res, next) => {
+     const status = err.status ?? 500;
+     const message = status < 500 ? err.message : "Internal server error";
+     res.status(status).json({ error: message });
+   });
+
+3. Wrap every async route handler that doesn't already have a try/catch with asyncRoute. Prioritise: analysis.ts, report.ts, discovery.ts, design.ts, plan.ts, enable.ts, measure.ts.
+
+---
+
+PRIORITY 5 — HIGH: Fix silent decrypt failure
+
+In artifacts/api-server/src/lib/crypto.ts, the decrypt function returns the raw ciphertext if decryption fails. This silently exposes encrypted data.
+
+Fix: Change the catch block to return null instead of the raw ciphertext:
+  } catch {
+    return null;
+  }
+
+Then audit callers of decryptFields and decryptMany — anywhere a decrypted field is sent directly to res.json(), ensure null values are handled gracefully (they should already be fine since the frontend handles nulls, but verify).
+
+---
+
+PRIORITY 6 — MEDIUM: Tighten JSON body size limit
+
+In artifacts/api-server/src/app.ts, express.json({ limit: "50mb" }) applies globally. 
+
+Fix: Lower the default to 512kb, and override only on routes that genuinely need large payloads:
+- app.use(express.json({ limit: "512kb" })) globally
+- On POST /capture/:engId/upload-images and POST /capture/:engId/analyse-screenshots and POST /assist/:engId, add express.json({ limit: "50mb" }) as route-level middleware before the handler
+
+---
+
+PRIORITY 7 — MEDIUM: Remove JWT token from login response body
+
+In artifacts/api-server/src/routes/auth.ts, the login response returns the token in the body as well as setting the HttpOnly cookie. The comment says "backward-compatibility during transition" but this re-opens XSS risk if any client code stores it.
+
+Fix: Remove the token field from the res.json() response body in POST /auth/login. Keep the cookie. Only return the user object. Update any frontend code in artifacts/actimise/src/lib/api.ts that reads response.token from the login response — it should rely on the cookie being set automatically.
+
+---
+
+PRIORITY 8 — MEDIUM: Wrap multi-step DB writes in transactions
+
+Several routes perform multiple inserts/updates in sequence that can leave partial state if interrupted. Wrap these in Drizzle transactions:
+- POST /portal/engagements in engagements.ts (creates org + engagement + access row)
+- POST /auth/register or any route that creates a user + access row together
+- Any route in capture.ts that inserts classified steps in bulk after AI extraction
+
+Use db.transaction(async (tx) => { ... }) and replace db.insert/db.update calls inside with tx.insert/tx.update.
+
+---
+
+PRIORITY 9 — LOW: Add request correlation IDs to logs
+
+In artifacts/api-server/src/app.ts, pino-http is configured but request IDs are not threaded through. The req serializer already captures req.id (pino-http auto-generates this).
+
+Fix: Pass the logger instance into route handlers via res.locals or use pino-http's built-in req.log. At minimum, ensure the existing pino-http setup logs req.id on every request so failed requests can be correlated. No major refactor needed — just verify req.id is present in the serializer output (it already is based on the current config) and document this in a comment.
+
+---
+
+After completing all fixes:
+1. Run pnpm run typecheck to verify no TypeScript errors have been introduced
+2. Confirm the login flow still works end-to-end (cookie set, /auth/me returns user)
+3. Confirm a portal client user cannot access /api/capture/1 if they only have access to engagement 2
+4. Do not change any AI prompts, UI components, business logic, or database schema

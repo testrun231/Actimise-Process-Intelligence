@@ -10,12 +10,16 @@ import {
   roadmapItemsTable,
 } from "@workspace/db";
 import { eq, asc } from "drizzle-orm";
-import { requireAuth } from "../lib/auth";
+import { requireAuth, requireEngagementAccess } from "../lib/auth";
 import { generateText, extractJsonObject, extractJsonArray } from "../lib/ai";
 import { fetchSelectedApproach, buildApproachBlock, buildSopApproachBlock, markPhaseGeneratedApproach } from "../lib/approach";
 import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
 
 const router = Router();
+
+// Apply auth to all routes; check per-engagement access for any :engId param.
+router.use(requireAuth);
+router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next));
 
 const SOP_FIELDS = ["stepName","purpose","scope","rolesAndResponsibilities","trigger","requiredInputs","procedure","decisionRules","qualityChecks","approvalRules","exceptionHandling","escalationPath"] as const;
 const GOV_FIELDS = ["processOwner","reviewCadence","kpis","governanceStructure","escalationRoutes","day30Checkpoints","day60Checkpoints","day90Checkpoints"] as const;

@@ -21,7 +21,11 @@ export async function apiFetch<T>(path: string, token: string | null, options: R
     ...(options.headers as Record<string, string> ?? {}),
   };
   if (token) headers["Authorization"] = `Bearer ${token}`;
-  const res = await fetch(apiUrl(path), { ...options, headers });
+  const res = await fetch(apiUrl(path), {
+    ...options,
+    headers,
+    credentials: "include",
+  });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));
     throw new ApiError(err.error || `HTTP ${res.status}`, res.status, err);

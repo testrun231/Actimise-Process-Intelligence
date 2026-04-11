@@ -26,7 +26,7 @@ export default function PortalLogin() {
     setError(null);
     setLoading(true);
     try {
-      const response = await apiFetch<{ token: string; user: any }>("/auth/login", null, {
+      const response = await apiFetch<{ user: any }>("/auth/login", null, {
         method: "POST",
         body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
       });
@@ -34,7 +34,7 @@ export default function PortalLogin() {
         setError("Consultant accounts must use the Actimise Console to sign in.");
         return;
       }
-      setAuth(response.token, response.user);
+      setAuth(response.user);
       if (!response.user.onboarded) {
         setLocation("/portal/welcome");
       } else {

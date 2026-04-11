@@ -12,13 +12,17 @@ import {
   clientIssuesTable,
 } from "@workspace/db";
 import { eq, asc, desc, count, and } from "drizzle-orm";
-import { requireAuth } from "../lib/auth";
+import { requireAuth, requireEngagementAccess } from "../lib/auth";
 import { generateText, extractJsonObject } from "../lib/ai";
 import { fetchSelectedApproach, buildApproachBlock, markPhaseGeneratedApproach } from "../lib/approach";
 import { CreatePostImplReviewBody } from "@workspace/api-zod";
 import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
 
 const router = Router();
+
+// Apply auth to all routes; check per-engagement access for any :engId param.
+router.use(requireAuth);
+router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next));
 
 const REVIEW_FIELDS = ["actualMetrics","whatIsWorking","whatIsNotWorking","adjustmentsRequired","implementationFeedback"] as const;
 const ROI_FIELDS = ["actualImprovementAchieved","roiNarrative"] as const;

@@ -7,6 +7,8 @@ import { logger } from "./lib/logger";
 
 const app: Express = express();
 
+// pino-http auto-generates req.id on every request; it is included in the serializer
+// output below so that failed requests can be correlated across log lines.
 app.use(
   pinoHttp({
     logger,
@@ -48,14 +50,36 @@ app.use((_req, res, next) => {
   next();
 });
 
-app.use(cors({
-  origin: true,
-  credentials: true,
-}));
+// Explicit CORS allowlist — prevents any origin from making credentialed requests.
+// Set ALLOWED_ORIGINS env var (comma-separated) to extend in production.
+const ALLOWED_ORIGINS = process.env.ALLOWED_ORIGINS
+  ? process.env.ALLOWED_ORIGINS.split(",").map((o) => o.trim())
+  : ["http://localhost:25213", "http://localhost:5173"];
+
+app.use(
+  cors({
+    origin: (origin, cb) => {
+      if (!origin || ALLOWED_ORIGINS.includes(origin)) return cb(null, true);
+      cb(new Error("Not allowed by CORS"));
+    },
+    credentials: true,
+  }),
+);
+
 app.use(cookieParser());
-app.use(express.json({ limit: "50mb" }));
-app.use(express.urlencoded({ extended: true, limit: "50mb" }));
+
+// Default body size limit of 512kb; routes that handle large uploads override this inline.
+app.use(express.json({ limit: "512kb" }));
+app.use(express.urlencoded({ extended: true, limit: "512kb" }));
 
 app.use("/api", router);
+
+// Global error handler — catches any error passed to next(err) or thrown in async routes.
+// Must be defined last, after all routes.
+app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  const status: number = err.status ?? 500;
+  const message: string = status < 500 ? (err.message ?? "Bad request") : "Internal server error";
+  res.status(status).json({ error: message });
+});
 
 export default app;

@@ -1,6 +1,8 @@
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
-import type { Request, Response, NextFunction } from "express";
+import type { Request, Response, NextFunction, RequestHandler } from "express";
+import { db, engagementAccessTable } from "@workspace/db";
+import { eq, and } from "drizzle-orm";
 
 const JWT_SECRET = (() => {
   const secret = process.env.SESSION_SECRET;
@@ -75,3 +77,26 @@ export function requireConsultant(req: Request, res: Response, next: NextFunctio
     next();
   });
 }
+
+/**
+ * Middleware that enforces per-engagement access control (IDOR fix).
+ * Must run AFTER requireAuth (so req.user is populated).
+ * Consultants and admins pass immediately; portal clients are checked against engagementAccessTable.
+ */
+export const requireEngagementAccess: RequestHandler = async (req, res, next) => {
+  const user = req.user;
+  if (!user) { next(); return; } // requireAuth upstream handles the 401
+  if (["actimise_admin", "actimise_consultant"].includes(user.role)) { next(); return; }
+  const engIdRaw = req.params.engId;
+  const engId = parseInt(Array.isArray(engIdRaw) ? engIdRaw[0] : engIdRaw, 10);
+  if (isNaN(engId)) { res.status(400).json({ error: "Invalid engagement ID" }); return; }
+  const [access] = await db
+    .select({ id: engagementAccessTable.id })
+    .from(engagementAccessTable)
+    .where(and(
+      eq(engagementAccessTable.engagementId, engId),
+      eq(engagementAccessTable.userId, user.userId),
+    ));
+  if (!access) { res.status(403).json({ error: "Forbidden" }); return; }
+  next();
+};
