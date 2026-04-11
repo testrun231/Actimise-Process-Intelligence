@@ -16,7 +16,7 @@ Full-stack SaaS consulting platform. pnpm monorepo with TypeScript. Two React UI
 - **API codegen**: Orval (from OpenAPI spec in `lib/api-spec`)
 - **Build**: esbuild (CJS bundle)
 - **Frontend**: React + Vite (port 25213, path `/`)
-- **Auth**: JWT (`jsonwebtoken` + `bcryptjs`). Token stored in httpOnly cookie (`actimise_token`) set at login; also returned in response body for localStorage fallback (`actimise_user`). `requireAuth` middleware accepts cookie-first, then Authorization header.
+- **Auth**: JWT (`jsonwebtoken` + `bcryptjs`). Token stored in httpOnly cookie (`actimise_token`). `requireAuth` middleware accepts cookie-first, then Authorization header. JWT payload includes `tokenVersion`; every request checks it against DB — logout increments `tokenVersion` to invalidate all live tokens immediately.
 - **AI**: Replit AI Integrations for OpenAI (model: `gpt-5.2`, imported from `@workspace/integrations-openai-ai-server`)
 
 ## Key Packages
@@ -34,13 +34,18 @@ Full-stack SaaS consulting platform. pnpm monorepo with TypeScript. Two React UI
 - `pnpm run build` — typecheck + build all packages
 - `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas from OpenAPI spec
 - `pnpm --filter @workspace/db run push` — push DB schema changes (dev only)
+- `pnpm --filter @workspace/db run generate` — generate SQL migration files to `lib/db/drizzle/`
 - `pnpm --filter @workspace/api-server run dev` — run API server locally
+- `pnpm --filter @workspace/api-server run test` — run Vitest unit tests (pipeline.test.ts)
+- `pnpm --filter @workspace/scripts run seed-demo` — seed Thornfield Financial Services demo data
 
 ## Auth
 
 - Seed admin: `POST /api/settings/seed-admin` with `{ email, name, password, adminKey: "actimise-admin-seed-2024" }`
 - Console login: `/console/login` — roles: `actimise_admin`, `actimise_consultant`
 - Portal login: `/portal/login` — roles: `client_owner`, `client_viewer`
+- Demo credentials: `fhtfc7@gmail.com` / `actimise2024` (consultant), `client@demo.com` / `client2024` (client)
+- **JWT revocation**: `tokenVersion` column in `usersTable`. Every JWT payload carries the version at sign time. `requireAuth` fetches the DB row and rejects if version mismatches. Logout and access-removal both increment `tokenVersion` to instantly invalidate all live tokens.
 
 ## API Client Hooks
 
@@ -113,6 +118,15 @@ All engagement phase routes follow: `/console/engagement/:engId/<phase>`
 - **Portal Raise Issue**: "Raise Issue" button in portal engagement header → dialog (title, description, priority), calls `POST /api/engagements/:engId/issues`
 - **Engagement filters**: org, lead consultant, cancelled, not-started filters on console engagements page
 - **Report regeneration**: Refresh + "Regen Market" / "Regen Change Impact" buttons on portal report page (consultant-only regen buttons)
+
+## Security & Infrastructure (latest session)
+
+- **JWT token revocation**: `tokenVersion integer NOT NULL DEFAULT 0` on `usersTable`. Every JWT payload includes `tokenVersion` at sign time. `requireAuth` does an async DB lookup on every request and rejects with `"Token has been revoked"` if the version has changed. Logout and engagement-access-removal both call `incrementTokenVersion`. Migration at `lib/db/drizzle/0000_natural_gideon.sql`.
+- **Email notifications**: Three new functions in `artifacts/api-server/src/lib/email.ts`: `sendPhaseAdvancedNotification` (fires after consultant advances phase), `sendIssueResolvedNotification` (fires after PATCH /issues/:id resolves an issue), `sendReportReadyNotification` (fires after POST /measure/:engId/report/generate). All fire-and-forget after `res.json()`.
+- **capture.ts split**: Session + step CRUD routes extracted to `capture-sessions.ts` (sub-router with its own `router.param("engId", requireEngagementAccess)`). Shared constants/utilities in `capture-helpers.ts` (field arrays, ImportPreview types, pruneImportPreviews, sanitizeMermaid, buildStepInsertValues, buildClassifiedStepInsert). Main `capture.ts` mounts via `router.use(captureSessionsRouter)`.
+- **Vitest unit tests**: `artifacts/api-server/src/lib/pipeline.test.ts` covers all 5 exported pipeline functions (detectAbstractionLevel, classifyObjectType, classifyPathType, classifyItems, crossBatchMerge). Run with `pnpm --filter @workspace/api-server run test`.
+- **Demo seed**: `scripts/src/seed-demo.ts` seeds Thornfield Financial Services (Phase 2 engagement, 10 AS-IS process steps, full process context, 1 capture session). Run with `pnpm --filter @workspace/scripts run seed-demo`.
+- **Drizzle migrations**: `lib/db/package.json` now has `"generate"` script (`drizzle-kit generate`). Migration file at `lib/db/drizzle/0000_natural_gideon.sql`.
 
 ## Capture Intelligence Layer (added — Phase 2 Capture)
 

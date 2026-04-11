@@ -1,8 +1,8 @@
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
 import type { Request, Response, NextFunction, RequestHandler } from "express";
-import { db, engagementAccessTable } from "@workspace/db";
-import { eq, and } from "drizzle-orm";
+import { db, engagementAccessTable, usersTable } from "@workspace/db";
+import { eq, and, sql } from "drizzle-orm";
 
 const JWT_SECRET = (() => {
   const secret = process.env.SESSION_SECRET;
@@ -19,20 +19,38 @@ const JWT_SECRET = (() => {
   return secret;
 })();
 
+/**
+ * Token revocation strategy: tokenVersion counter (chosen over jti blocklist).
+ *
+ * Rationale: we don't store sessions server-side, so we have no per-device jti
+ * to revoke selectively. The tokenVersion approach:
+ *   – is a single integer column on usersTable (no extra table / cleanup job)
+ *   – invalidates ALL live tokens for a user at once (acceptable for logout + access removal)
+ *   – adds exactly one DB read per authenticated request (indexed PK lookup)
+ *
+ * To revoke: call incrementTokenVersion(userId). Any token carrying an older version
+ * will be rejected by requireAuth's version check.
+ */
+
 export interface JwtPayload {
   userId: number;
   role: string;
   email: string;
   name?: string;
+  tokenVersion: number;
 }
 
 export function signToken(payload: JwtPayload): string {
   return jwt.sign(payload, JWT_SECRET, { expiresIn: "7d" });
 }
 
-export function verifyToken(token: string): JwtPayload {
+/** Purely cryptographic verification — does NOT check tokenVersion (no DB). */
+export function verifyTokenSignature(token: string): JwtPayload {
   return jwt.verify(token, JWT_SECRET) as JwtPayload;
 }
+
+/** @deprecated Use verifyTokenSignature; tokenVersion is checked by requireAuth. */
+export const verifyToken = verifyTokenSignature;
 
 export async function hashPassword(password: string): Promise<string> {
   return bcrypt.hash(password, 12);
@@ -40,6 +58,17 @@ export async function hashPassword(password: string): Promise<string> {
 
 export async function comparePassword(password: string, hash: string): Promise<boolean> {
   return bcrypt.compare(password, hash);
+}
+
+/**
+ * Increments tokenVersion for a user, invalidating all their live JWTs.
+ * Call on logout or when access is revoked.
+ */
+export async function incrementTokenVersion(userId: number): Promise<void> {
+  await db
+    .update(usersTable)
+    .set({ tokenVersion: sql`${usersTable.tokenVersion} + 1` })
+    .where(eq(usersTable.id, userId));
 }
 
 declare global {
@@ -50,7 +79,7 @@ declare global {
   }
 }
 
-export function requireAuth(req: Request, res: Response, next: NextFunction): void {
+export const requireAuth: RequestHandler = async (req, res, next) => {
   // Prefer httpOnly cookie (XSS-safe); fall back to Authorization header for API clients.
   const cookieToken: string | undefined = (req as any).cookies?.actimise_token;
   const authHeader = req.headers.authorization;
@@ -59,14 +88,28 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
     res.status(401).json({ error: "Unauthorized" });
     return;
   }
+  let payload: JwtPayload;
   try {
-    const payload = verifyToken(token);
-    req.user = payload;
-    next();
+    payload = verifyTokenSignature(token);
   } catch {
     res.status(401).json({ error: "Invalid or expired token" });
+    return;
   }
-}
+
+  // Check tokenVersion against DB — revokes all tokens issued before the last increment.
+  const [user] = await db
+    .select({ tokenVersion: usersTable.tokenVersion })
+    .from(usersTable)
+    .where(eq(usersTable.id, payload.userId));
+
+  if (!user || user.tokenVersion !== payload.tokenVersion) {
+    res.status(401).json({ error: "Token has been revoked" });
+    return;
+  }
+
+  req.user = payload;
+  next();
+};
 
 export function requireConsultant(req: Request, res: Response, next: NextFunction): void {
   requireAuth(req, res, () => {

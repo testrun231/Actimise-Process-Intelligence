@@ -3,7 +3,7 @@ import { rateLimit } from "express-rate-limit";
 import { db } from "@workspace/db";
 import { usersTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
-import { signToken, hashPassword, comparePassword, requireAuth } from "../lib/auth";
+import { signToken, hashPassword, comparePassword, requireAuth, incrementTokenVersion } from "../lib/auth";
 import { LoginBody } from "@workspace/api-zod";
 
 const router = Router();
@@ -49,7 +49,15 @@ router.post("/auth/login", loginLimiter, async (req, res): Promise<void> => {
     res.status(401).json({ error: "Invalid credentials" });
     return;
   }
-  const token = signToken({ userId: user.id, role: user.role, email: user.email, name: user.name });
+
+  // Include tokenVersion in JWT so requireAuth can verify it hasn't been revoked.
+  const token = signToken({
+    userId: user.id,
+    role: user.role,
+    email: user.email,
+    name: user.name,
+    tokenVersion: user.tokenVersion,
+  });
 
   // Set httpOnly cookie — token is NOT returned in the response body to avoid XSS exposure.
   setAuthCookie(res, token);
@@ -65,7 +73,11 @@ router.get("/auth/me", requireAuth, async (req, res): Promise<void> => {
   res.json({ id: user.id, email: user.email, name: user.name, role: user.role, organisationId: user.organisationId, jobTitle: user.jobTitle, onboarded: user.onboarded, createdAt: user.createdAt });
 });
 
-router.post("/auth/logout", (_req, res): void => {
+router.post("/auth/logout", requireAuth, async (req, res): Promise<void> => {
+  // Revoke all live tokens for this user by incrementing tokenVersion.
+  // This invalidates all sessions (all devices), not just the current one —
+  // acceptable for this SaaS where a compromised account needs full lockout.
+  await incrementTokenVersion(req.user!.userId);
   res.clearCookie(COOKIE_NAME, { path: "/" });
   res.json({ ok: true });
 });

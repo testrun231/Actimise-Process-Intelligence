@@ -7,8 +7,9 @@ import {
   evidenceSourcesTable, evidenceConflictsTable, analysisResultsTable, asisSnapshotTable,
 } from "@workspace/db";
 import { eq, and, sql, desc, inArray, gt } from "drizzle-orm";
-import { requireAuth, requireConsultant } from "../lib/auth";
+import { requireAuth, requireConsultant, incrementTokenVersion } from "../lib/auth";
 import { logActivity } from "../lib/activity";
+import { sendPhaseAdvancedNotification } from "../lib/email";
 import { CreateEngagementBody, UpdateEngagementBody, SetEngagementPhaseBody, AddEngagementAccessBody } from "@workspace/api-zod";
 import { z } from "zod";
 
@@ -478,6 +479,25 @@ router.post("/engagements/:id/advance-phase", requireConsultant, async (req, res
 
   const result = await baseQuery().where(eq(engagementsTable.id, id));
   res.json(result[0]);
+
+  // Fire-and-forget: notify all engagement users of phase advancement
+  const advancerName = userRow?.name ?? user.email;
+  const portalBase = process.env.APP_URL ?? "https://actimise.replit.app";
+  getAccessUsers(id).then(accessUsers => {
+    for (const u of accessUsers) {
+      if (u.email) {
+        sendPhaseAdvancedNotification({
+          toEmail: u.email,
+          toName: u.name ?? undefined,
+          engagementTitle: eng.title,
+          fromPhase: eng.currentPhase,
+          toPhase: newPhase,
+          advancedByName: advancerName,
+          portalUrl: `${portalBase}/portal`,
+        }).catch(() => {});
+      }
+    }
+  }).catch(() => {});
 });
 
 // Client-initiated phase advancement (no consultant required — any authenticated user with access)
@@ -562,6 +582,8 @@ router.delete("/engagements/:id/access/:userId", requireConsultant, async (req, 
   const userId = parseInt(Array.isArray(req.params.userId) ? req.params.userId[0] : req.params.userId, 10);
   await db.delete(engagementAccessTable)
     .where(and(eq(engagementAccessTable.engagementId, engId), eq(engagementAccessTable.userId, userId)));
+  // Revoke all live tokens for the removed user so they lose access immediately.
+  await incrementTokenVersion(userId);
   res.sendStatus(204);
 });
 

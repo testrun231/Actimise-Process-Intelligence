@@ -12,6 +12,13 @@ export const usersTable = pgTable("users", {
   organisationId: integer("organisation_id").references(() => organisationsTable.id),
   jobTitle: text("job_title"),
   onboarded: boolean("onboarded").notNull().default(false),
+  /**
+   * Token revocation via version counter.
+   * Every JWT payload includes the tokenVersion at sign time.
+   * requireAuth checks payload.tokenVersion === db row tokenVersion.
+   * Increment this to invalidate all live tokens for that user (logout, access removal).
+   */
+  tokenVersion: integer("token_version").notNull().default(0),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });

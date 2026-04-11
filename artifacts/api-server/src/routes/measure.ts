@@ -10,9 +10,13 @@ import {
   clientContextTable,
   processStepsTable,
   clientIssuesTable,
+  engagementsTable,
+  engagementAccessTable,
+  usersTable,
 } from "@workspace/db";
 import { eq, asc, desc, count, and } from "drizzle-orm";
 import { requireAuth, requireEngagementAccess } from "../lib/auth";
+import { sendReportReadyNotification } from "../lib/email";
 import { generateText, extractJsonObject } from "../lib/ai";
 import { fetchSelectedApproach, buildApproachBlock, markPhaseGeneratedApproach } from "../lib/approach";
 import { CreatePostImplReviewBody } from "@workspace/api-zod";
@@ -219,6 +223,28 @@ Format as clear prose with section headings. Be specific about results achieved.
   } as any, REPORT_FIELDS)).returning();
   await markPhaseGeneratedApproach(engId, "measure", selectedApproach);
   res.json(decryptFields(report, REPORT_FIELDS));
+
+  // Fire-and-forget: notify all engagement users that a report is ready
+  try {
+    const [eng] = await db.select({ title: engagementsTable.title }).from(engagementsTable).where(eq(engagementsTable.id, engId));
+    const accessUsers = await db
+      .select({ email: usersTable.email, name: usersTable.name })
+      .from(engagementAccessTable)
+      .innerJoin(usersTable, eq(engagementAccessTable.userId, usersTable.id))
+      .where(eq(engagementAccessTable.engagementId, engId));
+    const portalBase = process.env.APP_URL ?? "https://actimise.replit.app";
+    for (const u of accessUsers) {
+      if (u.email) {
+        sendReportReadyNotification({
+          toEmail: u.email,
+          toName: u.name ?? undefined,
+          engagementTitle: eng?.title ?? "Your engagement",
+          reportType: "Implementation Outcomes Report",
+          portalUrl: `${portalBase}/portal`,
+        }).catch(() => {});
+      }
+    }
+  } catch { }
 });
 
 export default router;

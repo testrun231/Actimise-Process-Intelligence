@@ -3,6 +3,7 @@ import { db } from "@workspace/db";
 import { clientIssuesTable, engagementsTable, usersTable, settingsTable } from "@workspace/db";
 import { eq, desc } from "drizzle-orm";
 import { requireAuth, requireConsultant } from "../lib/auth";
+import { sendIssueResolvedNotification } from "../lib/email";
 
 const router = Router();
 
@@ -112,6 +113,26 @@ router.patch("/issues/:issueId", requireConsultant, async (req, res): Promise<vo
     const [updated] = await db.update(clientIssuesTable).set(updates as any).where(eq(clientIssuesTable.id, issueId)).returning();
     if (!updated) { res.status(404).json({ error: "Issue not found" }); return; }
     res.json(updated);
+
+    // Fire-and-forget after response: notify the issue raiser when resolved
+    if (status === "resolved" && updated.raisedByUserId) {
+      (async () => {
+        const [raiser] = await db.select({ email: usersTable.email, name: usersTable.name }).from(usersTable).where(eq(usersTable.id, updated.raisedByUserId!));
+        const [eng] = await db.select({ title: engagementsTable.title }).from(engagementsTable).where(eq(engagementsTable.id, updated.engagementId));
+        if (raiser?.email) {
+          const portalBase = process.env.APP_URL ?? "https://actimise.replit.app";
+          sendIssueResolvedNotification({
+            toEmail: raiser.email,
+            toName: raiser.name ?? undefined,
+            issueTitle: updated.title,
+            resolution: updates.resolution as string ?? "",
+            resolvedByName: updates.resolvedByName as string ?? "Actimise team",
+            engagementTitle: eng?.title ?? "Your engagement",
+            portalUrl: `${portalBase}/portal`,
+          });
+        }
+      })().catch(() => {});
+    }
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }

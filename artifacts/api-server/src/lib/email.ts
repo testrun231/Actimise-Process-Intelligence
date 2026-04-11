@@ -326,6 +326,156 @@ export async function sendAccessApproved(opts: {
   return { sent, url };
 }
 
+// ── Phase / workflow notification emails ──────────────────────────────────────
+
+const PHASE_NAMES: Record<number, string> = {
+  1: "Discovery",
+  2: "Capture",
+  3: "Diagnose",
+  4: "Design",
+  5: "Planning",
+  6: "Implementation",
+  7: "Monitoring",
+  8: "Closure",
+};
+
+export async function sendPhaseAdvancedNotification(opts: {
+  toEmail: string;
+  toName?: string;
+  engagementTitle: string;
+  fromPhase: number;
+  toPhase: number;
+  advancedByName: string;
+  portalUrl: string;
+}): Promise<void> {
+  const fromLabel = PHASE_NAMES[opts.fromPhase] ?? `Phase ${opts.fromPhase}`;
+  const toLabel   = PHASE_NAMES[opts.toPhase]   ?? `Phase ${opts.toPhase}`;
+  const firstName = opts.toName ? opts.toName.split(" ")[0] : null;
+  const greeting  = firstName ? `Hi ${firstName},` : "Hello,";
+
+  const html = emailWrap(
+    `${opts.engagementTitle} has advanced to ${toLabel}`,
+    `<h2>Engagement phase advanced</h2>
+     <p>${greeting}</p>
+     <p>Your engagement <strong>&ldquo;${opts.engagementTitle}&rdquo;</strong> has moved to the next programme phase.</p>
+     <table>
+       <tr><td>Previous phase</td><td>${fromLabel}</td></tr>
+       <tr><td>Current phase</td><td><strong>${toLabel}</strong></td></tr>
+       <tr><td>Advanced by</td><td>${opts.advancedByName}</td></tr>
+     </table>
+     <p>Log in to see what has been completed and what comes next.</p>
+     <div class="cta-wrap"><a href="${opts.portalUrl}" class="cta">View Engagement &rarr;</a></div>`,
+    `You received this because you have access to the engagement &ldquo;${opts.engagementTitle}&rdquo; on Actimise.`
+  );
+
+  const text = [
+    `Hi ${firstName ?? "there"},`,
+    ``,
+    `Your engagement "${opts.engagementTitle}" has moved from ${fromLabel} to ${toLabel}.`,
+    `Advanced by: ${opts.advancedByName}`,
+    ``,
+    `Log in to see what has been completed and what comes next:`,
+    opts.portalUrl,
+    ``,
+    `---`,
+    `Actimise Process Intelligence | info@actimise.co.uk`,
+  ].join("\n");
+
+  await sendMail({
+    to: opts.toEmail,
+    subject: `${opts.engagementTitle} — Now in ${toLabel} phase`,
+    html,
+    text,
+  });
+}
+
+export async function sendIssueResolvedNotification(opts: {
+  toEmail: string;
+  toName?: string;
+  issueTitle: string;
+  resolution: string;
+  resolvedByName: string;
+  engagementTitle: string;
+  portalUrl: string;
+}): Promise<void> {
+  const firstName = opts.toName ? opts.toName.split(" ")[0] : null;
+  const greeting  = firstName ? `Hi ${firstName},` : "Hello,";
+
+  const html = emailWrap(
+    `Your issue has been resolved — ${opts.issueTitle}`,
+    `<h2>Your issue has been resolved</h2>
+     <p>${greeting}</p>
+     <p>The issue you raised on <strong>&ldquo;${opts.engagementTitle}&rdquo;</strong> has been resolved.</p>
+     <table>
+       <tr><td>Issue</td><td>${opts.issueTitle}</td></tr>
+       <tr><td>Resolved by</td><td>${opts.resolvedByName}</td></tr>
+       <tr><td>Resolution</td><td>${opts.resolution || "Resolved — see engagement for details."}</td></tr>
+     </table>
+     <div class="cta-wrap"><a href="${opts.portalUrl}" class="cta cta-green">View Resolution &rarr;</a></div>`,
+    `You received this because you raised this issue on Actimise.`
+  );
+
+  const text = [
+    `Hi ${firstName ?? "there"},`,
+    ``,
+    `Your issue "${opts.issueTitle}" on "${opts.engagementTitle}" has been resolved.`,
+    `Resolved by: ${opts.resolvedByName}`,
+    `Resolution: ${opts.resolution || "See engagement for details."}`,
+    ``,
+    opts.portalUrl,
+    ``,
+    `---`,
+    `Actimise Process Intelligence | info@actimise.co.uk`,
+  ].join("\n");
+
+  await sendMail({
+    to: opts.toEmail,
+    subject: `Issue resolved: ${opts.issueTitle}`,
+    html,
+    text,
+  });
+}
+
+export async function sendReportReadyNotification(opts: {
+  toEmail: string;
+  toName?: string;
+  engagementTitle: string;
+  reportType: string;
+  portalUrl: string;
+}): Promise<void> {
+  const firstName = opts.toName ? opts.toName.split(" ")[0] : null;
+  const greeting  = firstName ? `Hi ${firstName},` : "Hello,";
+
+  const html = emailWrap(
+    `New report available — ${opts.engagementTitle}`,
+    `<h2>A new report is available</h2>
+     <p>${greeting}</p>
+     <p>A new <strong>${opts.reportType}</strong> has been generated for your engagement <strong>&ldquo;${opts.engagementTitle}&rdquo;</strong>.</p>
+     <p>Log in to read and download the report.</p>
+     <div class="cta-wrap"><a href="${opts.portalUrl}" class="cta">View Report &rarr;</a></div>`,
+    `You received this because you have access to the engagement &ldquo;${opts.engagementTitle}&rdquo; on Actimise.`
+  );
+
+  const text = [
+    `Hi ${firstName ?? "there"},`,
+    ``,
+    `A new ${opts.reportType} has been generated for "${opts.engagementTitle}".`,
+    ``,
+    `View the report here:`,
+    opts.portalUrl,
+    ``,
+    `---`,
+    `Actimise Process Intelligence | info@actimise.co.uk`,
+  ].join("\n");
+
+  await sendMail({
+    to: opts.toEmail,
+    subject: `New report available — ${opts.engagementTitle}`,
+    html,
+    text,
+  });
+}
+
 export { inviteUrl };
 
 /**

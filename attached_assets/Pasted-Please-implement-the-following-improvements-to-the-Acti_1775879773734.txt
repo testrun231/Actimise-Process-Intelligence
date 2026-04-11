@@ -1,0 +1,171 @@
+Please implement the following improvements to the Actimise platform. Work through them in priority order. Do not change any existing AI prompts, UI components, or business logic unless explicitly instructed below.
+
+-----
+
+PRIORITY 1 — SECURITY: JWT token revocation
+
+Currently there is no way to invalidate a live JWT token (e.g. when a user is removed from an engagement or a consultant account is compromised). The token lives for 7 days with no revocation path.
+
+Fix:
+
+1. In lib/db, add a new schema table called `revoked_tokens`:
+- id (serial primary key)
+- jti (text, unique, not null) — the JWT ID claim
+- revokedAt (timestamp, defaultNow)
+- expiresAt (timestamp, not null) — so a cleanup job can prune expired entries
+1. In artifacts/api-server/src/lib/auth.ts:
+- Update signToken() to include a jti claim: use crypto.randomUUID() for the value
+- Update verifyToken() to check the revoked_tokens table — if a row exists for the jti, throw an error as if the token were invalid
+- Add a new exported function revokeToken(jti: string, expiresAt: Date) that inserts into revoked_tokens
+1. Add a cleanup job in artifacts/api-server/src/index.ts that runs once on startup and then every 24 hours:
+   DELETE FROM revoked_tokens WHERE expires_at < NOW()
+1. Wire up revocation in two places:
+- POST /auth/logout: extract the jti from the cookie token and call revokeToken() before clearing the cookie
+- DELETE /engagements/:id/access/:userId (when a user is removed from an engagement): revoke any active token for that userId by looking up their current token jti. Since we don’t store jtis per user, the simpler approach is: add a tokenVersion (integer, default 0) column to usersTable, increment it on removal, and add tokenVersion to the JWT payload. verifyToken() should check that the token’s tokenVersion matches the DB value. This is simpler than a blocklist for the per-user revocation case.
+
+Note: implement whichever approach (jti blocklist OR tokenVersion) is simpler given the existing schema — just be consistent. Document the choice in a comment.
+
+-----
+
+PRIORITY 2 — STABILITY: Add unit tests for pipeline.ts
+
+The deterministic classification pipeline in artifacts/api-server/src/lib/pipeline.ts is the most complex logic in the codebase and has no test coverage. A regression here would silently corrupt process maps for clients.
+
+Fix:
+
+1. Install vitest as a dev dependency in the api-server package (or root if monorepo-wide):
+   pnpm add -D vitest
+1. Create artifacts/api-server/src/lib/pipeline.test.ts with unit tests covering:
+   
+   detectAbstractionLevel:
+- “Review client application” → action-level
+- “Duplicate data entry issues” → issue-level (no action verb)
+- “Re-submit rejected claim” → action-level (rework action has action verb)
+- “Client Onboarding Process” → process-label-level
+- “ok” → noisy-fragment-level
+- “Board approval required for escalations” → strategy-level
+   
+   classifyObjectType:
+- action-level with action verb → process_step, confidence ≥ 0.80
+- issue-level without action verb → issue_signal
+- strategy-level → stakeholder_note
+- noisy-fragment-level → evidence_fragment
+   
+   classifyPathType:
+- “Re-send rejection notice” → rework_path
+- “Approve application” → main_path (approve is not rework/exception)
+- “Wait for client response” → wait_step
+- “Escalate to compliance team” → handoff_step
+- “Verify identity documents” → control_step
+   
+   classifyItems (integration):
+- Batch of 5 mixed items returns correct objectType for each
+- Duplicate fingerprint items get duplicateArtefactFlag = true on the second occurrence
+- isAutomationCandidate is true for a frequent upload/send step, false for a decision step
+   
+   crossBatchMerge:
+- Exact canonical key match → returned in matches, not newItems
+- No match → returned in newItems
+- Two incoming items competing for the same existing step → higher confidence wins
+1. Add a test script to the api-server package.json: “test”: “vitest run”
+
+-----
+
+PRIORITY 3 — STABILITY: Drizzle migration files
+
+Currently the project uses drizzle-kit push for schema changes, which is unsafe with live client data (no rollback, no history).
+
+Fix:
+
+1. Run: pnpm –filter @workspace/db exec drizzle-kit generate
+   This generates migration SQL files from the current schema into lib/db/drizzle/ (or wherever drizzle.config points).
+1. Commit these generated migration files to the repo.
+1. Update the db package.json scripts:
+- Add “migrate”: “drizzle-kit migrate” — applies pending migrations
+- Keep “push” for dev-only use but add a comment warning it should not be used in production
+1. Update replit.md to document:
+- Use “pnpm –filter @workspace/db run migrate” for production schema updates
+- Use “pnpm –filter @workspace/db run push” for local dev only
+- Never use push against a database with real client data
+
+-----
+
+PRIORITY 4 — FEATURE: Email notifications for key engagement events
+
+The email infrastructure (Zoho SMTP, HTML templates, sendMail) is fully built in artifacts/api-server/src/lib/email.ts but is only wired up for invitations and access requests. Clients currently get no notification when something happens in their engagement.
+
+Add the following new email functions to email.ts and wire them up:
+
+A) Phase advancement notification
+New function: sendPhaseAdvancedNotification({ toEmail, toName, engagementTitle, fromPhase, toPhase, phaseLabel, portalUrl })
+Template: similar style to existing templates. Subject: “Your engagement has moved to [phase label] — Actimise”
+Body: “[fromName] has advanced your engagement ‘[title]’ to the [phase] phase. Log in to your portal to see what’s new.”
+Wire up: in POST /engagements/:id/advance-phase in engagements.ts, after a successful phase advance, fetch all portal client users with access to this engagement and send them this email.
+
+B) Issue resolved notification
+New function: sendIssueResolvedNotification({ toEmail, toName, engagementTitle, issueTitle, resolution, portalUrl })
+Subject: “Your issue has been resolved — Actimise”
+Body: “The issue ‘[issueTitle]’ has been marked as resolved. Resolution: [resolution]. Log in to see the full details.”
+Wire up: in PATCH /issues/:id in issues.ts, when status is being set to “resolved”, fetch the user who raised the issue and send this email.
+
+C) Report ready notification
+New function: sendReportReadyNotification({ toEmail, toName, engagementTitle, portalUrl })
+Subject: “Your engagement report is ready — Actimise”
+Body: “A new report has been generated for ‘[engagementTitle]’. Log in to your portal to view it.”
+Wire up: in POST /measure/:engId/report/generate in measure.ts, after successful generation, fetch all portal client users with access and send this email.
+
+For all three: use the existing emailWrap() and baseStyles helpers to keep visual consistency. Send emails fire-and-forget (do not await or let email failures affect the API response). Add a try/catch around each send call that only logs errors.
+
+-----
+
+PRIORITY 5 — MAINTAINABILITY: Split capture.ts into sub-modules
+
+artifacts/api-server/src/routes/capture.ts is 3,500+ lines. This is a maintenance risk — debugging under pressure with a client waiting is difficult in a file this size.
+
+Split it into the following files, keeping all route paths identical:
+
+- capture-context.ts — all routes under /capture/:engId/context and /capture/:engId/readiness
+- capture-steps.ts — all routes for step CRUD, reorder, split, refine, classify
+- capture-sources.ts — all routes for evidence sources, conflicts, trust fields
+- capture-sessions.ts — all routes for capture sessions and transcripts
+- capture-ai.ts — all AI generation routes (process-from-transcript, asis-map/generate, market-research/generate, procedures/generate, analyse-screenshots, upload-images)
+- capture.ts — keep as the index file, import and use all sub-routers via router.use()
+
+Shared constants (field arrays like STEP_FIELDS, PROC_CTX_FIELDS etc.) and shared helper functions should be moved to a new file: artifacts/api-server/src/lib/capture-helpers.ts
+
+After splitting, run pnpm run typecheck to confirm zero TypeScript errors. All existing route paths must remain identical — this is a code organisation change only.
+
+-----
+
+PRIORITY 6 — DEMO: Seed a complete demo engagement
+
+Before any sales conversations, you need to be able to show a fully populated engagement without needing real client data.
+
+Create a new script at scripts/src/seed-demo.ts that:
+
+1. Creates a demo organisation: “Thornfield Financial Services”
+1. Creates a demo engagement: “Invoice Approval Process Improvement”
+1. Populates every phase with realistic data:
+- Discovery: a completed interview transcript (10+ messages), client context (financial services, 200 staff, invoice approval process), 3 stakeholders, 3 baseline metrics (avg approval time: 8 days, error rate: 12%, cost per invoice: £47)
+- Capture: process context using the invoice_approval domain template, 12 AS-IS process steps with realistic names/owners/systems/pain points, 2 evidence sources, 1 evidence conflict (resolved)
+- Analysis: analysis result with inefficiency score, 4 root causes with severity/confidence/opportunitySize populated (including at least 1 critical severity)
+- Design: 3 recommendations, 2 tech recommendations, a TO-BE iteration for each of Lean/Practical/Optimal options with 8-10 steps each, change impact entries
+- Plan: 6 roadmap items across phases (2 quick wins, 2 medium term, 2 long term), 2 risks, 1 decision logged
+- Enable: 2 SOPs, governance model content, training materials for 2 roles
+- Measure: 2 post-implementation reviews, ROI summary, executive report
+1. Sets the engagement to phase 8 (Measure) so all phases are visible
+1. Creates a demo portal user: email demo-client@thornfield.example / password Demo1234! with access to the engagement
+1. Prints login credentials and the engagement URL on completion
+
+Add a script entry to scripts/package.json: “seed-demo”: “tsx src/seed-demo.ts”
+Document usage in replit.md: “pnpm –filter @workspace/scripts run seed-demo — creates a fully populated demo engagement for sales/testing”
+
+-----
+
+After completing all fixes:
+
+1. Run pnpm run typecheck — must pass with zero errors
+1. Run pnpm –filter @workspace/api-server run test — pipeline tests must all pass
+1. Confirm logout now clears the cookie AND revokes the token
+1. Confirm the demo seed script runs to completion and the demo portal login works
+1. Do not change any existing AI prompts, UI components, or database column names (only additions are allowed to the schema)
