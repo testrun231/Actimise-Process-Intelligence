@@ -25,6 +25,7 @@ import {
   UpdateTechRecommendationBody,
 } from "@workspace/api-zod";
 import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
+import { checkAiRateLimit } from "../lib/ai-rate-limit";
 
 const router = Router();
 
@@ -111,6 +112,10 @@ router.patch("/design/:engId/selected-approach", requireAuth, async (req, res): 
 
 router.post("/design/:engId/recommendations/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  if (!checkAiRateLimit(engId, req.user!.userId)) {
+    res.status(429).json({ error: "Too many AI generations. Please wait before generating again." });
+    return;
+  }
 
   const selectedApproach = await fetchSelectedApproach(engId);
   const approachBlock = selectedApproach ? buildApproachBlock(selectedApproach, "design") : "";
@@ -258,6 +263,10 @@ router.delete("/design/:engId/recommendations/:id", requireAuth, async (req, res
 // Tech Recommendations
 router.post("/design/:engId/tech-recommendations/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  if (!checkAiRateLimit(engId, req.user!.userId)) {
+    res.status(429).json({ error: "Too many AI generations. Please wait before generating again." });
+    return;
+  }
 
   const selectedApproach = await fetchSelectedApproach(engId);
   const techApproachBlock = selectedApproach ? buildTechApproachBlock(selectedApproach) : "";
@@ -373,6 +382,10 @@ router.delete("/design/:engId/tech-recommendations/:id", requireAuth, async (req
 // RACI Matrix
 router.post("/design/:engId/raci/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  if (!checkAiRateLimit(engId, req.user!.userId)) {
+    res.status(429).json({ error: "Too many AI generations. Please wait before generating again." });
+    return;
+  }
 
   const [selectedApproach, rawSteps, rawContext] = await Promise.all([
     fetchSelectedApproach(engId),
@@ -435,6 +448,10 @@ Return valid JSON array:
 // Change Impact
 router.post("/design/:engId/change-impact/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  if (!checkAiRateLimit(engId, req.user!.userId)) {
+    res.status(429).json({ error: "Too many AI generations. Please wait before generating again." });
+    return;
+  }
 
   const rawRecs = await db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId));
   const recommendations = decryptMany(rawRecs, REC_FIELDS);
@@ -496,6 +513,10 @@ Return valid JSON array:
 // Market Intelligence
 router.post("/design/:engId/market-intelligence/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  if (!checkAiRateLimit(engId, req.user!.userId)) {
+    res.status(429).json({ error: "Too many AI generations. Please wait before generating again." });
+    return;
+  }
 
   const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
   const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
@@ -577,6 +598,10 @@ router.get("/design/:engId/sop", requireAuth, async (req, res): Promise<void> =>
 
 router.post("/design/:engId/sop/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  if (!checkAiRateLimit(engId, req.user!.userId)) {
+    res.status(429).json({ error: "Too many AI generations. Please wait before generating again." });
+    return;
+  }
 
   const selectedApproach = await fetchSelectedApproach(engId);
   const sopApproachBlock = selectedApproach ? buildSopApproachBlock(selectedApproach) : "";

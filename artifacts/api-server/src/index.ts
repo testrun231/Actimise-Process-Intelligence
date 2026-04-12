@@ -126,8 +126,15 @@ app.listen(port, (err) => {
   verifySmtpConnection().catch(() => {});
 
   // Staleness nudge scheduler — runs once per day, 10-minute initial delay
+  const scheduleNudges = async () => {
+    try {
+      await runStalenessCheck();
+    } catch (err) {
+      logger.error({ err }, "[staleness-scheduler] Uncaught error — scheduler will continue");
+    }
+  };
   setTimeout(() => {
-    runStalenessCheck();
-    setInterval(runStalenessCheck, 24 * 60 * 60 * 1000);
+    scheduleNudges();
+    setInterval(scheduleNudges, 24 * 60 * 60 * 1000);
   }, 10 * 60 * 1000);
 });

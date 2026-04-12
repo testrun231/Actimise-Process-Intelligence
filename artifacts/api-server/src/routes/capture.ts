@@ -29,6 +29,7 @@ import { generateText } from "../lib/ai";
 import { fetchSelectedApproach, buildApproachBlock, buildTobeMapApproachBlock } from "../lib/approach";
 import { z } from "zod";
 import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
+import { checkAiRateLimit } from "../lib/ai-rate-limit";
 import {
   classifyItems,
   crossBatchMerge,
@@ -1905,6 +1906,10 @@ router.get("/design/:engId/tobe-map", requireAuth, async (req, res): Promise<voi
 
 router.post("/design/:engId/tobe-map/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  if (!checkAiRateLimit(engId, req.user!.userId)) {
+    res.status(429).json({ error: "Too many AI generations. Please wait before generating again." });
+    return;
+  }
 
   try {
   const rawAsis = await db.select().from(processStepsTable)
@@ -2788,6 +2793,11 @@ const OPTION_CONFIGS: Record<string, { label: string; guidance: string; toolRule
 
 router.post("/design/:engId/tobe-map/generate-option", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  if (!checkAiRateLimit(engId, req.user!.userId)) {
+    res.status(429).json({ error: "Too many AI generations. Please wait before generating again." });
+    return;
+  }
+
   const { optionType } = req.body as { optionType?: string };
 
   if (!optionType || !["lean", "practical", "optimal"].includes(optionType)) {

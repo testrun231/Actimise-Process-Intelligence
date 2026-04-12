@@ -1,0 +1,167 @@
+Please implement the following fixes. These are the final remaining items before the platform is fully production-ready. Do not change any AI prompts, methodology logic, or existing security logic unless explicitly instructed.
+
+---
+
+PRIORITY 1 — MISSING: Add AI rate limiting to design routes
+
+In artifacts/api-server/src/routes/design.ts, the checkAiRateLimit function is imported in every other AI route file but is missing entirely from design.ts. The design phase has the most AI generation endpoints and none are rate limited.
+
+A) Add the import at the top of design.ts:
+import { checkAiRateLimit } from "../lib/ai-rate-limit";
+
+B) Add the rate limit check at the start of each of these route handlers (after parsing engId, before any DB calls):
+if (!checkAiRateLimit(engId, req.user!.userId)) {
+  res.status(429).json({ error: "Too many AI generations. Please wait before generating again." });
+  return;
+}
+
+Apply to these routes:
+- POST /design/:engId/recommendations/generate
+- POST /design/:engId/tech-recommendations/generate
+- POST /design/:engId/raci/generate
+- POST /design/:engId/change-impact/generate
+- POST /design/:engId/tobe-map/generate
+- POST /design/:engId/tobe-map/generate-option
+- POST /design/:engId/market-intelligence/generate
+
+---
+
+PRIORITY 2 — MISSING: Session expiry handling in frontend
+
+When a JWT expires after 7 days, apiFetch gets a 401 response and throws an ApiError. The frontend then shows blank content, broken loading states, or cryptic error messages. Clients don't know they need to log in again.
+
+In artifacts/actimise/src/lib/api.ts, in the apiFetch function, add 401 handling before the existing error throw:
+
+export async function apiFetch<T>(path: string, token: string | null, options: RequestInit = {}): Promise<T> {
+  // ... existing headers setup ...
+  const res = await fetch(apiUrl(path), { ...options, headers, credentials: "include" });
+  
+  // Handle session expiry — redirect to login cleanly
+  if (res.status === 401) {
+    const isPortal = window.location.pathname.startsWith("/portal");
+    const loginPath = isPortal ? "/portal/login" : "/console/login";
+    // Store current path so we can redirect back after login
+    try {
+      sessionStorage.setItem("actimise-redirect-after-login", window.location.pathname);
+    } catch {}
+    window.location.href = loginPath;
+    return undefined as T;
+  }
+  
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: res.statusText }));
+    throw new ApiError(err.error || `HTTP ${res.status}`, res.status, err);
+  }
+  if (res.status === 204) return undefined as T;
+  return res.json();
+}
+
+Then on the console login page (artifacts/actimise/src/pages/console/login.tsx) and portal login page (artifacts/actimise/src/pages/portal/login.tsx), after a successful login, check for the redirect:
+
+// After successful login, before navigating to dashboard:
+const redirectPath = sessionStorage.getItem("actimise-redirect-after-login");
+if (redirectPath) {
+  sessionStorage.removeItem("actimise-redirect-after-login");
+  setLocation(redirectPath);
+} else {
+  setLocation("/console"); // or "/portal" for portal login
+}
+
+---
+
+PRIORITY 3 — MISSING: Forgot password UI on portal login page
+
+The POST /auth/forgot-password endpoint exists but there is no way for a client to actually use it — there is no "Forgot your password?" link on the portal login page.
+
+In artifacts/actimise/src/pages/portal/login.tsx:
+
+A) Add a "Forgot your password?" link below the password field. Clicking it toggles a "forgot password" mode that shows:
+- A simple email input field
+- A "Send Reset Link" button
+- A back link: "Back to login"
+
+B) On submit, call POST /api/auth/forgot-password with { email }. Show the response message regardless of outcome (the API always returns the same message to prevent email enumeration): "If an account exists for this email, a reset link has been sent. Check your inbox."
+
+C) After showing the message, show a "Back to login" link.
+
+D) The forgot password mode should replace the login form (not show alongside it) to keep the UI clean.
+
+---
+
+PRIORITY 4 — VERIFICATION: Confirm staleness scheduler is properly protected
+
+In artifacts/api-server/src/index.ts, verify that:
+
+1. The setInterval call that runs runStalenessCheck is itself inside a try/catch, OR
+2. The runStalenessCheck function has a top-level try/catch that catches ALL errors including synchronous ones
+
+If the setInterval is bare (no error handling around the callback), wrap it:
+
+const scheduleNudges = async () => {
+  try {
+    await runStalenessCheck();
+  } catch (err) {
+    console.error("[staleness-scheduler] Uncaught error — scheduler will continue:", err);
+  }
+};
+
+// Initial delay then daily
+setTimeout(() => {
+  scheduleNudges(); // first run
+  setInterval(scheduleNudges, 24 * 60 * 60 * 1000); // daily thereafter
+}, 10 * 60 * 1000); // 10 minute startup delay
+
+This ensures a crash in one run never stops future runs.
+
+---
+
+PRIORITY 5 — QUALITY: Add "What We Found" to portal analysis page
+
+The GET /analysis/:engId/client-summary endpoint was created but the frontend portal analysis page doesn't call it or display the result.
+
+In artifacts/actimise/src/pages/portal/engagement/analysis.tsx:
+
+A) On page load, after fetching the main analysis data, also fetch GET /api/analysis/${engId}/client-summary
+
+B) Add a "What We Found" card at the very top of the portal analysis page — before the inefficiency score:
+- Light background to distinguish it from other cards
+- Header: "What We Found" 
+- Subtitle: "Based on your Discovery session and process data"
+- Body: the AI-generated summary text rendered with MarkdownContent component
+- Show a skeleton loader while fetching
+- Only render the card if summary is non-empty
+- If the fetch fails, silently skip the card (don't show an error)
+
+---
+
+PRIORITY 6 — QUALITY: Add "Programme Activity" to portal engagement
+
+The GET /engagements/:engId/activity endpoint exists and filters to PORTAL_ACTIONS but it's not displayed anywhere in the portal.
+
+In the portal engagement layout or on the portal dashboard page for each engagement, add a compact "Recent Activity" section:
+
+A) Call GET /api/engagements/${engId}/activity on load
+
+B) Show the last 10 entries as a simple timeline:
+- Icon per action type: phase_advanced (arrow-right), engagement_completed (check-circle), report_ready (file-text), issue_resolved (check), sop_generated (book)
+- Description: human-readable text per action type:
+  - phase_advanced: "Programme advanced to [phase name]"
+  - engagement_completed: "Programme completed"
+  - report_ready: "New report available"
+  - issue_resolved: "Issue resolved"
+  - sop_generated: "New procedures published"
+- Timestamp: relative time (e.g. "2 days ago")
+
+C) Show a "No activity yet" state if empty
+
+D) Place this in the portal engagement overview/dashboard page — not inside a specific phase page
+
+---
+
+After completing all:
+1. pnpm run typecheck — must pass with zero errors
+2. Verify POST /design/:engId/recommendations/generate returns 429 after 10 calls
+3. Verify that on a 401 response, the portal redirects to /portal/login and the console redirects to /console/login
+4. Verify the forgot password link appears on the portal login page and the form submits cleanly
+5. Verify the "What We Found" card appears on the portal analysis page for an engagement with analysis data
+6. Verify the staleness scheduler continues running after a simulated error — check logs show the error but no crash
