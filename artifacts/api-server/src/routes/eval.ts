@@ -154,7 +154,7 @@ router.post("/eval/run", requireConsultant, async (req, res): Promise<void> => {
 
     const buildPrompt = (category: string) => {
       if (category === "step_extraction") {
-        return `Analyse this process description and extract steps. Return JSON: { "stepCount": number, "stepNames": string[], "hasDecision": boolean, "hasRework": boolean, "hasHandoff": boolean }
+        return `Analyse this process description and extract the HIGH-LEVEL process steps only. Group micro-actions into meaningful milestones — for example, "check and approve invoice" is ONE step, not two. Do not split a step just because it mentions a tool or system. Count only the main milestones a process map would show. Return JSON: { "stepCount": number, "stepNames": string[], "hasDecision": boolean, "hasRework": boolean, "hasHandoff": boolean }
 
 Process: ${tc.inputText}`;
       }
