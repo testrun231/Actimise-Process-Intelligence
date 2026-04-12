@@ -157,9 +157,10 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
     if (feedbackRating === 0) return;
     setFeedbackSubmitting(true);
     try {
+      const phaseNum = PHASES.findIndex(p => p.key === phaseKey) + 1;
       await apiFetch(`/engagements/${engagementId}/feedback`, token, {
         method: "POST",
-        body: JSON.stringify({ phase: phaseKey, rating: feedbackRating, comment: feedbackComment.trim() || null }),
+        body: JSON.stringify({ phase: phaseNum, rating: feedbackRating, comment: feedbackComment.trim() || null }),
       });
       const key = `actimise-feedback-${engagementId}-phase-${phaseKey}`;
       localStorage.setItem(key, "done");
