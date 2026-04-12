@@ -101,7 +101,7 @@ router.post("/auth/forgot-password", forgotPasswordLimiter, async (req, res): Pr
     const normalised = email.trim().toLowerCase();
     const [user] = await db.select().from(usersTable).where(eq(usersTable.email, normalised));
 
-    if (user && ["client_owner", "client_viewer"].includes(user.role)) {
+    if (user && ["client_owner", "client_viewer", "client"].includes(user.role)) {
       const token = crypto.randomBytes(32).toString("hex");
       const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
       await db.insert(passwordResetTokensTable).values({ userId: user.id, token, expiresAt });

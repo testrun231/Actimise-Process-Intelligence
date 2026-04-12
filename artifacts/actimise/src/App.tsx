@@ -74,7 +74,7 @@ function Home() {
 }
 
 const CONSULTANT_ROLES = ["actimise_admin", "actimise_consultant"];
-const CLIENT_ROLES = ["client_owner", "client_viewer"];
+const CLIENT_ROLES = ["client_owner", "client_viewer", "client"];
 const ALL_AUTHENTICATED = [...CONSULTANT_ROLES, ...CLIENT_ROLES];
 
 function Router() {
