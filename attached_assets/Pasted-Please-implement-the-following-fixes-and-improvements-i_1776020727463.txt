@@ -1,0 +1,229 @@
+Please implement the following fixes and improvements in priority order. Do not change any AI prompts, methodology logic, or UI components unless explicitly instructed.
+ 
+---
+ 
+PRIORITY 1 — BUG: Fix benchmarks status value
+ 
+In artifacts/api-server/src/routes/benchmarks.ts, line 26 queries:
+  .where(eq(engagementsTable.status, "completed"))
+ 
+The actual status value used everywhere else in the codebase is "complete" not "completed". This means the benchmark update never finds any engagements and always returns empty.
+ 
+Fix: change "completed" to "complete" on that line.
+ 
+---
+ 
+PRIORITY 2 — BUG: Fix templates req.user.id vs req.user.userId
+ 
+In artifacts/api-server/src/routes/templates.ts, several places use:
+  const userId = (req as any).user.id;
+ 
+But the JWT payload stores the user ID as userId not id (confirmed in auth.ts: JwtPayload has userId: number). This means createdById is always undefined when saving templates, and consultants can never see their own non-public templates.
+ 
+Fix: replace every instance of (req as any).user.id with req.user!.userId in templates.ts.
+ 
+---
+ 
+PRIORITY 3 — BUG: Add try/catch to templates routes
+ 
+In artifacts/api-server/src/routes/templates.ts, none of the 6 route handlers have try/catch blocks. Any DB failure causes an unhandled promise rejection.
+ 
+Wrap every route handler body in try/catch:
+try {
+  // existing code
+} catch (err: any) {
+  res.status(500).json({ error: err?.message ?? "Internal server error" });
+}
+ 
+---
+ 
+PRIORITY 4 — SECURITY: Restrict admin bulk operations to admin role
+ 
+In artifacts/api-server/src/routes/benchmarks.ts, POST /admin/benchmarks/update uses requireConsultant — any consultant can trigger this bulk operation.
+ 
+In artifacts/api-server/src/routes/process-library.ts, POST /admin/process-library/update also uses requireConsultant.
+ 
+Fix both: change requireConsultant to a check that verifies actimise_admin role:
+  if (req.user!.role !== "actimise_admin") {
+    res.status(403).json({ error: "Admin access required" });
+    return;
+  }
+ 
+---
+ 
+PRIORITY 5 — SECURITY: Fix template delete ownership check
+ 
+In artifacts/api-server/src/routes/templates.ts, DELETE /templates/:id allows any consultant to delete any template regardless of ownership.
+ 
+Fix: before deleting, verify the template belongs to the requesting consultant or they are an admin:
+const [t] = await db.select().from(engagementTemplatesTable).where(eq(engagementTemplatesTable.id, id));
+if (!t) { res.status(404).json({ error: "Not found" }); return; }
+if (t.createdById !== req.user!.userId && req.user!.role !== "actimise_admin") {
+  res.status(403).json({ error: "Forbidden" }); return;
+}
+ 
+---
+ 
+PRIORITY 6 — SECURITY: Add access check to sub-engagements endpoint
+ 
+In artifacts/api-server/src/routes/engagements.ts, GET /engagements/:id/sub-engagements uses requireAuth but no engagement access check. Any authenticated user can fetch sub-engagements for any parent ID.
+ 
+Fix: add the same pattern used elsewhere — check if the user is a consultant (pass through) or verify they have access to the parent engagement ID:
+const user = req.user!;
+const isConsultant = ["actimise_admin", "actimise_consultant"].includes(user.role);
+if (!isConsultant) {
+  const [access] = await db.select({ id: engagementAccessTable.id })
+    .from(engagementAccessTable)
+    .where(and(
+      eq(engagementAccessTable.engagementId, id),
+      eq(engagementAccessTable.userId, user.userId),
+    ));
+  if (!access) { res.status(403).json({ error: "Forbidden" }); return; }
+}
+ 
+---
+ 
+PRIORITY 7 — STABILITY: Add error handling to staleness nudge scheduler
+ 
+In artifacts/api-server/src/index.ts, the staleness nudge scheduler (setInterval) has no top-level error handling. If it throws, the error is unhandled and could crash or silently stop the scheduler.
+ 
+Find the scheduler function and wrap its entire body in try/catch:
+async function runStalenessChecks() {
+  try {
+    // existing staleness check logic
+  } catch (err) {
+    console.error("[staleness-scheduler] Error during nudge check:", err);
+    // Never re-throw — scheduler must keep running
+  }
+}
+ 
+Also add the same protection to any other scheduled functions in index.ts.
+ 
+---
+ 
+PRIORITY 8 — BUG: Fix completion flow activity log action type
+ 
+In artifacts/api-server/src/routes/engagements.ts, the engagement completion flow calls logActivity with action "phase_advanced" and detail "Engagement completed". This is misleading — it should use a dedicated action type.
+ 
+Fix: change the logActivity call in the completion route to:
+await logActivity(engId, req.user!.userId, req.user!.name ?? req.user!.email, "engagement_completed", `Engagement marked complete by ${req.user!.name ?? req.user!.email}`);
+ 
+---
+ 
+PRIORITY 9 — QUALITY: Enrich proposal with stakeholder and metrics data
+ 
+In artifacts/api-server/src/routes/engagements.ts, the proposal generation fetches stakeholders and metrics but only passes a minimal summary to the AI prompt. The proposal should specifically mention key stakeholders and baseline metrics to feel genuinely tailored.
+ 
+Update the contextData array passed to the proposal prompt to include:
+ 
+Stakeholders section:
+`Key stakeholders: ${stakeholders.map(s => `${s.name} (${s.role})`).join(", ") || "Not yet identified"}`
+ 
+Baseline metrics section:
+`Baseline metrics: ${metrics.map(m => `${m.metricName}: ${m.currentValue}`).join("; ") || "Not yet captured"}`
+ 
+Also add this instruction to the proposal prompt:
+"In Section 2 (Our Understanding of Your Situation), specifically name the key stakeholders listed above and reference the baseline metrics by name and value. The client should read this and think 'they really listened' — not 'this could be for anyone'."
+ 
+---
+ 
+PRIORITY 10 — FEATURE: Sentry error monitoring
+ 
+Add Sentry error monitoring so you know when things break in production before clients tell you.
+ 
+A) Install the Sentry SDK:
+pnpm add @sentry/node --filter @workspace/api-server
+ 
+B) In artifacts/api-server/src/index.ts, initialise Sentry at the very top (before any other imports):
+import * as Sentry from "@sentry/node";
+ 
+Sentry.init({
+  dsn: process.env.SENTRY_DSN ?? "",
+  environment: process.env.NODE_ENV ?? "development",
+  enabled: !!process.env.SENTRY_DSN,
+  tracesSampleRate: 0.1,
+});
+ 
+C) In artifacts/api-server/src/app.ts, add Sentry request handler after the pino middleware and Sentry error handler before the global error handler:
+// After pinoHttp middleware:
+app.use(Sentry.Handlers.requestHandler());
+ 
+// Before the global error handler at the bottom:
+app.use(Sentry.Handlers.errorHandler());
+ 
+D) In the global error handler, capture unexpected 500 errors:
+app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  const status: number = err.status ?? 500;
+  if (status >= 500) Sentry.captureException(err);
+  const message: string = status < 500 ? (err.message ?? "Bad request") : "Internal server error";
+  res.status(status).json({ error: message });
+});
+ 
+E) Add SENTRY_DSN to the .env.example file with comment:
+# Optional — get your DSN from sentry.io (free tier available). Enables error monitoring in production.
+SENTRY_DSN=
+ 
+F) Document in replit.md: "Set SENTRY_DSN in Secrets to enable error monitoring. Get a free DSN at sentry.io."
+ 
+---
+ 
+PRIORITY 11 — FEATURE: Bulk data export for clients
+ 
+Add a way for clients to download all their engagement data — required for GDPR right to portability and useful for clients who want their own records.
+ 
+A) Add GET /engagements/:engId/export (requireAuth with engagement access check) to engagements.ts:
+ 
+Fetches all data for the engagement:
+- Engagement details and organisation
+- Client context
+- All process steps (AS-IS and TO-BE)
+- All root causes  
+- All recommendations
+- Tech recommendations
+- Roadmap items
+- SOPs and governance model
+- Training materials
+- Post-implementation reviews
+- ROI summary
+- Measure reports
+ 
+Decrypts all encrypted fields.
+ 
+Returns as a structured JSON object with a Content-Disposition header:
+res.setHeader("Content-Disposition", `attachment; filename="actimise-engagement-${engId}-export.json"`);
+res.setHeader("Content-Type", "application/json");
+res.json({ exportedAt: new Date().toISOString(), engagement: ..., phases: { discovery: ..., capture: ..., ... } });
+ 
+B) Add an "Export Data" button in the portal engagement header (visible to client_owner only):
+- Clicking triggers GET /engagements/:engId/export
+- Browser downloads the JSON file automatically
+- Add a small info text: "Download a complete copy of your engagement data"
+ 
+C) Log activity when an export is downloaded: "Client data export downloaded by [user name]"
+ 
+---
+ 
+PRIORITY 12 — FEATURE: Audit log in portal
+ 
+Enterprise clients expect to be able to see what's happened in their engagement. The activity data already exists in engagementActivityTable — it just needs a portal view.
+ 
+A) Add GET /engagements/:engId/activity (requireAuth with access check) to engagements.ts if it doesn't already exist:
+- Returns the last 50 activity entries for the engagement ordered by createdAt desc
+- For portal clients, filter out consultant-internal actions (e.g. only show: phase_advanced, engagement_completed, report_ready, issue_resolved, sop_generated — not internal consultant workflow actions)
+ 
+B) Add an "Activity" tab or section in the portal engagement header area (visible to all portal users):
+- Shows a timeline of key events: phase advances, reports generated, issues resolved
+- Each entry shows: icon, description, date/time
+- Clean, readable format — not a raw log
+- Show last 20 entries maximum
+- Label: "Programme Activity"
+ 
+---
+ 
+After completing all:
+1. pnpm run typecheck — must pass with zero errors
+2. Verify POST /admin/benchmarks/update returns 403 for a consultant (non-admin) user
+3. Verify templates save with correct createdById and appear in the consultant's template list
+4. Verify DELETE /templates/:id returns 403 when another consultant tries to delete it
+5. Verify the staleness scheduler continues running after a simulated error (check logs show error but scheduler didn't stop)
+6. Verify GET /engagements/:engId/export returns a downloadable JSON file with all phases populated

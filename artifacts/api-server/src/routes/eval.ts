@@ -7,9 +7,6 @@ import { generateText } from "../lib/ai";
 
 const router = Router();
 
-// Restrict all eval routes to consultants only
-router.use(requireConsultant);
-
 // ── Seed test cases on first call if table is empty ───────────────────────────
 
 const SEED_CASES = [
