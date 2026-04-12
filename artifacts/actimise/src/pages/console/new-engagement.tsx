@@ -13,8 +13,9 @@ import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
 import {
   Plus, Building2, Users, Link2, X, Shield, UserCheck, Eye,
-  Layers, ChevronRight, Loader2, LayoutTemplate, ChevronDown, Check
+  Layers, ChevronRight, Loader2, LayoutTemplate, ChevronDown, Check, Lock
 } from "lucide-react";
+import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { DisclaimerModal, DISCLAIMER_VERSION } from "@/components/DisclaimerModal";
 
@@ -58,6 +59,7 @@ export default function NewEngagementPage() {
     organisationId: "",
     parentEngagementId: parentFromUrl ?? "none",
   });
+  const [clientCanAdvancePhase, setClientCanAdvancePhase] = useState(true);
 
   const [orgForm, setOrgForm] = useState({ name: "", sector: "", country: "" });
   const [assignedUsers, setAssignedUsers] = useState<{ userId: number; name: string; email: string; role: string; accessRole: string }[]>([]);
@@ -145,6 +147,7 @@ export default function NewEngagementPage() {
           description: form.description.trim() || null,
           organisationId: parseInt(form.organisationId, 10),
           parentEngagementId: form.parentEngagementId !== "none" ? parseInt(form.parentEngagementId, 10) : null,
+          clientCanAdvancePhase,
           userIds: assignedUsers.map(u => ({ userId: u.userId, role: u.accessRole })),
         }),
       });
@@ -421,6 +424,31 @@ export default function NewEngagementPage() {
                 <Button type="button" variant="outline" onClick={addUserToList} disabled={addUserDraft.userId === "none"}>
                   <Plus className="h-4 w-4" />
                 </Button>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* ── Phase Advancement Control ─────────────────────────────────── */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2"><Lock className="h-4 w-4 text-amber-500" />Phase Advancement</CardTitle>
+              <CardDescription>Choose whether clients can advance phases on their own, or whether each phase requires your sign-off before the engagement moves forward.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="text-sm font-medium">{clientCanAdvancePhase ? "Client self-advance enabled" : "Consultant sign-off required"}</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    {clientCanAdvancePhase
+                      ? "Clients can move to the next phase whenever they feel ready."
+                      : "Clients will see an 'awaiting sign-off' message until you advance the engagement."}
+                  </p>
+                </div>
+                <Switch
+                  checked={clientCanAdvancePhase}
+                  onCheckedChange={setClientCanAdvancePhase}
+                  className="shrink-0 mt-0.5"
+                />
               </div>
             </CardContent>
           </Card>

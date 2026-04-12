@@ -62,6 +62,7 @@ import PortalCIPage from "@/pages/portal/engagement/ci";
 import BlueprintViewPage from "@/pages/BlueprintView";
 import GuidePage from "@/pages/guide";
 import StartPage from "@/pages/start";
+import ShowcasePage from "@/pages/Showcase";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -89,6 +90,7 @@ function Router() {
       <Route path="/request-access" component={RequestAccessPage} />
       <Route path="/guide" component={GuidePage} />
       <Route path="/start" component={StartPage} />
+      <Route path="/showcase" component={ShowcasePage} />
 
       {/* Console */}
       <ProtectedRoute path="/console" component={ConsoleDashboard} allowedRoles={CONSULTANT_ROLES} />

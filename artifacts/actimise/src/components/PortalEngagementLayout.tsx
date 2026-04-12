@@ -75,6 +75,7 @@ interface Engagement {
   currentPhase: number;
   status: string;
   organisationName: string | null;
+  clientCanAdvancePhase: boolean;
 }
 
 interface PresenceUser {
@@ -362,6 +363,8 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
   const progressPct = Math.round(((currentPhase - 1) / 7) * 100);
 
   const isCurrentPhase = activePhaseNum === currentPhase;
+  const isClientRole = ["client_owner", "client_viewer", "client"].includes(user?.role ?? "");
+  const clientSignOffRequired = isClientRole && engagement?.clientCanAdvancePhase === false;
   const canAdvance = isCurrentPhase && currentPhase < 8;
   const currentPhaseData = PHASES.find(p => p.num === currentPhase);
   const nextPhaseData = PHASES.find(p => p.num === currentPhase + 1);
@@ -674,7 +677,7 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
           {children}
 
           {/* Phase advancement footer */}
-          {canAdvance && nextPhaseData && (
+          {canAdvance && nextPhaseData && !clientSignOffRequired && (
             <div className="mt-8 rounded-xl border-2 border-dashed border-primary/20 bg-primary/5 p-5">
               <div className="flex items-start justify-between gap-4 flex-wrap">
                 <div className="flex items-start gap-3">
@@ -692,6 +695,23 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
                   {advancing ? "Advancing…" : `Move to ${nextPhaseData.label}`}
                   <ChevronRight className="h-4 w-4" />
                 </Button>
+              </div>
+            </div>
+          )}
+
+          {/* Sign-off required callout */}
+          {canAdvance && nextPhaseData && clientSignOffRequired && (
+            <div className="mt-8 rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 p-5">
+              <div className="flex items-start gap-3">
+                <div className="w-9 h-9 rounded-full bg-amber-100 dark:bg-amber-500/20 flex items-center justify-center shrink-0 mt-0.5">
+                  <Lock className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                </div>
+                <div>
+                  <p className="font-semibold text-sm mb-0.5 text-amber-900 dark:text-amber-300">Awaiting consultant sign-off</p>
+                  <p className="text-xs text-amber-800 dark:text-amber-400 leading-relaxed max-w-md">
+                    Your consultant will review progress and advance the engagement to Phase {currentPhase + 1}: {nextPhaseData.label} when ready. You'll be notified when that happens.
+                  </p>
+                </div>
               </div>
             </div>
           )}

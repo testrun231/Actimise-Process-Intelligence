@@ -14,8 +14,9 @@ import { apiFetch } from "@/lib/api";
 import {
   Plus, Search, Briefcase, Users, Link2, ChevronRight, Loader2,
   UserPlus, X, Building2, Layers, Shield, UserCheck, Eye, GitMerge,
-  Mail, Copy, CheckCheck, ExternalLink
+  Mail, Copy, CheckCheck, ExternalLink, Lock
 } from "lucide-react";
+import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 
 const PHASE_NAMES = ["", "Discovery", "Capture", "Diagnose", "Design", "Plan", "Enable", "Implement", "Measure"];
@@ -47,6 +48,7 @@ interface EngagementListItem {
   currentPhase: number; organisationId: number; organisationName: string | null;
   leadConsultantId: number | null; leadConsultantName: string | null;
   parentEngagementId: number | null; subEngagementCount: number; accessUserCount: number;
+  clientCanAdvancePhase: boolean;
   createdAt: string; updatedAt: string;
 }
 
@@ -86,6 +88,7 @@ export default function EngagementsPage() {
   const [sendingInvite, setSendingInvite] = useState(false);
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [updatingPhaseControl, setUpdatingPhaseControl] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -116,6 +119,22 @@ export default function EngagementsPage() {
     setSelectedUserId("none"); setSelectedAccessRole("consultant");
     setInviteEmail(""); setInviteLink(null); setCopied(false);
     loadAccess(eng.id);
+  };
+
+  const handleTogglePhaseControl = async (value: boolean) => {
+    if (!managingEng) return;
+    setUpdatingPhaseControl(true);
+    try {
+      const updated = await apiFetch<EngagementListItem>(`/engagements/${managingEng.id}`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ clientCanAdvancePhase: value }),
+      });
+      setManagingEng(updated);
+      setEngagements(prev => prev.map(e => e.id === managingEng.id ? { ...e, clientCanAdvancePhase: updated.clientCanAdvancePhase } : e));
+      toast({ title: value ? "Client self-advance enabled" : "Consultant sign-off required", description: value ? "Clients can now advance phases themselves." : "Phase advancement now requires your sign-off." });
+    } catch (err: any) {
+      toast({ title: "Failed to update setting", description: err.message, variant: "destructive" });
+    } finally { setUpdatingPhaseControl(false); }
   };
 
   const handleSendInvite = async () => {
@@ -439,6 +458,32 @@ export default function EngagementsPage() {
           <div className="bg-blue-50 dark:bg-blue-500/10 border border-blue-200 dark:border-blue-500/30 rounded p-2.5 text-xs text-blue-800 dark:text-blue-300">
             <strong>Roles:</strong> Lead Consultant / Consultant = full access · Client Owner = portal + approvals · Client Viewer = read-only portal
           </div>
+
+          {/* Phase advancement control */}
+          <div className="border-t pt-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <div className="mt-0.5 h-7 w-7 rounded-full bg-amber-50 dark:bg-amber-500/10 flex items-center justify-center shrink-0">
+                  <Lock className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                </div>
+                <div>
+                  <p className="text-xs font-medium leading-tight">Client self-advance phases</p>
+                  <p className="text-[11px] text-muted-foreground mt-0.5 leading-snug">
+                    {managingEng?.clientCanAdvancePhase
+                      ? "Clients can advance phases without your sign-off."
+                      : "Phase advancement requires your sign-off. Clients see an 'awaiting consultant' message."}
+                  </p>
+                </div>
+              </div>
+              <Switch
+                checked={managingEng?.clientCanAdvancePhase ?? true}
+                onCheckedChange={handleTogglePhaseControl}
+                disabled={updatingPhaseControl}
+                className="shrink-0 mt-0.5"
+              />
+            </div>
+          </div>
+
           <DialogFooter><Button type="button" variant="ghost" onClick={() => setManagingEng(null)}>Done</Button></DialogFooter>
         </DialogContent>
       </Dialog>

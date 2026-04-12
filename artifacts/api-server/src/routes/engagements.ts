@@ -36,6 +36,7 @@ function baseQuery() {
       leadConsultantId: engagementsTable.leadConsultantId,
       leadConsultantName: usersTable.name,
       parentEngagementId: engagementsTable.parentEngagementId,
+      clientCanAdvancePhase: engagementsTable.clientCanAdvancePhase,
       createdAt: engagementsTable.createdAt,
       updatedAt: engagementsTable.updatedAt,
     })
@@ -196,6 +197,7 @@ router.post("/engagements", requireConsultant, async (req, res): Promise<void> =
     description: z.string().optional().nullable(),
     organisationId: z.number(),
     parentEngagementId: z.number().optional().nullable(),
+    clientCanAdvancePhase: z.boolean().optional(),
     userIds: z.array(z.object({ userId: z.number(), role: z.string() })).optional(),
   }).safeParse(req.body);
   if (!body.success) { res.status(400).json({ error: body.error.message }); return; }
@@ -207,6 +209,7 @@ router.post("/engagements", requireConsultant, async (req, res): Promise<void> =
     organisationId: data.organisationId,
     parentEngagementId: data.parentEngagementId ?? null,
     leadConsultantId: req.user!.userId,
+    clientCanAdvancePhase: data.clientCanAdvancePhase ?? true,
   }).returning();
 
   // Grant access to specified users
@@ -241,6 +244,7 @@ router.patch("/engagements/:id", requireConsultant, async (req, res): Promise<vo
     status: z.string().optional(),
     leadConsultantId: z.number().nullable().optional(),
     parentEngagementId: z.number().nullable().optional(),
+    clientCanAdvancePhase: z.boolean().optional(),
   }).safeParse(req.body);
   if (!body.success) { res.status(400).json({ error: body.error.message }); return; }
   await db.update(engagementsTable).set(body.data).where(eq(engagementsTable.id, id));
@@ -524,6 +528,12 @@ router.post("/engagements/:id/client-advance-phase", requireAuth, async (req, re
   const [eng] = await db.select().from(engagementsTable).where(eq(engagementsTable.id, id));
   if (!eng) { res.status(404).json({ error: "Not found" }); return; }
   if (eng.currentPhase >= 8) { res.status(400).json({ error: "Already at final phase" }); return; }
+
+  // If the engagement requires consultant sign-off, block client self-advancement
+  if (!isConsultant && !eng.clientCanAdvancePhase) {
+    res.status(403).json({ requiresSignOff: true, error: "Phase advancement requires consultant sign-off for this engagement." });
+    return;
+  }
 
   // Run gate check (clients cannot override — gate is enforced)
   const gate = await checkPhaseGate(id, eng.currentPhase);
