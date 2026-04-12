@@ -100,6 +100,7 @@ export default function UsersPage() {
   const [inviting, setInviting] = useState(false);
   const [invEmail, setInvEmail] = useState(""); const [invName, setInvName] = useState("");
   const [invRole, setInvRole] = useState("client_owner"); const [invEngId, setInvEngId] = useState("none");
+  const [invFlowMode, setInvFlowMode] = useState("self_directed");
   const [invMessage, setInvMessage] = useState("");
   const [inviteResult, setInviteResult] = useState<{ url: string; emailSent: boolean } | null>(null);
   const [resendingId, setResendingId] = useState<number | null>(null);
@@ -240,14 +241,14 @@ export default function UsersPage() {
         method: "POST",
         body: JSON.stringify({
           email: invEmail.trim().toLowerCase(), inviteeName: invName.trim() || undefined,
-          role: invRole, inviteType: "client",
+          role: invRole, inviteType: "client", flowMode: invFlowMode,
           engagementId: invEngId !== "none" ? parseInt(invEngId, 10) : undefined,
           message: invMessage.trim() || undefined,
         }),
       });
       setInviteResult({ url: result.inviteUrl, emailSent: result.emailSent });
       await loadInvitations();
-      setInvEmail(""); setInvName(""); setInvRole("client_owner"); setInvEngId("none"); setInvMessage("");
+      setInvEmail(""); setInvName(""); setInvRole("client_owner"); setInvEngId("none"); setInvMessage(""); setInvFlowMode("self_directed");
     } catch (err: any) { toast({ title: "Failed to send invitation", description: err.message, variant: "destructive" }); }
     finally { setInviting(false); }
   };
@@ -815,6 +816,16 @@ export default function UsersPage() {
                       <SelectContent>
                         <SelectItem value="none">— None —</SelectItem>
                         {engagements.map(e => <SelectItem key={e.id} value={String(e.id)}>{e.title}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="col-span-2">
+                    <Label className="text-xs">Flow Mode</Label>
+                    <Select value={invFlowMode} onValueChange={setInvFlowMode}>
+                      <SelectTrigger className="mt-0.5 text-sm"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="self_directed">Self-directed — client advances phases independently</SelectItem>
+                        <SelectItem value="consultant_led">Consultant-led — admin controls all phase advancement</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>

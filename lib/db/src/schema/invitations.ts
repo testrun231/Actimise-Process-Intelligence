@@ -15,6 +15,7 @@ export const invitationsTable = pgTable("invitations", {
   organisationId: integer("organisation_id").references(() => organisationsTable.id),
   invitedByUserId: integer("invited_by_user_id").references(() => usersTable.id),
   message: text("message"),
+  flowMode: text("flow_mode").notNull().default("self_directed"),
   token: text("token").notNull().unique(),
   emailSent: boolean("email_sent").notNull().default(false),
   status: text("status").notNull().default("pending"),

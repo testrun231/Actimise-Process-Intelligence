@@ -33,9 +33,9 @@ const ALLOWED_INVITE_ROLES = ["client_owner", "client_viewer"];
 
 // ── Create invitation (consultant) ─────────────────────────────────────────
 router.post("/invitations", requireConsultant, async (req, res): Promise<void> => {
-  const { email, inviteeName, role, engagementId, message, inviteType = "client" } = req.body as {
+  const { email, inviteeName, role, engagementId, message, inviteType = "client", flowMode = "self_directed" } = req.body as {
     email: string; inviteeName?: string; role: string; engagementId?: number;
-    message?: string; inviteType?: string;
+    message?: string; inviteType?: string; flowMode?: string;
   };
   if (!email || !role) { res.status(400).json({ error: "email and role are required" }); return; }
 
@@ -56,7 +56,7 @@ router.post("/invitations", requireConsultant, async (req, res): Promise<void> =
 
   const [inv] = await db.insert(invitationsTable).values({
     email, inviteeName: inviteeName ?? null, role, inviteType, engagementId: engagementId ?? null,
-    invitedByUserId, message: message ?? null, token, status: "pending", expiresAt,
+    invitedByUserId, message: message ?? null, flowMode, token, status: "pending", expiresAt,
   }).returning();
 
   const inviterName = (req as any).user?.name ?? "The Actimise team";
@@ -183,6 +183,7 @@ router.post("/invitations/:token/accept", strictLimiter, async (req, res): Promi
       passwordHash,
       role: inv.role,
       jobTitle: jobTitle ?? null,
+      flowMode: inv.flowMode ?? "self_directed",
       onboarded: false,
     }).returning({
       id: usersTable.id,
