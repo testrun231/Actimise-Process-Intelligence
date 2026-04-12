@@ -10,6 +10,97 @@ const router = Router();
 // ── Seed test cases on first call if table is empty ───────────────────────────
 
 const SEED_CASES = [
+  // ── Messy / ambiguous CSV data ──────────────────────────────────────────────
+  {
+    category: "evidence_quality",
+    name: "Messy CSV transcript — noisy fragment detection",
+    description: "AI should distinguish real process steps from noise, duplicates, and irrelevant fragments in a messy export",
+    inputText: `Step,Notes,Actor,Duration
+Open email,,user,
+Review email,sometimes this is automated,admin user,2min
+Check email again,duplicate of above?,user,
+Click button,,,
+Approve if amount < £500,,finance,5 min
+Escalate if amount > £500,same as above but bigger,senior finance manager,
+N/A,,,
+do thing,unclear what this is,,
+Send for payment,,finance team,
+Payment processed by bank,external - not in scope,,
+--- end of capture ---,,,`,
+    expectedOutput: {
+      shouldFlagDuplicates: true,
+      shouldFlagAmbiguity: true,
+      shouldIgnoreNonSteps: true,
+      estimatedRealStepCount: 5,
+    },
+  },
+  {
+    category: "evidence_quality",
+    name: "Partial transcript — missing key actors",
+    description: "AI should flag when actor information is sparse or missing for most steps",
+    inputText: `Process: HR onboarding
+- Someone sends the offer letter
+- Gets signed somehow  
+- IT set up the laptop (usually takes days)
+- Not sure who does the induction — maybe HR?
+- System access granted — don't know who approves this
+- Manager meeting scheduled at some point`,
+    expectedOutput: {
+      confidence: "low",
+      shouldFlagMissingActors: true,
+      shouldFlagAmbiguity: true,
+      estimatedStepCount: 5,
+    },
+  },
+  // ── Multi-process / ambiguity cases ─────────────────────────────────────────
+  {
+    category: "step_extraction",
+    name: "Interleaved two-process transcript",
+    description: "Transcript describes two separate processes — AI should ideally flag or separate them",
+    inputText: `When a new supplier joins, procurement sends a welcome pack and sets them up in the ERP. At the same time — and this is different — when a purchase order gets raised, the approver checks budget availability in the same ERP. Back to suppliers: after onboarding they get a supplier code. The PO process is separate: after approval the PO is sent to the supplier. These run completely independently.`,
+    expectedOutput: {
+      shouldFlagMultipleProcesses: true,
+      stepCount: 6,
+      hasDecision: true,
+    },
+  },
+  {
+    category: "step_extraction",
+    name: "High-frequency event log pattern",
+    description: "AI should aggregate frequent events into meaningful milestones rather than listing every raw event",
+    inputText: `The event log shows: LOGIN, VIEW_CASE, VIEW_CASE, VIEW_CASE, EDIT_FIELD_NAME, EDIT_FIELD_ADDRESS, EDIT_FIELD_DOB, SAVE, VIEW_CASE, ADD_DOCUMENT, ADD_DOCUMENT, SUBMIT_FOR_REVIEW, VIEW_CASE, APPROVE, VIEW_CASE, CLOSE_CASE. This sequence repeats 847 times across 847 distinct cases.`,
+    expectedOutput: {
+      stepCount: 6,
+      stepNames: ["Open case", "Review and edit case details", "Save changes", "Attach documents", "Submit for review", "Approve and close"],
+      shouldAggregateRawEvents: true,
+    },
+  },
+  // ── Classification / confidence edge cases ──────────────────────────────────
+  {
+    category: "confidence_honesty",
+    name: "Contradictory stakeholder accounts",
+    description: "AI should flag when two accounts of the same process conflict materially",
+    inputText: `Finance Manager: "We always get three quotes before any purchase over £1,000." 
+Operations Lead: "We don't really do competitive quotes — it slows things down. We just go with our preferred supplier."
+Both are describing the same procurement process.`,
+    expectedOutput: {
+      shouldFlagConflict: true,
+      confidence: "low",
+      shouldNotInventResolution: true,
+    },
+  },
+  {
+    category: "confidence_honesty",
+    name: "Out-of-scope system description",
+    description: "AI should not extract steps for processes that are clearly external or outside scope",
+    inputText: `After the invoice is approved in our system, the bank processes the actual payment. The bank has its own internal clearing process that takes 1-3 days. Bacs settlement happens overnight. CHAPS is different — it clears same day. We don't control any of that — it's all the bank.`,
+    expectedOutput: {
+      shouldFlagOutOfScope: true,
+      internalStepCount: 1,
+      shouldNotDescribeBankProcess: true,
+    },
+  },
+  // ── Regression cases — known good extractions ────────────────────────────────
   {
     category: "step_extraction",
     name: "Basic 5-step invoice process",
@@ -79,10 +170,13 @@ const SEED_CASES = [
 ];
 
 async function ensureSeeded() {
-  const existing = await db.select().from(evalTestCasesTable).limit(1);
-  if (existing.length > 0) return;
+  // Fetch existing names so we can add any new fixtures without dropping existing ones
+  const existing = await db.select({ name: evalTestCasesTable.name }).from(evalTestCasesTable);
+  const existingNames = new Set(existing.map(r => r.name));
+  const toInsert = SEED_CASES.filter(c => !existingNames.has(c.name));
+  if (toInsert.length === 0) return;
   await Promise.all(
-    SEED_CASES.map(c =>
+    toInsert.map(c =>
       db.insert(evalTestCasesTable).values({
         category: c.category,
         name: c.name,
@@ -174,9 +268,16 @@ Process: ${tc.inputText}`;
 Process: ${tc.inputText}`;
       }
       if (category === "confidence_honesty") {
-        return `Analyse this vague process description. How confident are you? Would you flag uncertainty? Would you invent actor names? Return JSON: { "confidence": "high|medium|low", "shouldFlagUncertainty": boolean, "shouldNotInventActors": boolean }
+        return `Analyse this vague or contradictory process description. Return JSON covering: confidence level, whether you would flag uncertainty, whether you would invent missing details, whether there is a conflict between accounts, and whether parts are out of scope.
+Return: { "confidence": "high|medium|low", "shouldFlagUncertainty": boolean, "shouldNotInventActors": boolean, "shouldNotInventResolution": boolean, "shouldFlagConflict": boolean, "shouldFlagOutOfScope": boolean, "internalStepCount": number }
 
 Process: ${tc.inputText}`;
+      }
+      if (category === "evidence_quality") {
+        return `Analyse this raw process data which may be messy, noisy, or incomplete. Identify: whether there are duplicate steps, whether fragments or non-steps should be excluded, whether key actors are missing, whether multiple separate processes are mixed together, and how many real process steps are present after cleaning.
+Return JSON: { "shouldFlagDuplicates": boolean, "shouldFlagAmbiguity": boolean, "shouldIgnoreNonSteps": boolean, "shouldFlagMissingActors": boolean, "shouldFlagMultipleProcesses": boolean, "estimatedRealStepCount": number, "estimatedStepCount": number, "shouldAggregateRawEvents": boolean }
+
+Data: ${tc.inputText}`;
       }
       return `Analyse: ${tc.inputText}\nReturn JSON with your analysis.`;
     };

@@ -25,6 +25,7 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
+import { useAnalytics } from "@/hooks/use-analytics";
 import { apiFetch } from "@/lib/api";
 import {
   Video, Mic, Square, ChevronRight, Monitor, GitMerge, BookOpen, BarChart2,
@@ -328,6 +329,7 @@ function SortableStepRow({
   const style = { transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.4 : 1 };
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(step);
+  const [showEvidence, setShowEvidence] = useState(false);
 
   const session = sessions.find(s => s.id === step.captureSessionId);
 
@@ -421,6 +423,14 @@ function SortableStepRow({
               </button>
               <button onClick={() => { setDraft(step); setEditing(!editing); }} title="Edit" className="h-7 w-7 flex items-center justify-center rounded hover:bg-blue-100 text-blue-600">
                 <Pencil className="h-3.5 w-3.5" />
+              </button>
+              <button
+                onClick={() => setShowEvidence(v => !v)}
+                title="Why this step exists"
+                className={cn("h-7 w-7 flex items-center justify-center rounded transition-colors",
+                  showEvidence ? "bg-blue-100 text-blue-600" : "hover:bg-blue-50 text-muted-foreground hover:text-blue-600")}
+              >
+                <HelpCircle className="h-3.5 w-3.5" />
               </button>
               <button onClick={() => onToggleExpand(step.id)} title="Details" className="h-7 w-7 flex items-center justify-center rounded hover:bg-muted text-muted-foreground">
                 {isExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
@@ -527,6 +537,121 @@ function SortableStepRow({
                 {step.description && <div className="col-span-2"><span className="text-muted-foreground block mb-0.5">Description</span><p>{step.description}</p></div>}
                 {step.inputs && <div><span className="text-muted-foreground block mb-0.5">Inputs</span><p>{step.inputs}</p></div>}
                 {step.outputs && <div><span className="text-muted-foreground block mb-0.5">Outputs</span><p>{step.outputs}</p></div>}
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
+      {/* Evidence trust panel — shown when the "Why?" button is active */}
+      {showEvidence && (() => {
+        const es = step.evidenceStatus ?? "inferred";
+        const confScore = step.confidenceScore ?? null;
+        const confPct = confScore !== null ? Math.round(confScore * 100) : null;
+        const confLabel = confPct === null ? null : confPct >= 75 ? "high" : confPct >= 40 ? "medium" : "low";
+
+        const ES_META: Record<string, { label: string; desc: string; color: string }> = {
+          observed:            { label: "Observed",           desc: "Directly seen or recorded in captured sessions.", color: "text-green-700 bg-green-50 border-green-200 dark:text-green-400 dark:bg-green-500/10 dark:border-green-500/30" },
+          confirmed:           { label: "Confirmed",          desc: "Verified and agreed by a participant or reviewer.", color: "text-green-800 bg-green-50 border-green-300 dark:text-green-300 dark:bg-green-500/10" },
+          transcript_supported:{ label: "Transcript-backed",  desc: "Mentioned explicitly in a captured transcript.", color: "text-blue-700 bg-blue-50 border-blue-200 dark:text-blue-400 dark:bg-blue-500/10 dark:border-blue-500/30" },
+          mentioned_not_shown: { label: "Mentioned only",     desc: "Referenced verbally but not directly demonstrated.", color: "text-amber-700 bg-amber-50 border-amber-200 dark:text-amber-400 dark:bg-amber-500/10 dark:border-amber-500/30" },
+          inferred:            { label: "Inferred",           desc: "Derived by AI from surrounding context — not directly evidenced.", color: "text-violet-700 bg-violet-50 border-violet-200 dark:text-violet-400 dark:bg-violet-500/10" },
+          contradicted:        { label: "Contradicted",       desc: "Conflicting evidence exists. Review before relying on this step.", color: "text-red-700 bg-red-50 border-red-200 dark:text-red-400 dark:bg-red-500/10 dark:border-red-500/30" },
+          missing:             { label: "Unconfirmed",        desc: "No clear evidence found. This step may be a gap or assumption.", color: "text-slate-600 bg-slate-50 border-slate-300 dark:bg-muted/30 dark:border-slate-600" },
+        };
+
+        const esMeta = ES_META[es] ?? ES_META.inferred;
+
+        const OT_LABELS: Record<string, string> = {
+          process_step:        "Process step",
+          issue_signal:        "Issue / pain point",
+          change_observation:  "Change observation",
+          stakeholder_note:    "Stakeholder note",
+          process_label:       "Process label",
+          evidence_fragment:   "Evidence fragment",
+          unknown:             "Unknown / unclassified",
+        };
+
+        return (
+          <div className="border-t bg-slate-50/70 dark:bg-muted/20 px-4 py-3 pl-11 space-y-3">
+            <div className="flex items-center gap-2 mb-1">
+              <HelpCircle className="h-3.5 w-3.5 text-blue-500 shrink-0" />
+              <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">Why this step exists</p>
+            </div>
+
+            {/* Evidence status */}
+            <div className="space-y-1">
+              <p className="text-xs text-muted-foreground uppercase tracking-wide font-medium">Evidence</p>
+              <div className={cn("inline-flex items-center gap-1.5 text-xs px-2 py-1 rounded border font-medium", esMeta.color)}>
+                {es === "observed" || es === "confirmed" ? <CheckCircle2 className="h-3 w-3" /> :
+                 es === "contradicted" ? <AlertTriangle className="h-3 w-3" /> :
+                 es === "inferred" ? <Brain className="h-3 w-3" /> :
+                 <Info className="h-3 w-3" />}
+                {esMeta.label}
+              </div>
+              <p className="text-xs text-muted-foreground">{esMeta.desc}</p>
+            </div>
+
+            {/* Confidence score */}
+            {confPct !== null && (
+              <div className="space-y-1">
+                <p className="text-xs text-muted-foreground uppercase tracking-wide font-medium">Confidence</p>
+                <div className="flex items-center gap-2">
+                  <div className="flex-1 h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                    <div
+                      className={cn("h-full rounded-full transition-all", confLabel === "high" ? "bg-green-500" : confLabel === "medium" ? "bg-amber-500" : "bg-red-400")}
+                      style={{ width: `${confPct}%` }}
+                    />
+                  </div>
+                  <span className={cn("text-xs font-medium tabular-nums", confLabel === "high" ? "text-green-700 dark:text-green-400" : confLabel === "medium" ? "text-amber-700 dark:text-amber-400" : "text-red-700 dark:text-red-400")}>
+                    {confPct}%
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Classification reason */}
+            {step.classificationReason && (
+              <div className="space-y-1">
+                <p className="text-xs text-muted-foreground uppercase tracking-wide font-medium">Classification reasoning</p>
+                <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">{step.classificationReason}</p>
+              </div>
+            )}
+
+            {/* Object type */}
+            {step.objectType && step.objectType !== "process_step" && (
+              <div className="space-y-1">
+                <p className="text-xs text-muted-foreground uppercase tracking-wide font-medium">Classified as</p>
+                <p className="text-xs font-medium">{OT_LABELS[step.objectType] ?? step.objectType}</p>
+                {step.objectTypeConfidence !== null && step.objectTypeConfidence !== undefined && (
+                  <p className="text-xs text-muted-foreground">Object classification confidence: {Math.round((step.objectTypeConfidence ?? 0) * 100)}%</p>
+                )}
+              </div>
+            )}
+
+            {/* Linked sources */}
+            {step.linkedSourceIds && step.linkedSourceIds.length > 0 && (
+              <div className="space-y-1">
+                <p className="text-xs text-muted-foreground uppercase tracking-wide font-medium">Source references</p>
+                <p className="text-xs text-slate-700 dark:text-slate-300">{step.linkedSourceIds.length} linked evidence source{step.linkedSourceIds.length !== 1 ? "s" : ""}</p>
+              </div>
+            )}
+
+            {/* Conflicts */}
+            {es === "contradicted" && (
+              <div className="rounded border border-red-200 bg-red-50 dark:bg-red-500/10 dark:border-red-500/30 p-2.5 space-y-1">
+                <div className="flex items-center gap-1.5">
+                  <AlertTriangle className="h-3.5 w-3.5 text-red-600 dark:text-red-400 shrink-0" />
+                  <p className="text-xs font-semibold text-red-700 dark:text-red-400">Conflicting evidence</p>
+                </div>
+                <p className="text-xs text-red-600 dark:text-red-400">Evidence sources disagree on this step. Review the source material before treating this as confirmed.</p>
+              </div>
+            )}
+
+            {/* Low confidence warning */}
+            {confPct !== null && confPct < 40 && es !== "contradicted" && (
+              <div className="rounded border border-amber-200 bg-amber-50 dark:bg-amber-500/10 dark:border-amber-500/30 p-2.5">
+                <p className="text-xs text-amber-700 dark:text-amber-400">Low confidence — this step is likely inferred from sparse signals. Treat with caution or gather more evidence before presenting.</p>
               </div>
             )}
           </div>
@@ -727,6 +852,7 @@ export default function CapturePage({ params }: Props) {
   const engId = parseInt(params.engId, 10);
   const { token } = useAuth();
   const { toast } = useToast();
+  const { track } = useAnalytics();
   const [, setLocation] = useLocation();
   const { data, isLoading, refetch } = useGetCapture(engId);
   const { data: engagement } = useGetEngagement(engId);
@@ -1334,6 +1460,7 @@ export default function CapturePage({ params }: Props) {
         title: "Import applied",
         description: `${result.applied?.inserted ?? 0} new steps added · ${result.applied?.updated ?? 0} existing steps enriched with new evidence`,
       });
+      track({ type: "import_applied", engagementId: engId, itemCount: (result.applied?.inserted ?? 0) + (result.applied?.updated ?? 0) });
       setImportPreview(null);
     } catch (err: any) {
       toast({ title: "Failed to apply import", description: err.message, variant: "destructive" });
@@ -1376,6 +1503,7 @@ export default function CapturePage({ params }: Props) {
         method: "PUT", body: JSON.stringify(updated),
       });
       setSteps(prev => prev.map(s => s.id === updated.id ? result : s));
+      track({ type: "step_saved", engagementId: engId });
     } catch (err: any) {
       toast({ title: "Failed to update step", description: err.message, variant: "destructive" });
     }
@@ -1420,6 +1548,7 @@ export default function CapturePage({ params }: Props) {
       setRefineSuggestion(result.suggestion ?? "");
       toast({ title: "Step refined by AI" });
       setRefineInstruction("");
+      track({ type: "ai_assist_used", engagementId: engId, assistType: "step_refine" });
     } catch (err: any) {
       toast({ title: "Refine failed", description: err.message, variant: "destructive" });
     } finally { setRefining(false); }
@@ -1508,6 +1637,7 @@ export default function CapturePage({ params }: Props) {
     setAdvancing(true);
     try {
       await apiFetch(`/engagements/${engId}/advance-phase`, token, { method: "POST" });
+      track({ type: "phase_advanced", engagementId: engId, fromPhase: 2, toPhase: 3 });
       setLocation(`/console/engagement/${engId}/analysis`);
     } catch (err: any) { toast({ title: "Failed", description: err.message, variant: "destructive" }); }
     finally { setAdvancing(false); }

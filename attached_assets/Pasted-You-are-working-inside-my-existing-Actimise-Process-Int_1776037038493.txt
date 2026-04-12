@@ -1,0 +1,261 @@
+You are working inside my existing Actimise Process Intelligence codebase. Improve the current product in a way that strengthens trust, speed, maintainability, and operational usefulness without adding broad feature sprawl.
+
+Core rules:
+- Keep all existing working flows intact
+- Do not break current user journeys
+- Do not add fake placeholders or superficial UI
+- Do not redesign the whole product
+- Keep the current visual language unless a small change improves clarity
+- Prefer typed, production-safe, modular implementations
+- Reuse existing patterns where sensible
+- Refactor carefully and incrementally
+- Where backend and frontend changes are needed, wire them end to end
+- Add comments only where genuinely helpful
+- After changes, ensure imports, types, build, and runtime logic are clean
+
+Work on the following improvements:
+
+==================================================
+1. EVIDENCE TRUST LAYER
+==================================================
+
+Goal:
+Make extracted and generated process steps visibly defensible so the system feels evidence-backed, not AI-guessed.
+
+Implement support for step-level trust metadata wherever process steps are reviewed or displayed. Each step should support and surface:
+
+- source(s)
+- confidence
+- whether the step is observed or inferred
+- why it was classified that way
+- linked evidence/source references
+- conflict flags or conflicting evidence
+- evidence status
+
+Preferred fields where needed:
+- linkedSourceIds: string[]
+- classificationReason: string | null
+- evidenceStatus: "strong" | "partial" | "inferred" | "conflicted"
+- evidenceConflicts: structured array/object
+- observationType: "observed" | "inferred"
+
+Build a “Why this step exists” interaction pattern:
+- accessible from each step row/card
+- can be a drawer, accordion, popover, side panel, or modal
+- should show reasoning, evidence chain, source references, and conflict state
+- must be calm and structured, not cluttered
+
+Also:
+- show trust indicators in a compact default state
+- keep deeper explanation behind a secondary interaction
+- make sure the UI works well for low-confidence and conflicted steps
+- preserve existing editing/review flows
+
+Update frontend and backend contracts as needed so this is real, not mocked.
+
+Likely focus areas:
+- capture phase step review UI
+- EvidenceChain-related components
+- capture API response types and storage logic where required
+
+==================================================
+2. SESSION / AUTH TRUTH
+==================================================
+
+Goal:
+Make authenticated state come from the real backend session, not stale frontend assumptions.
+
+Implement a proper session hydration flow:
+- on app load, call GET /auth/me
+- hydrate the authenticated user state from the real session/cookie-backed response
+- handle loading, unauthenticated, and authenticated states correctly
+- stop using localStorage as the source of truth for whether a user is logged in
+- if localStorage is currently used, reduce it to non-authoritative convenience only if needed
+
+Requirements:
+- Protected routes should wait for auth resolution before deciding
+- Avoid flicker and false redirects where possible
+- Logout should clear relevant client state cleanly
+- Expired sessions should resolve gracefully
+- Role/permission logic should still work correctly
+- Keep this robust across refreshes and reopen scenarios
+
+Likely focus areas:
+- use-auth hook/provider
+- ProtectedRoute
+- app bootstrap/auth initialization
+- any login/logout state handling
+
+==================================================
+3. ROUTE-LEVEL PERFORMANCE
+==================================================
+
+Goal:
+Reduce unnecessary upfront frontend loading and improve perceived responsiveness.
+
+Implement route-level lazy loading for major console and portal pages:
+- use React lazy/dynamic import patterns where appropriate
+- split large route components so they are not all imported up front
+- add sensible loading fallbacks
+- preserve route structure and guard behavior
+
+Requirements:
+- do not break auth-protected routes
+- do not create blank-screen transitions
+- keep fallback UI minimal and polished
+- maintain current navigation behavior
+
+Focus especially on:
+- console routes
+- portal routes
+- other heavy phase pages currently imported eagerly in App.tsx or equivalent app routing files
+
+==================================================
+4. REAL USAGE ANALYTICS
+==================================================
+
+Goal:
+Start collecting meaningful product usage data from the frontend using the existing backend analytics capabilities.
+
+Wire frontend tracking into actual user interactions. Track events such as:
+- phase views
+- report views
+- step edits
+- issue creation
+- approval actions
+- AI assist usage
+- export/download actions
+- major review/save actions
+- notable drop-off points
+
+Requirements:
+- use a reusable analytics helper/hook rather than ad hoc calls everywhere
+- make event naming consistent and structured
+- include useful metadata where safe and sensible
+- avoid noisy duplication
+- keep it lightweight and maintainable
+- wire to existing analytics routes/services if already present
+
+Also:
+- trigger events from meaningful user actions, not every tiny interaction
+- ensure tracking failures do not break user flows
+- avoid over-instrumentation
+
+==================================================
+5. AI EVALUATION DISCIPLINE
+==================================================
+
+Goal:
+Make the system safer to evolve by giving it a stronger evaluation and regression discipline around process extraction and analysis quality.
+
+Expand the eval/testing setup so the system can be checked against realistic messy inputs such as:
+- messy CSVs
+- screenshots/image-derived data where relevant in the codebase
+- transcripts/notes
+- seeded demo engagement data
+- multiple process patterns and ambiguity cases
+
+Requirements:
+- improve or extend the existing eval page/flow if present
+- expand benchmark scenarios by process type where possible
+- make results inspectable and useful, not just pass/fail
+- focus on protecting capture accuracy, step quality, and analysis reliability
+- keep test/eval fixtures maintainable and easy to rerun
+
+Add or strengthen:
+- pipeline-focused tests
+- edge-case tests for classification/evidence ambiguity
+- structured fixture inputs
+- reusable demo/eval datasets
+- regression-oriented assertions
+
+Do not create bloated test theater. Make the evals genuinely useful for future iteration.
+
+==================================================
+6. ENGAGEMENT HEALTH VIEW
+==================================================
+
+Goal:
+Give each engagement a clearer executive-level status summary.
+
+Add a concise engagement health summary panel/view that surfaces key operational signals such as:
+- readiness
+- stale areas
+- evidence gaps
+- unresolved issues
+- approval status
+- confidence
+- recommended next best action
+
+Requirements:
+- use existing data where possible
+- compose from current readiness/staleness/issues/approval logic if available
+- avoid duplicating business logic in multiple places
+- make the view immediately useful for consultants and internal review
+- keep the UI clean and decision-oriented
+
+This should help a user quickly understand:
+- where the engagement stands
+- what is blocked
+- what is weak
+- what should happen next
+
+==================================================
+7. REGRESSION-PROOF ARCHITECTURE
+==================================================
+
+Goal:
+Reduce complexity creep in the most overloaded parts of the app so future changes are safer and easier.
+
+Refactor large/high-responsibility areas into cleaner architecture using:
+- dedicated hooks
+- service/helper modules
+- smaller presentational components
+- reducers where state complexity justifies it
+- clearer separation of UI state, server state, and business logic
+
+Focus on the heaviest files and flows such as:
+- large phase pages
+- large route handlers
+- overloaded engagement logic
+- any file clearly doing too many jobs
+
+Requirements:
+- do this incrementally without changing product behavior
+- preserve existing APIs and flows unless a safe improvement is clearly needed
+- reduce duplication
+- improve readability
+- tighten typing where currently too loose
+- avoid giant “cleanup” refactors with unnecessary churn
+
+Where sensible:
+- extract domain logic out of UI files
+- extract API formatting/transform logic out of route handlers
+- centralize repeated utilities
+- reduce inline anonymous logic in giant components
+
+==================================================
+DELIVERY EXPECTATIONS
+==================================================
+
+As you implement:
+- inspect the existing code first and work with its patterns
+- make real changes in the codebase, not just recommendations
+- ensure frontend and backend remain aligned
+- keep the app coherent and shippable
+- after implementing, summarize:
+  1. what changed
+  2. which files were touched
+  3. any assumptions made
+  4. any follow-up improvements still worth doing later
+
+Prioritize the work in this order:
+1. Session/auth truth
+2. Evidence trust layer
+3. Route-level performance
+4. Regression-proof architecture
+5. Real usage analytics
+6. Engagement health view
+7. AI evaluation discipline
+
+Be practical, careful, and production-minded.

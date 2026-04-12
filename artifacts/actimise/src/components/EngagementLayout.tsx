@@ -3,6 +3,7 @@ import { useGetEngagement } from "@workspace/api-client-react";
 import { ConsoleLayout } from "@/components/ConsoleLayout";
 import { PhaseNav } from "@/components/PhaseNav";
 import { GlobalChat } from "@/components/GlobalChat";
+import { EngagementHealthPanel } from "@/components/EngagementHealthPanel";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
@@ -10,6 +11,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
+import { useAnalytics } from "@/hooks/use-analytics";
 import { ChevronLeft, Users, Clock, FileText, CheckCircle, Star, Loader2 } from "lucide-react";
 
 interface EngagementLayoutProps {
@@ -52,6 +54,14 @@ export function EngagementLayout({ engagementId, phaseName, phaseKey, children }
       setCompleting(false);
     }
   };
+
+  const { track } = useAnalytics();
+
+  // Track phase views for usage analytics
+  useEffect(() => {
+    if (!engagementId || !phaseKey) return;
+    track({ type: "phase_viewed", engagementId, phase: phaseKey });
+  }, [engagementId, phaseKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const engagementData = engagement as any;
   const isActive = engagementData?.status === "active";
@@ -135,6 +145,19 @@ export function EngagementLayout({ engagementId, phaseName, phaseKey, children }
             engagementId={engagementId}
             currentPhase={(engagement as any).currentPhase}
             activePath={phaseKey}
+          />
+        )}
+
+        {!isLoading && engagementData && (
+          <EngagementHealthPanel
+            engagementId={engagementId}
+            engagement={{
+              status: engagementData.status,
+              currentPhase: engagementData.currentPhase,
+              updatedAt: engagementData.updatedAt,
+              clientCanAdvancePhase: engagementData.clientCanAdvancePhase,
+              title: engagementData.title,
+            }}
           />
         )}
 

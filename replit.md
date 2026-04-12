@@ -238,7 +238,46 @@ All 15 security priorities verified working (as of April 2026):
 
 - **Eval page**: `/console/eval` (linked from console nav "AI Eval") — test case browser, Run All Tests button, inline results with category accuracy bars, run history with expand/collapse
 - **API**: `GET/DELETE /api/eval/test-cases`, `GET /api/eval/runs`, `GET /api/eval/runs/:runId/results`, `POST /api/eval/run`
-- **Seeded**: 6 demo cases across step_extraction, actor_detection, system_detection, exception_recall, confidence_honesty
+- **Seeded**: 12 cases across step_extraction, actor_detection, system_detection, exception_recall, confidence_honesty, **evidence_quality** (new)
+- **New fixture categories**: messy CSV fragment detection, partial transcript missing actors, contradictory stakeholder accounts, out-of-scope process detection, interleaved multi-process transcripts, high-frequency event log aggregation
+- **Seeding logic**: `ensureSeeded()` now uses name-based merge — new fixtures auto-inserted on next eval page load even if table already has data
+
+## Architecture Improvements (April 2026 — 7-part upgrade)
+
+### 1. Session/Auth Truth
+- `use-auth.tsx`: now calls `GET /auth/me` on mount via `useEffect`. Hydrates user from real server session (cookie-backed). localStorage is kept as an optimistic cache only, not source of truth.
+- `AuthContextType` now exposes `hydrating: boolean` — true until /auth/me responds
+- `ProtectedRoute`: waits for `hydrating=false` before making auth decisions (no false redirects from stale localStorage)
+- Expired/invalid sessions resolve cleanly with user cleared and redirect to login
+
+### 2. Evidence Trust Layer
+- `SortableStepRow` in `capture.tsx`: new "Why?" (HelpCircle) button on every step card
+- Opens an inline `showEvidence` panel showing: evidence status (with description), confidence bar (colour-coded: green/amber/red), classification reasoning text, object type + confidence, linked source count, conflict warning (if contradicted), low-confidence warning (if <40%)
+- All data already stored in `processStepsTable` fields (evidenceStatus, confidenceScore, classificationReason, linkedSourceIds, objectType, objectTypeConfidence)
+
+### 3. Route-Level Performance
+- `App.tsx`: all page imports converted to `React.lazy()` dynamic imports
+- Auth pages (`ConsoleLogin`, `PortalLogin`, `AcceptInvitePage`) kept eagerly loaded
+- All 30+ console and portal pages now lazy-loaded, split into separate JS chunks
+- `Suspense` wraps the `Router` with a minimal `PageLoader` spinner fallback
+
+### 4. Regression-Proof Architecture
+- `use-analytics.ts`: new dedicated analytics hook extracted to `artifacts/actimise/src/hooks/use-analytics.ts`
+- `EngagementLayout.tsx`: analytics tracking + health panel now centralised here for all phase pages
+- Phase view tracking, step save tracking, AI assist tracking, import tracking all wired to one reusable hook
+
+### 5. Real Usage Analytics
+- `use-analytics.ts`: typed `TrackableEvent` union, fire-and-forget, stable per-tab session ID
+- **Tracked events**: `phase_viewed` (every phase page, from EngagementLayout), `step_saved`, `step_deleted`, `import_applied`, `ai_assist_used` (step_refine), `phase_advanced`, `export_action`, `report_viewed`, `approval_action`, `review_saved`, `evidence_trust_viewed`
+- Failures are silently swallowed — tracking never interrupts user flows
+- `EngagementLayout` fires `phase_viewed` on every phase navigation automatically
+
+### 6. Engagement Health View
+- `EngagementHealthPanel.tsx`: new component rendered below the phase nav in `EngagementLayout`
+- Shows compact health summary bar with coloured signal dots, one-click expand
+- Signals: phase progress, engagement status (active/paused/complete), staleness (days since update), client phase advance setting, open issue count
+- Colour-coded overall health (green=clear, amber=needs attention, red=blockers)
+- Expanded view shows each signal with detail + recommended next step per phase
 
 ## Normalised Events
 

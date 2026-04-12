@@ -1,69 +1,72 @@
+import { lazy, Suspense } from "react";
 import { Switch, Route, Router as WouterRouter, Redirect } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import NotFound from "@/pages/not-found";
 import { AuthProvider } from "@/hooks/use-auth";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { SetupGuard } from "@/components/SetupGuard";
 import { BrandProvider } from "@/contexts/BrandContext";
 
-// Auth
+// Auth pages loaded eagerly — shown before JS chunks can lazy-load
 import ConsoleLogin from "@/pages/console/login";
 import PortalLogin from "@/pages/portal/login";
+import AcceptInvitePage from "@/pages/portal/accept-invite";
+
+// All other pages are lazy-loaded so the initial bundle stays small
+const NotFound = lazy(() => import("@/pages/not-found"));
 
 // Console
-import ConsoleDashboard from "@/pages/console/dashboard";
-import EngagementsPage from "@/pages/console/engagements";
-import NewEngagementPage from "@/pages/console/new-engagement";
-import OrganisationsPage from "@/pages/console/organisations";
-import UsersPage from "@/pages/console/users";
-import SettingsPage from "@/pages/console/settings";
-import IssuesPage from "@/pages/console/issues";
-import DisclaimersPage from "@/pages/console/disclaimers";
-import EvalPage from "@/pages/console/eval";
-import TeamPage from "@/pages/console/team";
-import DemoPage from "@/pages/console/demo";
+const ConsoleDashboard = lazy(() => import("@/pages/console/dashboard"));
+const EngagementsPage = lazy(() => import("@/pages/console/engagements"));
+const NewEngagementPage = lazy(() => import("@/pages/console/new-engagement"));
+const OrganisationsPage = lazy(() => import("@/pages/console/organisations"));
+const UsersPage = lazy(() => import("@/pages/console/users"));
+const SettingsPage = lazy(() => import("@/pages/console/settings"));
+const IssuesPage = lazy(() => import("@/pages/console/issues"));
+const DisclaimersPage = lazy(() => import("@/pages/console/disclaimers"));
+const EvalPage = lazy(() => import("@/pages/console/eval"));
+const TeamPage = lazy(() => import("@/pages/console/team"));
+const DemoPage = lazy(() => import("@/pages/console/demo"));
+const TimePage = lazy(() => import("@/pages/console/time"));
+const ProposalPage = lazy(() => import("@/pages/console/proposal"));
+const SearchPage = lazy(() => import("@/pages/console/search"));
+const TeamCapacityPage = lazy(() => import("@/pages/console/team-capacity"));
 
-// Console extras
-import TimePage from "@/pages/console/time";
-import ProposalPage from "@/pages/console/proposal";
-import SearchPage from "@/pages/console/search";
-import TeamCapacityPage from "@/pages/console/team-capacity";
-
-// Console phases
-import DiscoveryPage from "@/pages/console/phases/discovery";
-import CapturePage from "@/pages/console/phases/capture";
-import AnalysisPage from "@/pages/console/phases/analysis";
-import DesignPage from "@/pages/console/phases/design";
-import PlanPage from "@/pages/console/phases/plan";
-import EnablePage from "@/pages/console/phases/enable";
-import ImplementPage from "@/pages/console/phases/implement";
-import MeasurePage from "@/pages/console/phases/measure";
+// Console phase pages (heaviest — each may be 2000–5000 lines compiled)
+const DiscoveryPage = lazy(() => import("@/pages/console/phases/discovery"));
+const CapturePage = lazy(() => import("@/pages/console/phases/capture"));
+const AnalysisPage = lazy(() => import("@/pages/console/phases/analysis"));
+const DesignPage = lazy(() => import("@/pages/console/phases/design"));
+const PlanPage = lazy(() => import("@/pages/console/phases/plan"));
+const EnablePage = lazy(() => import("@/pages/console/phases/enable"));
+const ImplementPage = lazy(() => import("@/pages/console/phases/implement"));
+const MeasurePage = lazy(() => import("@/pages/console/phases/measure"));
 
 // Portal
-import PortalDashboard from "@/pages/portal/dashboard";
-import PortalWelcomePage from "@/pages/portal/welcome";
-import AcceptInvitePage from "@/pages/portal/accept-invite";
-import RequestAccessPage from "@/pages/request-access";
+const PortalDashboard = lazy(() => import("@/pages/portal/dashboard"));
+const PortalWelcomePage = lazy(() => import("@/pages/portal/welcome"));
+const RequestAccessPage = lazy(() => import("@/pages/request-access"));
 
-// Portal phases
-import PortalDiscoveryPage from "@/pages/portal/engagement/discovery";
-import PortalCapturePage from "@/pages/portal/engagement/capture";
-import PortalAnalysisPage from "@/pages/portal/engagement/analysis";
-import PortalDesignPage from "@/pages/portal/engagement/design";
-import PortalPlanPage from "@/pages/portal/engagement/plan";
-import PortalEnablePage from "@/pages/portal/engagement/enable";
-import PortalImplementPage from "@/pages/portal/engagement/implement";
-import PortalMeasurePage from "@/pages/portal/engagement/measure";
-import PortalReportPage from "@/pages/portal/engagement/report";
-import PortalAssistPage from "@/pages/portal/engagement/assist";
-import PortalAutomatePage from "@/pages/portal/engagement/automate";
-import PortalCIPage from "@/pages/portal/engagement/ci";
-import BlueprintViewPage from "@/pages/BlueprintView";
-import GuidePage from "@/pages/guide";
-import StartPage from "@/pages/start";
-import ShowcasePage from "@/pages/Showcase";
+// Portal phase pages
+const PortalDiscoveryPage = lazy(() => import("@/pages/portal/engagement/discovery"));
+const PortalCapturePage = lazy(() => import("@/pages/portal/engagement/capture"));
+const PortalAnalysisPage = lazy(() => import("@/pages/portal/engagement/analysis"));
+const PortalDesignPage = lazy(() => import("@/pages/portal/engagement/design"));
+const PortalPlanPage = lazy(() => import("@/pages/portal/engagement/plan"));
+const PortalEnablePage = lazy(() => import("@/pages/portal/engagement/enable"));
+const PortalImplementPage = lazy(() => import("@/pages/portal/engagement/implement"));
+const PortalMeasurePage = lazy(() => import("@/pages/portal/engagement/measure"));
+const PortalReportPage = lazy(() => import("@/pages/portal/engagement/report"));
+const PortalAssistPage = lazy(() => import("@/pages/portal/engagement/assist"));
+const PortalAutomatePage = lazy(() => import("@/pages/portal/engagement/automate"));
+const PortalCIPage = lazy(() => import("@/pages/portal/engagement/ci"));
+
+// Other pages
+const BlueprintViewPage = lazy(() => import("@/pages/BlueprintView"));
+const GuidePage = lazy(() => import("@/pages/guide"));
+const StartPage = lazy(() => import("@/pages/start"));
+const ShowcasePage = lazy(() => import("@/pages/Showcase"));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -75,74 +78,85 @@ function Home() {
   return <Redirect to="/portal/login" />;
 }
 
+// Minimal spinner shown while a lazy chunk is loading.
+// Kept deliberately plain to avoid layout flash.
+function PageLoader() {
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-background">
+      <div className="w-6 h-6 border-2 border-slate-300 border-t-slate-700 rounded-full animate-spin" />
+    </div>
+  );
+}
+
 const CONSULTANT_ROLES = ["actimise_admin", "actimise_consultant"];
 const CLIENT_ROLES = ["client_owner", "client_viewer", "client"];
-const ALL_AUTHENTICATED = [...CONSULTANT_ROLES, ...CLIENT_ROLES];
 
 function Router() {
   return (
-    <Switch>
-      <Route path="/" component={Home} />
+    <Suspense fallback={<PageLoader />}>
+      <Switch>
+        <Route path="/" component={Home} />
 
-      {/* Auth */}
-      <Route path="/console/login" component={ConsoleLogin} />
-      <Route path="/portal/login" component={PortalLogin} />
-      <Route path="/portal/accept-invite" component={AcceptInvitePage} />
-      <Route path="/request-access" component={RequestAccessPage} />
-      <Route path="/guide" component={GuidePage} />
-      <Route path="/start" component={StartPage} />
-      <Route path="/showcase" component={ShowcasePage} />
+        {/* Auth — eagerly loaded, never lazy */}
+        <Route path="/console/login" component={ConsoleLogin} />
+        <Route path="/portal/login" component={PortalLogin} />
+        <Route path="/portal/accept-invite" component={AcceptInvitePage} />
+        <Route path="/request-access" component={RequestAccessPage as any} />
+        <Route path="/guide" component={GuidePage as any} />
+        <Route path="/start" component={StartPage as any} />
+        <Route path="/showcase" component={ShowcasePage as any} />
 
-      {/* Console */}
-      <ProtectedRoute path="/console" component={ConsoleDashboard} allowedRoles={CONSULTANT_ROLES} />
-      <ProtectedRoute path="/console/engagements" component={EngagementsPage} allowedRoles={CONSULTANT_ROLES} />
-      <ProtectedRoute path="/console/engagements/new" component={NewEngagementPage} allowedRoles={CONSULTANT_ROLES} />
-      <ProtectedRoute path="/console/organisations" component={OrganisationsPage} allowedRoles={CONSULTANT_ROLES} />
-      <ProtectedRoute path="/console/users" component={UsersPage} allowedRoles={CONSULTANT_ROLES} />
-      <ProtectedRoute path="/console/settings" component={SettingsPage} allowedRoles={CONSULTANT_ROLES} />
-      <ProtectedRoute path="/console/issues" component={IssuesPage} allowedRoles={CONSULTANT_ROLES} />
-      <ProtectedRoute path="/console/disclaimers" component={DisclaimersPage} allowedRoles={CONSULTANT_ROLES} />
-      <ProtectedRoute path="/console/eval" component={EvalPage} allowedRoles={CONSULTANT_ROLES} />
-      <ProtectedRoute path="/console/engagement/:engId/team" component={TeamPage} allowedRoles={CONSULTANT_ROLES} />
-      <ProtectedRoute path="/console/engagement/:engId/time" component={TimePage} allowedRoles={CONSULTANT_ROLES} />
-      <ProtectedRoute path="/console/engagement/:engId/proposal" component={ProposalPage} allowedRoles={CONSULTANT_ROLES} />
-      <ProtectedRoute path="/console/search" component={SearchPage} allowedRoles={CONSULTANT_ROLES} />
-      <ProtectedRoute path="/console/team-capacity" component={TeamCapacityPage} allowedRoles={CONSULTANT_ROLES} />
-      <ProtectedRoute path="/console/demo" component={DemoPage} allowedRoles={["actimise_admin"]} />
+        {/* Console */}
+        <ProtectedRoute path="/console" component={ConsoleDashboard as any} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/engagements" component={EngagementsPage as any} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/engagements/new" component={NewEngagementPage as any} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/organisations" component={OrganisationsPage as any} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/users" component={UsersPage as any} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/settings" component={SettingsPage as any} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/issues" component={IssuesPage as any} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/disclaimers" component={DisclaimersPage as any} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/eval" component={EvalPage as any} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/engagement/:engId/team" component={TeamPage as any} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/engagement/:engId/time" component={TimePage as any} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/engagement/:engId/proposal" component={ProposalPage as any} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/search" component={SearchPage as any} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/team-capacity" component={TeamCapacityPage as any} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/demo" component={DemoPage as any} allowedRoles={["actimise_admin"]} />
 
-      {/* Console phase routes */}
-      <ProtectedRoute path="/console/engagement/:engId/discovery" component={DiscoveryPage} allowedRoles={CONSULTANT_ROLES} />
-      <ProtectedRoute path="/console/engagement/:engId/capture" component={CapturePage} allowedRoles={CONSULTANT_ROLES} />
-      <ProtectedRoute path="/console/engagement/:engId/analysis" component={AnalysisPage} allowedRoles={CONSULTANT_ROLES} />
-      <ProtectedRoute path="/console/engagement/:engId/design" component={DesignPage} allowedRoles={CONSULTANT_ROLES} />
-      <ProtectedRoute path="/console/engagement/:engId/plan" component={PlanPage} allowedRoles={CONSULTANT_ROLES} />
-      <ProtectedRoute path="/console/engagement/:engId/enable" component={EnablePage} allowedRoles={CONSULTANT_ROLES} />
-      <ProtectedRoute path="/console/engagement/:engId/implement" component={ImplementPage} allowedRoles={CONSULTANT_ROLES} />
-      <ProtectedRoute path="/console/engagement/:engId/measure" component={MeasurePage} allowedRoles={CONSULTANT_ROLES} />
+        {/* Console phase routes */}
+        <ProtectedRoute path="/console/engagement/:engId/discovery" component={DiscoveryPage as any} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/engagement/:engId/capture" component={CapturePage as any} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/engagement/:engId/analysis" component={AnalysisPage as any} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/engagement/:engId/design" component={DesignPage as any} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/engagement/:engId/plan" component={PlanPage as any} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/engagement/:engId/enable" component={EnablePage as any} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/engagement/:engId/implement" component={ImplementPage as any} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/engagement/:engId/measure" component={MeasurePage as any} allowedRoles={CONSULTANT_ROLES} />
 
-      {/* Portal */}
-      <ProtectedRoute path="/portal/welcome" component={PortalWelcomePage} allowedRoles={CLIENT_ROLES} />
-      <ProtectedRoute path="/portal" component={PortalDashboard} allowedRoles={CLIENT_ROLES} />
+        {/* Portal */}
+        <ProtectedRoute path="/portal/welcome" component={PortalWelcomePage as any} allowedRoles={CLIENT_ROLES} />
+        <ProtectedRoute path="/portal" component={PortalDashboard as any} allowedRoles={CLIENT_ROLES} />
 
-      {/* Portal phase routes */}
-      <ProtectedRoute path="/portal/engagement/:engId/discovery" component={PortalDiscoveryPage} allowedRoles={CLIENT_ROLES} />
-      <ProtectedRoute path="/portal/engagement/:engId/capture" component={PortalCapturePage} allowedRoles={CLIENT_ROLES} />
-      <ProtectedRoute path="/portal/engagement/:engId/analysis" component={PortalAnalysisPage} allowedRoles={CLIENT_ROLES} />
-      <ProtectedRoute path="/portal/engagement/:engId/design" component={PortalDesignPage} allowedRoles={CLIENT_ROLES} />
-      <ProtectedRoute path="/portal/engagement/:engId/report" component={PortalReportPage} allowedRoles={CLIENT_ROLES} />
-      <ProtectedRoute path="/portal/engagement/:engId/plan" component={PortalPlanPage} allowedRoles={CLIENT_ROLES} />
-      <ProtectedRoute path="/portal/engagement/:engId/enable" component={PortalEnablePage} allowedRoles={CLIENT_ROLES} />
-      <ProtectedRoute path="/portal/engagement/:engId/implement" component={PortalImplementPage} allowedRoles={CLIENT_ROLES} />
-      <ProtectedRoute path="/portal/engagement/:engId/measure" component={PortalMeasurePage} allowedRoles={CLIENT_ROLES} />
-      <ProtectedRoute path="/portal/engagement/:engId/assist" component={PortalAssistPage} allowedRoles={CLIENT_ROLES} />
-      <ProtectedRoute path="/portal/engagement/:engId/automate" component={PortalAutomatePage} allowedRoles={CLIENT_ROLES} />
-      <ProtectedRoute path="/portal/engagement/:engId/ci" component={PortalCIPage} allowedRoles={CLIENT_ROLES} />
+        {/* Portal phase routes */}
+        <ProtectedRoute path="/portal/engagement/:engId/discovery" component={PortalDiscoveryPage as any} allowedRoles={CLIENT_ROLES} />
+        <ProtectedRoute path="/portal/engagement/:engId/capture" component={PortalCapturePage as any} allowedRoles={CLIENT_ROLES} />
+        <ProtectedRoute path="/portal/engagement/:engId/analysis" component={PortalAnalysisPage as any} allowedRoles={CLIENT_ROLES} />
+        <ProtectedRoute path="/portal/engagement/:engId/design" component={PortalDesignPage as any} allowedRoles={CLIENT_ROLES} />
+        <ProtectedRoute path="/portal/engagement/:engId/report" component={PortalReportPage as any} allowedRoles={CLIENT_ROLES} />
+        <ProtectedRoute path="/portal/engagement/:engId/plan" component={PortalPlanPage as any} allowedRoles={CLIENT_ROLES} />
+        <ProtectedRoute path="/portal/engagement/:engId/enable" component={PortalEnablePage as any} allowedRoles={CLIENT_ROLES} />
+        <ProtectedRoute path="/portal/engagement/:engId/implement" component={PortalImplementPage as any} allowedRoles={CLIENT_ROLES} />
+        <ProtectedRoute path="/portal/engagement/:engId/measure" component={PortalMeasurePage as any} allowedRoles={CLIENT_ROLES} />
+        <ProtectedRoute path="/portal/engagement/:engId/assist" component={PortalAssistPage as any} allowedRoles={CLIENT_ROLES} />
+        <ProtectedRoute path="/portal/engagement/:engId/automate" component={PortalAutomatePage as any} allowedRoles={CLIENT_ROLES} />
+        <ProtectedRoute path="/portal/engagement/:engId/ci" component={PortalCIPage as any} allowedRoles={CLIENT_ROLES} />
 
-      {/* Public blueprint share pages — no auth required */}
-      <Route path="/blueprint/:token" component={BlueprintViewPage} />
+        {/* Public blueprint share pages */}
+        <Route path="/blueprint/:token" component={BlueprintViewPage as any} />
 
-      <Route component={NotFound} />
-    </Switch>
+        <Route component={NotFound as any} />
+      </Switch>
+    </Suspense>
   );
 }
 

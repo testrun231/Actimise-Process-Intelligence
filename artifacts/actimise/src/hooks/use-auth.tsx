@@ -1,10 +1,11 @@
-import React, { createContext, useContext, useState } from "react";
+import React, { createContext, useContext, useState, useEffect, useRef } from "react";
 import { User, setBaseUrl, setAuthTokenGetter } from "@workspace/api-client-react";
 
 interface AuthContextType {
   user: User | null;
   token: string | null;
   isAuthenticated: boolean;
+  hydrating: boolean;
   login: (user: User) => void;
   logout: () => void;
   updateUser: (patch: Partial<User>) => void;
@@ -15,14 +16,46 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 const BASE_URL = import.meta.env.BASE_URL.replace(/\/$/, "");
 
 setBaseUrl(BASE_URL);
-// Token is no longer stored — authentication uses the HttpOnly cookie set by the server.
 setAuthTokenGetter(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  // Optimistic initial state from localStorage so the UI doesn't flash empty.
+  // This is treated as a cache only — not authoritative.
   const [user, setUser] = useState<User | null>(() => {
-    const savedUser = localStorage.getItem("actimise_user");
-    return savedUser ? JSON.parse(savedUser) : null;
+    try {
+      const cached = localStorage.getItem("actimise_user");
+      return cached ? JSON.parse(cached) : null;
+    } catch {
+      return null;
+    }
   });
+  // hydrating stays true until we get a real response from /auth/me
+  const [hydrating, setHydrating] = useState(true);
+  const hydratedRef = useRef(false);
+
+  useEffect(() => {
+    if (hydratedRef.current) return;
+    hydratedRef.current = true;
+
+    fetch(`${BASE_URL}/api/auth/me`, { credentials: "include" })
+      .then(async (res) => {
+        if (res.ok) {
+          const freshUser: User = await res.json();
+          localStorage.setItem("actimise_user", JSON.stringify(freshUser));
+          setUser(freshUser);
+        } else {
+          // Session expired or invalid — clear stale cache and treat as logged out
+          localStorage.removeItem("actimise_user");
+          setUser(null);
+        }
+      })
+      .catch(() => {
+        // Network error: keep cached state (avoids flashing logout on transient failures)
+      })
+      .finally(() => {
+        setHydrating(false);
+      });
+  }, []);
 
   const login = (newUser: User) => {
     localStorage.setItem("actimise_user", JSON.stringify(newUser));
@@ -35,7 +68,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const updateUser = (patch: Partial<User>) => {
-    setUser(prev => {
+    setUser((prev) => {
       if (!prev) return prev;
       const updated = { ...prev, ...patch };
       localStorage.setItem("actimise_user", JSON.stringify(updated));
@@ -49,6 +82,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         user,
         token: null,
         isAuthenticated: !!user,
+        hydrating,
         login,
         logout,
         updateUser,
