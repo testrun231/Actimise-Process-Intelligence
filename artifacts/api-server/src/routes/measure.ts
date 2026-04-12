@@ -20,6 +20,7 @@ import { eq, asc, desc, count, and } from "drizzle-orm";
 import { requireAuth, requireEngagementAccess } from "../lib/auth";
 import { sendReportReadyNotification } from "../lib/email";
 import { generateText, extractJsonObject } from "../lib/ai";
+import { checkAiRateLimit } from "../lib/ai-rate-limit";
 import { fetchSelectedApproach, buildApproachBlock, markPhaseGeneratedApproach } from "../lib/approach";
 import { CreatePostImplReviewBody } from "@workspace/api-zod";
 import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
@@ -94,6 +95,9 @@ router.patch("/measure/:engId/reviews/:id", requireAuth, async (req, res): Promi
 
 router.post("/measure/:engId/roi/calculate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  if (!checkAiRateLimit(engId, req.user!.userId)) {
+    res.status(429).json({ error: "Too many AI generations. Please wait before generating again." }); return;
+  }
 
   const selectedApproach = await fetchSelectedApproach(engId);
   const measureApproachBlock = selectedApproach ? buildApproachBlock(selectedApproach, "measure") : "";
@@ -200,6 +204,9 @@ Show your working. If costs are not provided, make reasonable assumptions and st
 
 router.post("/measure/:engId/report/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  if (!checkAiRateLimit(engId, req.user!.userId)) {
+    res.status(429).json({ error: "Too many AI generations. Please wait before generating again." }); return;
+  }
 
   const selectedApproach = await fetchSelectedApproach(engId);
   const measureApproachBlock = selectedApproach ? buildApproachBlock(selectedApproach, "measure") : "";

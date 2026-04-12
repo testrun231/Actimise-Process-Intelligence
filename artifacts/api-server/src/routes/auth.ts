@@ -1,10 +1,12 @@
 import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
+import crypto from "crypto";
 import { db } from "@workspace/db";
-import { usersTable } from "@workspace/db";
+import { usersTable, passwordResetTokensTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { signToken, hashPassword, comparePassword, requireAuth, incrementTokenVersion } from "../lib/auth";
 import { LoginBody } from "@workspace/api-zod";
+import { sendPasswordResetEmail } from "../lib/email";
 
 const router = Router();
 
@@ -80,6 +82,42 @@ router.post("/auth/logout", requireAuth, async (req, res): Promise<void> => {
   await incrementTokenVersion(req.user!.userId);
   res.clearCookie(COOKIE_NAME, { path: "/" });
   res.json({ ok: true });
+});
+
+const forgotPasswordLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 3,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many password reset requests. Please try again later." },
+});
+
+router.post("/auth/forgot-password", forgotPasswordLimiter, async (req, res): Promise<void> => {
+  const SAFE_RESPONSE = { message: "If an account exists for this email, a reset link has been sent." };
+  const { email } = req.body as { email?: string };
+  if (!email?.trim()) { res.json(SAFE_RESPONSE); return; }
+
+  try {
+    const normalised = email.trim().toLowerCase();
+    const [user] = await db.select().from(usersTable).where(eq(usersTable.email, normalised));
+
+    if (user && ["client_owner", "client_viewer"].includes(user.role)) {
+      const token = crypto.randomBytes(32).toString("hex");
+      const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+      await db.insert(passwordResetTokensTable).values({ userId: user.id, token, expiresAt });
+
+      const appUrl = process.env.APP_URL && process.env.APP_URL !== "https://actimise.replit.app"
+        ? process.env.APP_URL
+        : (process.env.REPLIT_DEV_DOMAIN ? `https://${process.env.REPLIT_DEV_DOMAIN}` : process.env.APP_URL ?? "https://actimise.replit.app");
+      const resetUrl = `${appUrl}/portal/accept-invite?token=${token}&reset=1`;
+
+      await sendPasswordResetEmail({ toEmail: normalised, toName: user.name ?? undefined, resetUrl });
+    }
+  } catch (err) {
+    console.error("[auth/forgot-password]", err);
+  }
+
+  res.json(SAFE_RESPONSE);
 });
 
 export default router;

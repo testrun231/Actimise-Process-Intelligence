@@ -53,20 +53,25 @@ router.post("/engagements/:engId/time-entries", requireConsultant, async (req, r
 
 router.patch("/time-entries/:id", requireConsultant, async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
+  const user = req.user!;
   const { date, hours, description, phase, billable } = req.body as {
     date?: string; hours?: string | number; description?: string; phase?: string; billable?: boolean;
   };
-  const updates: Record<string, unknown> = {};
-  if (date) updates.date = date;
-  if (hours !== undefined) updates.hours = String(parseFloat(String(hours)).toFixed(2));
-  if (description) updates.description = description.trim();
-  if (phase !== undefined) updates.phase = phase;
-  if (billable !== undefined) updates.billable = billable;
-  if (Object.keys(updates).length === 0) {
-    res.status(400).json({ error: "No fields to update" });
-    return;
-  }
   try {
+    const [existing] = await db.select().from(timeEntriesTable).where(eq(timeEntriesTable.id, id));
+    if (!existing) { res.status(404).json({ error: "Not found" }); return; }
+    if (existing.userId !== user.userId && user.role !== "actimise_admin") {
+      res.status(403).json({ error: "Forbidden" }); return;
+    }
+    const updates: Record<string, unknown> = {};
+    if (date) updates.date = date;
+    if (hours !== undefined) updates.hours = String(parseFloat(String(hours)).toFixed(2));
+    if (description) updates.description = description.trim();
+    if (phase !== undefined) updates.phase = phase;
+    if (billable !== undefined) updates.billable = billable;
+    if (Object.keys(updates).length === 0) {
+      res.status(400).json({ error: "No fields to update" }); return;
+    }
     const [updated] = await db.update(timeEntriesTable).set(updates as any).where(eq(timeEntriesTable.id, id)).returning();
     if (!updated) { res.status(404).json({ error: "Not found" }); return; }
     res.json(updated);
@@ -77,7 +82,13 @@ router.patch("/time-entries/:id", requireConsultant, async (req, res): Promise<v
 
 router.delete("/time-entries/:id", requireConsultant, async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
+  const user = req.user!;
   try {
+    const [existing] = await db.select().from(timeEntriesTable).where(eq(timeEntriesTable.id, id));
+    if (!existing) { res.status(404).json({ error: "Not found" }); return; }
+    if (existing.userId !== user.userId && user.role !== "actimise_admin") {
+      res.status(403).json({ error: "Forbidden" }); return;
+    }
     await db.delete(timeEntriesTable).where(eq(timeEntriesTable.id, id));
     res.status(204).send();
   } catch (err: any) {

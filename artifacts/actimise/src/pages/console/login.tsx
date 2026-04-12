@@ -58,7 +58,13 @@ export default function ConsoleLogin() {
         return;
       }
       setAuth(response.user);
-      setLocation("/console");
+      const redirect = sessionStorage.getItem("actimise-redirect-after-login");
+      if (redirect) {
+        sessionStorage.removeItem("actimise-redirect-after-login");
+        setLocation(redirect);
+      } else {
+        setLocation("/console");
+      }
       toast({ title: "Welcome back", description: "Successfully logged in." });
     } catch (error: any) {
       toast({

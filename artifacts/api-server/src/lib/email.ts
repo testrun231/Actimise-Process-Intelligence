@@ -619,6 +619,29 @@ export async function sendPhaseStallNudge(opts: {
   await sendMail({ to: opts.toEmail, subject: `Your programme needs attention — ${opts.engagementTitle}`, html, text });
 }
 
+export async function sendPasswordResetEmail(opts: {
+  toEmail: string;
+  toName?: string;
+  resetUrl: string;
+}): Promise<boolean> {
+  const firstName = opts.toName?.split(" ")[0];
+  const greeting = firstName ? `Hi ${firstName},` : "Hello,";
+  const html = emailWrap(
+    "Reset your Actimise password",
+    `<h2>Reset your password</h2>
+     <p>${greeting}</p>
+     <p>We received a request to reset your Actimise client portal password. Click the button below to choose a new one. This link expires in <strong>24 hours</strong>.</p>
+     <div class="cta-wrap"><a href="${opts.resetUrl}" class="cta">Reset My Password &rarr;</a></div>
+     <hr class="divider">
+     <p class="link-label">If the button doesn't work, copy and paste this link into your browser:</p>
+     <p class="link-box">${opts.resetUrl}</p>
+     <p style="font-size:13px;color:#6b7280;">If you didn't request a password reset, you can safely ignore this email — your password won't change.</p>`,
+    `You received this because a password reset was requested for your Actimise account.`
+  );
+  const text = [`${greeting}`, ``, `Reset your Actimise password using the link below (expires in 24 hours):`, ``, opts.resetUrl, ``, `If you didn't request this, ignore this email.`, ``, `---`, `Actimise Process Intelligence`].join("\n");
+  return sendMail({ to: opts.toEmail, subject: "Reset your Actimise password", html, text });
+}
+
 /**
  * Verify the SMTP connection — called on startup to surface mis-configuration early.
  */

@@ -24,6 +24,7 @@ import { requireAuth, requireEngagementAccess } from "../lib/auth";
 import { generateText, extractJsonObject } from "../lib/ai";
 import { CreateRootCauseBody, UpdateRootCauseBody } from "@workspace/api-zod";
 import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
+import { checkAiRateLimit } from "../lib/ai-rate-limit";
 
 const router = Router();
 
@@ -52,6 +53,9 @@ router.get("/analysis/:engId", requireAuth, async (req, res): Promise<void> => {
 
 router.post("/analysis/:engId/run", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  if (!checkAiRateLimit(engId, req.user!.userId)) {
+    res.status(429).json({ error: "Too many AI generations. Please wait before generating again." }); return;
+  }
 
   const rawSteps = await db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId));
   const steps = decryptMany(rawSteps, STEP_FIELDS);
@@ -649,6 +653,56 @@ Rules:
   }
 
   res.json({ snapshot });
+});
+
+// ── Client "What We Found" summary ────────────────────────────────────────────
+router.get("/analysis/:engId/client-summary", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+
+  const [rawAnalysis] = await db.select().from(analysisResultsTable).where(eq(analysisResultsTable.engagementId, engId));
+  const analysis = rawAnalysis ? decryptFields(rawAnalysis, ANALYSIS_FIELDS) : null;
+  if (!analysis) { res.json({ summary: null }); return; }
+
+  const rawRootCauses = await db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId)).orderBy(asc(rootCausesTable.createdAt));
+  const rootCauses = decryptMany(rawRootCauses, RC_FIELDS);
+
+  const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
+
+  const rawSteps = await db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId));
+  const asisSteps = rawSteps.filter(s => (s as any).layer === "asis");
+
+  const rawRecs = await db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId));
+
+  const [eng] = await db.select().from(engagementsTable).where(eq(engagementsTable.id, engId));
+
+  const systemPrompt = `You are writing a short 'what we found' summary for a client who just had their business process analysed by Actimise. Write in warm, plain British English — no jargon, no technical terms. Maximum 4 sentences total.
+
+Start with: 'In our Discovery session, you told us [mirror back their specific problem statement in their own language]. Our analysis of your [step count]-step [process name] confirms this — and has identified [root cause count] root causes behind it.'
+
+Then for the top 2 root causes, write one sentence each connecting it to something the client actually described: 'You mentioned [specific thing from discovery context]. Our analysis shows this is caused by [root cause title in plain English] — [1 sentence plain English explanation of why this matters to them].'
+
+End with: 'The [recommendation count] recommendations in your Design phase directly address these root causes.'
+
+Use the client's exact language from their problem statement wherever possible. Never use consulting jargon.`;
+
+  const userPrompt = `Process name: ${eng?.title ?? "this process"}
+Step count: ${asisSteps.length}
+Root cause count: ${rootCauses.length}
+Recommendation count: ${rawRecs.length}
+
+Client problem statement: ${context?.problemStatement ?? "Not provided"}
+Client pain points: ${context?.painPoints ?? "Not provided"}
+Client business description: ${context?.businessDescription ?? "Not provided"}
+
+Top root causes: ${rootCauses.slice(0, 3).map((rc: any, i: number) => `${i + 1}. ${rc.title}: ${rc.description ?? ""}`).join("\n")}`;
+
+  try {
+    const summary = await generateText(systemPrompt, userPrompt, 512);
+    res.json({ summary: summary.trim() });
+  } catch {
+    res.json({ summary: null });
+  }
 });
 
 export default router;

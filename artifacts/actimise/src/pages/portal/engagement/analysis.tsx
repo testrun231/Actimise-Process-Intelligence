@@ -193,7 +193,7 @@ function IndustryContextCard({ text }: { text: string }) {
 
 // ─── Overview view ────────────────────────────────────────────────────────────
 
-function OverviewView({ result, rootCauses }: { result: any; rootCauses: any[] }) {
+function OverviewView({ result, rootCauses, clientSummary }: { result: any; rootCauses: any[]; clientSummary?: string | null }) {
   const observations: string[] | null = parseList<string>(result.keyObservations);
   const autoOps: Array<{ step: string; opportunity: string }> | null =
     parseList<{ step: string; opportunity: string }>(result.automationOpportunities);
@@ -210,6 +210,17 @@ function OverviewView({ result, rootCauses }: { result: any; rootCauses: any[] }
         { id: "analysis-bizcase", label: "Business Case" },
         { id: "analysis-context", label: "Industry" },
       ]} />
+
+      {/* What We Found — AI plain-English summary */}
+      {clientSummary && (
+        <div className="rounded-2xl border border-blue-200 dark:border-blue-500/30 bg-blue-50 dark:bg-blue-500/10 p-6 space-y-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-2 h-2 rounded-full bg-blue-500 shrink-0" />
+            <h2 className="text-sm font-bold uppercase tracking-widest text-blue-700 dark:text-blue-400">What We Found</h2>
+          </div>
+          <p className="text-sm leading-relaxed text-blue-900 dark:text-blue-200">{clientSummary}</p>
+        </div>
+      )}
 
       {/* Score */}
       <ReportSection id="analysis-assessment" number={n()} icon={<BarChart className="h-4 w-4 text-slate-500 dark:text-slate-400" />} title="Overall Assessment">
@@ -585,6 +596,14 @@ export default function PortalAnalysisPage({ params }: Props) {
   const [loading, setLoading] = useState(true);
   const [analysing, setAnalysing] = useState(false);
   const [view, setView] = useState<View>("overview");
+  const [clientSummary, setClientSummary] = useState<string | null>(null);
+
+  const loadClientSummary = async () => {
+    try {
+      const s = await apiFetch<{ summary: string | null }>(`/analysis/${engId}/client-summary`, token);
+      setClientSummary(s.summary ?? null);
+    } catch { }
+  };
 
   const load = async () => {
     try {
@@ -593,14 +612,14 @@ export default function PortalAnalysisPage({ params }: Props) {
     } catch { } finally { setLoading(false); }
   };
 
-  useEffect(() => { load(); }, [engId, token]);
+  useEffect(() => { load(); loadClientSummary(); }, [engId, token]);
 
   const runAnalysis = async () => {
     setAnalysing(true);
     try {
       await apiFetch(`/analysis/${engId}/run`, token, { method: "POST" });
       toast({ title: "Analysis complete", description: "Your diagnostic report is ready." });
-      await load();
+      await Promise.all([load(), loadClientSummary()]);
     } catch (err: any) {
       toast({ title: "Analysis failed", description: err.message, variant: "destructive" });
     } finally { setAnalysing(false); }
@@ -770,7 +789,7 @@ export default function PortalAnalysisPage({ params }: Props) {
             </p>
 
             {view === "overview"
-              ? <OverviewView result={result} rootCauses={rootCauses} />
+              ? <OverviewView result={result} rootCauses={rootCauses} clientSummary={clientSummary} />
               : <TechnicalView result={result} rootCauses={rootCauses} />
             }
 

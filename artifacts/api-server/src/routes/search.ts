@@ -6,6 +6,7 @@ import {
 } from "@workspace/db";
 import { eq, or, ilike } from "drizzle-orm";
 import { requireConsultant } from "../lib/auth";
+import { decryptFields } from "../lib/crypto";
 
 const router = Router();
 
@@ -56,7 +57,7 @@ router.get("/search", requireConsultant, async (req, res): Promise<void> => {
     }
 
     if (type === "all" || type === "root-causes") {
-      const causes = await db
+      const allCauses = await db
         .select({
           id: rootCausesTable.id,
           engagementId: rootCausesTable.engagementId,
@@ -68,10 +69,15 @@ router.get("/search", requireConsultant, async (req, res): Promise<void> => {
         .from(rootCausesTable)
         .leftJoin(engagementsTable, eq(rootCausesTable.engagementId, engagementsTable.id))
         .leftJoin(organisationsTable, eq(engagementsTable.organisationId, organisationsTable.id))
-        .where(ilike(rootCausesTable.title, pattern))
-        .limit(5);
+        .limit(500);
 
-      for (const c of causes) {
+      const qLower = q.toLowerCase();
+      const matchedCauses = allCauses
+        .map(c => ({ ...c, ...decryptFields(c, ["title", "description"] as const) }))
+        .filter(c => (c.title ?? "").toLowerCase().includes(qLower))
+        .slice(0, 5);
+
+      for (const c of matchedCauses) {
         results.push({
           id: c.id,
           engagementId: c.engagementId,
@@ -85,7 +91,7 @@ router.get("/search", requireConsultant, async (req, res): Promise<void> => {
     }
 
     if (type === "all" || type === "recommendations") {
-      const recs = await db
+      const allRecs = await db
         .select({
           id: recommendationsTable.id,
           engagementId: recommendationsTable.engagementId,
@@ -97,10 +103,15 @@ router.get("/search", requireConsultant, async (req, res): Promise<void> => {
         .from(recommendationsTable)
         .leftJoin(engagementsTable, eq(recommendationsTable.engagementId, engagementsTable.id))
         .leftJoin(organisationsTable, eq(engagementsTable.organisationId, organisationsTable.id))
-        .where(ilike(recommendationsTable.title, pattern))
-        .limit(5);
+        .limit(500);
 
-      for (const r of recs) {
+      const qLower = q.toLowerCase();
+      const matchedRecs = allRecs
+        .map(r => ({ ...r, ...decryptFields(r, ["title", "description"] as const) }))
+        .filter(r => (r.title ?? "").toLowerCase().includes(qLower))
+        .slice(0, 5);
+
+      for (const r of matchedRecs) {
         results.push({
           id: r.id,
           engagementId: r.engagementId,
@@ -114,7 +125,7 @@ router.get("/search", requireConsultant, async (req, res): Promise<void> => {
     }
 
     if (type === "all" || type === "steps") {
-      const steps = await db
+      const allSteps = await db
         .select({
           id: processStepsTable.id,
           engagementId: processStepsTable.engagementId,
@@ -126,18 +137,23 @@ router.get("/search", requireConsultant, async (req, res): Promise<void> => {
         .from(processStepsTable)
         .leftJoin(engagementsTable, eq(processStepsTable.engagementId, engagementsTable.id))
         .leftJoin(organisationsTable, eq(engagementsTable.organisationId, organisationsTable.id))
-        .where(ilike(processStepsTable.stepName, pattern))
-        .limit(5);
+        .limit(500);
 
-      for (const s of steps) {
+      const qLower = q.toLowerCase();
+      const matchedSteps = allSteps
+        .map(s => ({ ...s, ...decryptFields({ stepName: s.name, description: s.desc }, ["stepName", "description"] as const) }))
+        .filter(s => (s.stepName ?? s.name ?? "").toLowerCase().includes(qLower))
+        .slice(0, 5);
+
+      for (const s of matchedSteps) {
         results.push({
           id: s.id,
           engagementId: s.engagementId,
           engagementTitle: s.engTitle ?? "",
           orgName: s.orgName,
           type: "step",
-          title: s.name,
-          excerpt: s.desc ? s.desc.slice(0, 120) : null,
+          title: s.stepName ?? s.name,
+          excerpt: s.description ? s.description.slice(0, 120) : null,
         });
       }
     }

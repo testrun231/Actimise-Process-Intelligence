@@ -15,6 +15,7 @@ import { requireAuth, requireEngagementAccess } from "../lib/auth";
 import { generateText, extractJsonObject, extractJsonArray } from "../lib/ai";
 import { fetchSelectedApproach, buildApproachBlock, buildSopApproachBlock, markPhaseGeneratedApproach } from "../lib/approach";
 import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
+import { checkAiRateLimit } from "../lib/ai-rate-limit";
 
 const router = Router();
 
@@ -45,6 +46,9 @@ router.get("/enable/:engId", requireAuth, async (req, res): Promise<void> => {
 
 router.post("/enable/:engId/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  if (!checkAiRateLimit(engId, req.user!.userId)) {
+    res.status(429).json({ error: "Too many AI generations. Please wait before generating again." }); return;
+  }
 
   const selectedApproach = await fetchSelectedApproach(engId);
   const enableApproachBlock = selectedApproach ? buildApproachBlock(selectedApproach, "enable") : "";

@@ -1,0 +1,219 @@
+Please implement the following fixes in priority order. Do not change any AI prompts, business logic, or UI components unless explicitly instructed.
+
+---
+
+PRIORITY 1 — HIGH SECURITY: Fix CI items PATCH ownership check
+
+In artifacts/api-server/src/routes/continuous-improvement.ts, PATCH /ci-items/:id updates any CI item by ID with no ownership verification. Any authenticated user who knows an item ID can modify it.
+
+Fix: before updating, fetch the item and verify the engagement it belongs to is accessible to the requesting user:
+
+router.patch("/ci-items/:id", async (req, res): Promise<void> => {
+  const id = parseInt(String(req.params.id), 10);
+  const user = req.user!;
+
+  // Fetch the item first to get its engagementId
+  const [existing] = await db.select().from(continuousImprovementTable)
+    .where(eq(continuousImprovementTable.id, id));
+  if (!existing) { res.status(404).json({ error: "Item not found" }); return; }
+
+  // Verify user has access to this engagement
+  const isConsultant = ["actimise_admin", "actimise_consultant"].includes(user.role);
+  if (!isConsultant) {
+    const [access] = await db.select({ id: engagementAccessTable.id })
+      .from(engagementAccessTable)
+      .where(and(
+        eq(engagementAccessTable.engagementId, existing.engagementId),
+        eq(engagementAccessTable.userId, user.userId),
+      ));
+    if (!access) { res.status(403).json({ error: "Forbidden" }); return; }
+  }
+
+  // ... rest of update logic unchanged
+});
+
+Also add the same ownership check to DELETE /ci-items/:id if it exists.
+
+---
+
+PRIORITY 2 — HIGH SECURITY: Fix analytics engagement access check
+
+In artifacts/api-server/src/routes/analytics.ts, GET /analytics/engagement/:engId uses requireAuth but has no requireEngagementAccess check. Any authenticated portal client can read usage analytics for any engagement.
+
+Fix: add router.param("engId") access check at the top of the file:
+
+import { requireAuth, requireEngagementAccess } from "../lib/auth";
+router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next));
+
+---
+
+PRIORITY 3 — HIGH: Fix search on encrypted fields
+
+In artifacts/api-server/src/routes/search.ts, the search uses database ILIKE against root cause titles, recommendation titles, and step names — but these fields are stored encrypted (enc:v1:... prefix). ILIKE will never match them and may return raw encrypted strings in results.
+
+Fix: for encrypted fields (root-causes, recommendations, steps), fetch all records for the search scope, decrypt them in JS, then filter:
+
+For root-causes search:
+- Fetch all root causes (limit to 500 to avoid memory issues)
+- Decrypt title and description using decryptFields
+- Filter in JS: results where title.toLowerCase().includes(q.toLowerCase())
+- Return top 5 matches with engagementTitle
+
+Apply the same pattern to recommendations and steps searches.
+
+Engagement titles and org names are NOT encrypted so ILIKE still works for those — keep that as is.
+
+---
+
+PRIORITY 4 — MEDIUM SECURITY: Fix time entry ownership checks
+
+In artifacts/api-server/src/routes/time-entries.ts:
+
+PATCH /time-entries/:id and DELETE /time-entries/:id currently update/delete any time entry by ID with no ownership check. One consultant can modify another's entries.
+
+Fix for PATCH: before updating, fetch the entry and verify entry.userId === req.user.userId OR req.user.role === "actimise_admin":
+const [existing] = await db.select().from(timeEntriesTable).where(eq(timeEntriesTable.id, id));
+if (!existing) { res.status(404).json({ error: "Not found" }); return; }
+if (existing.userId !== req.user!.userId && req.user!.role !== "actimise_admin") {
+  res.status(403).json({ error: "Forbidden" }); return;
+}
+
+Apply the same check to DELETE /time-entries/:id.
+
+---
+
+PRIORITY 5 — MEDIUM SECURITY: Add rate limiting to intake form
+
+In artifacts/api-server/src/routes/intake.ts, POST /intake is a fully public endpoint with no rate limiting — it can be spammed to flood your email and fill the database.
+
+Fix: import rateLimit from express-rate-limit and apply a limiter:
+
+import { rateLimit } from "express-rate-limit";
+
+const intakeLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000, // 1 hour
+  max: 5, // max 5 submissions per IP per hour
+  message: { error: "Too many submissions. Please try again later." },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+Apply intakeLimiter to POST /intake.
+
+---
+
+PRIORITY 6 — FEATURE: Self-service forgot password for portal clients
+
+Currently there is no way for a portal client to reset their own password — they have to ask the consultant. Add a self-service forgot password flow.
+
+A) Add POST /auth/forgot-password (public, rate limited to 3 per IP per hour):
+- Accepts { email }
+- Looks up the user by email
+- If user exists AND is a portal role (client_owner or client_viewer): generate crypto.randomBytes(32).toString("hex") token, store in passwordResetTokensTable with expiresAt = now + 24 hours
+- Send an email to the user using existing sendMail infrastructure:
+  Subject: "Reset your Actimise password"
+  Body: "Click the link below to reset your password. This link expires in 24 hours."
+  CTA button linking to: ${APP_URL}/portal/accept-invite?token=${token}&reset=1
+- IMPORTANT: always return the same response whether the email exists or not — { message: "If an account exists for this email, a reset link has been sent." } — this prevents email enumeration
+
+B) On the portal login page (artifacts/actimise/src/pages/portal/login.tsx), add a "Forgot your password?" link below the login form. Clicking it shows a simple form: email input + "Send Reset Link" button. On submit, call POST /auth/forgot-password and show the success message regardless of outcome.
+
+C) The accept-invite page already handles the reset=1 flow — verify it works with the new token by checking it calls the passwordResetTokensTable correctly (it should based on existing code).
+
+---
+
+PRIORITY 7 — FEATURE: Session expiry handling in frontend
+
+When a JWT expires after 7 days, API calls return 401 silently and the frontend shows blank content or errors. Clients don't know they need to log in again.
+
+Fix in artifacts/actimise/src/lib/api.ts: in the apiFetch function, when the response status is 401, automatically redirect to the appropriate login page rather than throwing an error:
+
+if (res.status === 401) {
+  // Determine which login page based on current URL
+  const isPortal = window.location.pathname.startsWith("/portal");
+  const loginPath = isPortal ? "/portal/login" : "/console/login";
+  // Store the current path so we can redirect back after login
+  sessionStorage.setItem("actimise-redirect-after-login", window.location.pathname);
+  window.location.href = loginPath;
+  return undefined as T;
+}
+
+On the login pages, after successful login, check sessionStorage for "actimise-redirect-after-login" and redirect there if present.
+
+---
+
+PRIORITY 8 — FEATURE: Client-facing discovery-to-analysis connection
+
+The "What We Found" client summary was specified in the methodology prompt but the endpoint wasn't created. Add it now.
+
+A) Add GET /analysis/:engId/client-summary (requireAuth with access check) to analysis.ts:
+
+Fetches: client context (their own words from discovery), baseline metrics, top 3 root causes (full data), analysis result.
+
+Calls generateText() with this prompt:
+"You are writing a short 'what we found' summary for a client who just had their business process analysed by Actimise. Write in warm, plain British English — no jargon, no technical terms. Maximum 4 sentences total.
+
+Start with: 'In our Discovery session, you told us [mirror back their specific problem statement in their own language]. Our analysis of your [step count]-step [process name] confirms this — and has identified [root cause count] root causes behind it.'
+
+Then for the top 2 root causes, write one sentence each connecting it to something the client actually described: 'You mentioned [specific thing from discovery context]. Our analysis shows this is caused by [root cause title in plain English] — [1 sentence plain English explanation of why this matters to them].'
+
+End with: 'The [recommendation count] recommendations in your Design phase directly address these root causes.'
+
+Use the client's exact language from their problem statement wherever possible. Never use consulting jargon."
+
+Returns: { summary: string }
+
+B) In the portal analysis page (artifacts/actimise/src/pages/portal/engagement/analysis.tsx), add a "What We Found" card at the very top of the page — before the inefficiency score. The card should:
+- Have a subtle background colour to distinguish it
+- Show the AI-generated summary text
+- Have a loading skeleton while fetching
+- Only show if the summary is non-empty
+- Label: "What We Found" with subtitle "Based on your Discovery session"
+
+---
+
+PRIORITY 9 — MAINTENANCE: Add rate limiting to AI generation endpoints
+
+Currently there is no rate limiting on AI generation routes. A user could spam generation buttons and run up significant OpenAI costs.
+
+Add a per-engagement AI rate limiter. Create a simple in-memory rate limiter in artifacts/api-server/src/lib/ai-rate-limit.ts:
+
+const generationCounts = new Map<string, { count: number; resetAt: number }>();
+
+export function checkAiRateLimit(engId: number, userId: number): boolean {
+  const key = `${engId}:${userId}`;
+  const now = Date.now();
+  const entry = generationCounts.get(key);
+  
+  if (!entry || entry.resetAt < now) {
+    generationCounts.set(key, { count: 1, resetAt: now + 60 * 60 * 1000 }); // 1 hour window
+    return true; // allowed
+  }
+  
+  if (entry.count >= 10) return false; // max 10 AI generations per engagement per user per hour
+  
+  entry.count++;
+  return true;
+}
+
+Apply this check at the top of these route handlers, returning 429 if limit exceeded:
+- POST /analysis/:engId/run
+- POST /plan/:engId/roadmap/generate
+- POST /plan/:engId/risks/generate  
+- POST /enable/:engId/generate
+- POST /measure/:engId/roi/calculate
+- POST /measure/:engId/report/generate
+- POST /engagements/:engId/proposal/generate
+- POST /engagements/:engId/ci-items/generate
+
+Return: res.status(429).json({ error: "Too many AI generations. Please wait before generating again." })
+
+---
+
+After completing all:
+1. pnpm run typecheck — must pass with zero errors
+2. Verify PATCH /ci-items/:id returns 403 for a user without engagement access
+3. Verify POST /intake returns 429 after 5 submissions from the same IP
+4. Verify GET /search returns properly decrypted root cause titles
+5. Verify the forgot password flow sends an email and the reset link works
+6. Verify GET /analytics/engagement/:engId returns 403 for a portal client without access to that engagement

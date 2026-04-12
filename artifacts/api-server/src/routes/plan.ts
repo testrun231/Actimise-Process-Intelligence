@@ -18,6 +18,7 @@ import { generateText, extractJsonObject, extractJsonArray } from "../lib/ai";
 import { fetchSelectedApproach, buildApproachBlock, markPhaseGeneratedApproach } from "../lib/approach";
 import { CreateRiskBody, UpdateRiskBody, CreateDecisionBody, CreateSuccessMetricBody } from "@workspace/api-zod";
 import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
+import { checkAiRateLimit } from "../lib/ai-rate-limit";
 
 const router = Router();
 
@@ -241,6 +242,9 @@ router.patch("/plan/:engId/readiness/precondition/:idx", requireAuth, async (req
 // ── Roadmap CRUD (used by Implement phase) ────────────────────────────────────
 router.post("/plan/:engId/roadmap/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  if (!checkAiRateLimit(engId, req.user!.userId)) {
+    res.status(429).json({ error: "Too many AI generations. Please wait before generating again." }); return;
+  }
 
   const [selectedApproach, rawRecs, rawAnalysis, rawContext] = await Promise.all([
     fetchSelectedApproach(engId),
@@ -343,6 +347,9 @@ router.delete("/plan/:engId/roadmap/:id", requireAuth, async (req, res): Promise
 // ── Risks CRUD ────────────────────────────────────────────────────────────────
 router.post("/plan/:engId/risks/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  if (!checkAiRateLimit(engId, req.user!.userId)) {
+    res.status(429).json({ error: "Too many AI generations. Please wait before generating again." }); return;
+  }
 
   const [selectedApproach, rawRecs, rawRoadmap, rawAnalysis, rawContext] = await Promise.all([
     fetchSelectedApproach(engId),

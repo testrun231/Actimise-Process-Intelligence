@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
-import { Loader2, Mail, Lock, ArrowRight, MonitorPlay, Copy, Check } from "lucide-react";
+import { Loader2, Mail, Lock, ArrowRight, MonitorPlay, Copy, Check, ChevronLeft } from "lucide-react";
 
 const BRAND_NAVY = "hsl(217 57% 12%)";
 const BRAND_NAVY_MID = "hsl(217 54% 18%)";
@@ -25,6 +25,11 @@ export default function PortalLogin() {
   const [error, setError] = useState<string | null>(null);
   const [showcaseMode, setShowcaseMode] = useState(false);
   const [copiedField, setCopiedField] = useState<"email" | "password" | null>(null);
+
+  const [forgotMode, setForgotMode] = useState(false);
+  const [forgotEmail, setForgotEmail] = useState("");
+  const [forgotLoading, setForgotLoading] = useState(false);
+  const [forgotDone, setForgotDone] = useState(false);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -56,7 +61,11 @@ export default function PortalLogin() {
         return;
       }
       setAuth(response.user);
-      if (!response.user.onboarded) {
+      const redirect = sessionStorage.getItem("actimise-redirect-after-login");
+      if (redirect) {
+        sessionStorage.removeItem("actimise-redirect-after-login");
+        setLocation(redirect);
+      } else if (!response.user.onboarded) {
         setLocation("/portal/welcome");
       } else {
         setLocation("/portal");
@@ -65,6 +74,21 @@ export default function PortalLogin() {
       setError(err.message ?? "Invalid email or password. Please try again.");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const onForgotSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setForgotLoading(true);
+    try {
+      await apiFetch("/auth/forgot-password", null, {
+        method: "POST",
+        body: JSON.stringify({ email: forgotEmail.trim() }),
+      });
+    } catch {
+    } finally {
+      setForgotLoading(false);
+      setForgotDone(true);
     }
   };
 
@@ -156,133 +180,219 @@ export default function PortalLogin() {
         </div>
 
         <div className="w-full max-w-[360px]">
-          {/* Showcase mode banner */}
-          {showcaseMode && (
-            <div className="mb-6 rounded-xl border border-yellow-400/30 bg-yellow-400/10 p-4 space-y-3">
-              <div className="flex items-center gap-2">
-                <MonitorPlay className="h-4 w-4 shrink-0" style={{ color: BRAND_YELLOW }} />
-                <p className="text-sm font-semibold" style={{ color: BRAND_YELLOW }}>Demo Showcase Mode</p>
-              </div>
-              <p className="text-xs text-white/50">Credentials are pre-filled. Click Sign In to begin the showcase.</p>
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between rounded-lg bg-white/[0.06] px-3 py-2">
-                  <div>
-                    <p className="text-[10px] text-white/30 uppercase tracking-wide">Email</p>
-                    <p className="text-xs font-mono text-white/80">{DEMO_EMAIL}</p>
+
+          {forgotMode ? (
+            /* ── Forgot password panel ── */
+            <div>
+              <button
+                onClick={() => { setForgotMode(false); setForgotDone(false); setForgotEmail(""); }}
+                className="flex items-center gap-1.5 text-white/40 hover:text-white/70 text-sm mb-8 transition-colors"
+              >
+                <ChevronLeft className="h-4 w-4" /> Back to sign in
+              </button>
+
+              {forgotDone ? (
+                <div className="space-y-4">
+                  <div className="w-12 h-12 rounded-full flex items-center justify-center bg-green-500/10 border border-green-500/20 mb-6">
+                    <Check className="h-6 w-6 text-green-400" />
                   </div>
-                  <button onClick={() => copyField("email")} className="text-white/30 hover:text-white/60 transition-colors p-1">
-                    {copiedField === "email" ? <Check className="h-3.5 w-3.5 text-green-400" /> : <Copy className="h-3.5 w-3.5" />}
+                  <h2 className="text-2xl font-bold text-white tracking-tight">Check your email</h2>
+                  <p className="text-white/50 text-sm leading-relaxed">
+                    If an account exists for <span className="text-white/70">{forgotEmail}</span>, you'll receive a password reset link shortly. It may take a few minutes to arrive.
+                  </p>
+                  <button
+                    onClick={() => { setForgotMode(false); setForgotDone(false); setForgotEmail(""); }}
+                    className="mt-4 text-sm font-semibold transition-colors"
+                    style={{ color: BRAND_YELLOW }}
+                  >
+                    Return to sign in →
                   </button>
                 </div>
-                <div className="flex items-center justify-between rounded-lg bg-white/[0.06] px-3 py-2">
-                  <div>
-                    <p className="text-[10px] text-white/30 uppercase tracking-wide">Password</p>
-                    <p className="text-xs font-mono text-white/80">{DEMO_PASSWORD}</p>
+              ) : (
+                <>
+                  <div className="mb-8">
+                    <h2 className="text-2xl font-bold text-white tracking-tight">Reset your password</h2>
+                    <p className="text-white/40 text-sm mt-1">We'll send a reset link to your email address</p>
                   </div>
-                  <button onClick={() => copyField("password")} className="text-white/30 hover:text-white/60 transition-colors p-1">
-                    {copiedField === "password" ? <Check className="h-3.5 w-3.5 text-green-400" /> : <Copy className="h-3.5 w-3.5" />}
-                  </button>
-                </div>
-              </div>
+
+                  <form onSubmit={onForgotSubmit} className="space-y-4">
+                    <div className="space-y-1.5">
+                      <Label className="text-white/60 text-xs font-medium tracking-wide uppercase">Email address</Label>
+                      <div className="relative">
+                        <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-white/25" />
+                        <Input
+                          type="email"
+                          value={forgotEmail}
+                          onChange={e => setForgotEmail(e.target.value)}
+                          placeholder="client@company.com"
+                          className="pl-10 h-11 bg-white/[0.06] border-white/10 text-white placeholder:text-white/20 focus-visible:border-white/30 focus-visible:ring-0 rounded-xl"
+                          required
+                          autoComplete="email"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="pt-1">
+                      <Button
+                        type="submit"
+                        disabled={forgotLoading}
+                        className="w-full h-12 font-bold text-base gap-2 border-0 rounded-xl shadow-lg transition-all hover:brightness-105 active:scale-[0.99]"
+                        style={{ background: BRAND_YELLOW, color: "#1c3967" }}
+                      >
+                        {forgotLoading
+                          ? <><Loader2 className="h-4 w-4 animate-spin" />Sending…</>
+                          : <>Send Reset Link <ArrowRight className="h-4 w-4" /></>
+                        }
+                      </Button>
+                    </div>
+                  </form>
+                </>
+              )}
             </div>
+          ) : (
+            /* ── Main sign-in panel ── */
+            <>
+              {/* Showcase mode banner */}
+              {showcaseMode && (
+                <div className="mb-6 rounded-xl border border-yellow-400/30 bg-yellow-400/10 p-4 space-y-3">
+                  <div className="flex items-center gap-2">
+                    <MonitorPlay className="h-4 w-4 shrink-0" style={{ color: BRAND_YELLOW }} />
+                    <p className="text-sm font-semibold" style={{ color: BRAND_YELLOW }}>Demo Showcase Mode</p>
+                  </div>
+                  <p className="text-xs text-white/50">Credentials are pre-filled. Click Sign In to begin the showcase.</p>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between rounded-lg bg-white/[0.06] px-3 py-2">
+                      <div>
+                        <p className="text-[10px] text-white/30 uppercase tracking-wide">Email</p>
+                        <p className="text-xs font-mono text-white/80">{DEMO_EMAIL}</p>
+                      </div>
+                      <button onClick={() => copyField("email")} className="text-white/30 hover:text-white/60 transition-colors p-1">
+                        {copiedField === "email" ? <Check className="h-3.5 w-3.5 text-green-400" /> : <Copy className="h-3.5 w-3.5" />}
+                      </button>
+                    </div>
+                    <div className="flex items-center justify-between rounded-lg bg-white/[0.06] px-3 py-2">
+                      <div>
+                        <p className="text-[10px] text-white/30 uppercase tracking-wide">Password</p>
+                        <p className="text-xs font-mono text-white/80">{DEMO_PASSWORD}</p>
+                      </div>
+                      <button onClick={() => copyField("password")} className="text-white/30 hover:text-white/60 transition-colors p-1">
+                        {copiedField === "password" ? <Check className="h-3.5 w-3.5 text-green-400" /> : <Copy className="h-3.5 w-3.5" />}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Form header */}
+              <div className="mb-8">
+                <h2 className="text-2xl font-bold text-white tracking-tight">Sign in</h2>
+                <p className="text-white/40 text-sm mt-1">Access your client portal</p>
+              </div>
+
+              <form onSubmit={onSubmit} className="space-y-4">
+                <div className="space-y-1.5">
+                  <Label className="text-white/60 text-xs font-medium tracking-wide uppercase">Email address</Label>
+                  <div className="relative">
+                    <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-white/25" />
+                    <Input
+                      type="email"
+                      value={email}
+                      onChange={e => setEmail(e.target.value)}
+                      placeholder="client@company.com"
+                      className="pl-10 h-11 bg-white/[0.06] border-white/10 text-white placeholder:text-white/20 focus-visible:border-white/30 focus-visible:ring-0 rounded-xl"
+                      required
+                      autoComplete="email"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <Label className="text-white/60 text-xs font-medium tracking-wide uppercase">Password</Label>
+                    <button
+                      type="button"
+                      onClick={() => { setForgotMode(true); setForgotEmail(email); }}
+                      className="text-[11px] transition-colors"
+                      style={{ color: BRAND_YELLOW + "99" }}
+                      onMouseOver={e => (e.currentTarget.style.color = BRAND_YELLOW)}
+                      onMouseOut={e => (e.currentTarget.style.color = BRAND_YELLOW + "99")}
+                    >
+                      Forgot password?
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-white/25" />
+                    <Input
+                      type="password"
+                      value={password}
+                      onChange={e => setPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className="pl-10 h-11 bg-white/[0.06] border-white/10 text-white placeholder:text-white/20 focus-visible:border-white/30 focus-visible:ring-0 rounded-xl"
+                      required
+                      autoComplete="current-password"
+                    />
+                  </div>
+                </div>
+
+                {error && (
+                  <div className="flex items-start gap-2.5 text-red-400 text-sm bg-red-500/10 border border-red-500/20 rounded-xl px-3.5 py-3">
+                    <span className="shrink-0 mt-0.5">⚠</span>
+                    <span>{error}</span>
+                  </div>
+                )}
+
+                <div className="pt-1">
+                  <Button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full h-12 font-bold text-base gap-2 border-0 rounded-xl shadow-lg transition-all hover:brightness-105 active:scale-[0.99]"
+                    style={{ background: BRAND_YELLOW, color: "#1c3967" }}
+                  >
+                    {loading
+                      ? <><Loader2 className="h-4 w-4 animate-spin" />Signing in…</>
+                      : <>Sign In <ArrowRight className="h-4 w-4" /></>
+                    }
+                  </Button>
+                </div>
+              </form>
+
+              <div className="mt-8 space-y-3 text-center">
+                <div className="flex items-center gap-3">
+                  <div className="flex-1 h-px bg-white/8" />
+                  <span className="text-white/20 text-xs">or</span>
+                  <div className="flex-1 h-px bg-white/8" />
+                </div>
+                <button
+                  onClick={() => setLocation("/start")}
+                  className="w-full h-11 rounded-xl font-semibold text-sm border transition-all hover:bg-white/10"
+                  style={{ borderColor: BRAND_YELLOW + "40", color: BRAND_YELLOW }}
+                >
+                  Start Your Process Review →
+                </button>
+                <p className="text-white/30 text-xs">
+                  Already have an account?{" "}
+                  <button
+                    onClick={() => setLocation("/request-access")}
+                    className="font-semibold transition-colors"
+                    style={{ color: BRAND_YELLOW + "bb" }}
+                    onMouseOver={e => (e.currentTarget.style.color = BRAND_YELLOW)}
+                    onMouseOut={e => (e.currentTarget.style.color = BRAND_YELLOW + "bb")}
+                  >
+                    Request access
+                  </button>
+                </p>
+                <p className="text-white/20 text-xs">
+                  Consultant?{" "}
+                  <button
+                    onClick={() => setLocation("/console/login")}
+                    className="text-white/35 hover:text-white/55 transition-colors"
+                  >
+                    Use the Console instead
+                  </button>
+                </p>
+              </div>
+            </>
           )}
-
-          {/* Form header */}
-          <div className="mb-8">
-            <h2 className="text-2xl font-bold text-white tracking-tight">Sign in</h2>
-            <p className="text-white/40 text-sm mt-1">Access your client portal</p>
-          </div>
-
-          <form onSubmit={onSubmit} className="space-y-4">
-            <div className="space-y-1.5">
-              <Label className="text-white/60 text-xs font-medium tracking-wide uppercase">Email address</Label>
-              <div className="relative">
-                <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-white/25" />
-                <Input
-                  type="email"
-                  value={email}
-                  onChange={e => setEmail(e.target.value)}
-                  placeholder="client@company.com"
-                  className="pl-10 h-11 bg-white/[0.06] border-white/10 text-white placeholder:text-white/20 focus-visible:border-white/30 focus-visible:ring-0 rounded-xl"
-                  required
-                  autoComplete="email"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label className="text-white/60 text-xs font-medium tracking-wide uppercase">Password</Label>
-              <div className="relative">
-                <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-white/25" />
-                <Input
-                  type="password"
-                  value={password}
-                  onChange={e => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="pl-10 h-11 bg-white/[0.06] border-white/10 text-white placeholder:text-white/20 focus-visible:border-white/30 focus-visible:ring-0 rounded-xl"
-                  required
-                  autoComplete="current-password"
-                />
-              </div>
-            </div>
-
-            {error && (
-              <div className="flex items-start gap-2.5 text-red-400 text-sm bg-red-500/10 border border-red-500/20 rounded-xl px-3.5 py-3">
-                <span className="shrink-0 mt-0.5">⚠</span>
-                <span>{error}</span>
-              </div>
-            )}
-
-            <div className="pt-1">
-              <Button
-                type="submit"
-                disabled={loading}
-                className="w-full h-12 font-bold text-base gap-2 border-0 rounded-xl shadow-lg transition-all hover:brightness-105 active:scale-[0.99]"
-                style={{ background: BRAND_YELLOW, color: "#1c3967" }}
-              >
-                {loading
-                  ? <><Loader2 className="h-4 w-4 animate-spin" />Signing in…</>
-                  : <>Sign In <ArrowRight className="h-4 w-4" /></>
-                }
-              </Button>
-            </div>
-          </form>
-
-          <div className="mt-8 space-y-3 text-center">
-            <div className="flex items-center gap-3">
-              <div className="flex-1 h-px bg-white/8" />
-              <span className="text-white/20 text-xs">or</span>
-              <div className="flex-1 h-px bg-white/8" />
-            </div>
-            <button
-              onClick={() => setLocation("/start")}
-              className="w-full h-11 rounded-xl font-semibold text-sm border transition-all hover:bg-white/10"
-              style={{ borderColor: BRAND_YELLOW + "40", color: BRAND_YELLOW }}
-            >
-              Start Your Process Review →
-            </button>
-            <p className="text-white/30 text-xs">
-              Already have an account?{" "}
-              <button
-                onClick={() => setLocation("/request-access")}
-                className="font-semibold transition-colors"
-                style={{ color: BRAND_YELLOW + "bb" }}
-                onMouseOver={e => (e.currentTarget.style.color = BRAND_YELLOW)}
-                onMouseOut={e => (e.currentTarget.style.color = BRAND_YELLOW + "bb")}
-              >
-                Request access
-              </button>
-            </p>
-            <p className="text-white/20 text-xs">
-              Consultant?{" "}
-              <button
-                onClick={() => setLocation("/console/login")}
-                className="text-white/35 hover:text-white/55 transition-colors"
-              >
-                Use the Console instead
-              </button>
-            </p>
-          </div>
         </div>
       </div>
     </div>

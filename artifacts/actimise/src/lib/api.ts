@@ -35,6 +35,13 @@ export async function apiFetch<T>(path: string, token: string | null, options: R
     headers,
     credentials: "include",
   });
+  if (res.status === 401) {
+    const isPortal = window.location.pathname.startsWith("/portal");
+    const loginPath = isPortal ? "/portal/login" : "/console/login";
+    sessionStorage.setItem("actimise-redirect-after-login", window.location.pathname);
+    window.location.href = loginPath;
+    return undefined as T;
+  }
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));
     throw new ApiError(err.error || `HTTP ${res.status}`, res.status, err);

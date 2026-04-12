@@ -10,6 +10,7 @@ import {
 } from "@workspace/db";
 import { eq, and, sql, desc, inArray, gt } from "drizzle-orm";
 import { requireAuth, requireConsultant, incrementTokenVersion } from "../lib/auth";
+import { checkAiRateLimit } from "../lib/ai-rate-limit";
 import { logActivity } from "../lib/activity";
 import { sendPhaseAdvancedNotification, sendEngagementCompleteNotification } from "../lib/email";
 import { CreateEngagementBody, UpdateEngagementBody, SetEngagementPhaseBody, AddEngagementAccessBody } from "@workspace/api-zod";
@@ -696,6 +697,9 @@ router.patch("/engagements/:id/team/:userId/role", requireConsultant, async (req
 // ── Proposal generation ────────────────────────────────────────────────────
 router.post("/engagements/:engId/proposal/generate", requireConsultant, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  if (!checkAiRateLimit(engId, req.user!.userId)) {
+    res.status(429).json({ error: "Too many AI generations. Please wait before generating again." }); return;
+  }
   try {
     const [engagement] = await baseQuery().where(eq(engagementsTable.id, engId));
     if (!engagement) { res.status(404).json({ error: "Engagement not found" }); return; }

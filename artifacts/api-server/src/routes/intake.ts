@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { rateLimit } from "express-rate-limit";
 import { db } from "@workspace/db";
 import { accessRequestsTable } from "@workspace/db";
 import { sendAccessRequestNotification, sendIntakeConfirmation } from "../lib/email";
@@ -6,8 +7,16 @@ import { requireAuth } from "../lib/auth";
 
 const router = Router();
 
+const intakeLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 5,
+  message: { error: "Too many submissions. Please try again later." },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
 // Public intake form submission — no auth required
-router.post("/intake", async (req, res): Promise<void> => {
+router.post("/intake", intakeLimiter, async (req, res): Promise<void> => {
   const {
     name, email, company, jobTitle, phone,
     sector, companySize, country,

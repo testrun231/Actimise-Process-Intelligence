@@ -1,10 +1,11 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
-import { continuousImprovementTable, engagementsTable, rootCausesTable, recommendationsTable as designRecommendationsTable, analysisResultsTable } from "@workspace/db";
-import { eq, asc } from "drizzle-orm";
+import { continuousImprovementTable, engagementsTable, rootCausesTable, recommendationsTable as designRecommendationsTable, analysisResultsTable, engagementAccessTable } from "@workspace/db";
+import { eq, asc, and } from "drizzle-orm";
 import { requireAuth, requireConsultant, requireEngagementAccess } from "../lib/auth";
 import { generateText } from "../lib/ai";
 import { decryptFields, decryptMany } from "../lib/crypto";
+import { checkAiRateLimit } from "../lib/ai-rate-limit";
 
 const ANALYSIS_FIELDS = ["inefficiencyExplanation", "keyObservations", "automationOpportunities", "businessCaseEstimate"] as const;
 const RC_FIELDS = ["title", "description", "whyChain"] as const;
@@ -55,10 +56,26 @@ router.post("/engagements/:engId/ci-items", async (req, res): Promise<void> => {
 
 router.patch("/ci-items/:id", async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
+  const user = req.user!;
   const { title, description, category, status, priority } = req.body as {
     title?: string; description?: string; category?: string; status?: string; priority?: string;
   };
   try {
+    const [existing] = await db.select().from(continuousImprovementTable)
+      .where(eq(continuousImprovementTable.id, id));
+    if (!existing) { res.status(404).json({ error: "Item not found" }); return; }
+
+    const isConsultant = ["actimise_admin", "actimise_consultant"].includes(user.role);
+    if (!isConsultant) {
+      const [access] = await db.select({ id: engagementAccessTable.id })
+        .from(engagementAccessTable)
+        .where(and(
+          eq(engagementAccessTable.engagementId, existing.engagementId),
+          eq(engagementAccessTable.userId, user.userId),
+        ));
+      if (!access) { res.status(403).json({ error: "Forbidden" }); return; }
+    }
+
     const updates: Record<string, unknown> = {};
     if (title !== undefined) updates.title = title.trim();
     if (description !== undefined) updates.description = description.trim();
@@ -76,7 +93,23 @@ router.patch("/ci-items/:id", async (req, res): Promise<void> => {
 
 router.delete("/ci-items/:id", requireConsultant, async (req, res): Promise<void> => {
   const id = parseInt(String(req.params.id), 10);
+  const user = req.user!;
   try {
+    const [existing] = await db.select().from(continuousImprovementTable)
+      .where(eq(continuousImprovementTable.id, id));
+    if (!existing) { res.status(404).json({ error: "Item not found" }); return; }
+
+    const isAdmin = user.role === "actimise_admin";
+    if (!isAdmin) {
+      const [access] = await db.select({ id: engagementAccessTable.id })
+        .from(engagementAccessTable)
+        .where(and(
+          eq(engagementAccessTable.engagementId, existing.engagementId),
+          eq(engagementAccessTable.userId, user.userId),
+        ));
+      if (!access) { res.status(403).json({ error: "Forbidden" }); return; }
+    }
+
     await db.delete(continuousImprovementTable).where(eq(continuousImprovementTable.id, id));
     res.json({ ok: true });
   } catch (err: any) {
@@ -86,6 +119,9 @@ router.delete("/ci-items/:id", requireConsultant, async (req, res): Promise<void
 
 router.post("/engagements/:engId/ci-items/generate", requireConsultant, async (req, res): Promise<void> => {
   const engId = parseInt(String(req.params.engId), 10);
+  if (!checkAiRateLimit(engId, req.user!.userId)) {
+    res.status(429).json({ error: "Too many AI generations. Please wait before generating again." }); return;
+  }
   try {
     const [eng] = await db.select().from(engagementsTable).where(eq(engagementsTable.id, engId));
     if (!eng) { res.status(404).json({ error: "Engagement not found" }); return; }

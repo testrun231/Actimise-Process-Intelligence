@@ -2,9 +2,11 @@ import { Router } from "express";
 import { db } from "@workspace/db";
 import { usageEventsTable } from "@workspace/db";
 import { eq, and, gte, desc } from "drizzle-orm";
-import { requireAuth } from "../lib/auth";
+import { requireAuth, requireEngagementAccess } from "../lib/auth";
 
 const router = Router();
+
+router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next));
 
 // Track an event
 router.post("/analytics/event", requireAuth, async (req, res): Promise<void> => {
