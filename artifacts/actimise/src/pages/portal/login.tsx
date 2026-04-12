@@ -38,6 +38,12 @@ export default function PortalLogin() {
       setEmail(DEMO_EMAIL);
       setPassword(DEMO_PASSWORD);
     }
+    // Remove any stale redirect that points back to the login page itself
+    // (happens when wrong credentials trigger a 401 → redirect loop)
+    const savedRedirect = sessionStorage.getItem("actimise-redirect-after-login");
+    if (savedRedirect && (savedRedirect === "/portal/login" || savedRedirect.startsWith("/portal/login"))) {
+      sessionStorage.removeItem("actimise-redirect-after-login");
+    }
   }, []);
 
   const copyField = async (field: "email" | "password") => {

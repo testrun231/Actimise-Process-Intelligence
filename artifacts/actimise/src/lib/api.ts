@@ -36,10 +36,17 @@ export async function apiFetch<T>(path: string, token: string | null, options: R
     credentials: "include",
   });
   if (res.status === 401) {
-    const isPortal = window.location.pathname.startsWith("/portal");
+    const currentPath = window.location.pathname;
+    const isPortal = currentPath.startsWith("/portal");
     const loginPath = isPortal ? "/portal/login" : "/console/login";
-    sessionStorage.setItem("actimise-redirect-after-login", window.location.pathname);
-    window.location.href = loginPath;
+    // Only redirect and save the return path if we are NOT already on the login page.
+    // Redirecting from the login page itself (e.g. wrong password) would save
+    // "/portal/login" as the return target and cause an infinite loop.
+    const alreadyOnLogin = currentPath === loginPath || currentPath.startsWith(loginPath);
+    if (!alreadyOnLogin) {
+      sessionStorage.setItem("actimise-redirect-after-login", currentPath);
+      window.location.href = loginPath;
+    }
     return undefined as T;
   }
   if (!res.ok) {

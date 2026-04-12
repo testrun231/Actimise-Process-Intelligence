@@ -28,6 +28,10 @@ export default function ConsoleLogin() {
       setEmail(DEMO_EMAIL);
       setPassword(DEMO_PASSWORD);
     }
+    const savedRedirect = sessionStorage.getItem("actimise-redirect-after-login");
+    if (savedRedirect && (savedRedirect === "/console/login" || savedRedirect.startsWith("/console/login"))) {
+      sessionStorage.removeItem("actimise-redirect-after-login");
+    }
   }, []);
 
   const copyField = async (field: "email" | "password") => {
