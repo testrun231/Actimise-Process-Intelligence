@@ -478,6 +478,52 @@ export async function sendReportReadyNotification(opts: {
 
 export { inviteUrl };
 
+export async function sendEngagementCompleteNotification(opts: {
+  toEmail: string;
+  toName?: string;
+  engagementTitle: string;
+  orgName: string;
+  completionSummary: string;
+  portalUrl: string;
+}) {
+  const firstName = opts.toName?.split(" ")[0];
+  const greeting = firstName ? `Hi ${firstName},` : "Hi there,";
+  const html = emailWrap(
+    `Programme complete — ${opts.engagementTitle}`,
+    `<h2>Your programme is complete — congratulations!</h2>
+     <p>${greeting}</p>
+     <p>We're delighted to let you know that your Actimise process improvement programme <strong>&ldquo;${opts.engagementTitle}&rdquo;</strong> for <strong>${opts.orgName}</strong> has been formally completed.</p>
+     <div class="note">${opts.completionSummary.replace(/\n/g, "<br>")}</div>
+     <p>All your materials — reports, SOPs, training guides, and roadmap — remain available in your portal. You can access and download them any time.</p>
+     <div class="cta-wrap"><a href="${opts.portalUrl}" class="cta cta-green">View Your Programme &rarr;</a></div>
+     <p>Thank you for trusting Actimise with this work. We hope the improvements make a real difference to your team.</p>
+     <p>— The Actimise Team</p>`,
+    `You received this because you have access to the engagement &ldquo;${opts.engagementTitle}&rdquo; on Actimise.`
+  );
+
+  const text = [
+    greeting,
+    ``,
+    `Your process improvement programme "${opts.engagementTitle}" is now complete.`,
+    ``,
+    opts.completionSummary,
+    ``,
+    `All materials remain available in your portal:`,
+    opts.portalUrl,
+    ``,
+    `Thank you for trusting Actimise with this work.`,
+    ``,
+    `— The Actimise Team`,
+  ].join("\n");
+
+  await sendMail({
+    to: opts.toEmail,
+    subject: `Programme complete — ${opts.engagementTitle}`,
+    html,
+    text,
+  });
+}
+
 /**
  * Verify the SMTP connection — called on startup to surface mis-configuration early.
  */

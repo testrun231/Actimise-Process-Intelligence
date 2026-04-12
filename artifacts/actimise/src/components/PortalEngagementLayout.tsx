@@ -13,7 +13,7 @@ import {
   LogOut, ChevronLeft, CheckCircle2, Circle, Lock, Bot,
   ChevronRight, Shield, AlertTriangle, X, History,
   Users, Clock, UserCircle2, ArrowRightLeft, FileText, Flag, Loader2,
-  UserPlus, Mail, Copy, Check, MailCheck, MailX, Sun, Moon, Zap,
+  UserPlus, Mail, Copy, Check, MailCheck, MailX, Sun, Moon, Zap, Star,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { GlobalChat } from "@/components/GlobalChat";
@@ -115,6 +115,13 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
   const [issuePriority, setIssuePriority] = useState("medium");
   const [submittingIssue, setSubmittingIssue] = useState(false);
 
+  // Satisfaction feedback state
+  const [showFeedbackModal, setShowFeedbackModal] = useState(false);
+  const [feedbackRating, setFeedbackRating] = useState(0);
+  const [feedbackHover, setFeedbackHover] = useState(0);
+  const [feedbackComment, setFeedbackComment] = useState("");
+  const [feedbackSubmitting, setFeedbackSubmitting] = useState(false);
+
   // Invite collaborator state
   const [showInviteDialog, setShowInviteDialog] = useState(false);
   const [invEmail, setInvEmail] = useState("");
@@ -125,6 +132,46 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
   const [invCopied, setInvCopied] = useState(false);
 
   const heartbeatRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (!phaseKey || !engagementId) return;
+    const key = `actimise-feedback-${engagementId}-phase-${phaseKey}`;
+    if (localStorage.getItem(key)) return;
+    feedbackTimerRef.current = setTimeout(() => {
+      setShowFeedbackModal(true);
+    }, 3000);
+    return () => {
+      if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
+    };
+  }, [phaseKey, engagementId]);
+
+  const submitFeedback = async (skip = false) => {
+    if (skip) {
+      const key = `actimise-feedback-${engagementId}-phase-${phaseKey}`;
+      localStorage.setItem(key, "skipped");
+      setShowFeedbackModal(false);
+      return;
+    }
+    if (feedbackRating === 0) return;
+    setFeedbackSubmitting(true);
+    try {
+      await apiFetch(`/engagements/${engagementId}/feedback`, token, {
+        method: "POST",
+        body: JSON.stringify({ phase: phaseKey, rating: feedbackRating, comment: feedbackComment.trim() || null }),
+      });
+      const key = `actimise-feedback-${engagementId}-phase-${phaseKey}`;
+      localStorage.setItem(key, "done");
+      setShowFeedbackModal(false);
+      setFeedbackRating(0);
+      setFeedbackComment("");
+      toast({ title: "Thank you for your feedback!" });
+    } catch {
+      toast({ title: "Couldn't save feedback — please try again.", variant: "destructive" });
+    } finally {
+      setFeedbackSubmitting(false);
+    }
+  };
 
   const loadEngagement = () => {
     if (!token) return;
@@ -857,6 +904,73 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
             >
               {submittingIssue ? <Loader2 className="h-4 w-4 animate-spin" /> : <Flag className="h-4 w-4" />}
               {submittingIssue ? "Submitting..." : "Submit Issue"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Satisfaction pulse feedback modal */}
+      <Dialog open={showFeedbackModal} onOpenChange={open => { if (!open) submitFeedback(true); }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>How is your programme going?</DialogTitle>
+            <DialogDescription>
+              Your feedback helps us improve. This only takes 10 seconds.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div>
+              <p className="text-sm font-medium mb-2">How satisfied are you with this phase?</p>
+              <div className="flex gap-1">
+                {[1, 2, 3, 4, 5].map(star => (
+                  <button
+                    key={star}
+                    onMouseEnter={() => setFeedbackHover(star)}
+                    onMouseLeave={() => setFeedbackHover(0)}
+                    onClick={() => setFeedbackRating(star)}
+                    className="p-1 transition-transform hover:scale-110"
+                  >
+                    <Star
+                      className={cn(
+                        "h-8 w-8 transition-colors",
+                        (feedbackHover || feedbackRating) >= star
+                          ? "text-amber-400 fill-amber-400"
+                          : "text-muted-foreground"
+                      )}
+                    />
+                  </button>
+                ))}
+              </div>
+              <p className="text-xs text-muted-foreground mt-1">
+                {feedbackRating === 0 ? "Click to rate" :
+                 feedbackRating === 1 ? "Very dissatisfied" :
+                 feedbackRating === 2 ? "Dissatisfied" :
+                 feedbackRating === 3 ? "Neutral" :
+                 feedbackRating === 4 ? "Satisfied" : "Very satisfied"}
+              </p>
+            </div>
+            <div>
+              <Label className="text-sm font-medium">Any comments? (optional)</Label>
+              <Textarea
+                value={feedbackComment}
+                onChange={e => setFeedbackComment(e.target.value)}
+                placeholder="What's going well? What could be better?"
+                rows={3}
+                className="mt-1.5 text-sm resize-none"
+              />
+            </div>
+          </div>
+          <DialogFooter className="gap-2">
+            <Button variant="ghost" size="sm" onClick={() => submitFeedback(true)} disabled={feedbackSubmitting}>
+              Skip
+            </Button>
+            <Button
+              onClick={() => submitFeedback(false)}
+              disabled={feedbackRating === 0 || feedbackSubmitting}
+              className="gap-2"
+            >
+              {feedbackSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
+              Submit Feedback
             </Button>
           </DialogFooter>
         </DialogContent>

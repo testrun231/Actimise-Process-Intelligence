@@ -5,12 +5,15 @@ import {
   engagementPresenceTable, engagementActivityTable,
   processContextTable, processStepsTable, rootCausesTable, tobeIterationsTable,
   evidenceSourcesTable, evidenceConflictsTable, analysisResultsTable, asisSnapshotTable,
+  proposalsTable, clientContextTable, stakeholdersTable, baselineMetricsTable,
+  phaseFeedbackTable,
 } from "@workspace/db";
 import { eq, and, sql, desc, inArray, gt } from "drizzle-orm";
 import { requireAuth, requireConsultant, incrementTokenVersion } from "../lib/auth";
 import { logActivity } from "../lib/activity";
-import { sendPhaseAdvancedNotification } from "../lib/email";
+import { sendPhaseAdvancedNotification, sendEngagementCompleteNotification } from "../lib/email";
 import { CreateEngagementBody, UpdateEngagementBody, SetEngagementPhaseBody, AddEngagementAccessBody } from "@workspace/api-zod";
+import { generateText } from "../lib/ai";
 import { z } from "zod";
 
 const router = Router();
@@ -688,6 +691,207 @@ router.patch("/engagements/:id/team/:userId/role", requireConsultant, async (req
     return;
   }
   res.json({ success: true, role });
+});
+
+// ── Proposal generation ────────────────────────────────────────────────────
+router.post("/engagements/:engId/proposal/generate", requireConsultant, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  try {
+    const [engagement] = await baseQuery().where(eq(engagementsTable.id, engId));
+    if (!engagement) { res.status(404).json({ error: "Engagement not found" }); return; }
+    const [clientCtx] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+    const [processCtx] = await db.select().from(processContextTable).where(eq(processContextTable.engagementId, engId));
+    const stakeholders = await db.select().from(stakeholdersTable).where(eq(stakeholdersTable.engagementId, engId));
+    const metrics = await db.select().from(baselineMetricsTable).where(eq(baselineMetricsTable.engagementId, engId));
+
+    const approach = processCtx?.selectedApproach ?? "Practical";
+    const approachDescriptions: Record<string, string> = {
+      lean: "Lean — rapid, targeted improvements with minimal disruption, typically 4–6 weeks",
+      practical: "Practical — balanced approach mixing quick wins and structured improvements, typically 8–12 weeks",
+      optimal: "Optimal — comprehensive end-to-end transformation with full implementation support, typically 12–20 weeks",
+    };
+    const approachDesc = approachDescriptions[approach.toLowerCase()] ?? approach;
+
+    const contextData = [
+      `Engagement: ${engagement.title}`,
+      `Organisation: ${engagement.organisationName ?? "Unknown"}`,
+      `Sector: ${clientCtx?.sector ?? "Not specified"}`,
+      `Company size: ${clientCtx?.companySize ?? "Not specified"}`,
+      `Geography: ${clientCtx?.geography ?? "Not specified"}`,
+      `Target process: ${clientCtx?.targetProcess ?? processCtx?.processName ?? "Not specified"}`,
+      `Problem statement: ${clientCtx?.problemStatement ?? "Not specified"}`,
+      `Pain points: ${clientCtx?.painPoints ?? "Not specified"}`,
+      `Success criteria: ${clientCtx?.successCriteria ?? "Not specified"}`,
+      `Constraints: ${clientCtx?.constraints ?? "Not specified"}`,
+      `Systems in use: ${clientCtx?.systemsInUse ?? "Not specified"}`,
+      `Selected approach: ${approachDesc}`,
+      stakeholders.length > 0 ? `Key stakeholders: ${stakeholders.map(s => `${s.name} (${s.role})`).join(", ")}` : "",
+      metrics.length > 0 ? `Baseline metrics: ${metrics.map(m => `${m.metricName}: ${m.currentValue ?? "TBC"} ${m.unit ?? ""}`).join("; ")}` : "",
+    ].filter(Boolean).join("\n");
+
+    const systemPrompt = `You are a senior management consultant writing a professional client proposal. Use British English. Write in a warm, direct consulting voice — clear and specific, not corporate. The proposal must feel written specifically for this client. Format with clear headings and professional paragraph structure.`;
+
+    const userPrompt = `Write a complete client proposal for this engagement. Use this exact structure with these 8 section headings:
+
+# 1. Executive Summary
+What Actimise proposes, why now, and what success looks like for this specific client. Keep to 3–4 sentences. Be specific, not generic.
+
+# 2. Our Understanding of Your Situation
+Mirror back the client's situation: sector, company size, target process, problem statement, constraints, success criteria. Use the client's own language. Make them feel genuinely heard. Reference specific details from the context below.
+
+# 3. Our Approach
+Explain the selected approach, why it suits THIS client specifically, and what it means in practice for their team and timeline.
+
+# 4. Programme Phases
+For each of the 8 phases, one sentence on what happens plus estimated duration calibrated to the approach (Lean = shorter, Optimal = longer):
+- Phase 1: Discovery
+- Phase 2: Capture
+- Phase 3: Diagnose
+- Phase 4: Design
+- Phase 5: Plan
+- Phase 6: Enable
+- Phase 7: Implement
+- Phase 8: Measure
+
+# 5. What We Need From You
+Specific asks: stakeholder time, process access, session scheduling, document sharing. Be practical and honest.
+
+# 6. Investment
+
+| Item | Fee |
+|------|-----|
+| Engagement Fee | [CONSULTANT TO COMPLETE] |
+| Expenses | [CONSULTANT TO COMPLETE] |
+| Total | [CONSULTANT TO COMPLETE] |
+
+Payment terms: [CONSULTANT TO COMPLETE]
+
+# 7. Why Actimise
+Four punchy differentiators:
+1. Rigorous evidence-based methodology — not generic advice
+2. Actimise-powered delivery 3x faster than traditional consulting
+3. Transparent client portal — you see everything as it's found
+4. Findings backed by process data, not just interviews
+
+# 8. Next Steps
+Clear call to action to sign and return. Include a signature line placeholder.
+
+---
+
+CLIENT CONTEXT:
+${contextData}`;
+
+    const content = await generateText(systemPrompt, userPrompt, 4096);
+    const [proposal] = await db.insert(proposalsTable).values({
+      engagementId: engId,
+      content,
+    }).returning();
+    await logActivity(engId, req.user!.userId, req.user!.name ?? req.user!.email, "content_generated", "Proposal generated");
+    res.json(proposal);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.get("/engagements/:engId/proposal", requireConsultant, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  try {
+    const [proposal] = await db.select().from(proposalsTable)
+      .where(eq(proposalsTable.engagementId, engId))
+      .orderBy(desc(proposalsTable.generatedAt))
+      .limit(1);
+    if (!proposal) { res.status(404).json({ error: "No proposal found" }); return; }
+    res.json(proposal);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.patch("/engagements/:engId/proposal/:proposalId", requireConsultant, async (req, res): Promise<void> => {
+  const proposalId = parseInt(Array.isArray(req.params.proposalId) ? req.params.proposalId[0] : req.params.proposalId, 10);
+  const { content } = req.body as { content: string };
+  if (!content?.trim()) { res.status(400).json({ error: "content is required" }); return; }
+  try {
+    const [updated] = await db.update(proposalsTable)
+      .set({ content: content.trim(), isDraft: false })
+      .where(eq(proposalsTable.id, proposalId))
+      .returning();
+    if (!updated) { res.status(404).json({ error: "Proposal not found" }); return; }
+    res.json(updated);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ── Engagement completion ───────────────────────────────────────────────────
+router.post("/engagements/:engId/complete", requireConsultant, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  try {
+    const [engagement] = await baseQuery().where(eq(engagementsTable.id, engId));
+    if (!engagement) { res.status(404).json({ error: "Engagement not found" }); return; }
+    if (engagement.status !== "active") { res.status(400).json({ error: "Engagement is not active" }); return; }
+
+    const [clientCtx] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+    const [processCtx] = await db.select().from(processContextTable).where(eq(processContextTable.engagementId, engId));
+
+    const summaryPrompt = `Write a 3–4 sentence completion summary for a process improvement engagement. Be warm, specific, and outcome-focused. Use British English. No bullet points — flowing prose only.
+
+Engagement: ${engagement.title}
+Organisation: ${engagement.organisationName ?? "Unknown"}
+Target process: ${clientCtx?.targetProcess ?? processCtx?.processName ?? "Not specified"}
+Problem addressed: ${clientCtx?.problemStatement ?? "Not specified"}
+Success criteria: ${clientCtx?.successCriteria ?? "Not specified"}
+
+Summarise: what was delivered, primary improvements made, and headline outcomes achieved.`;
+
+    const completionSummary = await generateText(
+      "You are a senior management consultant writing a concise programme completion summary. Use British English. Be specific and outcome-focused.",
+      summaryPrompt,
+      512
+    );
+
+    const [updated] = await db.update(engagementsTable)
+      .set({ status: "complete", completionSummary })
+      .where(eq(engagementsTable.id, engId))
+      .returning();
+
+    await logActivity(engId, req.user!.userId, req.user!.name ?? req.user!.email, "phase_advanced", "Engagement completed");
+
+    res.json({ ...updated, completionSummary });
+
+    // Fire-and-forget: send completion emails to all portal users
+    const portalBase = process.env.APP_URL ?? "https://actimise.replit.app";
+    const accessUsers = await getAccessUsers(engId);
+    const portalUsers = accessUsers.filter(u => ["client_owner", "client_viewer"].includes(u.role));
+    for (const u of portalUsers) {
+      sendEngagementCompleteNotification({
+        toEmail: u.email,
+        toName: u.name ?? undefined,
+        engagementTitle: engagement.title,
+        orgName: engagement.organisationName ?? "",
+        completionSummary,
+        portalUrl: `${portalBase}/portal`,
+      }).catch(() => {});
+    }
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ── Feedback summary for engagement header ──────────────────────────────────
+router.get("/engagements/:engId/feedback-summary", requireConsultant, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  try {
+    const all = await db.select().from(phaseFeedbackTable).where(eq(phaseFeedbackTable.engagementId, engId));
+    const totalResponses = all.length;
+    const averageRating = totalResponses > 0
+      ? parseFloat((all.reduce((s, f) => s + f.rating, 0) / totalResponses).toFixed(1))
+      : null;
+    const poorPhases = all.filter(f => f.rating <= 2).map(f => f.phase);
+    res.json({ averageRating, totalResponses, poorPhases });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 export default router;

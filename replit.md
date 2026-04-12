@@ -130,6 +130,12 @@ All engagement phase routes follow: `/console/engagement/:engId/<phase>`
 - **PhaseGuide component**: `artifacts/actimise/src/components/PhaseGuide.tsx` — collapsible phase guide added to ALL 8 portal phase pages
 - **MarkdownContent component**: `artifacts/actimise/src/components/MarkdownContent.tsx` — renders AI markdown in portal views
 
+- **Consultant Time Tracking**: `/console/engagement/:engId/time` — log time entries (date, hours, description, phase, billable toggle), summary cards (total/billable hours, est. revenue using hourly rate from settings), bar chart by phase. API: `GET/POST /engagements/:engId/time-entries`, `GET /engagements/:engId/time-summary`, `PATCH/DELETE /time-entries/:id`.
+- **AI Proposal Generator**: `/console/engagement/:engId/proposal` — one-click 8-section proposal generated from engagement context (client context, stakeholders, approach, metrics). Editable, copyable, printable. API: `POST /engagements/:engId/proposal/generate`, `GET /engagements/:engId/proposal`, `PATCH /engagements/:engId/proposal/:proposalId`.
+- **Client Satisfaction Pulse**: Portal shows a 5-star feedback modal 3s after first visiting each phase (localStorage-gated per phase per engagement). API: `POST/GET /engagements/:engId/feedback`, `GET /engagements/:engId/feedback-summary`. Star rating + average shown in console engagement header.
+- **Engagement Completion Flow**: "Complete" button in console engagement header → confirmation dialog → AI generates completion summary → engagement marked `status="complete"` → email sent to all portal users. Portal dashboard shows completion banner with AI summary. API: `POST /engagements/:engId/complete`.
+- **Cross-Engagement Search**: `/console/search` — searches engagements, root causes, recommendations, and process steps across all engagements. Cmd+K keyboard shortcut from any console page. Search button in console top nav. API: `GET /search?q=...&type=all|engagements|root-causes|recommendations|steps`.
+
 - **Console Settings page**: `/console/settings` — platform name, AI model config, Slack/Telegram webhooks, security overview (admin-write, consultant-read)
 - **Console Issues page**: `/console/issues` — view/filter/resolve all client-raised issues across engagements (CRUD with status/priority/search)
 - **Portal Raise Issue**: "Raise Issue" button in portal engagement header → dialog (title, description, priority), calls `POST /api/engagements/:engId/issues`

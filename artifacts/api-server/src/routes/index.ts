@@ -25,6 +25,9 @@ import freshnessRouter from "./freshness";
 import disclaimersRouter from "./disclaimers";
 import automateRouter from "./automate";
 import tracesRouter from "./traces";
+import timeEntriesRouter from "./time-entries";
+import feedbackRouter from "./feedback";
+import searchRouter from "./search";
 
 const router: IRouter = Router();
 
@@ -56,5 +59,8 @@ router.use(freshnessRouter);
 router.use(disclaimersRouter);
 router.use(automateRouter);
 router.use(tracesRouter);
+router.use(timeEntriesRouter);
+router.use(feedbackRouter);
+router.use(searchRouter);
 
 export default router;

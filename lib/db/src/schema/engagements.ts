@@ -13,6 +13,7 @@ export const engagementsTable = pgTable("engagements", {
   organisationId: integer("organisation_id").notNull().references(() => organisationsTable.id),
   leadConsultantId: integer("lead_consultant_id").references(() => usersTable.id),
   parentEngagementId: integer("parent_engagement_id"),
+  completionSummary: text("completion_summary"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });

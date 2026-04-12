@@ -17,3 +17,6 @@ export * from "./normalised-events";
 export * from "./eval";
 export * from "./shared";
 export * from "./password-reset-tokens";
+export * from "./time-entries";
+export * from "./proposals";
+export * from "./feedback";

@@ -23,6 +23,11 @@ import DisclaimersPage from "@/pages/console/disclaimers";
 import EvalPage from "@/pages/console/eval";
 import TeamPage from "@/pages/console/team";
 
+// Console extras
+import TimePage from "@/pages/console/time";
+import ProposalPage from "@/pages/console/proposal";
+import SearchPage from "@/pages/console/search";
+
 // Console phases
 import DiscoveryPage from "@/pages/console/phases/discovery";
 import CapturePage from "@/pages/console/phases/capture";
@@ -91,6 +96,9 @@ function Router() {
       <ProtectedRoute path="/console/disclaimers" component={DisclaimersPage} allowedRoles={CONSULTANT_ROLES} />
       <ProtectedRoute path="/console/eval" component={EvalPage} allowedRoles={CONSULTANT_ROLES} />
       <ProtectedRoute path="/console/engagement/:engId/team" component={TeamPage} allowedRoles={CONSULTANT_ROLES} />
+      <ProtectedRoute path="/console/engagement/:engId/time" component={TimePage} allowedRoles={CONSULTANT_ROLES} />
+      <ProtectedRoute path="/console/engagement/:engId/proposal" component={ProposalPage} allowedRoles={CONSULTANT_ROLES} />
+      <ProtectedRoute path="/console/search" component={SearchPage} allowedRoles={CONSULTANT_ROLES} />
 
       {/* Console phase routes */}
       <ProtectedRoute path="/console/engagement/:engId/discovery" component={DiscoveryPage} allowedRoles={CONSULTANT_ROLES} />

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import { useDarkMode } from "@/hooks/use-dark-mode";
@@ -25,6 +25,7 @@ import {
   Sun,
   Moon,
   Shield,
+  Search,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -41,6 +42,7 @@ const NAV_ITEMS = [
   { label: "Issues", path: "/console/issues", icon: AlertTriangle },
   { label: "Disclaimers", path: "/console/disclaimers", icon: Shield },
   { label: "AI Eval", path: "/console/eval", icon: FlaskConical },
+  { label: "Search", path: "/console/search", icon: Search },
 ];
 
 export function ConsoleLayout({ children, title }: ConsoleLayoutProps) {
@@ -48,6 +50,17 @@ export function ConsoleLayout({ children, title }: ConsoleLayoutProps) {
   const { user, logout } = useAuth();
   const { isDark, toggle: toggleDark } = useDarkMode();
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === "k") {
+        e.preventDefault();
+        setLocation("/console/search");
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [setLocation]);
 
   const handleLogout = () => {
     logout();
@@ -115,8 +128,20 @@ export function ConsoleLayout({ children, title }: ConsoleLayoutProps) {
             })}
           </nav>
 
+          {/* Search trigger */}
+          <div className="hidden md:flex ml-auto mr-2">
+            <button
+              onClick={() => setLocation("/console/search")}
+              className="flex items-center gap-2 px-3 py-1.5 rounded-md border border-border text-xs text-muted-foreground bg-muted/50 hover:bg-muted transition-colors"
+            >
+              <Search className="h-3 w-3" />
+              <span>Search...</span>
+              <kbd className="ml-1 text-[10px] font-mono opacity-60">⌘K</kbd>
+            </button>
+          </div>
+
           {/* Right side: dark mode toggle + user menu */}
-          <div className="ml-auto flex items-center gap-1.5">
+          <div className="md:ml-0 ml-auto flex items-center gap-1.5">
             <Button
               variant="ghost"
               size="sm"

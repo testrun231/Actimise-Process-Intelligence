@@ -150,6 +150,7 @@ interface Engagement {
   currentPhase: number;
   organisationName: string | null;
   leadConsultantName: string | null;
+  completionSummary: string | null;
 }
 
 const MAX_ENGAGEMENTS = 10;
@@ -473,6 +474,19 @@ export default function PortalDashboard() {
                         </div>
                         <Progress value={progressPct} className="h-2 [&>div]:bg-amber-400" />
                       </div>
+
+                      {/* Completion banner */}
+                      {eng.status === "complete" && (
+                        <div className="mb-4 rounded-xl border-2 border-green-200 dark:border-green-500/30 bg-green-50 dark:bg-green-500/5 px-4 py-3 space-y-2">
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-bold uppercase tracking-widest text-green-700 dark:text-green-400">Programme Complete</span>
+                          </div>
+                          {eng.completionSummary && (
+                            <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">{eng.completionSummary}</p>
+                          )}
+                          <p className="text-xs text-slate-500 dark:text-slate-400">All reports and materials remain available below.</p>
+                        </div>
+                      )}
 
                       {/* Progress narrative */}
                       {PHASE_NARRATIVES[eng.currentPhase] && eng.status !== "complete" && (
