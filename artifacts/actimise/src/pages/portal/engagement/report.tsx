@@ -229,7 +229,7 @@ export default function EngagementReportPage({ params }: Props) {
                 onClick={() => handleRegenerate("market")}
                 disabled={!!regenerating}
                 className="gap-1.5 text-blue-700 dark:text-blue-400 border-blue-300 hover:bg-blue-50 dark:hover:bg-blue-500/10 dark:bg-blue-500/10 dark:hover:bg-blue-50 dark:hover:bg-blue-500/10 dark:bg-blue-500/10 dark:bg-blue-50 dark:bg-blue-500/10"
-                title="Regenerate market intelligence section using AI"
+                title="Regenerate market intelligence section"
               >
                 {regenerating === "market" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Globe className="h-3.5 w-3.5" />}
                 Regen Market
@@ -240,7 +240,7 @@ export default function EngagementReportPage({ params }: Props) {
                 onClick={() => handleRegenerate("change")}
                 disabled={!!regenerating}
                 className="gap-1.5 text-violet-700 border-violet-300 hover:bg-violet-50"
-                title="Regenerate change impact analysis using AI"
+                title="Regenerate change impact analysis"
               >
                 {regenerating === "change" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <BarChart2 className="h-3.5 w-3.5" />}
                 Regen Change Impact

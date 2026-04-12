@@ -61,7 +61,7 @@ const PHASE_NARRATIVES: Record<number, { headline: string; body: string; action:
   },
   3: {
     headline: "Analysing what was captured",
-    body: "Your process data has been recorded and is now being analysed. The AI engine is identifying bottlenecks, inefficiencies, and root causes. You'll be notified when findings are ready for you to review and challenge.",
+    body: "Your process data has been recorded and is now being analysed. Actimise is identifying bottlenecks, inefficiencies, and root causes. You'll be notified when findings are ready for you to review and challenge.",
     action: "Review the Diagnose findings and confirm whether each root cause resonates.",
   },
   4: {
@@ -321,7 +321,7 @@ export default function PortalDashboard() {
               </div>
               <div className="flex items-center gap-2 bg-white/15 rounded-lg px-3 py-2">
                 <MessageCircle className="h-4 w-4 text-blue-400" />
-                <span className="text-sm text-white">AI assistant available throughout</span>
+                <span className="text-sm text-white">Actimise assistant available throughout</span>
               </div>
               <div className="flex items-center gap-2 bg-white/15 rounded-lg px-3 py-2">
                 <Info className="h-4 w-4 text-amber-400" />
@@ -374,7 +374,7 @@ export default function PortalDashboard() {
               <div className="mt-5 p-4 bg-amber-50 dark:bg-amber-500/10 border border-amber-100 rounded-xl">
                 <p className="text-xs font-bold uppercase tracking-widest text-amber-700 dark:text-amber-400 mb-1">What to expect</p>
                 <p className="text-sm text-amber-800 dark:text-amber-300 leading-relaxed">
-                  Each phase unlocks new content and actions for you to review. You'll receive a notification when your consultant has updated your programme. You can always use the AI Assistant (available from every phase) to ask questions about the work, the methodology, or next steps. All outputs are tailored specifically to your organisation — nothing here is generic.
+                  Each phase unlocks new content and actions for you to review. You'll receive a notification when your consultant has updated your programme. You can always use the Actimise Assistant (available from every phase) to ask questions about the work, the methodology, or next steps. All outputs are tailored specifically to your organisation — nothing here is generic.
                 </p>
               </div>
             </div>
@@ -560,8 +560,8 @@ export default function PortalDashboard() {
                 <ShieldCheck className="h-3.5 w-3.5 text-blue-700 dark:text-blue-400" />
               </div>
               <div>
-                <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">AI data not used for training</p>
-                <p className="text-xs text-slate-500 mt-0.5">Any content processed by our AI assistant is never used to train AI models by OpenAI or any other provider.</p>
+                <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">Your data stays private</p>
+                <p className="text-xs text-slate-500 mt-0.5">Any content you share is processed confidentially and never used to train models by any provider.</p>
               </div>
             </div>
             <div className="flex items-start gap-2.5">

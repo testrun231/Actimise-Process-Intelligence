@@ -502,7 +502,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
               emoji: "💬",
               priority: "urgent",
               title: "Start by having a conversation with Alex",
-              description: "Alex is our AI consultant — think of them as your guide. They'll ask you some questions about your organisation and the process you want to improve. There are no right or wrong answers — just be open and honest.",
+              description: "Alex is your Actimise consultant — think of them as your guide. They'll ask you some questions about your organisation and the process you want to improve. There are no right or wrong answers — just be open and honest.",
               tip: "Click 'Start Discovery Interview' on the Interview tab below. The whole conversation takes about 15–20 minutes and you can pick up where you left off any time.",
             },
             {
@@ -511,7 +511,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
               emoji: "🗣️",
               priority: "urgent",
               title: "Keep chatting with Alex",
-              description: "The conversation has started — great! Keep answering Alex's questions as fully as you can. The more you share, the better the AI can understand your situation and help you improve.",
+              description: "The conversation has started — great! Keep answering Alex's questions as fully as you can. The more you share, the better Actimise can understand your situation and help you improve.",
               tip: "Imagine briefing a new colleague who knows nothing about your business. What would they need to understand to help you?",
             },
             {
@@ -533,7 +533,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
         <div>
           <h1 className="text-2xl font-bold">Phase 1: Discovery</h1>
           <p className="text-muted-foreground mt-1">
-            Help us understand your organisation and the process you want to improve. Alex, our AI consultant, will guide you through the conversation.
+            Help us understand your organisation and the process you want to improve. Alex, your Actimise consultant, will guide you through the conversation.
           </p>
         </div>
 
@@ -586,7 +586,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
                 </div>
                 <p className="font-bold text-xl mb-2">Ready to start your discovery?</p>
                 <p className="text-sm text-muted-foreground mb-8 max-w-sm mx-auto">
-                  Alex, your AI Business Analyst, will guide you through a structured interview covering your organisation, process, challenges, and goals. Usually takes 15–30 minutes.
+                  Alex, your Actimise Business Analyst, will guide you through a structured interview covering your organisation, process, challenges, and goals. Usually takes 15–30 minutes.
                 </p>
                 <div className="flex flex-col sm:flex-row gap-3 justify-center items-center">
                   <Button size="lg" onClick={async () => {
@@ -613,7 +613,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
                       A
                     </div>
                     <div>
-                      <p className="font-semibold text-slate-800 dark:text-slate-200 text-sm">Alex — AI Business Analyst</p>
+                      <p className="font-semibold text-slate-800 dark:text-slate-200 text-sm">Alex — Actimise Business Analyst</p>
                       <p className="text-xs text-slate-400">{sending ? "Thinking..." : isSpeaking ? "Speaking..." : "Ready"}</p>
                     </div>
                   </div>

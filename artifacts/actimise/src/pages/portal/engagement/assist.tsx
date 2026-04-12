@@ -44,7 +44,7 @@ export default function PortalAssistPage({ params }: Props) {
     {
       id: "welcome",
       role: "assistant",
-      content: `## Welcome to your AI Implementation Assistant\n\nI'm here to help you implement the changes from your process improvement programme confidently and safely.\n\nYou can ask me anything, including:\n- **How to get started** with specific improvement tasks\n- **Step-by-step guidance** for implementing recommendations\n- **Safety checks** and backup steps before making changes\n- **Training your team** on new procedures\n- **Understanding any technical concepts** in plain English\n\nYou can also **upload a screenshot** of your system or process and I'll give you specific advice based on what I can see.\n\nWhat would you like help with?`,
+      content: `## Welcome to your Actimise Implementation Assistant\n\nI'm here to help you implement the changes from your process improvement programme confidently and safely.\n\nYou can ask me anything, including:\n- **How to get started** with specific improvement tasks\n- **Step-by-step guidance** for implementing recommendations\n- **Safety checks** and backup steps before making changes\n- **Training your team** on new procedures\n- **Understanding any technical concepts** in plain English\n\nYou can also **upload a screenshot** of your system or process and I'll give you specific advice based on what I can see.\n\nWhat would you like help with?`,
     },
   ]);
   const [input, setInput] = useState("");
@@ -137,7 +137,7 @@ export default function PortalAssistPage({ params }: Props) {
             <Bot className="h-5 w-5 text-primary" />
           </div>
           <div>
-            <h1 className="text-xl font-bold">AI Implementation Assistant</h1>
+            <h1 className="text-xl font-bold">Actimise Implementation Assistant</h1>
             <p className="text-sm text-muted-foreground">
               Ask anything about implementing your process changes — with best practices, safety checks, and step-by-step guidance.
             </p>
@@ -148,7 +148,7 @@ export default function PortalAssistPage({ params }: Props) {
         <div className="flex items-start gap-2 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-lg px-3 py-2.5 mb-4 shrink-0">
           <ShieldCheck className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
           <p className="text-xs text-amber-800 dark:text-amber-300">
-            <span className="font-semibold">Safety first:</span> Always back up your data before making system changes. Test changes in a non-production environment first where possible. Your AI assistant will remind you of important precautions throughout.
+            <span className="font-semibold">Safety first:</span> Always back up your data before making system changes. Test changes in a non-production environment first where possible. Your Actimise assistant will remind you of important precautions throughout.
           </p>
         </div>
 

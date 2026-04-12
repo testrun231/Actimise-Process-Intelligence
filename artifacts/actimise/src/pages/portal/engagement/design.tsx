@@ -206,7 +206,7 @@ export default function PortalDesignPage({ params }: Props) {
             <div>
               <h1 className="text-2xl font-bold">Phase 4: Design</h1>
               <p className="text-muted-foreground mt-1">
-                AI designs your optimised future state — specific process improvements, automation opportunities, and a visual TO-BE map you can iterate with AI.
+                Actimise designs your optimised future state — specific process improvements, automation opportunities, and a visual TO-BE map you can iterate and refine.
               </p>
             </div>
             <Link href={`/portal/engagement/${engId}/report`}>
@@ -481,7 +481,7 @@ export default function PortalDesignPage({ params }: Props) {
                   <GitMerge className="h-12 w-12 mx-auto mb-4 opacity-20" />
                   <p className="font-semibold text-lg mb-2">TO-BE map not yet generated</p>
                   <p className="text-sm mb-6 max-w-md mx-auto">
-                    AI will design an optimised future-state from your AS-IS steps, diagnosis, and sector best practices — removing waste and surfacing automation.
+                    Actimise will design an optimised future-state from your AS-IS steps, diagnosis, and sector best practices — removing waste and surfacing automation.
                   </p>
                   <Button size="lg" onClick={generateTobeMap} disabled={generatingMap}>
                     <GitMerge className="h-4 w-4 mr-2" />
@@ -698,10 +698,10 @@ export default function PortalDesignPage({ params }: Props) {
                     <Card className="border-dashed border-2 border-primary/30">
                       <CardHeader className="pb-3">
                         <CardTitle className="text-sm flex items-center gap-2">
-                          <Wand2 className="h-4 w-4 text-primary" /> Refine with AI
+                          <Wand2 className="h-4 w-4 text-primary" /> Refine Design
                         </CardTitle>
                         <CardDescription className="text-xs">
-                          Tell AI how to improve this map — e.g. "Remove the approval gate", "Add a QA check after step 4", "Automate the data entry step"
+                          Tell Actimise how to improve this map — e.g. "Remove the approval gate", "Add a QA check after step 4", "Automate the data entry step"
                         </CardDescription>
                       </CardHeader>
                       <CardContent className="space-y-3">
@@ -823,7 +823,7 @@ export default function PortalDesignPage({ params }: Props) {
                   <ClipboardList className="h-12 w-12 mx-auto mb-4 opacity-30" />
                   <p className="font-semibold text-lg mb-2">No SOP yet</p>
                   <p className="text-sm mb-6 max-w-md mx-auto">
-                    First generate your TO-BE map in the previous tab, then generate the SOP here. The AI will write step-by-step staff instructions from your future process.
+                    First generate your TO-BE map in the previous tab, then generate the SOP here. Actimise will write step-by-step staff instructions from your future process.
                   </p>
                   <Button size="lg" onClick={generateSop} disabled={generatingSop}>
                     {generatingSop ? "Writing SOP..." : "Generate SOP"}
@@ -837,7 +837,7 @@ export default function PortalDesignPage({ params }: Props) {
                 <CardContent className="py-16 text-center text-muted-foreground">
                   <RefreshCw className="h-8 w-8 mx-auto mb-4 animate-spin opacity-60" />
                   <p className="font-semibold">Writing your SOP...</p>
-                  <p className="text-sm mt-1">The AI is translating your TO-BE process into staff-ready instructions.</p>
+                  <p className="text-sm mt-1">Actimise is translating your TO-BE process into staff-ready instructions.</p>
                 </CardContent>
               </Card>
             )}
@@ -957,7 +957,7 @@ export default function PortalDesignPage({ params }: Props) {
                     {/* Version footer */}
                     <div className="bg-muted/30 border-t px-4 py-2 flex items-center justify-between text-xs text-muted-foreground">
                       <span>Version {sop.version}</span>
-                      <span>AI-assisted draft — review before distributing to staff</span>
+                      <span>Actimise draft — review before distributing to staff</span>
                     </div>
                   </div>
                 </div>

@@ -243,7 +243,7 @@ function StepCard({
             )}
 
             {step.aiGenerated && (
-              <span className={GRAY_PILL}>AI</span>
+              <span className={GRAY_PILL}>Actimise</span>
             )}
 
             {step.objectType && step.objectType !== "process_step" && OT_LABEL[step.objectType] && (
@@ -959,14 +959,14 @@ export default function PortalCapturePage({ params }: Props) {
               <CardHeader>
                 <CardTitle className="flex items-center gap-2"><Monitor className="h-5 w-5" /> Screen & Audio Recording</CardTitle>
                 <CardDescription>
-                  Walk through your process on screen. The AI watches what you do and which systems you use, then automatically extracts every step.
+                  Walk through your process on screen. Actimise watches what you do and which systems you use, then automatically extracts every step.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="grid grid-cols-3 gap-2">
                   {([
-                    { value: "screen+audio" as RecordMode, label: "Screen + Voice", icon: "🖥️🎙️", desc: "Best — AI sees and hears everything" },
-                    { value: "screen" as RecordMode, label: "Screen Only", icon: "🖥️", desc: "AI analyses screen visuals only" },
+                    { value: "screen+audio" as RecordMode, label: "Screen + Voice", icon: "🖥️🎙️", desc: "Best — Actimise sees and hears everything" },
+                    { value: "screen" as RecordMode, label: "Screen Only", icon: "🖥️", desc: "Actimise analyses screen visuals only" },
                     { value: "audio" as RecordMode, label: "Voice Only", icon: "🎙️", desc: "Describe your process out loud" },
                   ] as const).map(opt => (
                     <button key={opt.value} onClick={() => recorder.setMode(opt.value)} disabled={recorder.recording}
@@ -1007,7 +1007,7 @@ export default function PortalCapturePage({ params }: Props) {
                       className="text-sm resize-none"
                     />
                     <p className="text-xs text-muted-foreground">
-                      This helps the AI understand what it's seeing — which system, what role, what the intent of each screen is.
+                      This helps Actimise understand what it's seeing — which system, what role, what the intent of each screen is.
                     </p>
                   </div>
                 )}
@@ -1033,7 +1033,7 @@ export default function PortalCapturePage({ params }: Props) {
                     {recorder.mode !== "audio" && (
                       <div className="flex items-center gap-2 text-sm text-green-600 font-medium">
                         <div className="h-2 w-2 rounded-full bg-green-50 dark:bg-green-500/100 animate-pulse" />
-                        {recorder.screenshots.length} screenshots captured — AI will analyse all of them
+                        {recorder.screenshots.length} screenshots captured — Actimise will analyse all of them
                       </div>
                     )}
                     {recorder.transcript && (
@@ -1054,7 +1054,7 @@ export default function PortalCapturePage({ params }: Props) {
                     </div>
                     <Button onClick={analyseRecording} disabled={analysing} className="w-full">
                       <RefreshCw className={cn("h-4 w-4 mr-2", analysing && "animate-spin")} />
-                      {analysing ? "AI is extracting process steps from your recording..." : "Analyse with AI — Extract Steps"}
+                      {analysing ? "Actimise is extracting process steps from your recording..." : "Analyse — Extract Steps"}
                     </Button>
                   </div>
                 )}
@@ -1082,7 +1082,7 @@ export default function PortalCapturePage({ params }: Props) {
                   <p className="text-xs font-semibold text-blue-800 dark:text-blue-300 mb-1.5">Tips for best results</p>
                   <ul className="text-xs text-blue-700 dark:text-blue-400 space-y-1">
                     <li>• Narrate what you're doing: "Now I open the finance system and search for the invoice..."</li>
-                    <li>• Click deliberately — the AI captures a screenshot every 5 seconds</li>
+                    <li>• Click deliberately — Actimise captures a screenshot every 5 seconds</li>
                     <li>• Mention who normally performs each step if it's not you</li>
                     <li>• Describe pain points: "This step usually takes two days because approvals go via email..."</li>
                   </ul>
@@ -1097,7 +1097,7 @@ export default function PortalCapturePage({ params }: Props) {
               <CardHeader>
                 <CardTitle className="flex items-center gap-2"><FileSpreadsheet className="h-5 w-5" /> Event Log Import</CardTitle>
                 <CardDescription>
-                  Import activity logs from any business system. The AI reads real transaction data to build an accurate process map — not relying on memory.
+                  Import activity logs from any business system. Actimise reads real transaction data to build an accurate process map — not relying on memory.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
@@ -1287,7 +1287,7 @@ export default function PortalCapturePage({ params }: Props) {
                               {/* Summary */}
                               {r.summary && (
                                 <div className="space-y-1">
-                                  <p className="text-xs font-semibold text-foreground flex items-center gap-1.5"><Zap className="h-3.5 w-3.5 text-amber-500" />AI Summary</p>
+                                  <p className="text-xs font-semibold text-foreground flex items-center gap-1.5"><Zap className="h-3.5 w-3.5 text-amber-500" />Actimise Summary</p>
                                   <p className="text-xs text-muted-foreground leading-relaxed">{r.summary}</p>
                                 </div>
                               )}
@@ -1336,7 +1336,7 @@ export default function PortalCapturePage({ params }: Props) {
                         <RefreshCw className={cn("h-4 w-4 mr-2", csvImporting && "animate-spin")} />
                         {csvImporting
                           ? `Analysing ${importQueue.find(i => i.status === "processing")?.fileName ?? "data"}...`
-                          : `Import & Analyse ${importQueue.filter(i => i.status === "pending").length} file${importQueue.filter(i => i.status === "pending").length > 1 ? "s" : ""} with AI`}
+                          : `Import & Analyse ${importQueue.filter(i => i.status === "pending").length} file${importQueue.filter(i => i.status === "pending").length > 1 ? "s" : ""}`}
                       </Button>
                     )}
 

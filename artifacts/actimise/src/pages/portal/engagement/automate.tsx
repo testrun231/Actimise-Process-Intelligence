@@ -750,7 +750,7 @@ export default function PortalAutomatePage({ params }: Props) {
           <div className="space-y-0.5">
             <p className="text-xs font-semibold text-emerald-800 dark:text-emerald-300">Your data is safe</p>
             <p className="text-xs text-emerald-700 dark:text-emerald-400 leading-relaxed">
-              All recommended platforms are independently security-certified (SOC 2 / ISO 27001) and GDPR compliant. Your process data is used only to generate this blueprint — it is never sent to or stored by any automation platform. Use the <strong>Ask AI</strong> button at any point if you have questions.
+              All recommended platforms are independently security-certified (SOC 2 / ISO 27001) and GDPR compliant. Your process data is used only to generate this blueprint — it is never sent to or stored by any automation platform. Use the <strong>Ask Actimise</strong> button at any point if you have questions.
             </p>
           </div>
         </div>
@@ -903,7 +903,7 @@ export default function PortalAutomatePage({ params }: Props) {
                     Generate automation blueprint
                   </CardTitle>
                   <CardDescription className="mt-1">
-                    AI will create a detailed {activePlatformDef?.name} blueprint based on your process design and systems.
+                    Actimise will create a detailed {activePlatformDef?.name} blueprint based on your process design and systems.
                   </CardDescription>
                 </div>
                 <Button
@@ -1349,7 +1349,7 @@ export default function PortalAutomatePage({ params }: Props) {
                                 className="flex items-center gap-1.5 text-xs text-primary hover:underline font-medium"
                               >
                                 <MessageSquare className="h-3 w-3" />
-                                Ask AI about this step
+                                Ask Actimise about this step
                               </button>
                             </div>
                           )}
