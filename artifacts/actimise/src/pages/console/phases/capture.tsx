@@ -1019,8 +1019,29 @@ export default function CapturePage({ params }: Props) {
   const extractEvents = async () => {
     setExtractingEvents(true);
     try {
+      const stepsPayload = steps.map(s => ({
+        stepName: s.stepName,
+        description: s.description,
+        actor: s.ownerRole ?? s.assignedUserName,
+        team: s.teamName,
+        system: s.systemTool,
+        sortOrder: s.sortOrder,
+        stepType: s.stepType,
+        stepStatus: s.stepStatus,
+        evidenceSource: s.evidenceSource,
+        durationMinutes: s.handleTimeMinutes,
+        isRework: s.isRework,
+        isBottleneck: s.isBottleneck,
+        pathType: s.pathType,
+        painPoints: s.painPoints,
+      }));
       const res = await apiFetch<{ events: NormalisedEvent[]; count: number }>(`/engagements/${engId}/normalised-events/extract`, token, {
-        method: "POST", body: "{}",
+        method: "POST",
+        body: JSON.stringify({
+          processStepsJson: JSON.stringify(stepsPayload),
+          processName: processContext?.processName ?? undefined,
+          caseObject: processContext?.caseObject ?? undefined,
+        }),
       });
       setNormalisedEvents(res.events ?? []);
       toast({ title: `Extracted ${res.count ?? 0} normalised event${res.count !== 1 ? "s" : ""}`, description: "Events have been derived from captured process steps" });
