@@ -7,6 +7,10 @@ import { logger } from "./lib/logger";
 
 const app: Express = express();
 
+// Replit runs behind a reverse proxy — trust one hop so that express-rate-limit
+// can read X-Forwarded-For without throwing ERR_ERL_UNEXPECTED_X_FORWARDED_FOR.
+app.set("trust proxy", 1);
+
 // pino-http auto-generates req.id on every request; it is included in the serializer
 // output below so that failed requests can be correlated across log lines.
 app.use(
