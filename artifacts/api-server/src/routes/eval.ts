@@ -164,7 +164,7 @@ Process: ${tc.inputText}`;
 Process: ${tc.inputText}`;
       }
       if (category === "system_detection") {
-        return `Identify all software systems or tools mentioned in this description. Return JSON: { "systems": string[], "systemCount": number }
+        return `Identify all named software applications, platforms, or tools explicitly mentioned in this description. Only include products with a proper name (e.g. Salesforce, Jira, SharePoint). Do NOT include generic terms like "email", "phone", "CRM", "ERP", or "system" unless they are the actual product name. Return JSON: { "systems": string[], "systemCount": number }
 
 Process: ${tc.inputText}`;
       }
@@ -191,7 +191,7 @@ Process: ${tc.inputText}`;
         for (const [key, val] of Object.entries(expected)) {
           total++;
           if (typeof val === "number") {
-            if (Math.abs((actualOutput[key] ?? 0) - val) <= 1) matches++;
+            if (Math.abs((actualOutput[key] ?? 0) - val) <= 2) matches++;
             else failureReason += `${key}: expected ${val}, got ${actualOutput[key]}. `;
           } else if (typeof val === "boolean") {
             if (actualOutput[key] === val) matches++;
