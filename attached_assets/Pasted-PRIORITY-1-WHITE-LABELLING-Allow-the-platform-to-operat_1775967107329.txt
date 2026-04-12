@@ -1,0 +1,184 @@
+PRIORITY 1 — WHITE-LABELLING
+ 
+Allow the platform to operate under a different brand for partner consultants who license it.
+ 
+A) Extend the settingsTable in lib/db with new columns:
+- brandName (text, default "Actimise")
+- brandLogoUrl (text, nullable)
+- brandPrimaryColour (text, default "#1c3967" — Actimise navy)
+- brandAccentColour (text, default "#ffd427" — Actimise yellow)
+- brandEmailFromName (text, default "Actimise")
+- brandEmailFromAddress (text, nullable — if set, overrides default from address)
+- brandPortalWelcomeMessage (text, nullable)
+- brandHideActimiseName (boolean, default false)
+ 
+B) Add GET /settings/brand (no auth required — public, used by frontend on load):
+Returns only the brand fields (not sensitive settings). This is called on app startup to configure the UI.
+ 
+C) In the frontend, on app startup call GET /api/settings/brand and store in a BrandContext:
+- Replace all hardcoded "Actimise" text in the portal UI with brandName
+- Apply brandPrimaryColour and brandAccentColour as CSS custom properties on the root element
+- If brandLogoUrl is set, show it instead of the "A" logo placeholder
+- If brandHideActimiseName is true, hide "Powered by Actimise" from the portal footer
+- The console always shows "Actimise" regardless — white-labelling is portal-only
+ 
+D) In the email.ts lib, update all email templates to use:
+- brandEmailFromName instead of hardcoded "Actimise"
+- brandEmailFromAddress if set (passed through to FROM field)
+- brandName in email body text instead of hardcoded "Actimise"
+ 
+E) Add a "Branding" section in console Settings page (admin only):
+- Brand name input
+- Logo URL input (with preview)
+- Primary colour picker
+- Accent colour picker
+- Portal welcome message textarea
+- "Hide Actimise name in portal" toggle
+- "Preview Portal" button that opens the portal in a new tab
+ 
+---
+ 
+PRIORITY 2 — MULTI-CONSULTANT CAPACITY VIEW
+ 
+As the practice grows beyond one consultant, visibility of team capacity becomes essential.
+ 
+A) Add a consultant_capacity table to lib/db:
+- id, userId FK, weekStartDate (date), targetHours (decimal 5,2 default 40), actualHours (decimal 5,2 default 0), notes (text nullable)
+ 
+B) Add API routes:
+- GET /consultants/capacity (requireConsultant) — returns all consultants with their current week's booked hours (from time_entries), active engagement count, and engagements list
+- PATCH /consultants/:id/capacity (requireConsultant) — set target hours for a week
+ 
+C) Add a "Team" page at /console/team-capacity (admin only):
+- Cards per consultant showing: name, active engagement count, hours this week vs target, list of their engagements with current phase
+- A simple capacity bar: hours booked / target hours
+- "Available" / "At Capacity" / "Overloaded" status badge
+- Ability to reassign lead consultant on any engagement from this page
+ 
+D) In the console dashboard, add a "Team Overview" section (admin only) showing the capacity cards as a compact summary grid.
+ 
+---
+ 
+PRIORITY 3 — CONTINUOUS IMPROVEMENT MODULE
+ 
+Add a Phase 9 — a lightweight ongoing monitoring view that gives clients a reason to stay engaged after the programme ends.
+ 
+A) Add a continuous_improvement_items table to lib/db:
+- id, engagementId FK, title (text), description (text), category (text: kpi_monitoring/improvement_idea/risk_flag/quick_win), status (text: open/in_progress/complete), priority (text: high/medium/low), createdAt, updatedAt, createdBy FK to users
+ 
+B) Add API routes in new file artifacts/api-server/src/routes/continuous-improvement.ts:
+- GET /engagements/:engId/ci-items (requireAuth with access check)
+- POST /engagements/:engId/ci-items (requireAuth with access check)
+- PATCH /ci-items/:id (requireAuth)
+- DELETE /ci-items/:id (requireConsultant)
+- POST /engagements/:engId/ci-items/generate (requireConsultant) — AI generates 5-8 continuous improvement suggestions based on the engagement findings
+ 
+The CI generation prompt:
+"You are a senior consultant writing a continuous improvement agenda for a client 90 days after their process improvement programme. Based on their engagement findings, generate 5-8 specific, actionable items for the next 6 months. Focus on: monitoring key metrics for drift, identifying second-wave improvements not in the original scope, early warning signals to watch for, and quick wins that emerged during implementation. Each item should be achievable by the client team without external consultancy."
+ 
+C) Add a "Phase 9: Continuous Improvement" section that appears after Phase 8 in the portal once an engagement is complete:
+- Shows the CI items list with status tracking
+- Client can mark items complete
+- Consultant can add new items
+- Shows a simple KPI trend section: for each baseline metric, a mini sparkline chart showing the baseline value, the projected value (from ROI summary), and actual values logged in the Measure phase
+- CTA at the bottom: "Ready for your next process improvement? Start a new engagement."
+ 
+---
+ 
+PRIORITY 4 — PROCESS LIBRARY
+ 
+Build a searchable library of process patterns from engagement data.
+ 
+A) Add a process_patterns table to lib/db:
+- id, name (text), sector (text), processType (text)
+- commonRootCauses (jsonb) — array of { category, frequency } anonymised
+- commonRecommendations (jsonb) — array of { type, frequency }
+- typicalCycleTimeRange (text), typicalStepCount (text)
+- benchmarkKpis (jsonb) — key metrics for this process type
+- sampleSize (integer), lastUpdated timestamp
+- isPublic (boolean default true)
+ 
+B) Add POST /admin/process-library/update (requireConsultant) that:
+- Reads all complete engagements grouped by processType
+- Extracts: common root cause categories (anonymised), common recommendation types, typical step counts, typical cycle time ranges
+- Upserts into process_patterns
+- Only includes engagements where sampleSize would be >= 3
+ 
+C) Add GET /process-library (requireConsultant):
+- Returns all public process patterns
+- Filter by sector and processType
+ 
+D) In the console capture phase, add a "Process Library" sidebar panel:
+- Shows the process pattern for the current engagement's processType (if it exists in the library)
+- Displays: typical root causes to look for, common steps to expect, typical KPI ranges
+- This gives the consultant a head start knowing what patterns typically appear in this process type
+ 
+E) In the analysis route, if a process pattern exists for this engagement's processType, inject it into the analysis prompt:
+"PROCESS LIBRARY INTELLIGENCE (from similar process engagements on this platform):
+Common root cause categories for [processType]: [list]
+Typical inefficiency patterns: [list]
+Use this to calibrate your root cause identification — these patterns are commonly found in this process type."
+ 
+---
+ 
+PRIORITY 5 — CONSULTANT ANNOTATIONS
+ 
+Allow consultants to add professional notes to specific findings — making AI output feel more like genuine consultant work.
+ 
+A) Add a consultant_annotations table to lib/db:
+- id, engagementId FK, userId FK, targetType (text: root_cause/recommendation/step/roadmap_item), targetId (integer), annotation (text), isClientVisible (boolean default false), createdAt
+ 
+B) Add API routes:
+- GET /engagements/:engId/annotations (requireConsultant)
+- POST /engagements/:engId/annotations (requireConsultant) — body: { targetType, targetId, annotation, isClientVisible }
+- PATCH /annotations/:id (requireConsultant)
+- DELETE /annotations/:id (requireConsultant)
+ 
+C) In the console, add an "Add Note" button on:
+- Each root cause card in the analysis page
+- Each recommendation card in the design page
+- Each roadmap item in the plan page
+ 
+Clicking shows a small textarea with an "Is this visible to the client?" toggle and a Save button.
+ 
+D) In the portal, if isClientVisible is true for an annotation, show it below the relevant item as:
+"Consultant note: [annotation text]"
+With the consultant's name and date. Style it distinctly — e.g. left border accent in the brand colour.
+ 
+This transforms AI-generated content into something that feels professionally authored and annotated.
+ 
+---
+ 
+PRIORITY 6 — CLIENT APPROVAL WORKFLOW
+ 
+Add formal client sign-off at key phase transitions.
+ 
+A) Add a phase_approvals table to lib/db:
+- id, engagementId FK, phase (integer), approvedBy FK to users, approvedAt timestamp, approvalNote (text nullable), ipAddress (text nullable)
+ 
+B) Add POST /engagements/:engId/approve-phase (requireAuth):
+- Body: { phase, approvalNote? }
+- Only portal client users with owner role can approve
+- Records approval with IP address (from req.socket.remoteAddress)
+- Logs activity: "[Client name] approved [phase name] findings"
+ 
+C) At the end of the Analysis, Design, and Plan phases in the portal, add an approval card:
+- Title: "Ready to proceed to [next phase]?"
+- Summary: "You've reviewed the [phase name] findings. By approving, you confirm you've had the opportunity to review this phase and agree to proceed."
+- "Approve & Proceed" button (client owner only — not visible to viewers)
+- Shows approval timestamp and name once approved
+- Consultant can see approval status in console
+ 
+D) In the console engagement header, show a padlock icon next to phase-gated transitions showing whether the client has approved the previous phase. If not approved, show advisory (not a hard block — consultant can still advance).
+ 
+---
+ 
+After completing all:
+1. pnpm run typecheck — zero errors
+2. Verify white-label brand settings apply to portal UI
+3. Verify team capacity page shows correct hours per consultant
+4. Verify CI module appears after Phase 8 completion
+5. Verify process library populates from completed engagements
+6. Verify consultant annotations appear in both console and portal (when isClientVisible)
+7. Verify client approval is recorded with timestamp and IP
+ 

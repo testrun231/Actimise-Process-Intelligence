@@ -1,0 +1,191 @@
+Please implement the following product quality improvements. Work through them in priority order. Do not change any AI prompts, security logic, or existing business logic unless explicitly instructed.
+ 
+---
+ 
+PRIORITY 1 — LOADING STATES ON ALL AI GENERATION
+ 
+Every AI generation button in the platform can take 10-30 seconds. Without clear loading states clients think the app is broken.
+ 
+For every AI generation action across all phases (root cause analysis, recommendations, roadmap, SOPs, TO-BE map, executive report, ROI calculation, market research, readiness plan, risks):
+ 
+A) The button must show a spinner and descriptive text while loading. Examples:
+- "Generating root cause analysis — this takes about 20 seconds..."
+- "Building your roadmap..."
+- "Writing SOPs — please wait..."
+- "Calculating ROI..."
+ 
+B) The button must be disabled while loading to prevent double-clicks
+ 
+C) If the generation fails, show a clear error message: "Generation failed — please try again. If the problem continues, check your connection."
+ 
+D) For SSE streaming responses (discovery chat, global chat, assist), show a typing indicator while the stream is in progress
+ 
+This applies to: analysis.tsx, design.tsx, plan.tsx, enable.tsx, measure.tsx, capture.tsx, discovery.tsx and any other page with AI generation buttons.
+ 
+---
+ 
+PRIORITY 2 — EMPTY STATES ACROSS ALL PHASES
+ 
+When a consultant opens a fresh engagement, most pages show blank cards with no guidance. Add proper empty states to every phase page.
+ 
+Each empty state should:
+- Have a simple icon or illustration
+- Explain what this phase is for in one sentence
+- Tell the user exactly what to do next: "Click Generate Roadmap to create your implementation plan"
+- Not show empty tables or blank card outlines
+ 
+Specific empty states needed:
+ 
+Discovery: "No interview session yet — click Start Interview to begin the AI-guided discovery session"
+Capture: "No process steps captured yet — use Record Session or Add Step to start mapping the AS-IS process"
+Analysis: "Ready to diagnose — click Run Analysis to generate root causes from your captured process data"
+Design: "No recommendations yet — click Generate Recommendations to create your improvement plan"
+Plan: "No roadmap yet — click Generate Roadmap to build your implementation plan"
+Enable: "No SOPs yet — click Generate All to create SOPs, governance model, and training materials"
+Implement: "No items in progress yet — roadmap items will appear here as they move to In Progress"
+Measure: "No reviews yet — add your first post-implementation review to start tracking outcomes"
+ 
+Portal versions of empty states should be more client-friendly and less technical.
+ 
+---
+ 
+PRIORITY 3 — PORTAL FIRST-TIME ONBOARDING
+ 
+When a client logs into the portal for the very first time (onboarded === false on their user record), show a welcome modal before they see anything else.
+ 
+The welcome modal should:
+- Welcome them by first name
+- Explain what Actimise is in 2-3 sentences: "Welcome to your Actimise Process Intelligence Portal. This is where you'll track your process improvement programme, see findings as they're uncovered, and access your deliverables."
+- Show the 8 phases as a simple visual timeline with their current phase highlighted
+- Explain what the current phase means for them specifically
+- Have a single "Let's get started" button that dismisses the modal
+- After dismissal, call PATCH /users/me/onboard to set onboarded: true so it never shows again
+ 
+The modal should be warm, non-technical, and reassuring — clients are often nervous about process improvement projects.
+ 
+---
+ 
+PRIORITY 4 — MOBILE RESPONSIVENESS AUDIT
+ 
+The portal is what clients see on their phones. Do a full audit and fix of the portal pages specifically:
+ 
+A) Check and fix these common issues across all portal pages:
+- Navigation sidebar collapses to a hamburger menu on mobile (< 768px)
+- Tables scroll horizontally rather than overflowing the screen
+- Cards stack vertically on mobile rather than sitting side by side
+- Buttons are at least 44px tall (minimum touch target size)
+- Text is readable without zooming (minimum 14px on mobile)
+- No horizontal scrolling on the main page container
+ 
+B) Priority portal pages to fix first:
+- Portal dashboard/home
+- Portal engagement overview
+- Portal report page (this is what clients show their boss — must look good on mobile)
+- Portal assist chat
+ 
+C) The console (consultant view) is lower priority for mobile but should not be completely broken.
+ 
+---
+ 
+PRIORITY 5 — EXECUTIVE REPORT POLISH
+ 
+The executive report is the most important client-facing deliverable. Currently it renders as plain markdown text.
+ 
+Improve the report rendering in the portal:
+ 
+A) Style the report content properly when rendered:
+- Clear heading hierarchy (h1, h2, h3 with proper sizing and weight)
+- Proper paragraph spacing
+- Any numbers or metrics displayed prominently (larger font, accent colour)
+- Section dividers between major sections
+- Professional typography — the report should look like something a consultant produced, not a chat message
+ 
+B) Add a Print / Save as PDF button on the report page:
+- Use window.print() with a print-specific CSS stylesheet that:
+  - Hides the sidebar and navigation
+  - Shows only the report content
+  - Adds the Actimise logo and engagement name as a header
+  - Adds page numbers
+  - Uses black and white friendly styling
+- Label the button "Download Report" or "Print Report"
+ 
+C) Add the engagement name, organisation name, and report generation date as a header above the report content
+ 
+---
+ 
+PRIORITY 6 — MEASURE PHASE — ACTUAL VS TARGET TRACKING
+ 
+The Measure phase currently only has post-implementation reviews and a generated ROI report. There is no way to track whether the actual results match the baseline metrics captured in Discovery.
+ 
+Add an "Outcomes" tab to the Measure phase portal and console pages:
+ 
+A) For each baseline metric captured in Discovery (e.g. "avg approval time: 8 days"), show:
+- The original baseline value
+- A field to enter the current actual value
+- The improvement (calculated automatically: % change)
+- A status indicator: On Track / Improved / Needs Attention
+ 
+B) API endpoint: PATCH /measure/:engId/baseline-metrics/:metricId/actual
+Accepts { actualValue: string, measuredAt: string (date) }
+Updates the baselineMetricsTable row with the actual value
+ 
+C) The outcomes tab should show a simple summary at the top:
+- X of Y metrics improved
+- Average improvement: X%
+- Overall programme status: On Track / Ahead of Target / Behind Target
+ 
+This turns the Measure phase from a report generator into genuine outcome tracking — the thing that proves the value of the engagement.
+ 
+---
+ 
+PRIORITY 7 — NOTIFICATION CENTRE IN PORTAL
+ 
+Clients currently have no way to see what's happened in their engagement without navigating every page. Add a simple notification bell in the portal header.
+ 
+A) Create a notifications table in the DB:
+- id, userId, engagementId, type (phase_advanced, issue_resolved, report_ready, new_content), title, body, readAt (nullable), createdAt
+ 
+B) Add API endpoints:
+- GET /notifications — returns unread notifications for the current user (requireAuth, scoped to req.user.userId)
+- PATCH /notifications/:id/read — marks a notification as read
+- PATCH /notifications/read-all — marks all as read
+ 
+C) Populate notifications automatically when:
+- A phase advances (notify all portal users on that engagement)
+- An issue is resolved (notify the user who raised it)
+- A report is generated (notify all portal users)
+- New recommendations or SOPs are generated (notify portal users)
+ 
+D) In the portal header, add a bell icon with an unread count badge. Clicking it opens a dropdown showing the last 10 notifications with timestamps. Each notification links to the relevant page.
+ 
+E) The existing email notifications (sendPhaseAdvancedNotification etc.) should also create a DB notification record — so the notification centre and emails are always in sync.
+ 
+---
+ 
+PRIORITY 8 — ENGAGEMENT PROGRESS INDICATOR
+ 
+Consultants and clients both need a quick way to see how complete an engagement is at a glance. Add a progress indicator to the engagement header on both console and portal.
+ 
+A) Calculate engagement completeness as a percentage based on:
+- Phase 1 (Discovery): has client context + at least one session = 12.5%
+- Phase 2 (Capture): has process context + min 5 steps = 12.5%
+- Phase 3 (Analysis): has analysis result + root causes = 12.5%
+- Phase 4 (Design): has recommendations + TO-BE iteration = 12.5%
+- Phase 5 (Plan): has roadmap items = 12.5%
+- Phase 6 (Enable): has SOPs = 12.5%
+- Phase 7 (Implement): has roadmap items with status = 12.5%
+- Phase 8 (Measure): has post-impl review = 12.5%
+ 
+B) Show this as a progress bar in the engagement header with the percentage and current phase label
+ 
+C) Add a GET /engagements/:id/completeness endpoint that returns the score and a breakdown per phase
+ 
+---
+ 
+After completing all of the above:
+1. pnpm run typecheck — must pass with zero errors
+2. Check all 8 phase pages show proper empty states on a fresh engagement
+3. Check the portal report page looks professional and the print button works
+4. Check the portal loads correctly on a 375px wide screen (iPhone size)
+5. Check the welcome modal appears for a new client user and does not appear again after dismissal
+6. Check the notification bell shows unread count and marks notifications as read

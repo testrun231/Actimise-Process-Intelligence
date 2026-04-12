@@ -1,0 +1,142 @@
+Please do two things: fix the current blank screen issue, and create a self-setup system so the project works automatically on any new Replit account without manual configuration.
+ 
+---
+ 
+PART 1 — FIX BLANK SCREEN ON NEW ACCOUNT
+ 
+The app shows a blank screen after login because environment variables are missing on the new Replit account. API calls fail silently and the frontend renders nothing.
+ 
+A) In artifacts/actimise/src/lib/api.ts, add a connection check function:
+ 
+export async function checkApiConnection(): Promise<boolean> {
+  try {
+    const res = await fetch(apiUrl("/health"), { credentials: "include" });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+ 
+B) In the main app entry point or root layout component, add a connection check on mount. If the API is unreachable or returns errors, show a clear message: "Setting up your environment — please wait" rather than a blank screen.
+ 
+---
+ 
+PART 2 — CREATE SELF-SETUP SYSTEM
+ 
+A) Create scripts/src/setup.ts — a setup script that:
+ 
+1. Checks which required environment variables are missing
+2. Generates SESSION_SECRET using crypto.randomBytes(32).toString("hex")
+3. Generates ENCRYPTION_KEY using crypto.randomBytes(32).toString("hex") (must be exactly 64 hex chars)
+4. Sets PORT=8080 and NODE_ENV=development as defaults if not set
+5. Sets APP_URL and ALLOWED_ORIGINS to http://localhost:25213 as defaults
+6. Writes all generated values to a .env file
+7. Runs database setup automatically: calls db push to create all tables
+8. Creates a default admin account if none exists: email admin@actimise.co.uk / password Actimise2024!
+9. Prints a clear summary of everything that was done and every generated value so the developer can copy them into Replit Secrets
+ 
+B) Create .env.example at the project root:
+ 
+# Required — generate a random 64-char hex string
+SESSION_SECRET=
+ 
+# Required — generate a random 64-char hex string (exactly 64 chars)
+ENCRYPTION_KEY=
+ 
+# Required — added automatically by Replit when you create a PostgreSQL database
+DATABASE_URL=
+ 
+# Required
+PORT=8080
+ 
+# Required
+NODE_ENV=development
+ 
+# Required — your Replit preview URL
+APP_URL=
+ 
+# Required — same as APP_URL
+ALLOWED_ORIGINS=
+ 
+# Optional — Zoho SMTP for email notifications
+ZOHO_SMTP_USER=
+ZOHO_SMTP_PASS=
+ 
+# Optional — key for POST /api/settings/seed-admin
+ADMIN_SEED_KEY=
+ 
+C) Update artifacts/api-server/src/index.ts startup to check for missing env vars and print a helpful message rather than crashing silently:
+ 
+const REQUIRED_VARS = ["DATABASE_URL", "SESSION_SECRET", "ENCRYPTION_KEY"];
+const missing = REQUIRED_VARS.filter(v => !process.env[v]);
+if (missing.length > 0) {
+  console.warn("⚠️  SETUP REQUIRED — Missing environment variables:", missing.join(", "));
+  console.warn("   Run: pnpm --filter @workspace/scripts run setup");
+  console.warn("   Or add them manually in Replit Secrets (padlock icon in sidebar)");
+}
+ 
+In development, do NOT crash for missing vars — warn and continue with fallback values. Only crash in production.
+ 
+D) Add GET /api/setup-status endpoint to the API (no auth required) that returns:
+ 
+{
+  "ready": true/false,
+  "missing": ["DATABASE_URL"],
+  "hasAdmin": true/false,
+  "dbConnected": true/false
+}
+ 
+This checks: are all required env vars set, can the DB be reached, does an admin account exist.
+If the DB is unreachable, return dbConnected: false and hasAdmin: false without crashing.
+Register this route in artifacts/api-server/src/routes/index.ts.
+ 
+E) Update the frontend main app component to call GET /api/setup-status on first load:
+ 
+1. If ready: false — show a setup guidance screen (not blank) listing exactly what is missing with Replit-specific instructions: "Go to the padlock icon in the sidebar → Secrets → add each variable below"
+2. If ready: true but hasAdmin: false — show a "Create first admin account" prompt
+3. If ready: true and hasAdmin: true — proceed to normal login
+ 
+The setup screen must show:
+- A checklist of missing items
+- Exact instructions for Replit (padlock icon → Secrets)
+- A "Check Again" button that re-calls /api/setup-status
+- Never a blank white screen
+ 
+F) Add to scripts/package.json:
+"setup": "tsx src/setup.ts"
+ 
+G) Add a new section at the TOP of replit.md:
+ 
+## First-Time Setup (New Replit Account)
+ 
+When importing this project to a new Replit account:
+ 
+1. Add PostgreSQL database: Tools → Database → Create (auto-adds DATABASE_URL to Secrets)
+2. Open Shell and run: pnpm --filter @workspace/scripts run setup
+3. Copy the generated SESSION_SECRET and ENCRYPTION_KEY values into Replit Secrets (padlock icon)
+4. Restart the Replit
+5. Log in with: admin@actimise.co.uk / Actimise2024!
+ 
+Done. The app will be fully operational.
+ 
+---
+ 
+PART 3 — FIX THE CURRENT BROKEN ACCOUNT RIGHT NOW
+ 
+After creating the above system, immediately fix the current account:
+ 
+1. Run the setup script to generate missing env vars and create DB tables
+2. Print all generated values clearly in the console
+3. Check if DATABASE_URL is set — if not print: "ACTION REQUIRED: Go to Tools → Database → Create a new PostgreSQL database, then restart"
+4. If DATABASE_URL is set, run db push to create all tables
+5. Create the admin account if it doesn't exist
+6. Print: "Setup complete — copy any generated values to Replit Secrets then restart the Replit"
+ 
+---
+ 
+After completing all of the above:
+1. pnpm run typecheck — must pass with zero errors
+2. GET /api/setup-status must return valid JSON even when DB is unreachable
+3. The frontend must show the setup guidance screen when setup-status returns ready: false — never a blank screen
+4. The setup script must run cleanly in the Replit Shell with no errors
+5. After following the setup steps, login must work end to end

@@ -2493,6 +2493,7 @@ components:
           type: integer
         businessDescription:
           type: ["string", "null"]
+          maxLength: 3000
         sector:
           type: ["string", "null"]
         companySize:
@@ -2501,8 +2502,10 @@ components:
           type: ["string", "null"]
         targetProcess:
           type: ["string", "null"]
+          maxLength: 200
         problemStatement:
           type: ["string", "null"]
+          maxLength: 3000
         systemsInUse:
           type: ["string", "null"]
         previousAttempts:
@@ -2513,6 +2516,7 @@ components:
           type: ["string", "null"]
         painPoints:
           type: ["string", "null"]
+          maxLength: 3000
         updatedAt:
           type: string
       required: [id, engagementId, updatedAt]
@@ -2732,8 +2736,10 @@ components:
           enum: [asis, tobe_quick, tobe_optimal]
         stepName:
           type: string
+          maxLength: 300
         description:
           type: string
+          maxLength: 2000
         stage:
           type: string
         ownerRole:
@@ -2760,6 +2766,7 @@ components:
           type: boolean
         painPoints:
           type: string
+          maxLength: 3000
         inputs:
           type: string
         outputs:

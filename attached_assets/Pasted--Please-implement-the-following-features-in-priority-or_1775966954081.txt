@@ -1,0 +1,137 @@
+ 
+Please implement the following features in priority order. Do not change any existing security logic, database schema column names, or AI prompts unless explicitly instructed.
+ 
+---
+ 
+PRIORITY 1 — CONSULTANT TIME TRACKING
+ 
+A) Add a time_entries table to lib/db:
+- id: serial primary key
+- engagementId: integer FK to engagements, not null
+- userId: integer FK to users, not null
+- date: date not null
+- hours: decimal(5,2) not null
+- description: text not null
+- phase: text nullable
+- billable: boolean default true
+- createdAt: timestamp defaultNow
+ 
+B) Add API routes in new file artifacts/api-server/src/routes/time-entries.ts:
+- GET /engagements/:engId/time-entries (requireConsultant)
+- POST /engagements/:engId/time-entries (requireConsultant) body: { date, hours, description, phase?, billable? }
+- PATCH /time-entries/:id (requireConsultant)
+- DELETE /time-entries/:id (requireConsultant)
+- GET /engagements/:engId/time-summary returns: { totalHours, billableHours, byPhase: [{phase, hours}] }
+- Add router.param("engId") access check. Register in routes/index.ts.
+ 
+C) Add "Time" tab in console engagement header (consultant only):
+- Log time form: date picker, hours input (decimal), description, phase dropdown (all 8 phases), billable toggle
+- Table of entries with inline edit and delete
+- Summary cards at top: Total Hours, Billable Hours, By Phase bar
+- Hourly rate comes from platform settings — show Estimated Revenue = totalBillableHours x rate
+ 
+---
+ 
+PRIORITY 2 — PROPOSAL GENERATOR
+ 
+A) Add a proposals table to lib/db:
+- id, engagementId FK, content text, generatedAt timestamp defaultNow, isDraft boolean default true
+ 
+B) Add to artifacts/api-server/src/routes/engagements.ts:
+ 
+POST /engagements/:engId/proposal/generate (requireConsultant):
+Fetches: engagement, client context, process context, baseline metrics, stakeholders, selectedApproach.
+Calls generateText() with this system prompt and user prompt:
+ 
+System: "You are a senior management consultant writing a professional client proposal. Use British English. Write in a warm, direct consulting voice — clear and specific, not corporate. The proposal must feel written specifically for this client."
+ 
+User prompt must instruct the AI to produce exactly these 8 sections:
+ 
+1. Executive Summary — what Actimise proposes, why now, what success looks like for this specific client
+2. Our Understanding of Your Situation — mirror back: sector, company size, target process, problem statement, constraints, success criteria. Use the client's own language. Make them feel heard.
+3. Our Approach — explain the selected approach (Lean/Practical/Optimal), why it suits THIS client specifically, what it means in practice
+4. Programme Phases — for each of 8 phases: one sentence on what happens + estimated duration calibrated to approach (Lean=shorter, Optimal=longer)
+5. What We Need From You — specific asks: stakeholder time, process access, session scheduling, document sharing
+6. Investment — a placeholder table with [CONSULTANT TO COMPLETE] values for Engagement Fee and Expenses
+7. Why Actimise — 4 punchy differentiators: (1) Rigorous evidence-based methodology not generic advice (2) AI-powered delivery 3x faster than traditional consulting (3) Transparent client portal — you see everything as it's found (4) Findings backed by process data not just interviews
+8. Next Steps — clear call to action to sign and return
+ 
+Store result in proposals table. Return { id, content, generatedAt }.
+ 
+GET /engagements/:engId/proposal (requireConsultant) — returns latest proposal
+ 
+PATCH /engagements/:engId/proposal/:proposalId (requireConsultant) — accepts { content }, sets isDraft: false
+ 
+C) Add "Proposal" tab in console engagement header:
+- "Generate Proposal" button with loading state "Actimise is drafting your proposal..."
+- Rendered proposal with clean typography (headings, paragraphs, proper spacing)
+- "Edit" button switches to textarea mode for manual tweaks
+- "Save Edits" calls PATCH endpoint
+- "Copy" button copies full text to clipboard
+- "Print / Save as PDF" uses window.print() with print CSS: hides sidebar/nav, shows only proposal content, adds "Actimise Process Intelligence" header with date, uses print-friendly black and white styling
+ 
+---
+ 
+PRIORITY 3 — CLIENT SATISFACTION PULSE
+ 
+A) Add phase_feedback table to lib/db:
+- id, engagementId FK, userId FK, phase integer 1-8, rating integer 1-5, comment text nullable, createdAt timestamp defaultNow
+ 
+B) Add API routes:
+- POST /engagements/:engId/feedback (requireAuth) — body: { phase, rating, comment? }
+- GET /engagements/:engId/feedback (requireConsultant)
+- GET /engagements/:engId/feedback/summary (requireConsultant) returns: { averageRating, byPhase: [{phase, avgRating, count}], totalResponses }
+ 
+C) In the portal, when a phase advances successfully, show a feedback modal:
+- Title: "How is the programme going so far?"
+- 5 large star buttons (min 44px touch target)
+- Optional comment: "Anything you'd like to share? (optional)"
+- "Submit Feedback" and "Skip for now"
+- Only show once per phase per user — localStorage key: actimise-feedback-{engId}-phase-{phase}
+ 
+D) In console engagement header show average star rating. If any phase has rating 2 or below show red badge with "Client rated this phase poorly".
+ 
+---
+ 
+PRIORITY 4 — ENGAGEMENT COMPLETION FLOW
+ 
+A) Add "Complete Engagement" button in console engagement header when phase 8 and status active (consultant only).
+ 
+Opens confirmation dialog with: org name, start date, phases completed, hours logged.
+ 
+On confirm:
+1. PATCH engagement to status: "complete"
+2. Add completionSummary text column to engagementsTable
+3. Generate AI completion summary (3-4 sentences: what was delivered, primary improvements, headline outcomes) using engagement data from measure phase
+4. Send completion email to all portal client users: warm thank you, what was achieved, "your materials remain in your portal", CTA to view final report
+5. Log activity
+ 
+B) Show completionSummary on console engagement overview and portal dashboard for completed engagements.
+ 
+---
+ 
+PRIORITY 5 — CROSS-ENGAGEMENT SEARCH
+ 
+A) Add GET /search (requireConsultant) to new artifacts/api-server/src/routes/search.ts:
+- Params: q (min 2 chars), type (all|engagements|root-causes|recommendations|steps)
+- ILIKE search on: engagement titles and org names; root cause titles; recommendation titles; step names
+- Returns max 5 per category: { id, engagementId, engagementTitle, orgName, type, title, excerpt }
+- Register in routes/index.ts
+ 
+B) Add search bar to ConsoleLayout:
+- Search icon in header, Cmd+K shortcut
+- Floating results panel grouped by type
+- Each result links to relevant engagement page
+- Escape to close, 300ms debounce
+ 
+C) Add /console/search page for full results.
+ 
+---
+ 
+After completing all:
+1. pnpm run typecheck — zero errors
+2. Verify time entry saves and summary shows correctly
+3. Verify proposal generates with all 8 sections
+4. Verify satisfaction modal appears once after phase advance
+5. Verify completion flow sends email and stores summary
+6. Verify search returns results across engagement data

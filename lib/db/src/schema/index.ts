@@ -16,3 +16,4 @@ export * from "./issues";
 export * from "./normalised-events";
 export * from "./eval";
 export * from "./shared";
+export * from "./password-reset-tokens";

@@ -44,9 +44,16 @@ router.post("/disclaimers", requireAuth, async (req, res): Promise<void> => {
 
 // PATCH /disclaimers/:sigId/link — attach engagement ID to a pre-signed disclaimer
 router.patch("/disclaimers/:sigId/link", requireAuth, async (req, res): Promise<void> => {
-  const sigId = parseInt(req.params.sigId, 10);
+  const sigId = parseInt(req.params.sigId as string, 10);
   const body = z.object({ engagementId: z.number() }).safeParse(req.body);
   if (!body.success) { res.status(400).json({ error: "engagementId required" }); return; }
+
+  // Verify this disclaimer belongs to the requesting user
+  const [sig] = await db.select({ userId: disclaimerSignaturesTable.userId })
+    .from(disclaimerSignaturesTable)
+    .where(eq(disclaimerSignaturesTable.id, sigId));
+  if (!sig) { res.status(404).json({ error: "Not found" }); return; }
+  if (sig.userId !== req.user!.userId) { res.status(403).json({ error: "Forbidden" }); return; }
 
   await db.update(disclaimerSignaturesTable)
     .set({ engagementId: body.data.engagementId })
@@ -82,7 +89,7 @@ router.get("/disclaimers", requireConsultant, async (_req, res): Promise<void> =
 
 // GET /disclaimers/engagement/:engId — get all disclaimers for an engagement (consultant only)
 router.get("/disclaimers/engagement/:engId", requireConsultant, async (req, res): Promise<void> => {
-  const engId = parseInt(req.params.engId, 10);
+  const engId = parseInt(req.params.engId as string, 10);
   const rows = await db
     .select({
       id: disclaimerSignaturesTable.id,
@@ -108,7 +115,7 @@ router.get("/disclaimers/engagement/:engId", requireConsultant, async (req, res)
 // Optional query param: ?type=engagement|automation (defaults to "engagement")
 router.get("/disclaimers/check/:engId", requireAuth, async (req, res): Promise<void> => {
   const user = req.user!;
-  const engId = parseInt(req.params.engId, 10);
+  const engId = parseInt(req.params.engId as string, 10);
   const type = (req.query.type as string) || "engagement";
 
   const userSig = await db

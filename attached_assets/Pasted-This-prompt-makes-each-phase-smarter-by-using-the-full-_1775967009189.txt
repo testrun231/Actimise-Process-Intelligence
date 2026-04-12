@@ -1,0 +1,158 @@
+This prompt makes each phase smarter by using the full picture from all previous phases, and makes clients feel their own situation directly reflected back at them. All changes are to AI prompts and data passed to them. Do not change database schema, security logic, or frontend UI unless explicitly instructed.
+ 
+---
+ 
+PRIORITY 1 — STRENGTHEN DESIGN PHASE: FULL ROOT CAUSE LINKAGE
+ 
+In artifacts/api-server/src/routes/design.ts, the recommendations generation prompt currently only passes root cause titles. This is a major gap — the AI is designing solutions without knowing the full problem.
+ 
+Update the recommendations generation prompt to pass the COMPLETE root cause data for each root cause:
+- title, description, whyChain, symptomDescription, severity, confidenceLevel
+- rootCauseCategory, opportunitySize, expectedKpiEffect, linkedStepNames
+ 
+Also pass the full analysis result:
+- inefficiencyScore, inefficiencyExplanation, keyObservations (parsed from JSON)
+- businessCaseEstimate, benchmarkComparison
+- totalCycleTimeMinutes, totalHandleTimeMinutes, totalWaitTimeMinutes
+- valueAddRatio, manualStepRatio, bottleneckCount, reworkCount
+ 
+Add this instruction to the recommendations prompt:
+"CRITICAL LINKAGE RULE: Every recommendation MUST directly address one or more of the root causes listed below. In the 'linkedRootCauseRationale' field, state exactly which root cause this recommendation resolves and HOW it resolves it — be specific. A recommendation that cannot be linked to a root cause should not be generated. The client paid for their process to be diagnosed — your recommendations must visibly cure the diagnosed problems."
+ 
+Add a linkedRootCauseRationale field to each recommendation in the JSON schema:
+"linkedRootCauseRationale": "<one clear sentence: 'This recommendation directly addresses [root cause title] by [specific mechanism]'>"
+ 
+Also add this field to the recommendationsTable in lib/db and include it in REC_FIELDS encryption.
+ 
+---
+ 
+PRIORITY 2 — STRENGTHEN TO-BE MAP: ROOT CAUSE AND RECOMMENDATION AWARENESS
+ 
+In design.ts, the TO-BE map generation should know what root causes exist and what was recommended, so the future state map visibly eliminates the diagnosed problems.
+ 
+Add to the TO-BE map generation prompt:
+- Top 3 root causes (full data: title, description, linkedStepNames, rootCauseCategory)
+- All generated recommendations (title, description, category)
+- The AS-IS step list so the AI knows exactly what it's replacing
+- Market research best practices for the sector
+ 
+Add this instruction:
+"The TO-BE map MUST visibly address the root causes listed below. For each root cause that involves a specific AS-IS step, either eliminate that step, merge it with another, or replace it with a better version. For each root cause involving a system gap, add a step using the appropriate tool. A TO-BE map that looks similar to the AS-IS map has failed — the future state must show clear, named improvements over the diagnosed problems."
+ 
+Add a 'improvementRationale' field to each TO-BE step:
+"improvementRationale": "<optional — if this step is new or changed from AS-IS, explain what root cause or recommendation it addresses>"
+ 
+---
+ 
+PRIORITY 3 — STRENGTHEN ANALYSIS: BENCHMARK COMPARISON IN FINDINGS
+ 
+In artifacts/api-server/src/routes/analysis.ts, the market research data is passed to the analysis prompt but the prompt doesn't instruct the AI to use it aggressively for comparison.
+ 
+Update the analysis prompt to include this instruction:
+"BENCHMARK OBLIGATION: If market research data is available above, you MUST use it in your analysis. In benchmarkComparison, state the specific benchmark figures and how this client compares — e.g. 'Industry benchmark for invoice approval cycle time is 2-3 days. This process takes 8 days — 3-4x the sector average.' If no benchmark data is available, say so plainly. In keyObservations, at least one observation must reference benchmark comparison where data exists. In the businessCaseEstimate, if sector data is available, use it to calibrate the value estimate."
+ 
+Also add a new field to the analysis result JSON:
+"clientVsBenchmark": {
+  "metric": "<e.g. Cycle Time>",
+  "clientValue": "<e.g. 8 days>",
+  "benchmarkValue": "<e.g. 2-3 days>",
+  "gap": "<e.g. 3-4x above benchmark>",
+  "implication": "<one sentence on what this means for competitiveness>"
+}
+ 
+Store clientVsBenchmark as a JSON text field in analysisResultsTable. Add it to ANALYSIS_FIELDS encryption list.
+ 
+---
+ 
+PRIORITY 4 — STRENGTHEN ENABLE PHASE: ROOT CAUSE CONTEXT IN SOPs
+ 
+In artifacts/api-server/src/routes/enable.ts, the SOP generation has no visibility of why the process is being changed. SOPs that don't explain the "why" are less likely to be followed.
+ 
+Add to the SOP generation prompt:
+- Top root causes (title, description, rootCauseCategory)
+- Key recommendations being implemented
+- This instruction: "For each SOP, include a 'Context' section that explains in plain language WHY this procedure exists and what problem it was designed to fix. Reference the specific root cause it addresses. Staff who understand why a procedure exists are more likely to follow it correctly. Example: 'This procedure was introduced to eliminate the manual PO matching bottleneck that was causing 4-day delays in invoice approval.'"
+ 
+Add a 'context' field to the SOP JSON schema alongside the existing fields:
+"context": "<2-3 sentences: why this SOP was introduced, what problem it fixes, which root cause it addresses>"
+ 
+Add context to SOP_FIELDS encryption list and to the sopEntriesTable in lib/db.
+ 
+---
+ 
+PRIORITY 5 — STRENGTHEN MEASURE PHASE: EVIDENCE-BASED ROI
+ 
+In artifacts/api-server/src/routes/measure.ts, the ROI calculation receives post-implementation reviews but doesn't connect them back to the specific root causes that were diagnosed.
+ 
+Update the ROI calculation prompt to include:
+- Original root causes with their opportunitySize and expectedKpiEffect
+- Original baseline metrics (the "before" numbers)
+- This instruction: "For each root cause that was diagnosed with an opportunitySize or expectedKpiEffect, assess whether the post-implementation reviews indicate it has been resolved. In the roiNarrative, structure your analysis as: 'We diagnosed [root cause]. The expected impact was [expectedKpiEffect]. Post-implementation evidence shows [what actually happened].' This connects the diagnosis to the outcome and makes the ROI story credible and specific."
+ 
+Add a rootCauseResolutionSummary field to the ROI prompt output:
+"rootCauseResolutionSummary": [
+  {
+    "rootCauseTitle": "<title>",
+    "expectedEffect": "<what we said would happen>",
+    "actualEvidence": "<what the reviews show>",
+    "status": "<resolved|partial|unresolved|insufficient_data>"
+  }
+]
+ 
+Store this as a JSON text field on roiSummaryTable. Include in ROI_FIELDS encryption.
+ 
+---
+ 
+PRIORITY 6 — CLIENT-FACING: REFLECT THEIR OWN DATA BACK AT THEM
+ 
+This is the most important change for client experience. In the portal analysis page, add a "Your Situation" section at the top — before the inefficiency score — that directly connects Discovery to Analysis findings.
+ 
+A) Add GET /analysis/:engId/client-summary endpoint that returns a short AI-generated summary specifically for the client:
+ 
+The prompt:
+"You are writing a short summary for a client who has just had their process analysed. Write in warm, plain English — no jargon. Connect what they told us in Discovery directly to what the analysis found.
+ 
+Start with: 'In Discovery, you told us that [specific problem they described]. Our analysis of your [X]-step [process name] confirms this — and has identified [X] root causes behind it.'
+ 
+Then for each of the top 2-3 root causes, write one sentence connecting it to something the client actually said in their Discovery interview or baseline metrics.
+ 
+Example: 'You mentioned that invoices often get stuck waiting for approval. Our analysis shows this is caused by [root cause title] — [brief explanation in plain English].'
+ 
+End with: 'The [X] recommendations in your Design phase directly address these causes.'"
+ 
+Pass to this endpoint: client context (their own words from Discovery), baseline metrics, top 3 root causes, analysis result.
+ 
+B) Show this client summary at the top of the portal analysis page before the inefficiency score. Label it "What We Found" with a subtitle "Based on your Discovery session and process data."
+ 
+C) Similarly in the portal report page, add a "Your Journey" section at the top that connects:
+- What they said was wrong (Discovery problem statement)
+- What was confirmed by the analysis (top root causes)
+- What was recommended (top 3 recommendations)
+- What the outcome was (ROI summary)
+ 
+As a 4-step visual timeline. This should take 30 seconds to read and tell the complete story of the engagement.
+ 
+---
+ 
+PRIORITY 7 — STRENGTHEN DISCOVERY: SMARTER INTERVIEW EXTRACTION
+ 
+In artifacts/api-server/src/routes/discovery.ts, after a discovery session completes, the client context extraction doesn't currently prompt the AI to identify gaps or inconsistencies.
+ 
+Add a POST /discovery/:engId/analyse-gaps endpoint that:
+- Reviews the discovery transcript
+- Identifies: missing information (which of the 12 key areas weren't covered), any contradictions the client said, and follow-up questions that should be asked
+- Returns: { missingAreas: string[], contradictions: string[], followUpQuestions: string[] }
+- This is consultant-only and is used to guide follow-up conversations before moving to Capture
+ 
+Add a "Coverage Gaps" card in the console Discovery page showing these gaps and suggested follow-up questions.
+ 
+---
+ 
+After completing all:
+1. pnpm run typecheck — zero errors
+2. Verify recommendations each have linkedRootCauseRationale populated
+3. Verify portal analysis page shows "What We Found" section connecting Discovery to analysis
+4. Verify ROI calculation includes rootCauseResolutionSummary
+5. Verify SOPs include context section explaining why the procedure exists
+6. Verify portal report page shows the "Your Journey" 4-step timeline
+ 

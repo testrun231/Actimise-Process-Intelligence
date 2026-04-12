@@ -26,9 +26,9 @@ router.use(requireAuth);
 router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next));
 
 const ROADMAP_FIELDS = ["description","owner","timeline","dependencies"] as const;
-const RISK_FIELDS = ["title","description","mitigationAction","owner","linkedChange"] as const;
-const DECISION_FIELDS = ["title","description","rationale","outcome"] as const;
-const METRIC_FIELDS = ["metricName","target","unit","notes"] as const;
+const RISK_FIELDS = ["title","description","mitigationAction","owner"] as const;
+const DECISION_FIELDS = ["decision","rationale","alternativesConsidered","decisionMaker"] as const;
+const METRIC_FIELDS = ["metricName","currentValue","targetValue","unit"] as const;
 const REC_FIELDS = ["title","description","expectedBenefit","affectedSteps"] as const;
 const ANALYSIS_FIELDS = ["inefficiencyExplanation","keyObservations","automationOpportunities","businessCaseEstimate","benchmarkComparison","dataQualityWarning","technicalDetail"] as const;
 const CTX_FIELDS = ["businessDescription","sector","companySize","geography","targetProcess","problemStatement","systemsInUse","previousAttempts","constraints","successCriteria","painPoints"] as const;

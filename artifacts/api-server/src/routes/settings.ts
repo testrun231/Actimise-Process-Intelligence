@@ -1,8 +1,9 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
-import { settingsTable, usersTable } from "@workspace/db";
+import { settingsTable, usersTable, passwordResetTokensTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { requireConsultant, hashPassword } from "../lib/auth";
+import crypto from "crypto";
 
 const router = Router();
 
@@ -33,7 +34,13 @@ router.patch("/settings", requireConsultant, async (req, res): Promise<void> => 
     if (platformName !== undefined) updates.platformName = platformName;
     if (aiModelText !== undefined) updates.aiModelText = aiModelText;
     if (aiModelVision !== undefined) updates.aiModelVision = aiModelVision;
-    if (slackWebhookUrl !== undefined) updates.slackWebhookUrl = slackWebhookUrl || null;
+    if (slackWebhookUrl !== undefined) {
+      if (slackWebhookUrl && !slackWebhookUrl.startsWith("https://hooks.slack.com/")) {
+        res.status(400).json({ error: "Slack webhook URL must start with https://hooks.slack.com/" });
+        return;
+      }
+      updates.slackWebhookUrl = slackWebhookUrl || null;
+    }
     if (telegramBotToken !== undefined && telegramBotToken !== "••••••••") updates.telegramBotToken = telegramBotToken || null;
     if (telegramChatId !== undefined) updates.telegramChatId = telegramChatId || null;
     if (notifyOnNewIssue !== undefined) updates.notifyOnNewIssue = Boolean(notifyOnNewIssue);
@@ -56,7 +63,12 @@ router.post("/settings/test-slack", requireConsultant, async (_req, res): Promis
   try {
     const [settings] = await db.select().from(settingsTable);
     if (!settings?.slackWebhookUrl) { res.status(400).json({ error: "No Slack webhook URL configured" }); return; }
-    const resp = await fetch(settings.slackWebhookUrl, {
+    const url = settings.slackWebhookUrl;
+    if (!url.startsWith("https://hooks.slack.com/")) {
+      res.status(400).json({ error: "Invalid Slack webhook URL" });
+      return;
+    }
+    const resp = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text: "✅ Actimise — Slack integration test successful." }),
@@ -68,7 +80,7 @@ router.post("/settings/test-slack", requireConsultant, async (_req, res): Promis
   }
 });
 
-// Password reset — generate a reset link (token) for a user
+// Password reset — generate a cryptographically secure reset link for a user
 router.post("/settings/reset-password/:userId", requireConsultant, async (req, res): Promise<void> => {
   const userId = parseInt(Array.isArray(req.params.userId) ? req.params.userId[0] : req.params.userId, 10);
   const { newPassword } = req.body as { newPassword?: string };
@@ -80,8 +92,10 @@ router.post("/settings/reset-password/:userId", requireConsultant, async (req, r
       await db.update(usersTable).set({ passwordHash }).where(eq(usersTable.id, userId));
       res.json({ ok: true, message: `Password reset for ${user.email}` });
     } else {
-      // Return a one-time invite URL so the user can set a new password
-      const token = Buffer.from(`${userId}:${Date.now()}:${Math.random()}`).toString("base64url");
+      // Generate a cryptographically secure token and store it in the DB
+      const token = crypto.randomBytes(32).toString("hex");
+      const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24 hours
+      await db.insert(passwordResetTokensTable).values({ userId, token, expiresAt });
       res.json({ ok: true, resetUrl: `/portal/accept-invite?token=${token}&reset=1`, message: `Share this link with ${user.name} to let them set a new password.` });
     }
   } catch (err: any) {
@@ -90,11 +104,24 @@ router.post("/settings/reset-password/:userId", requireConsultant, async (req, r
 });
 
 router.post("/settings/seed-admin", async (req, res): Promise<void> => {
-  const { email, name, password, adminKey } = req.body as { email: string; name: string; password: string; adminKey: string };
-  if (adminKey !== (process.env.ADMIN_SEED_KEY || "actimise-admin-seed-2024")) {
+  const adminKey = process.env.ADMIN_SEED_KEY;
+  if (!adminKey) {
+    res.status(503).json({ error: "Seed endpoint is not configured" });
+    return;
+  }
+
+  const { email, name, password, adminKey: providedKey } = req.body as { email: string; name: string; password: string; adminKey: string };
+  if (providedKey !== adminKey) {
     res.status(403).json({ error: "Invalid admin key" });
     return;
   }
+
+  // In production, disappear after first admin is created
+  if (process.env.NODE_ENV === "production") {
+    const [existingAdmin] = await db.select({ id: usersTable.id }).from(usersTable).where(eq(usersTable.role, "actimise_admin"));
+    if (existingAdmin) { res.status(404).json({ error: "Not found" }); return; }
+  }
+
   const existing = await db.select().from(usersTable).where(eq(usersTable.email, email));
   if (existing[0]) { res.json({ message: "User already exists", user: { id: existing[0].id, email: existing[0].email, role: existing[0].role } }); return; }
   const passwordHash = await hashPassword(password || "Actimise2024!");

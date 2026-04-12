@@ -247,4 +247,38 @@ Format as clear prose with section headings. Be specific about results achieved.
   } catch { }
 });
 
+// ── PATCH /measure/:engId/report/:reportId — manually edit report content ────
+router.patch("/measure/:engId/report/:reportId", requireAuth, async (req, res): Promise<void> => {
+  const reportId = parseInt(req.params.reportId as string, 10);
+  const { content } = req.body as { content: string };
+  if (!content?.trim()) { res.status(400).json({ error: "Content required" }); return; }
+  const [report] = await db.update(measureReportsTable)
+    .set(encryptFields({ content, isDraft: false } as any, REPORT_FIELDS))
+    .where(eq(measureReportsTable.id, reportId))
+    .returning();
+  if (!report) { res.status(404).json({ error: "Not found" }); return; }
+  res.json(decryptFields(report, REPORT_FIELDS));
+});
+
+// ── PATCH /measure/:engId/roi — manually correct ROI fields ──────────────────
+router.patch("/measure/:engId/roi", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const { actualImprovementAchieved, costAvoided, timeSaved, roiPercentage, roiNarrative, implementationCost, engagementCost } = req.body;
+  const updates: Record<string, unknown> = {};
+  if (actualImprovementAchieved !== undefined) updates.actualImprovementAchieved = actualImprovementAchieved;
+  if (costAvoided !== undefined) updates.costAvoided = costAvoided;
+  if (timeSaved !== undefined) updates.timeSaved = timeSaved;
+  if (roiPercentage !== undefined) updates.roiPercentage = roiPercentage;
+  if (roiNarrative !== undefined) updates.roiNarrative = roiNarrative;
+  if (implementationCost !== undefined) updates.implementationCost = implementationCost;
+  if (engagementCost !== undefined) updates.engagementCost = engagementCost;
+  const existing = await db.select().from(roiSummaryTable).where(eq(roiSummaryTable.engagementId, engId));
+  if (!existing[0]) { res.status(404).json({ error: "ROI summary not found. Generate it first." }); return; }
+  const [result] = await db.update(roiSummaryTable)
+    .set(encryptFields(updates as any, ROI_FIELDS))
+    .where(eq(roiSummaryTable.engagementId, engId))
+    .returning();
+  res.json(decryptFields(result, ROI_FIELDS));
+});
+
 export default router;

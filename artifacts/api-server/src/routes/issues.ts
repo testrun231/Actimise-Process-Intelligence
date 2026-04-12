@@ -2,10 +2,12 @@ import { Router } from "express";
 import { db } from "@workspace/db";
 import { clientIssuesTable, engagementsTable, usersTable, settingsTable } from "@workspace/db";
 import { eq, desc } from "drizzle-orm";
-import { requireAuth, requireConsultant } from "../lib/auth";
+import { requireAuth, requireConsultant, requireEngagementAccess } from "../lib/auth";
 import { sendIssueResolvedNotification } from "../lib/email";
 
 const router = Router();
+
+router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next));
 
 // List all issues (admin/consultant)
 router.get("/issues", requireConsultant, async (_req, res): Promise<void> => {

@@ -27,8 +27,12 @@ import tracesRouter from "./traces";
 
 const router: IRouter = Router();
 
+// Public and lightly-guarded routes must come before any sub-router that has
+// a blanket router.use(requireAuth) — those intercept every unmatched request.
 router.use(healthRouter);
 router.use(authRouter);
+router.use(settingsRouter);
+router.use(invitationsRouter);
 router.use(usersRouter);
 router.use(organisationsRouter);
 router.use(engagementsRouter);
@@ -40,8 +44,6 @@ router.use(planRouter);
 router.use(enableRouter);
 router.use(implementRouter);
 router.use(measureRouter);
-router.use(settingsRouter);
-router.use(invitationsRouter);
 router.use(chatRouter);
 router.use(reportRouter);
 router.use(assistRouter);

@@ -97,13 +97,18 @@ export const requireAuth: RequestHandler = async (req, res, next) => {
   }
 
   // Check tokenVersion against DB — revokes all tokens issued before the last increment.
-  const [user] = await db
-    .select({ tokenVersion: usersTable.tokenVersion })
-    .from(usersTable)
-    .where(eq(usersTable.id, payload.userId));
+  try {
+    const [user] = await db
+      .select({ tokenVersion: usersTable.tokenVersion })
+      .from(usersTable)
+      .where(eq(usersTable.id, payload.userId));
 
-  if (!user || user.tokenVersion !== payload.tokenVersion) {
-    res.status(401).json({ error: "Token has been revoked" });
+    if (!user || user.tokenVersion !== payload.tokenVersion) {
+      res.status(401).json({ error: "Token has been revoked" });
+      return;
+    }
+  } catch {
+    res.status(503).json({ error: "Service temporarily unavailable" });
     return;
   }
 

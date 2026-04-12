@@ -381,7 +381,7 @@ router.post("/analysis/:engId/root-causes", requireAuth, async (req, res): Promi
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
   const parsed = CreateRootCauseBody.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
-  const [rc] = await db.insert(rootCausesTable).values(encryptFields({ engagementId: engId, ...parsed.data }, RC_FIELDS)).returning();
+  const [rc] = await db.insert(rootCausesTable).values(encryptFields({ engagementId: engId, ...parsed.data } as any, RC_FIELDS)).returning();
   res.status(201).json(decryptFields(rc, RC_FIELDS));
 });
 

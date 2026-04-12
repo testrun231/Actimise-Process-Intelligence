@@ -24,7 +24,7 @@ const PROC_CTX_FIELDS = ["processName", "caseObject", "processTrigger", "endStat
 
 // ── GET traces for engagement ─────────────────────────────────────────────────
 router.get("/capture/:engId/traces", requireAuth, async (req, res): Promise<void> => {
-  const engId = parseInt(req.params.engId, 10);
+  const engId = parseInt(req.params.engId as string, 10);
   if (isNaN(engId)) { res.status(400).json({ error: "Invalid engagement ID" }); return; }
 
   const traces = await db.select().from(tracesTable)
@@ -53,8 +53,8 @@ router.get("/capture/:engId/traces", requireAuth, async (req, res): Promise<void
 
 // ── GET single trace with step instances ──────────────────────────────────────
 router.get("/capture/:engId/traces/:traceId", requireAuth, async (req, res): Promise<void> => {
-  const engId = parseInt(req.params.engId, 10);
-  const traceId = parseInt(req.params.traceId, 10);
+  const engId = parseInt(req.params.engId as string, 10);
+  const traceId = parseInt(req.params.traceId as string, 10);
   if (isNaN(engId) || isNaN(traceId)) { res.status(400).json({ error: "Invalid ID" }); return; }
 
   const [trace] = await db.select().from(tracesTable)
@@ -70,7 +70,7 @@ router.get("/capture/:engId/traces/:traceId", requireAuth, async (req, res): Pro
 
 // ── POST create trace manually ────────────────────────────────────────────────
 router.post("/capture/:engId/traces", requireAuth, async (req, res): Promise<void> => {
-  const engId = parseInt(req.params.engId, 10);
+  const engId = parseInt(req.params.engId as string, 10);
   if (isNaN(engId)) { res.status(400).json({ error: "Invalid engagement ID" }); return; }
 
   const {
@@ -93,8 +93,8 @@ router.post("/capture/:engId/traces", requireAuth, async (req, res): Promise<voi
 
 // ── PATCH update trace ────────────────────────────────────────────────────────
 router.patch("/capture/:engId/traces/:traceId", requireAuth, async (req, res): Promise<void> => {
-  const engId = parseInt(req.params.engId, 10);
-  const traceId = parseInt(req.params.traceId, 10);
+  const engId = parseInt(req.params.engId as string, 10);
+  const traceId = parseInt(req.params.traceId as string, 10);
   if (isNaN(engId) || isNaN(traceId)) { res.status(400).json({ error: "Invalid ID" }); return; }
 
   const { pathType, notes, confidence, isPrimaryPathCandidate, variantId } = req.body as any;
@@ -116,8 +116,8 @@ router.patch("/capture/:engId/traces/:traceId", requireAuth, async (req, res): P
 
 // ── DELETE trace ──────────────────────────────────────────────────────────────
 router.delete("/capture/:engId/traces/:traceId", requireAuth, async (req, res): Promise<void> => {
-  const engId = parseInt(req.params.engId, 10);
-  const traceId = parseInt(req.params.traceId, 10);
+  const engId = parseInt(req.params.engId as string, 10);
+  const traceId = parseInt(req.params.traceId as string, 10);
   if (isNaN(engId) || isNaN(traceId)) { res.status(400).json({ error: "Invalid ID" }); return; }
 
   await db.delete(traceStepInstancesTable).where(eq(traceStepInstancesTable.traceId, traceId));
@@ -130,7 +130,7 @@ router.delete("/capture/:engId/traces/:traceId", requireAuth, async (req, res): 
 // Groups normalisedEvents by caseId, creates one Trace per unique case,
 // and creates TraceStepInstances from the ordered events.
 router.post("/capture/:engId/traces/form", requireAuth, async (req, res): Promise<void> => {
-  const engId = parseInt(req.params.engId, 10);
+  const engId = parseInt(req.params.engId as string, 10);
   if (isNaN(engId)) { res.status(400).json({ error: "Invalid engagement ID" }); return; }
 
   const events = await db.select().from(normalisedEventsTable)
@@ -235,7 +235,7 @@ router.post("/capture/:engId/traces/form", requireAuth, async (req, res): Promis
 
 // ── GET variants for engagement ───────────────────────────────────────────────
 router.get("/capture/:engId/variants", requireAuth, async (req, res): Promise<void> => {
-  const engId = parseInt(req.params.engId, 10);
+  const engId = parseInt(req.params.engId as string, 10);
   if (isNaN(engId)) { res.status(400).json({ error: "Invalid engagement ID" }); return; }
 
   const variants = await db.select().from(variantsTable)
@@ -248,7 +248,7 @@ router.get("/capture/:engId/variants", requireAuth, async (req, res): Promise<vo
 // ── POST cluster traces into variants ────────────────────────────────────────
 // Groups traces by pathType, computes aggregate statistics, creates/replaces variants.
 router.post("/capture/:engId/variants/cluster", requireAuth, async (req, res): Promise<void> => {
-  const engId = parseInt(req.params.engId, 10);
+  const engId = parseInt(req.params.engId as string, 10);
   if (isNaN(engId)) { res.status(400).json({ error: "Invalid engagement ID" }); return; }
 
   const [traces, rawCtx] = await Promise.all([
@@ -340,7 +340,7 @@ router.post("/capture/:engId/variants/cluster", requireAuth, async (req, res): P
 
 // ── POST AI-generate variant analysis narrative ────────────────────────────────
 router.post("/capture/:engId/variants/analyse", requireAuth, async (req, res): Promise<void> => {
-  const engId = parseInt(req.params.engId, 10);
+  const engId = parseInt(req.params.engId as string, 10);
   if (isNaN(engId)) { res.status(400).json({ error: "Invalid engagement ID" }); return; }
 
   const [variants, rawCtx, steps] = await Promise.all([
@@ -386,7 +386,7 @@ Be specific and analytical. Reference the variants by name. Do not pad. British 
 
 // ── GET canonical step statistics (aggregated from trace step instances) ─────
 router.get("/capture/:engId/canonical-step-stats", requireAuth, async (req, res): Promise<void> => {
-  const engId = parseInt(req.params.engId, 10);
+  const engId = parseInt(req.params.engId as string, 10);
   if (isNaN(engId)) { res.status(400).json({ error: "Invalid engagement ID" }); return; }
 
   const [allStepInstances, allTraces, allSteps, allConflicts] = await Promise.all([

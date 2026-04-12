@@ -61,6 +61,14 @@ router.post("/chat/:engId/message", requireAuth, async (req, res): Promise<void>
 
   if (!messages?.length) { res.status(400).json({ error: "Messages required" }); return; }
 
+  const lastMessage = messages[messages.length - 1];
+  if (lastMessage?.content && lastMessage.content.length > 4000) {
+    res.status(400).json({ error: "Message too long. Please keep messages under 4000 characters." });
+    return;
+  }
+
+  const cappedMessages = messages.slice(-20);
+
   const engContext = await buildEngagementContext(engId);
 
   const requestUser = (req as any).user;
@@ -105,7 +113,7 @@ Tone: Professional, knowledgeable, and direct. Use British English. When speakin
   res.setHeader("Cache-Control", "no-cache");
   res.setHeader("Connection", "keep-alive");
 
-  await streamText(systemPrompt, messages, (chunk) => {
+  await streamText(systemPrompt, cappedMessages, (chunk) => {
     res.write(`data: ${JSON.stringify({ content: chunk })}\n\n`);
   });
 

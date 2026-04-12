@@ -1,0 +1,167 @@
+PRIORITY 1 — ENGAGEMENT TEMPLATES
+ 
+Allow consultants to save any engagement as a template and start new engagements pre-populated with domain data.
+ 
+A) Add an engagement_templates table to lib/db:
+- id, name (text), description (text), sector (text), processType (text)
+- templateData (jsonb) — stores the pre-populated content for each phase
+- createdBy (FK to users), createdAt, isPublic (boolean default false)
+ 
+B) Add API routes in new file artifacts/api-server/src/routes/templates.ts:
+- GET /templates (requireConsultant) — list all templates (own + public)
+- POST /templates (requireConsultant) — create template body: { name, description, sector, processType, templateData }
+- POST /engagements/:engId/save-as-template (requireConsultant) — saves the current engagement as a template, extracting: processContext fields, common root cause types, recommendation types, SOP structure (not specific client data)
+- POST /templates/:id/apply/:engId (requireConsultant) — applies a template to a new engagement, pre-populating the process context and adding placeholder root causes/steps that the consultant can refine
+- DELETE /templates/:id (requireConsultant — own templates only)
+- Register in routes/index.ts
+ 
+C) In the console new-engagement page, add a "Start from Template" option:
+- Shows a card grid of available templates filtered by sector
+- Each card shows: template name, sector, process type, who created it
+- Selecting a template pre-fills the new engagement form and, after creation, populates the Capture phase context with the template's process definition
+- Show a banner on the engagement: "This engagement was started from the [template name] template — review and adjust all content to match this specific client"
+ 
+---
+ 
+PRIORITY 2 — CLIENT SELF-SERVICE INTAKE
+ 
+Allow prospective clients to start their own engagement without a consultant manually creating it — removing the consultant from the sales bottleneck for smaller engagements.
+ 
+A) Create a public intake form at /start (no auth required):
+- Step 1: Company details — company name, sector (dropdown), company size, country
+- Step 2: The process — what process do you want to improve? (free text), what's the main problem? (free text), how urgent is this? (dropdown: immediate/this quarter/this year)
+- Step 3: Contact — full name, job title, work email, phone (optional)
+- Step 4: Consent — checkbox for terms and privacy policy, submit button "Start My Process Review"
+ 
+On submission:
+- Create an access_request record (using existing accessRequestsTable)
+- Send notification to info@actimise.co.uk using existing sendAccessRequestNotification
+- Show confirmation page: "Thank you — we'll be in touch within 1 business day to schedule your first session. Check your email for confirmation."
+- Send a confirmation email to the prospect: "We've received your request and will be in touch shortly."
+ 
+B) In the console users page, show intake requests in a "Intake Requests" tab (alongside the existing access requests tab). Each request shows all submitted info with a "Convert to Engagement" button that:
+- Creates the organisation and engagement pre-populated with the prospect's submitted data
+- Sends the client an invitation to the portal
+- Marks the access request as approved
+ 
+C) Link to /start from the actimise.co.uk domain (add it to ALLOWED_ORIGINS). Add a "Start Your Process Review" button in the portal login page that links to /start for new prospects.
+ 
+---
+ 
+PRIORITY 3 — AUTOMATED STALENESS NUDGES
+ 
+The StalenessAlert component exists but only shows passively. Add automated email nudges to pull inactive clients back in.
+ 
+A) Add a staleness_nudges table to lib/db:
+- id, engagementId FK, userId FK, nudgeType (text), sentAt timestamp, phase (integer)
+ 
+B) Add a background check that runs once per day on server startup (use setInterval with 24-hour delay after a 10-minute initial delay):
+ 
+Check each active engagement for:
+1. Portal users who haven't logged in for 14+ days → send "We have new findings ready for you" email
+2. Engagements where analysis was generated 7+ days ago but no recommendations have been viewed → send "Your diagnosis is ready — here's what we found" email
+3. Engagements where phase has not advanced in 21+ days → send "Your programme needs your attention" email
+ 
+For each check:
+- Only send if no nudge of the same type has been sent in the last 14 days (check staleness_nudges table)
+- Insert a record into staleness_nudges after sending
+- Use the existing sendMail infrastructure in email.ts
+- Add three new email template functions: sendStaleLoginNudge, sendAnalysisReadyNudge, sendPhaseStallNudge
+ 
+C) Add a "Nudge Settings" section in console Settings page:
+- Toggle: "Enable automated client nudges" (default: on)
+- Toggle: "Login nudge (14 days)" 
+- Toggle: "Analysis ready nudge (7 days)"
+- Toggle: "Phase stall nudge (21 days)"
+- Store these in the existing settingsTable as boolean columns
+ 
+---
+ 
+PRIORITY 4 — BENCHMARK DATABASE
+ 
+Build an anonymised benchmark database from engagement data across the platform.
+ 
+A) Add a benchmark_data table to lib/db:
+- id, sector (text), processType (text), companySize (text)
+- avgCycleTimeMinutes (integer), avgHandleTimeMinutes (integer)
+- avgBottleneckCount (integer), avgReworkCount (integer)
+- avgInefficiencyScore (integer), avgStepCount (integer)
+- sampleSize (integer default 1), lastUpdated timestamp
+- No engagementId or client-identifying data — fully anonymised
+ 
+B) Add POST /admin/benchmarks/update (requireConsultant) that:
+- Reads all complete engagements with their analysis results and process context
+- Groups by sector + processType + companySize bucket
+- Calculates averages for each group
+- Upserts into benchmark_data table
+- Returns a summary of how many benchmark records were updated
+ 
+C) In the analysis route, after generating root causes, if benchmark_data has a matching row for this engagement's sector + processType, add it to the analysis prompt:
+"PLATFORM BENCHMARKS (anonymised from similar engagements on this platform):
+- Average cycle time for [sector] [processType]: [X] minutes
+- Average inefficiency score: [X]/100
+- Average bottleneck count: [X]
+Use these platform benchmarks alongside any sector market research to calibrate your analysis."
+ 
+D) Show benchmark comparison in the portal analysis page alongside the client's score:
+"Compared to similar [sector] organisations on the Actimise platform:
+- Your inefficiency score: [X] vs platform average: [Y]
+- Your cycle time: [X] vs platform average: [Y]"
+Only show when sampleSize >= 3 to protect anonymity.
+ 
+---
+ 
+PRIORITY 5 — SUB-ENGAGEMENT SUPPORT
+ 
+The parentEngagementId column already exists in engagementsTable. Build the UI for linked sub-engagements.
+ 
+A) In the console new-engagement form, add an optional "Parent Engagement" field — a dropdown of existing active engagements for the same organisation. When selected, this engagement becomes a sub-engagement (child) of the parent.
+ 
+B) In the console engagement list and engagement header, show child engagements as an expandable section under the parent. Show sub-engagement count badge on parent engagement cards.
+ 
+C) Add GET /engagements/:id/sub-engagements to engagements.ts returning all child engagements.
+ 
+D) In the console dashboard, show a "Programme View" toggle that groups engagements by parent (showing the full programme tree for multi-process clients) alongside the existing flat list view.
+ 
+E) In the portal dashboard, if a client has access to multiple related engagements (same parent), show them grouped under the parent programme title with a "View All" option.
+ 
+---
+ 
+PRIORITY 6 — USAGE ANALYTICS (SELF-HOSTED)
+ 
+Add basic usage tracking without external dependencies.
+ 
+A) Add a usage_events table to lib/db:
+- id, userId FK (nullable), engagementId FK (nullable), eventType (text), eventData (jsonb nullable), createdAt timestamp defaultNow, userRole (text nullable), sessionId (text nullable)
+ 
+B) Add POST /analytics/event (requireAuth) endpoint:
+- Accepts: { eventType, engagementId?, eventData? }
+- Inserts into usage_events
+- No validation on eventType beyond max 100 chars
+ 
+C) Track these events from the frontend by calling POST /analytics/event after key actions:
+- page_view: { page } — on every portal page mount
+- phase_viewed: { phase, engagementId } — when portal user views a phase
+- report_viewed: { engagementId } — when portal user views the report
+- ai_assist_used: { engagementId } — when portal user sends a message
+- document_printed: { engagementId, documentType } — when report/SOP is printed
+ 
+D) Add a "Usage" section in the console engagement page (consultant only) showing:
+- Last portal login per client user (most recent page_view)
+- Page views by phase (bar chart using existing charting approach)
+- Times report was viewed
+- Times AI assist was used
+- "Client engagement score" — simple calculation: (unique days logged in last 30 days / 30) x 100
+ 
+This tells the consultant which clients are engaged and which are drifting.
+ 
+---
+ 
+After completing all:
+1. pnpm run typecheck — zero errors
+2. Verify a template can be saved from an engagement and applied to a new one
+3. Verify /start intake form submits and creates an access request
+4. Verify staleness nudge check runs on startup without errors
+5. Verify benchmark update runs and populates benchmark_data table
+6. Verify sub-engagements appear grouped under parent in console
+7. Verify usage events are recorded and appear in the Usage tab

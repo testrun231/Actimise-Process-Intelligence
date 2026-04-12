@@ -1,14 +1,35 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
 import {
-  invitationsTable, accessRequestsTable, usersTable, engagementAccessTable, engagementsTable
+  invitationsTable, accessRequestsTable, usersTable, engagementAccessTable, engagementsTable,
+  passwordResetTokensTable,
 } from "@workspace/db";
-import { eq, and, desc } from "drizzle-orm";
+import { eq, and, desc, gt, isNull } from "drizzle-orm";
 import { requireConsultant, requireAuth, hashPassword } from "../lib/auth";
 import crypto from "crypto";
+import { z } from "zod";
+import { rateLimit } from "express-rate-limit";
 import { sendClientInvite, sendCollaboratorInvite, sendAccessRequestNotification, sendAccessApproved, inviteUrl } from "../lib/email";
 
 const router = Router();
+
+const publicLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  message: { error: "Too many requests. Please try again later." },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const strictLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: { error: "Too many attempts. Please try again later." },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const ALLOWED_INVITE_ROLES = ["client_owner", "client_viewer"];
 
 // ── Create invitation (consultant) ─────────────────────────────────────────
 router.post("/invitations", requireConsultant, async (req, res): Promise<void> => {
@@ -17,6 +38,11 @@ router.post("/invitations", requireConsultant, async (req, res): Promise<void> =
     message?: string; inviteType?: string;
   };
   if (!email || !role) { res.status(400).json({ error: "email and role are required" }); return; }
+
+  if (!ALLOWED_INVITE_ROLES.includes(role)) {
+    res.status(400).json({ error: "Invalid role. Invitations can only be created for client_owner or client_viewer roles." });
+    return;
+  }
 
   const token = crypto.randomBytes(32).toString("hex");
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
@@ -51,7 +77,7 @@ router.post("/invitations", requireConsultant, async (req, res): Promise<void> =
 
 // ── Resend invitation email (consultant) ────────────────────────────────────
 router.post("/invitations/:id/resend", requireConsultant, async (req, res): Promise<void> => {
-  const id = parseInt(req.params.id);
+  const id = parseInt(req.params.id as string);
   const [inv] = await db.select().from(invitationsTable).where(eq(invitationsTable.id, id));
   if (!inv) { res.status(404).json({ error: "Invitation not found" }); return; }
   if (inv.status !== "pending") { res.status(400).json({ error: "Only pending invitations can be resent" }); return; }
@@ -81,7 +107,7 @@ router.post("/invitations/:id/resend", requireConsultant, async (req, res): Prom
 
 // ── Revoke invitation (consultant) ─────────────────────────────────────────
 router.delete("/invitations/:id", requireConsultant, async (req, res): Promise<void> => {
-  const id = parseInt(req.params.id);
+  const id = parseInt(req.params.id as string);
   const [inv] = await db.select().from(invitationsTable).where(eq(invitationsTable.id, id));
   if (!inv) { res.status(404).json({ error: "Invitation not found" }); return; }
   await db.update(invitationsTable).set({ status: "revoked" }).where(eq(invitationsTable.id, id));
@@ -89,8 +115,8 @@ router.delete("/invitations/:id", requireConsultant, async (req, res): Promise<v
 });
 
 // ── Get invitation by token (public — for accept page) ─────────────────────
-router.get("/invitations/:token", async (req, res): Promise<void> => {
-  const token = req.params.token;
+router.get("/invitations/:token", publicLimiter, async (req, res): Promise<void> => {
+  const token = req.params.token as string;
   const [inv] = await db.select().from(invitationsTable).where(eq(invitationsTable.token, token));
   if (!inv) { res.status(404).json({ error: "Invitation not found" }); return; }
   if (inv.status !== "pending") { res.status(400).json({ error: "Invitation already used" }); return; }
@@ -99,9 +125,32 @@ router.get("/invitations/:token", async (req, res): Promise<void> => {
 });
 
 // ── Accept invitation (public) ─────────────────────────────────────────────
-router.post("/invitations/:token/accept", async (req, res): Promise<void> => {
+router.post("/invitations/:token/accept", strictLimiter, async (req, res): Promise<void> => {
   try {
-    const token = req.params.token;
+    const token = req.params.token as string;
+    const isPasswordReset = req.query.reset === "1";
+
+    // Password reset flow — token is in password_reset_tokens, not invitations
+    if (isPasswordReset) {
+      const now = new Date();
+      const [resetToken] = await db.select().from(passwordResetTokensTable)
+        .where(eq(passwordResetTokensTable.token, token));
+
+      if (!resetToken) { res.status(404).json({ error: "This reset link is invalid." }); return; }
+      if (resetToken.expiresAt < now) { res.status(400).json({ error: "This reset link has expired. Please ask your consultant to send a new one." }); return; }
+      if (resetToken.usedAt !== null) { res.status(400).json({ error: "This reset link has already been used. Please request a new one." }); return; }
+
+      const { password } = req.body as { password: string };
+      if (!password || password.length < 8) { res.status(400).json({ error: "Password must be at least 8 characters." }); return; }
+
+      const passwordHash = await hashPassword(password);
+      await db.update(usersTable).set({ passwordHash }).where(eq(usersTable.id, resetToken.userId));
+      await db.update(passwordResetTokensTable).set({ usedAt: now }).where(eq(passwordResetTokensTable.id, resetToken.id));
+
+      res.json({ ok: true });
+      return;
+    }
+
     const [inv] = await db.select().from(invitationsTable).where(eq(invitationsTable.token, token));
     if (!inv) { res.status(404).json({ error: "This invitation link is invalid." }); return; }
     if (inv.status !== "pending") { res.status(400).json({ error: "This invitation has already been used. If you already have an account, please sign in." }); return; }
@@ -178,14 +227,23 @@ router.get("/invitations", requireConsultant, async (req, res): Promise<void> =>
 // ACCESS REQUESTS
 // ═══════════════════════════════════════════════════════════════════════════
 
+const AccessRequestBody = z.object({
+  name: z.string().min(1).max(200),
+  email: z.string().email().max(300),
+  company: z.string().min(1).max(300),
+  jobTitle: z.string().min(1).max(200),
+  message: z.string().max(2000).optional(),
+});
+
 // Submit a request to join (public — no auth) ──────────────────────────────
-router.post("/access-requests", async (req, res): Promise<void> => {
-  const { name, email, company, jobTitle, message } = req.body as {
-    name: string; email: string; company: string; jobTitle: string; message?: string;
-  };
-  if (!name || !email || !company || !jobTitle) {
-    res.status(400).json({ error: "name, email, company and job title are required" }); return;
+router.post("/access-requests", publicLimiter, async (req, res): Promise<void> => {
+  const parsed = AccessRequestBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.errors[0]?.message ?? "Invalid request" });
+    return;
   }
+
+  const { name, email, company, jobTitle, message } = parsed.data;
 
   const [req_] = await db.insert(accessRequestsTable).values({
     name, email, company, jobTitle, message: message ?? null, status: "pending",
@@ -219,7 +277,7 @@ router.get("/access-requests", requireConsultant, async (req, res): Promise<void
 
 // Approve access request → creates invitation + sends email (consultant) ───
 router.post("/access-requests/:id/approve", requireConsultant, async (req, res): Promise<void> => {
-  const id = parseInt(req.params.id);
+  const id = parseInt(req.params.id as string);
   const [ar] = await db.select().from(accessRequestsTable).where(eq(accessRequestsTable.id, id));
   if (!ar) { res.status(404).json({ error: "Request not found" }); return; }
   if (ar.status !== "pending") { res.status(400).json({ error: "Request already reviewed" }); return; }
@@ -246,7 +304,7 @@ router.post("/access-requests/:id/approve", requireConsultant, async (req, res):
 
 // Reject access request (consultant) ──────────────────────────────────────
 router.post("/access-requests/:id/reject", requireConsultant, async (req, res): Promise<void> => {
-  const id = parseInt(req.params.id);
+  const id = parseInt(req.params.id as string);
   const invitedByUserId = (req as any).user?.id ?? null;
   await db.update(accessRequestsTable).set({
     status: "rejected",
@@ -258,7 +316,7 @@ router.post("/access-requests/:id/reject", requireConsultant, async (req, res): 
 
 // ── Client invites a collaborator to an engagement ─────────────────────────
 router.post("/engagements/:engId/invite-collaborator", requireAuth, async (req, res): Promise<void> => {
-  const engId = parseInt(req.params.engId);
+  const engId = parseInt(req.params.engId as string);
   const { email, inviteeName, message } = req.body as { email: string; inviteeName?: string; message?: string };
   if (!email) { res.status(400).json({ error: "email is required" }); return; }
 

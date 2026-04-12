@@ -9,11 +9,22 @@ import {
   analysisResultsTable,
   sharedBlueprintsTable,
 } from "@workspace/db";
-import { requireAuth } from "../lib/auth";
+import { requireAuth, requireEngagementAccess } from "../lib/auth";
 import { generateText, extractJsonObject } from "../lib/ai";
 import { decryptMany, decryptFields } from "../lib/crypto";
+import { rateLimit } from "express-rate-limit";
 
 const router = Router();
+
+router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next));
+
+const publicLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  message: { error: "Too many requests. Please try again later." },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
 
 const STEP_FIELDS = ["stepName", "description", "ownerRole", "systemTool", "swimlane", "painPoints", "inputs", "outputs"] as const;
 const REC_FIELDS = ["title", "description", "rationale", "category"] as const;
@@ -60,7 +71,7 @@ ${analysis ? `ANALYSIS INSIGHTS:
 
 // GET context needed for blueprint generation
 router.get("/automate/:engId", requireAuth, async (req, res): Promise<void> => {
-  const engId = parseInt(req.params.engId, 10);
+  const engId = parseInt(req.params.engId as string, 10);
 
   const [engagement] = await db.select().from(engagementsTable).where(eq(engagementsTable.id, engId)).limit(1);
   if (!engagement) { res.status(404).json({ error: "Engagement not found" }); return; }
@@ -88,7 +99,7 @@ router.get("/automate/:engId", requireAuth, async (req, res): Promise<void> => {
   const systems = [...new Set([...systemsFromSteps, ...systemsFromContext])];
 
   res.json({
-    engagement: { id: engagement.id, title: engagement.title, organisationName: engagement.organisationName },
+    engagement: { id: engagement.id, title: engagement.title, organisationId: engagement.organisationId },
     tobeSteps,
     asisSteps,
     recommendations,
@@ -103,7 +114,7 @@ router.get("/automate/:engId", requireAuth, async (req, res): Promise<void> => {
 
 // POST recommend best platform based on engagement context
 router.post("/automate/:engId/recommend-platform", requireAuth, async (req, res): Promise<void> => {
-  const engId = parseInt(req.params.engId, 10);
+  const engId = parseInt(req.params.engId as string, 10);
 
   const [engagement] = await db.select().from(engagementsTable).where(eq(engagementsTable.id, engId)).limit(1);
   if (!engagement) { res.status(404).json({ error: "Not found" }); return; }
@@ -227,7 +238,7 @@ Include ALL 5 platforms in the array. The "topPick" must be one of: make, zapier
 
 // POST generate automation blueprint for a specific platform
 router.post("/automate/:engId/generate", requireAuth, async (req, res): Promise<void> => {
-  const engId = parseInt(req.params.engId, 10);
+  const engId = parseInt(req.params.engId as string, 10);
   const { platform, platformName } = req.body;
 
   if (!platform) { res.status(400).json({ error: "platform is required" }); return; }
@@ -475,7 +486,7 @@ CRITICAL FORMATTING:
 
 // POST /automate/:engId/share — store a blueprint and return a public share token
 router.post("/automate/:engId/share", requireAuth, async (req, res): Promise<void> => {
-  const engId = parseInt(req.params.engId, 10);
+  const engId = parseInt(req.params.engId as string, 10);
   const { blueprint, platformId, platformName, engagementTitle } = req.body;
 
   if (!blueprint) { res.status(400).json({ error: "blueprint is required" }); return; }
@@ -494,8 +505,8 @@ router.post("/automate/:engId/share", requireAuth, async (req, res): Promise<voi
 });
 
 // GET /shared-blueprint/:token — public endpoint (no auth) to fetch a shared blueprint
-router.get("/shared-blueprint/:token", async (req, res): Promise<void> => {
-  const token = req.params.token;
+router.get("/shared-blueprint/:token", publicLimiter, async (req, res): Promise<void> => {
+  const token = req.params.token as string;
 
   const [row] = await db.select().from(sharedBlueprintsTable)
     .where(eq(sharedBlueprintsTable.id, token))

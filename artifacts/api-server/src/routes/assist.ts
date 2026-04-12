@@ -36,6 +36,23 @@ router.post("/assist/:engId", requireAuth, express.json({ limit: "50mb" }), asyn
 
   if (!message?.trim()) { res.status(400).json({ error: "Message required" }); return; }
 
+  if (message.length > 4000) {
+    res.status(400).json({ error: "Message too long. Please keep messages under 4000 characters." });
+    return;
+  }
+
+  const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
+  if (imageBase64 && imageMimeType) {
+    if (!ALLOWED_IMAGE_TYPES.includes(imageMimeType)) {
+      res.status(400).json({ error: "Invalid image type. Only JPEG, PNG, GIF, and WebP are supported." });
+      return;
+    }
+    if (imageBase64.length > 5_500_000) {
+      res.status(400).json({ error: "Image too large. Please use an image under 4MB." });
+      return;
+    }
+  }
+
   const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
   const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
   const [engagement] = await db.select().from(engagementsTable).where(eq(engagementsTable.id, engId));
@@ -81,7 +98,7 @@ TECHNOLOGY TOOLS RECOMMENDED:
 ${techRecs.map(t => `• ${t.productName}: ${t.problemSolved}`).join("\n") || "None captured yet"}
 
 IMPLEMENTATION ROADMAP:
-${roadmap.map(r => `• [${r.phase?.replace("_", " ")}] ${r.description ?? r.title} — Status: ${r.status}`).join("\n") || "No roadmap yet"}
+${roadmap.map(r => `• [${r.phase?.replace("_", " ")}] ${r.description} — Status: ${r.status}`).join("\n") || "No roadmap yet"}
 
 RESPONSE GUIDELINES:
 - Be warm, supportive, and non-technical in your language

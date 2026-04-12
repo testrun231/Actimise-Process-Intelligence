@@ -613,7 +613,7 @@ ${sopApproachBlock}
 
 CLIENT CONTEXT:
 ${clientCtx || "No context provided."}
-Engagement: ${engagement?.name ?? "Process Improvement"}
+Engagement: ${engagement?.title ?? "Process Improvement"}
 Document date: ${today}
 
 TO-BE PROCESS STEPS:

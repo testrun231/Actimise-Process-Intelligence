@@ -2,10 +2,13 @@ import { Router } from "express";
 import { db } from "@workspace/db";
 import { evalTestCasesTable, evalRunsTable, evalResultsTable } from "@workspace/db";
 import { eq, desc, asc } from "drizzle-orm";
-import { requireAuth } from "../lib/auth";
+import { requireConsultant } from "../lib/auth";
 import { generateText } from "../lib/ai";
 
 const router = Router();
+
+// Restrict all eval routes to consultants only
+router.use(requireConsultant);
 
 // ── Seed test cases on first call if table is empty ───────────────────────────
 
@@ -97,13 +100,13 @@ async function ensureSeeded() {
 
 // ── Routes ───────────────────────────────────────────────────────────────────
 
-router.get("/eval/test-cases", requireAuth, async (req, res): Promise<void> => {
+router.get("/eval/test-cases", requireConsultant, async (req, res): Promise<void> => {
   await ensureSeeded();
   const cases = await db.select().from(evalTestCasesTable).orderBy(asc(evalTestCasesTable.category), asc(evalTestCasesTable.id));
   res.json({ cases });
 });
 
-router.post("/eval/test-cases", requireAuth, async (req, res): Promise<void> => {
+router.post("/eval/test-cases", requireConsultant, async (req, res): Promise<void> => {
   const { category, name, description, inputText, expectedOutput } = req.body;
   if (!category || !name || !inputText || !expectedOutput) {
     res.status(400).json({ error: "category, name, inputText, and expectedOutput are required" });
@@ -113,24 +116,24 @@ router.post("/eval/test-cases", requireAuth, async (req, res): Promise<void> => 
   res.status(201).json({ testCase: tc });
 });
 
-router.delete("/eval/test-cases/:id", requireAuth, async (req, res): Promise<void> => {
+router.delete("/eval/test-cases/:id", requireConsultant, async (req, res): Promise<void> => {
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
   await db.delete(evalTestCasesTable).where(eq(evalTestCasesTable.id, id));
   res.sendStatus(204);
 });
 
-router.get("/eval/runs", requireAuth, async (req, res): Promise<void> => {
+router.get("/eval/runs", requireConsultant, async (req, res): Promise<void> => {
   const runs = await db.select().from(evalRunsTable).orderBy(desc(evalRunsTable.runAt)).limit(20);
   res.json({ runs });
 });
 
-router.get("/eval/runs/:runId/results", requireAuth, async (req, res): Promise<void> => {
+router.get("/eval/runs/:runId/results", requireConsultant, async (req, res): Promise<void> => {
   const runId = parseInt(Array.isArray(req.params.runId) ? req.params.runId[0] : req.params.runId, 10);
   const results = await db.select().from(evalResultsTable).where(eq(evalResultsTable.runId, runId)).orderBy(asc(evalResultsTable.id));
   res.json({ results });
 });
 
-router.post("/eval/run", requireAuth, async (req, res): Promise<void> => {
+router.post("/eval/run", requireConsultant, async (req, res): Promise<void> => {
   await ensureSeeded();
   const { label } = req.body as { label?: string };
 

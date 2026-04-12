@@ -1,9 +1,11 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
-import { requireAuth } from "../lib/auth";
+import { requireAuth, requireEngagementAccess } from "../lib/auth";
 import { sql } from "drizzle-orm";
 
 const router = Router();
+
+router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next));
 
 async function queryTs(query: ReturnType<typeof sql>): Promise<Date | null> {
   const result = await db.execute<{ ts: Date | null }>(query);
@@ -12,7 +14,7 @@ async function queryTs(query: ReturnType<typeof sql>): Promise<Date | null> {
 }
 
 router.get("/engagements/:engId/freshness", requireAuth, async (req, res): Promise<void> => {
-  const engId = parseInt(req.params.engId, 10);
+  const engId = parseInt(req.params.engId as string, 10);
   if (isNaN(engId)) { res.status(400).json({ error: "Invalid engagement ID" }); return; }
 
   const [

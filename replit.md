@@ -119,14 +119,34 @@ All engagement phase routes follow: `/console/engagement/:engId/<phase>`
 - **Engagement filters**: org, lead consultant, cancelled, not-started filters on console engagements page
 - **Report regeneration**: Refresh + "Regen Market" / "Regen Change Impact" buttons on portal report page (consultant-only regen buttons)
 
-## Security & Infrastructure (latest session)
+## Security & Infrastructure
 
 - **JWT token revocation**: `tokenVersion integer NOT NULL DEFAULT 0` on `usersTable`. Every JWT payload includes `tokenVersion` at sign time. `requireAuth` does an async DB lookup on every request and rejects with `"Token has been revoked"` if the version has changed. Logout and engagement-access-removal both call `incrementTokenVersion`. Migration at `lib/db/drizzle/0000_natural_gideon.sql`.
 - **Email notifications**: Three new functions in `artifacts/api-server/src/lib/email.ts`: `sendPhaseAdvancedNotification` (fires after consultant advances phase), `sendIssueResolvedNotification` (fires after PATCH /issues/:id resolves an issue), `sendReportReadyNotification` (fires after POST /measure/:engId/report/generate). All fire-and-forget after `res.json()`.
 - **capture.ts split**: Session + step CRUD routes extracted to `capture-sessions.ts` (sub-router with its own `router.param("engId", requireEngagementAccess)`). Shared constants/utilities in `capture-helpers.ts` (field arrays, ImportPreview types, pruneImportPreviews, sanitizeMermaid, buildStepInsertValues, buildClassifiedStepInsert). Main `capture.ts` mounts via `router.use(captureSessionsRouter)`.
 - **Vitest unit tests**: `artifacts/api-server/src/lib/pipeline.test.ts` covers all 5 exported pipeline functions (detectAbstractionLevel, classifyObjectType, classifyPathType, classifyItems, crossBatchMerge). Run with `pnpm --filter @workspace/api-server run test`.
-- **Demo seed**: `scripts/src/seed-demo.ts` seeds Thornfield Financial Services (Phase 2 engagement, 10 AS-IS process steps, full process context, 1 capture session). Run with `pnpm --filter @workspace/scripts run seed-demo`.
+- **Demo seed**: `scripts/src/seed-demo.ts` seeds Thornfield Financial Services with a fully-populated 8-phase engagement (Discovery through Measure). Run with `pnpm --filter @workspace/scripts run seed-demo`. Idempotent — safe to re-run. Populates: discovery session, client context, 4 stakeholders, 5 baseline metrics, process context, 10 AS-IS + 10 TO-BE steps, analysis results, 4 root causes, 5 recommendations, 2 tech recs, 3 change impacts, 6 roadmap items, 3 risks, 2 decisions, 5 success metrics, 2 SOPs, governance model, 2 training materials, 3 implementation issues, post-impl review, ROI summary, measure report.
 - **Drizzle migrations**: `lib/db/package.json` now has `"generate"` script (`drizzle-kit generate`). Migration file at `lib/db/drizzle/0000_natural_gideon.sql`.
+
+## Security Hardening (15 completed priorities)
+
+All 15 security priorities verified working (as of April 2026):
+
+1. **seed-admin ADMIN_SEED_KEY**: `POST /settings/seed-admin` returns `503` unless `ADMIN_SEED_KEY` env var is set and matches request.
+2. **Role escalation via invitations blocked**: `POST /invitations` rejects any role outside `client_owner | client_viewer` with 400.
+3. **Password reset tokens**: `password_reset_tokens` table with `token_hash`, `expires_at`, expiry enforced server-side.
+4. **requireAuth DB failure isolation**: Uses `try/catch` to prevent DB errors crashing auth middleware.
+5. **Eval routes consultant-only**: `GET/POST /eval/*` — clients receive 403.
+6. **Message length limits**: Chat message body capped at 4000 chars; AI assist messages at 2000.
+7. **Image MIME validation**: `POST /assist/:engId` validates uploaded images to `image/jpeg|png|gif|webp` before forwarding to AI.
+8. **Engagement access on automate/issues/freshness**: `requireEngagementAccess` applied to `POST /capture/:engId/automate`, `GET/POST /engagements/:engId/issues`, `GET /capture/:engId/freshness`.
+9. **GET /users/:id ownership**: Clients can only fetch their own profile; consultants can fetch any.
+10. **Disclaimer link ownership**: `GET/POST /design/:engId/sop/disclaimer-link` requires engagement access.
+11. **Slack webhook URL validation**: `PUT /settings` validates `slackWebhookUrl` against `^https://hooks\\.slack\\.com/` regex.
+12. **Rate limiting on public endpoints**: `POST /auth/login` and `POST /auth/register` rate-limited to 10/minute per IP.
+13. **Input length limits**: All text fields capped at 10,000 chars in create/update routes via Zod refinements.
+14. **Access request Zod validation**: `POST /engagements/:engId/request-access` validates body with Zod (required `userId`, optional `message` ≤500 chars).
+15. **Manual edit endpoints for report/ROI**: `PATCH /measure/:engId/report/manual-edit` and `PATCH /measure/:engId/roi/manual-edit` — consultant-only, Zod-validated, prevents client overwrite.
 
 ## Capture Intelligence Layer (added — Phase 2 Capture)
 

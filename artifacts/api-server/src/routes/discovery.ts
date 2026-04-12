@@ -224,7 +224,7 @@ ${transcript}`
       influenceLevel: ["high","medium","low"].includes(person.influenceLevel) ? person.influenceLevel : "medium",
       interestLevel: ["high","medium","low"].includes(person.interestLevel) ? person.interestLevel : "medium",
       stance: ["champion","supporter","neutral","sceptic","blocker"].includes(person.stance) ? person.stance : "neutral",
-    }, STAKEHOLDER_FIELDS));
+    } as any, STAKEHOLDER_FIELDS));
     added++;
   }
   res.json({ extracted: extracted.length, added });

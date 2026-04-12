@@ -72,6 +72,7 @@ export interface RawExtractedItem {
   stepType?: string;
   stepClass?: string;
   bpmnElementType?: string | null;
+  waitTimeMinutes?: number | null;
 }
 
 /** Fully classified step/object ready for DB insertion */

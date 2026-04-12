@@ -621,6 +621,7 @@ router.post("/capture/:engId/process-from-transcript", requireAuth, async (req, 
   const { transcript, sessionId } = req.body as { transcript: string; sessionId?: number };
 
   if (!transcript) { res.status(400).json({ error: "Transcript required" }); return; }
+  if (transcript.length > 50_000) { res.status(400).json({ error: "Transcript too long. Maximum 50,000 characters." }); return; }
 
   const [transcriptRecord] = await db.insert(captureTranscriptsTable).values(encryptFields({
     engagementId: engId,
@@ -1118,7 +1119,7 @@ Order items by approximate process sequence. Return ALL distinct activities incl
   importPreviews.set(previewId, {
     batchId,
     engId,
-    sessionId,
+    sessionId: sessionId ?? null,
     dsId: null,
     newItems: mergeResult.newItems,
     matches: mergeResult.matches,
@@ -1482,7 +1483,7 @@ Return ONLY valid JSON (no markdown):
   importPreviews.set(previewId, {
     batchId,
     engId,
-    sessionId,
+    sessionId: sessionId ?? null,
     dsId: dsRecord.id,
     newItems: dsMergeResult.newItems,
     matches: dsMergeResult.matches,
@@ -2173,7 +2174,7 @@ const PROC_CONTEXT_FIELDS = [
 
 // GET — retrieve context brief for engagement
 router.get("/capture/:engId/context", requireAuth, async (req, res): Promise<void> => {
-  const engId = parseInt(req.params.engId, 10);
+  const engId = parseInt(req.params.engId as string, 10);
   const rows = await db.select().from(processContextTable).where(eq(processContextTable.engagementId, engId)).limit(1);
   if (!rows.length) { res.json({ context: null }); return; }
   res.json({ context: decryptFields(rows[0], PROC_CONTEXT_FIELDS) });
@@ -2181,7 +2182,7 @@ router.get("/capture/:engId/context", requireAuth, async (req, res): Promise<voi
 
 // POST — create or upsert context brief
 router.post("/capture/:engId/context", requireAuth, async (req, res): Promise<void> => {
-  const engId = parseInt(req.params.engId, 10);
+  const engId = parseInt(req.params.engId as string, 10);
   const existing = await db.select().from(processContextTable).where(eq(processContextTable.engagementId, engId)).limit(1);
   const payload = { engagementId: engId, ...req.body } as any;
   const encrypted = encryptFields(payload, PROC_CONTEXT_FIELDS);
@@ -2196,8 +2197,24 @@ router.post("/capture/:engId/context", requireAuth, async (req, res): Promise<vo
 
 // PATCH — partial update of context
 router.patch("/capture/:engId/context", requireAuth, async (req, res): Promise<void> => {
-  const engId = parseInt(req.params.engId, 10);
-  const encrypted = encryptFields(req.body as any, PROC_CONTEXT_FIELDS);
+  const engId = parseInt(req.params.engId as string, 10);
+  const body = req.body as Record<string, unknown>;
+  // Input length limits — prevent cost abuse via oversized AI prompt injections
+  const textLimits: Record<string, number> = {
+    processName: 200,
+    problemStatement: 3000,
+    painPoints: 3000,
+    businessDescription: 3000,
+    knownPainPoints: 3000,
+  };
+  for (const [field, limit] of Object.entries(textLimits)) {
+    const val = body[field];
+    if (typeof val === "string" && val.length > limit) {
+      res.status(400).json({ error: `${field} must be ${limit} characters or fewer` });
+      return;
+    }
+  }
+  const encrypted = encryptFields(body as any, PROC_CONTEXT_FIELDS);
   const rows = await db.select().from(processContextTable).where(eq(processContextTable.engagementId, engId)).limit(1);
   if (!rows.length) {
     const [created] = await db.insert(processContextTable).values(encryptFields({ engagementId: engId, ...req.body } as any, PROC_CONTEXT_FIELDS)).returning();
@@ -2210,7 +2227,7 @@ router.patch("/capture/:engId/context", requireAuth, async (req, res): Promise<v
 
 // POST — AI-driven domain template prefill
 router.post("/capture/:engId/context/prefill", requireAuth, async (req, res): Promise<void> => {
-  const engId = parseInt(req.params.engId, 10);
+  const engId = parseInt(req.params.engId as string, 10);
   const { template } = req.body as { template: string };
   const TEMPLATES: Record<string, any> = {
     client_onboarding: { processName: "Client Onboarding", caseObject: "client", processTrigger: "New client signup or referral received", endState: "Client is fully onboarded, account active, first transaction completed", teamsInvolved: "Sales, Compliance, Operations, Finance", systemsInUse: "CRM, KYC system, Core banking/ERP, Email", knownPainPoints: "Manual document collection, compliance delays, multiple system re-entry", normalPathSummary: "Client applies → ID verified → account created → client briefed → first transaction", exceptionPathSummary: "Missing documents, failed KYC, credit rejection, compliance hold" },
@@ -2392,8 +2409,8 @@ router.post("/capture/:engId/evidence-sources/sync", requireAuth, async (req, re
 
   // Get existing evidence sources to avoid duplicates
   const existing = await db.select().from(evidenceSourcesTable).where(eq(evidenceSourcesTable.engagementId, engId));
-  const linkedSessionIds = new Set(existing.filter(s => s.linked_session_id).map(s => s.linked_session_id));
-  const linkedDsIds = new Set(existing.filter(s => s.linked_data_source_id).map(s => s.linked_data_source_id));
+  const linkedSessionIds = new Set(existing.filter(s => s.linkedSessionId).map(s => s.linkedSessionId));
+  const linkedDsIds = new Set(existing.filter(s => s.linkedDataSourceId).map(s => s.linkedDataSourceId));
 
   // Sync sessions
   const rawSessions = await db.select().from(captureSessionsTable).where(eq(captureSessionsTable.engagementId, engId));
