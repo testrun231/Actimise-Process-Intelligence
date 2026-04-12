@@ -62,7 +62,6 @@ export default function TimePage() {
   const [editSaving, setEditSaving] = useState(false);
 
   const load = async () => {
-    if (!token) return;
     try {
       const [e, s] = await Promise.all([
         apiFetch<TimeEntry[]>(`/engagements/${engagementId}/time-entries`, token),

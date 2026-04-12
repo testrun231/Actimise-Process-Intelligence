@@ -177,7 +177,6 @@ export default function PortalDashboard() {
   const [createError, setCreateError] = useState<string | null>(null);
 
   const loadEngagements = () => {
-    if (!token) return;
     apiFetch<Engagement[]>("/engagements", token)
       .then(setEngagements)
       .catch(() => setEngagements([]))

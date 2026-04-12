@@ -55,7 +55,6 @@ export default function PortalMeasurePage({ params }: Props) {
 
   useEffect(() => { load(); }, [engId, token]);
   useEffect(() => {
-    if (!token) return;
     apiFetch<any>(`/design/${engId}/selected-approach`, token)
       .then(r => {
         if (r?.selectedApproach) setSelectedApproach(r.selectedApproach as ApproachType);

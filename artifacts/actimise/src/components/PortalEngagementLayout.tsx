@@ -175,13 +175,11 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
   };
 
   const loadEngagement = () => {
-    if (!token) return;
     apiFetch<Engagement>(`/engagements/${engagementId}`, token).then(setEngagement).catch(() => {});
   };
 
   // Fetch presence + activity
   const fetchPresence = useCallback(async () => {
-    if (!token) return;
     try {
       const data = await apiFetch<{ others: PresenceUser[]; activity: ActivityEvent[] }>(
         `/engagements/${engagementId}/presence`, token
@@ -196,7 +194,6 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
 
   // Send heartbeat
   const sendHeartbeat = useCallback(async () => {
-    if (!token) return;
     try {
       await apiFetch(`/engagements/${engagementId}/presence/heartbeat`, token, {
         method: "POST",
@@ -207,7 +204,6 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
 
   // Clear presence on unmount / page leave
   const clearPresence = useCallback(async () => {
-    if (!token) return;
     try {
       await apiFetch(`/engagements/${engagementId}/presence`, token, { method: "DELETE" });
     } catch { /* silent */ }
@@ -219,7 +215,7 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
   // Fail-closed: if the check errors, show the gate — this ensures every user
   // (including invited collaborators) must sign before accessing any engagement content.
   useEffect(() => {
-    if (!token || !engagementId) return;
+    if (!engagementId) return;
     apiFetch<{ signed: boolean }>(`/disclaimers/check/${engagementId}`, token)
       .then(result => {
         setDisclaimerChecked(true);
@@ -235,7 +231,6 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
   }, [engagementId, token]);
 
   useEffect(() => {
-    if (!token) return;
     // Immediate heartbeat + presence fetch
     sendHeartbeat();
     fetchPresence();

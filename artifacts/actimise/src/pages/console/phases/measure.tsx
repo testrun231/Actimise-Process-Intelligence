@@ -32,7 +32,6 @@ export default function MeasurePage({ params }: Props) {
   const [savingApproach, setSavingApproach] = useState(false);
 
   useEffect(() => {
-    if (!token) return;
     apiFetch<any>(`/design/${engId}/selected-approach`, token)
       .then(r => {
         if (r?.selectedApproach) setSelectedApproach(r.selectedApproach as ApproachType);

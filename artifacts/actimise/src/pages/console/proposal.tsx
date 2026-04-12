@@ -34,7 +34,6 @@ export default function ProposalPage() {
   const printRef = useRef<HTMLDivElement>(null);
 
   const load = async () => {
-    if (!token) return;
     try {
       const p = await apiFetch<Proposal>(`/engagements/${engagementId}/proposal`, token);
       setProposal(p);

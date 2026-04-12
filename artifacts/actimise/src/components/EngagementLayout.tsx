@@ -34,7 +34,6 @@ export function EngagementLayout({ engagementId, phaseName, phaseKey, children }
   const [completing, setCompleting] = useState(false);
 
   useEffect(() => {
-    if (!token) return;
     apiFetch<FeedbackSummary>(`/engagements/${engagementId}/feedback-summary`, token)
       .then(setFeedbackSummary)
       .catch(() => {});
