@@ -10,6 +10,10 @@ export const settingsTable = pgTable("settings", {
   telegramChatId: text("telegram_chat_id"),
   notifyOnNewIssue: boolean("notify_on_new_issue").notNull().default(false),
   hourlyRate: numeric("hourly_rate", { precision: 10, scale: 2 }),
+  nudgesEnabled: boolean("nudges_enabled").notNull().default(true),
+  nudgeLoginEnabled: boolean("nudge_login_enabled").notNull().default(true),
+  nudgeAnalysisEnabled: boolean("nudge_analysis_enabled").notNull().default(true),
+  nudgePhaseStallEnabled: boolean("nudge_phase_stall_enabled").notNull().default(true),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });
 

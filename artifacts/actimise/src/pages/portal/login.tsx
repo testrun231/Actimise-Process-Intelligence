@@ -202,8 +202,15 @@ export default function PortalLogin() {
               <span className="text-white/20 text-xs">or</span>
               <div className="flex-1 h-px bg-white/8" />
             </div>
+            <button
+              onClick={() => setLocation("/start")}
+              className="w-full h-11 rounded-xl font-semibold text-sm border transition-all hover:bg-white/10"
+              style={{ borderColor: BRAND_YELLOW + "40", color: BRAND_YELLOW }}
+            >
+              Start Your Process Review →
+            </button>
             <p className="text-white/30 text-xs">
-              Don't have an account?{" "}
+              Already have an account?{" "}
               <button
                 onClick={() => setLocation("/request-access")}
                 className="font-semibold transition-colors"

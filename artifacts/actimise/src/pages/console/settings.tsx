@@ -26,6 +26,10 @@ interface PlatformSettings {
   telegramBotToken: string | null;
   telegramChatId: string | null;
   notifyOnNewIssue: boolean;
+  nudgesEnabled: boolean;
+  nudgeLoginEnabled: boolean;
+  nudgeAnalysisEnabled: boolean;
+  nudgePhaseStallEnabled: boolean;
 }
 
 const AI_MODELS = [
@@ -52,6 +56,10 @@ export default function SettingsPage() {
   const [telegramBotToken, setTelegramBotToken] = useState("");
   const [telegramChatId, setTelegramChatId] = useState("");
   const [notifyOnNewIssue, setNotifyOnNewIssue] = useState(false);
+  const [nudgesEnabled, setNudgesEnabled] = useState(true);
+  const [nudgeLoginEnabled, setNudgeLoginEnabled] = useState(true);
+  const [nudgeAnalysisEnabled, setNudgeAnalysisEnabled] = useState(true);
+  const [nudgePhaseStallEnabled, setNudgePhaseStallEnabled] = useState(true);
 
   const load = async () => {
     setLoading(true);
@@ -65,6 +73,10 @@ export default function SettingsPage() {
       setTelegramBotToken(data.telegramBotToken ?? "");
       setTelegramChatId(data.telegramChatId ?? "");
       setNotifyOnNewIssue(data.notifyOnNewIssue);
+      setNudgesEnabled(data.nudgesEnabled ?? true);
+      setNudgeLoginEnabled(data.nudgeLoginEnabled ?? true);
+      setNudgeAnalysisEnabled(data.nudgeAnalysisEnabled ?? true);
+      setNudgePhaseStallEnabled(data.nudgePhaseStallEnabled ?? true);
     } catch (err: any) {
       toast({ title: "Failed to load settings", description: err.message, variant: "destructive" });
     } finally {
@@ -87,6 +99,10 @@ export default function SettingsPage() {
           telegramBotToken: telegramBotToken.trim() || null,
           telegramChatId: telegramChatId.trim() || null,
           notifyOnNewIssue,
+          nudgesEnabled,
+          nudgeLoginEnabled,
+          nudgeAnalysisEnabled,
+          nudgePhaseStallEnabled,
         }),
       });
       setSettings(updated);
@@ -304,6 +320,39 @@ export default function SettingsPage() {
                 Create a bot via @BotFather and add it to your group or channel to receive notifications.
               </p>
             </div>
+          </CardContent>
+        </Card>
+
+        {/* ── Nudge Settings ──────────────────────────────────────────────── */}
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Bell className="h-4 w-4 text-primary" />Client Nudge Settings
+            </CardTitle>
+            <CardDescription>Automated emails that pull inactive clients back into their engagement.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-medium">Enable automated nudges</p>
+                <p className="text-xs text-muted-foreground">Master toggle — disabling this stops all automated nudge emails.</p>
+              </div>
+              <Switch checked={nudgesEnabled} onCheckedChange={setNudgesEnabled} disabled={!isAdmin} />
+            </div>
+            <Separator />
+            {[
+              { key: "nudgeLoginEnabled", label: "Login nudge (14 days)", desc: "Sent when a client hasn't logged in for 14+ days.", value: nudgeLoginEnabled, set: setNudgeLoginEnabled },
+              { key: "nudgeAnalysisEnabled", label: "Analysis ready nudge (7 days)", desc: "Sent when analysis has been ready 7+ days with no portal view.", value: nudgeAnalysisEnabled, set: setNudgeAnalysisEnabled },
+              { key: "nudgePhaseStallEnabled", label: "Phase stall nudge (21 days)", desc: "Sent when the engagement hasn't advanced in 21+ days.", value: nudgePhaseStallEnabled, set: setNudgePhaseStallEnabled },
+            ].map(item => (
+              <div key={item.key} className="flex items-center justify-between">
+                <div>
+                  <p className="text-sm font-medium">{item.label}</p>
+                  <p className="text-xs text-muted-foreground">{item.desc}</p>
+                </div>
+                <Switch checked={item.value} onCheckedChange={item.set} disabled={!isAdmin || !nudgesEnabled} />
+              </div>
+            ))}
           </CardContent>
         </Card>
 

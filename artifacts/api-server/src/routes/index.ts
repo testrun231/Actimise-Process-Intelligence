@@ -28,6 +28,10 @@ import tracesRouter from "./traces";
 import timeEntriesRouter from "./time-entries";
 import feedbackRouter from "./feedback";
 import searchRouter from "./search";
+import templatesRouter from "./templates";
+import benchmarksRouter from "./benchmarks";
+import analyticsRouter from "./analytics";
+import intakeRouter from "./intake";
 
 const router: IRouter = Router();
 
@@ -62,5 +66,9 @@ router.use(tracesRouter);
 router.use(timeEntriesRouter);
 router.use(feedbackRouter);
 router.use(searchRouter);
+router.use(intakeRouter);
+router.use(templatesRouter);
+router.use(benchmarksRouter);
+router.use(analyticsRouter);
 
 export default router;

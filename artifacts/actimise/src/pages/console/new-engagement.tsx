@@ -13,7 +13,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
 import {
   Plus, Building2, Users, Link2, X, Shield, UserCheck, Eye,
-  Layers, ChevronRight, Loader2
+  Layers, ChevronRight, Loader2, LayoutTemplate, ChevronDown, Check
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { DisclaimerModal, DISCLAIMER_VERSION } from "@/components/DisclaimerModal";
@@ -21,6 +21,7 @@ import { DisclaimerModal, DISCLAIMER_VERSION } from "@/components/DisclaimerModa
 interface Organisation { id: number; name: string; sector: string | null; }
 interface Engagement { id: number; title: string; organisationName: string | null; currentPhase: number; }
 interface User { id: number; name: string; email: string; role: string; }
+interface Template { id: number; name: string; description: string | null; sector: string | null; phaseCount: number; }
 
 const ROLE_COLORS: Record<string, string> = {
   actimise_admin: "bg-red-100 text-red-700", actimise_consultant: "bg-blue-100 text-blue-700",
@@ -62,6 +63,12 @@ export default function NewEngagementPage() {
   const [assignedUsers, setAssignedUsers] = useState<{ userId: number; name: string; email: string; role: string; accessRole: string }[]>([]);
   const [addUserDraft, setAddUserDraft] = useState({ userId: "none", accessRole: "consultant" });
 
+  // Template state
+  const [templates, setTemplates] = useState<Template[]>([]);
+  const [showTemplates, setShowTemplates] = useState(false);
+  const [selectedTemplate, setSelectedTemplate] = useState<Template | null>(null);
+  const [applyingTemplate, setApplyingTemplate] = useState(false);
+
   useEffect(() => {
     Promise.all([
       apiFetch<Organisation[]>("/organisations", token),
@@ -82,6 +89,13 @@ export default function NewEngagementPage() {
       }
     }).catch(() => {});
   }, [token, parentFromUrl]);
+
+  // Load templates lazily when panel opened
+  useEffect(() => {
+    if (showTemplates && templates.length === 0) {
+      apiFetch<Template[]>("/templates", token).then(setTemplates).catch(() => {});
+    }
+  }, [showTemplates, token]);
 
   const parentEng = engagements.find(e => String(e.id) === form.parentEngagementId);
   const usersNotAssigned = allUsers.filter(u => !assignedUsers.find(a => a.userId === u.id));
@@ -143,7 +157,13 @@ export default function NewEngagementPage() {
           disclaimerVersion: DISCLAIMER_VERSION,
         }),
       });
-      toast({ title: "Engagement created", description: "Disclaimer signed and recorded." });
+      // Apply template if one was selected
+      if (selectedTemplate) {
+        setApplyingTemplate(true);
+        await apiFetch(`/templates/${selectedTemplate.id}/apply/${eng.id}`, token, { method: "POST" }).catch(() => {});
+        setApplyingTemplate(false);
+      }
+      toast({ title: "Engagement created", description: selectedTemplate ? `Template "${selectedTemplate.name}" applied.` : "Disclaimer signed and recorded." });
       setLocation(`/console/engagement/${eng.id}/discovery`);
     } catch (err: any) {
       toast({ title: "Failed to create", description: err.message, variant: "destructive" });
@@ -169,6 +189,70 @@ export default function NewEngagementPage() {
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-5">
+          {/* ── Start from Template ──────────────────────────────────────── */}
+          <Card className={cn(selectedTemplate ? "ring-2 ring-primary/40" : "")}>
+            <button
+              type="button"
+              className="w-full flex items-center justify-between px-5 py-4 text-left"
+              onClick={() => setShowTemplates(s => !s)}
+            >
+              <div className="flex items-center gap-2.5">
+                <LayoutTemplate className="h-5 w-5 text-primary shrink-0" />
+                <div>
+                  <p className="font-medium text-sm">
+                    {selectedTemplate ? `Template: ${selectedTemplate.name}` : "Start from a Template"}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {selectedTemplate ? "Click to change or remove template" : "Pre-fill engagement structure from a saved template"}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                {selectedTemplate && (
+                  <button
+                    type="button"
+                    className="text-xs text-muted-foreground hover:text-destructive underline mr-1"
+                    onClick={e => { e.stopPropagation(); setSelectedTemplate(null); }}
+                  >
+                    Clear
+                  </button>
+                )}
+                <ChevronDown className={cn("h-4 w-4 text-muted-foreground transition-transform", showTemplates ? "rotate-180" : "")} />
+              </div>
+            </button>
+            {showTemplates && (
+              <CardContent className="border-t pt-4 pb-5">
+                {templates.length === 0 ? (
+                  <div className="flex items-center justify-center py-6 text-muted-foreground gap-2">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span className="text-sm">Loading templates…</span>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {templates.map(t => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => { setSelectedTemplate(t); setShowTemplates(false); }}
+                        className={cn(
+                          "w-full flex items-center justify-between p-3 rounded-lg border text-left transition-colors hover:bg-muted",
+                          selectedTemplate?.id === t.id ? "border-primary bg-primary/5" : "border-border"
+                        )}
+                      >
+                        <div>
+                          <p className="text-sm font-medium">{t.name}</p>
+                          {t.description && <p className="text-xs text-muted-foreground mt-0.5">{t.description}</p>}
+                          {t.sector && <Badge className="mt-1 text-xs border-0 bg-blue-100 text-blue-700">{t.sector}</Badge>}
+                        </div>
+                        {selectedTemplate?.id === t.id && <Check className="h-4 w-4 text-primary shrink-0" />}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            )}
+          </Card>
+
           {/* ── Basic Details ────────────────────────────────────────────── */}
           <Card>
             <CardHeader><CardTitle>Engagement Details</CardTitle></CardHeader>

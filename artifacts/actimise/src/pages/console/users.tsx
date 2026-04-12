@@ -35,6 +35,12 @@ interface AccessRequest {
   id: number; name: string; email: string; company: string; jobTitle: string;
   message: string | null; status: string; createdAt: string; reviewedAt: string | null;
 }
+interface IntakeRequest {
+  id: number; company: string; sector: string | null; companySize: string | null;
+  country: string | null; targetProcess: string; problemStatement: string;
+  urgency: string; name: string; jobTitle: string; email: string;
+  phone: string | null; status: string; createdAt: string;
+}
 
 const ROLES = [
   { value: "actimise_admin", label: "Actimise Admin", color: "bg-red-100 dark:bg-red-500/15 text-red-700 dark:text-red-400", icon: Shield },
@@ -62,7 +68,7 @@ export default function UsersPage() {
   const initTab = new URLSearchParams(search).get("tab") === "requests" ? "requests" : "users";
   const isAdmin = currentUser?.role === "actimise_admin";
 
-  const [activeTab, setActiveTab] = useState<"users" | "invitations" | "requests">(initTab as any);
+  const [activeTab, setActiveTab] = useState<"users" | "invitations" | "requests" | "intake">(initTab as any);
 
   // ── Users state ─────────────────────────────────────────────────────────
   const [users, setUsers] = useState<User[]>([]);
@@ -108,6 +114,11 @@ export default function UsersPage() {
   const [approveResult, setApproveResult] = useState<{ url: string; emailSent: boolean; name: string } | null>(null);
   const [requestSearch, setRequestSearch] = useState("");
 
+  // ── Intake Requests state ─────────────────────────────────────────────────
+  const [intakeRequests, setIntakeRequests] = useState<IntakeRequest[]>([]);
+  const [loadingIntake, setLoadingIntake] = useState(false);
+  const [intakeSearch, setIntakeSearch] = useState("");
+
   const copyText = (text: string, key: string) => {
     navigator.clipboard.writeText(text);
     setCopied(key);
@@ -149,9 +160,20 @@ export default function UsersPage() {
     } finally { setLoadingRequests(false); }
   };
 
+  const loadIntake = async () => {
+    setLoadingIntake(true);
+    try {
+      const data = await apiFetch<IntakeRequest[]>("/intake", token);
+      setIntakeRequests(data);
+    } catch (err: any) {
+      toast({ title: "Failed to load intake requests", description: err.message, variant: "destructive" });
+    } finally { setLoadingIntake(false); }
+  };
+
   useEffect(() => { loadUsers(); }, []);
   useEffect(() => { if (activeTab === "invitations" && invitations.length === 0) loadInvitations(); }, [activeTab]);
   useEffect(() => { if (activeTab === "requests" && requests.length === 0) loadRequests(); }, [activeTab]);
+  useEffect(() => { if (activeTab === "intake" && intakeRequests.length === 0) loadIntake(); }, [activeTab]);
 
   // ── User actions ───────────────────────────────────────────────────────────
   const orgName = (id: number | null) => id ? (orgs.find(o => o.id === id)?.name ?? "Unknown Org") : null;
@@ -279,6 +301,18 @@ export default function UsersPage() {
   );
 
   const pendingRequests = requests.filter(r => r.status === "pending").length;
+  const filteredIntake = intakeRequests.filter(i =>
+    !intakeSearch ||
+    i.name.toLowerCase().includes(intakeSearch.toLowerCase()) ||
+    i.email.toLowerCase().includes(intakeSearch.toLowerCase()) ||
+    i.company.toLowerCase().includes(intakeSearch.toLowerCase()) ||
+    i.targetProcess.toLowerCase().includes(intakeSearch.toLowerCase())
+  );
+  const URGENCY_LABELS: Record<string, { label: string; color: string }> = {
+    immediate: { label: "Immediate", color: "bg-red-100 text-red-700 dark:text-red-400" },
+    this_quarter: { label: "This Quarter", color: "bg-amber-100 text-amber-700 dark:text-amber-400" },
+    this_year: { label: "This Year", color: "bg-blue-100 text-blue-700 dark:text-blue-400" },
+  };
 
   return (
     <ConsoleLayout title="Users & Access">
@@ -288,6 +322,7 @@ export default function UsersPage() {
           { key: "users", label: "Users", count: users.length },
           { key: "invitations", label: "Invitations", count: invitations.filter(i => i.status === "pending").length },
           { key: "requests", label: "Access Requests", count: pendingRequests, badge: pendingRequests > 0 },
+          { key: "intake", label: "Intake Forms", count: intakeRequests.filter(i => i.status === "pending").length, badge: false },
         ].map(tab => (
           <button
             key={tab.key}
@@ -624,6 +659,81 @@ export default function UsersPage() {
                             </Button>
                           </div>
                         )}
+                      </div>
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </div>
+          )}
+        </>
+      )}
+
+      {/* ══════════════════════════════════════════════════════════════════════
+          TAB: INTAKE FORMS
+      ══════════════════════════════════════════════════════════════════════ */}
+      {activeTab === "intake" && (
+        <>
+          <div className="flex flex-col sm:flex-row gap-3 mb-4 items-center">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+              <Input value={intakeSearch} onChange={e => setIntakeSearch(e.target.value)} placeholder="Search by name, email, company, or process..." className="pl-9" />
+            </div>
+            <Button variant="outline" onClick={loadIntake} disabled={loadingIntake} className="gap-2 shrink-0">
+              <RefreshCw className={cn("h-4 w-4", loadingIntake ? "animate-spin" : "")} />Refresh
+            </Button>
+          </div>
+
+          {loadingIntake ? (
+            <div className="flex items-center justify-center py-20"><Loader2 className="h-8 w-8 animate-spin text-muted-foreground" /></div>
+          ) : filteredIntake.length === 0 ? (
+            <div className="text-center py-20 border-2 border-dashed rounded-xl text-muted-foreground">
+              <Send className="h-12 w-12 mx-auto mb-3 opacity-30" />
+              <p className="font-medium text-lg">No intake submissions yet</p>
+              <p className="text-sm mt-1">Submissions from the public process review form will appear here.</p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {filteredIntake.map(r => {
+                const urgency = URGENCY_LABELS[r.urgency] ?? { label: r.urgency, color: "bg-slate-100 text-slate-600" };
+                return (
+                  <Card key={r.id}>
+                    <CardContent className="p-5">
+                      <div className="flex items-start justify-between gap-4">
+                        <div className="flex items-start gap-3 min-w-0 flex-1">
+                          <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center text-sm font-semibold text-primary shrink-0 mt-0.5">
+                            {r.company.charAt(0).toUpperCase()}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <p className="font-semibold">{r.company}</p>
+                              <span className={cn("inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full font-medium", urgency.color)}>
+                                {urgency.label}
+                              </span>
+                              {r.sector && <span className="text-xs text-muted-foreground">{r.sector}</span>}
+                              {r.companySize && <span className="text-xs text-muted-foreground">· {r.companySize}</span>}
+                            </div>
+                            <p className="text-sm font-medium text-foreground/80 mt-1">{r.targetProcess}</p>
+                            <p className="text-sm text-muted-foreground mt-0.5 italic">"{r.problemStatement}"</p>
+                            <div className="flex items-center gap-4 mt-2">
+                              <p className="text-sm text-muted-foreground flex items-center gap-1">
+                                <Users className="h-3.5 w-3.5 shrink-0" />{r.name} — {r.jobTitle}
+                              </p>
+                              <p className="text-sm text-muted-foreground flex items-center gap-1">
+                                <Mail className="h-3.5 w-3.5 shrink-0" />{r.email}
+                              </p>
+                            </div>
+                            <p className="text-xs text-muted-foreground mt-1">{fmtDatetime(r.createdAt)}</p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className="shrink-0 p-1.5 rounded hover:bg-muted"
+                          title="Copy email"
+                          onClick={() => copyText(r.email, `intake-${r.id}`)}
+                        >
+                          {copied === `intake-${r.id}` ? <Check className="h-4 w-4 text-green-600" /> : <Copy className="h-4 w-4 text-muted-foreground" />}
+                        </button>
                       </div>
                     </CardContent>
                   </Card>

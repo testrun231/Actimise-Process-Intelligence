@@ -524,6 +524,101 @@ export async function sendEngagementCompleteNotification(opts: {
   });
 }
 
+// ── Intake confirmation ───────────────────────────────────────────────────────
+
+export async function sendIntakeConfirmation(opts: {
+  toEmail: string;
+  toName: string;
+}): Promise<void> {
+  const firstName = opts.toName.split(" ")[0];
+  const html = emailWrap(
+    "We've received your process review request",
+    `<h2>Thank you for reaching out</h2>
+     <p>Hi ${firstName},</p>
+     <p>We've received your request for a process review and we'll be in touch within 1 business day to schedule your first session.</p>
+     <div class="note">In the meantime, if you have any questions, reply to this email or contact us at info@actimise.co.uk.</div>
+     <p>— The Actimise Team</p>`,
+    "You received this because you submitted a process review request on Actimise."
+  );
+  const text = [
+    `Hi ${firstName},`,
+    ``,
+    `Thank you for submitting your process review request. We'll be in touch within 1 business day to schedule your first session.`,
+    ``,
+    `If you have any questions, contact us at info@actimise.co.uk.`,
+    ``,
+    `— The Actimise Team`,
+  ].join("\n");
+  await sendMail({ to: opts.toEmail, subject: "We've received your process review request — Actimise", html, text });
+}
+
+// ── Staleness nudge emails ────────────────────────────────────────────────────
+
+export async function sendStaleLoginNudge(opts: {
+  toEmail: string;
+  toName?: string;
+  engagementTitle: string;
+  portalUrl: string;
+}): Promise<void> {
+  const firstName = opts.toName?.split(" ")[0];
+  const greeting = firstName ? `Hi ${firstName},` : "Hello,";
+  const html = emailWrap(
+    `New findings are ready — ${opts.engagementTitle}`,
+    `<h2>New findings are ready for you</h2>
+     <p>${greeting}</p>
+     <p>Your Actimise process intelligence programme <strong>&ldquo;${opts.engagementTitle}&rdquo;</strong> has new findings and updates ready for your review.</p>
+     <p>Log in to your portal to see the latest analysis, recommendations, and progress.</p>
+     <div class="cta-wrap"><a href="${opts.portalUrl}" class="cta">View My Programme &rarr;</a></div>`,
+    `You received this because you have access to the engagement &ldquo;${opts.engagementTitle}&rdquo; on Actimise.`
+  );
+  const text = [`${greeting}`, ``, `Your engagement "${opts.engagementTitle}" has new findings ready. Log in to review them:`, opts.portalUrl, ``, `---`, `Actimise Process Intelligence`].join("\n");
+  await sendMail({ to: opts.toEmail, subject: `New findings ready — ${opts.engagementTitle}`, html, text });
+}
+
+export async function sendAnalysisReadyNudge(opts: {
+  toEmail: string;
+  toName?: string;
+  engagementTitle: string;
+  portalUrl: string;
+}): Promise<void> {
+  const firstName = opts.toName?.split(" ")[0];
+  const greeting = firstName ? `Hi ${firstName},` : "Hello,";
+  const html = emailWrap(
+    `Your diagnosis is ready — ${opts.engagementTitle}`,
+    `<h2>Your process diagnosis is ready</h2>
+     <p>${greeting}</p>
+     <p>The process analysis for <strong>&ldquo;${opts.engagementTitle}&rdquo;</strong> is complete. Your consultant has identified the root causes of your process inefficiencies — here's what they found.</p>
+     <p>Log in to see your full diagnosis, including root causes, key findings, and the business case for improvement.</p>
+     <div class="cta-wrap"><a href="${opts.portalUrl}" class="cta">View My Diagnosis &rarr;</a></div>`,
+    `You received this because you have access to the engagement &ldquo;${opts.engagementTitle}&rdquo; on Actimise.`
+  );
+  const text = [`${greeting}`, ``, `Your process diagnosis for "${opts.engagementTitle}" is ready. View it here:`, opts.portalUrl, ``, `---`, `Actimise Process Intelligence`].join("\n");
+  await sendMail({ to: opts.toEmail, subject: `Your diagnosis is ready — ${opts.engagementTitle}`, html, text });
+}
+
+export async function sendPhaseStallNudge(opts: {
+  toEmail: string;
+  toName?: string;
+  engagementTitle: string;
+  currentPhase: number;
+  portalUrl: string;
+}): Promise<void> {
+  const firstName = opts.toName?.split(" ")[0];
+  const greeting = firstName ? `Hi ${firstName},` : "Hello,";
+  const phaseName = { 1: "Discovery", 2: "Capture", 3: "Diagnose", 4: "Design", 5: "Planning", 6: "Enable", 7: "Implement", 8: "Measure" }[opts.currentPhase] ?? `Phase ${opts.currentPhase}`;
+  const html = emailWrap(
+    `Your programme needs attention — ${opts.engagementTitle}`,
+    `<h2>Your programme needs your attention</h2>
+     <p>${greeting}</p>
+     <p>Your Actimise programme <strong>&ldquo;${opts.engagementTitle}&rdquo;</strong> is currently in the <strong>${phaseName}</strong> phase and hasn't advanced recently. Your consultant may be waiting for input from you.</p>
+     <p>Log in to review the current phase, leave feedback, or contact your consultant.</p>
+     <div class="cta-wrap"><a href="${opts.portalUrl}" class="cta">View My Programme &rarr;</a></div>`,
+    `You received this because you have access to the engagement &ldquo;${opts.engagementTitle}&rdquo; on Actimise.`
+  );
+  const text = [`${greeting}`, ``, `Your programme "${opts.engagementTitle}" is in ${phaseName} phase and needs your attention:`, opts.portalUrl, ``, `---`, `Actimise Process Intelligence`].join("\n");
+  await sendMail({ to: opts.toEmail, subject: `Your programme needs attention — ${opts.engagementTitle}`, html, text });
+}
+
 /**
  * Verify the SMTP connection — called on startup to surface mis-configuration early.
  */

@@ -20,3 +20,6 @@ export * from "./password-reset-tokens";
 export * from "./time-entries";
 export * from "./proposals";
 export * from "./feedback";
+export * from "./templates";
+export * from "./benchmarks";
+export * from "./usage";

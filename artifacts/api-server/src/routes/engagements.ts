@@ -878,6 +878,13 @@ Summarise: what was delivered, primary improvements made, and headline outcomes 
   }
 });
 
+// ── Sub-engagements ────────────────────────────────────────────────────────
+router.get("/engagements/:id/sub-engagements", requireAuth, async (req, res): Promise<void> => {
+  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  const children = await baseQuery().where(eq(engagementsTable.parentEngagementId, id));
+  res.json(children);
+});
+
 // ── Feedback summary for engagement header ──────────────────────────────────
 router.get("/engagements/:engId/feedback-summary", requireConsultant, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);

@@ -151,6 +151,7 @@ interface Engagement {
   organisationName: string | null;
   leadConsultantName: string | null;
   completionSummary: string | null;
+  parentEngagementId: number | null;
 }
 
 const MAX_ENGAGEMENTS = 10;
@@ -429,7 +430,10 @@ export default function PortalDashboard() {
             </div>
           ) : (
             <div className="grid gap-4">
-              {engagements.map((eng) => {
+              {(() => {
+                const parentEngs = engagements.filter(e => !e.parentEngagementId);
+                const subEngs = engagements.filter(e => !!e.parentEngagementId);
+                const renderEng = (eng: Engagement, isSubEng = false) => {
                 const progressPct = Math.round(((eng.currentPhase - 1) / 7) * 100);
                 const currentPhaseName = PHASE_NAMES[eng.currentPhase] ?? "Discovery";
 
@@ -543,7 +547,28 @@ export default function PortalDashboard() {
                     </CardContent>
                   </Card>
                 );
-              })}
+                };
+
+                // Group: parents first, then inline sub-engagements underneath
+                if (parentEngs.length > 0) {
+                  return parentEngs.map(parent => {
+                    const children = subEngs.filter(s => s.parentEngagementId === parent.id);
+                    return (
+                      <div key={parent.id} className="space-y-2">
+                        {renderEng(parent)}
+                        {children.length > 0 && (
+                          <div className="pl-4 space-y-2 border-l-2 border-primary/20 ml-4">
+                            <p className="text-xs text-muted-foreground font-medium uppercase tracking-widest pl-1">Workstreams</p>
+                            {children.map(child => renderEng(child, true))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  });
+                }
+                // Fallback: flat list (all are sub-engagements, unusual edge case)
+                return engagements.map(eng => renderEng(eng));
+              })()}
 
               {/* At limit notice */}
               {isClient && atLimit && (

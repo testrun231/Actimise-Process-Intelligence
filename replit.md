@@ -115,6 +115,15 @@ All engagement phase routes follow: `/console/engagement/:engId/<phase>`
 - **Plan roadmap overview bar**: 3-column count grid showing items per phase at a glance
 - **Enable By Role tab**: New tab aggregating training materials and SOP responsibilities by role
 
+## New Features (P1–P6 Build — April 2026)
+
+- **Engagement Templates** (P1): `engagementTemplatesTable` in DB. CRUD + save-as + apply API routes. Console new-engagement page has a collapsible "Start from a Template" panel that loads templates, lets consultant pick one, and calls `POST /templates/:id/apply/:engId` after creation.
+- **Client Intake Form** (P2): Public `/start` page (4-step wizard: org → process → contact → confirm). `accessRequestsTable` extended with intake fields (sector, companySize, country, targetProcess, problemStatement, urgency, phone). `POST /intake` (public), `GET /intake` (consultant-only). Console users page has a 4th "Intake Forms" tab. Portal login has "Start Your Process Review" button. Intake confirmation email sent on submission.
+- **Staleness Nudge Emails** (P3): 3 email functions in `email.ts`: `sendStaleLoginNudge` (14 days no login), `sendAnalysisReadyNudge` (analysis ready 7 days), `sendPhaseStallNudge` (21 days no phase advance). `stalenessNudgesTable` tracks sent nudges. `settingsTable` has 4 nudge toggles. Daily scheduler in `index.ts` with 10-min startup delay. Settings page has "Client Nudge Settings" card with 4 toggles.
+- **Benchmark Database** (P4): `benchmarkDataTable` in DB. `GET /benchmarks` (filtered by sector/processType), `POST /benchmarks/admin/update` (admin-only batch update).
+- **Sub-Engagement Support** (P5): `GET /engagements/:id/sub-engagements` endpoint. Portal dashboard groups sub-engagements under their parent with "Workstreams" label. Console engagements already had a "Top-level" view mode toggle.
+- **Usage Analytics** (P6): `usageEventsTable` in DB. `POST /analytics/event` (track any event), `GET /analytics/engagement/:id` (event counts by type for an engagement).
+
 ## New Features (added)
 
 - **AI Process Recording**: Web Speech API live transcription, AI extracts structured process steps from transcript (`POST /api/capture/:engId/process-from-transcript`)

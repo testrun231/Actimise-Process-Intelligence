@@ -44,6 +44,10 @@ router.patch("/settings", requireConsultant, async (req, res): Promise<void> => 
     if (telegramBotToken !== undefined && telegramBotToken !== "••••••••") updates.telegramBotToken = telegramBotToken || null;
     if (telegramChatId !== undefined) updates.telegramChatId = telegramChatId || null;
     if (notifyOnNewIssue !== undefined) updates.notifyOnNewIssue = Boolean(notifyOnNewIssue);
+    if (req.body.nudgesEnabled !== undefined) updates.nudgesEnabled = Boolean(req.body.nudgesEnabled);
+    if (req.body.nudgeLoginEnabled !== undefined) updates.nudgeLoginEnabled = Boolean(req.body.nudgeLoginEnabled);
+    if (req.body.nudgeAnalysisEnabled !== undefined) updates.nudgeAnalysisEnabled = Boolean(req.body.nudgeAnalysisEnabled);
+    if (req.body.nudgePhaseStallEnabled !== undefined) updates.nudgePhaseStallEnabled = Boolean(req.body.nudgePhaseStallEnabled);
 
     let result;
     if (existing[0]) {
