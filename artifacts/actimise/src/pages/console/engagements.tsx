@@ -121,6 +121,19 @@ export default function EngagementsPage() {
     loadAccess(eng.id);
   };
 
+  const handleTogglePhaseControlInline = async (eng: EngagementListItem, value: boolean) => {
+    try {
+      const updated = await apiFetch<EngagementListItem>(`/engagements/${eng.id}`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ clientCanAdvancePhase: value }),
+      });
+      setEngagements(prev => prev.map(e => e.id === eng.id ? { ...e, clientCanAdvancePhase: updated.clientCanAdvancePhase } : e));
+      toast({ title: value ? "Self-advance on" : "Admin review on", description: value ? "Client can advance phases independently." : "Client will require admin approval to advance." });
+    } catch (err: any) {
+      toast({ title: "Failed to update", description: err.message, variant: "destructive" });
+    }
+  };
+
   const handleTogglePhaseControl = async (value: boolean) => {
     if (!managingEng) return;
     setUpdatingPhaseControl(true);
@@ -336,6 +349,21 @@ export default function EngagementsPage() {
                                 <Layers className="h-3 w-3" />{eng.subEngagementCount}
                               </Badge>
                             )}
+                            {/* Admin review inline toggle */}
+                            <button
+                              type="button"
+                              title={eng.clientCanAdvancePhase ? "Admin review off — click to require admin sign-off" : "Admin review on — click to allow client to self-advance"}
+                              onClick={() => handleTogglePhaseControlInline(eng, !eng.clientCanAdvancePhase)}
+                              className={cn(
+                                "h-7 px-2 text-xs flex items-center gap-1 rounded border transition-colors",
+                                eng.clientCanAdvancePhase
+                                  ? "border-muted text-muted-foreground hover:border-amber-300 hover:text-amber-700 hover:bg-amber-50 dark:hover:bg-amber-500/10 opacity-0 group-hover:opacity-100"
+                                  : "border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 hover:bg-amber-100 dark:hover:bg-amber-500/20"
+                              )}
+                            >
+                              <Lock className="h-3 w-3" />
+                              <span className="hidden sm:inline">{eng.clientCanAdvancePhase ? "Review off" : "Review on"}</span>
+                            </button>
                             <button type="button" onClick={() => openManage(eng)} className="h-7 px-2 text-xs flex items-center gap-1 rounded border hover:bg-muted text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity">
                               <UserPlus className="h-3.5 w-3.5" />Users
                             </button>

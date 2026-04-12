@@ -21,7 +21,7 @@ import { cn } from "@/lib/utils";
 
 interface User {
   id: number; email: string; name: string; role: string;
-  organisationId: number | null; createdAt: string;
+  organisationId: number | null; flowMode: string; createdAt: string;
 }
 interface Organisation { id: number; name: string; }
 interface Engagement { id: number; title: string; }
@@ -82,6 +82,7 @@ export default function UsersPage() {
   const [newName, setNewName] = useState(""); const [newEmail, setNewEmail] = useState("");
   const [newPassword, setNewPassword] = useState(""); const [autoGenPassword, setAutoGenPassword] = useState(true);
   const [newRole, setNewRole] = useState("actimise_consultant"); const [newOrgId, setNewOrgId] = useState("none");
+  const [newFlowMode, setNewFlowMode] = useState("self_directed");
   const [inviteCredentials, setInviteCredentials] = useState<{ name: string; email: string; password: string; role: string } | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [editUser, setEditUser] = useState<User | null>(null);
@@ -189,12 +190,13 @@ export default function UsersPage() {
     if (!autoGenPassword && !newPassword) return;
     setCreating(true);
     try {
+      const isClientRole = ["client_owner", "client_viewer"].includes(newRole);
       const result = await apiFetch<User & { tempPassword?: string }>("/users", token, {
         method: "POST",
-        body: JSON.stringify({ name: newName.trim(), email: newEmail.trim(), ...(autoGenPassword ? {} : { password: newPassword }), role: newRole, organisationId: newOrgId === "none" ? null : parseInt(newOrgId, 10) }),
+        body: JSON.stringify({ name: newName.trim(), email: newEmail.trim(), ...(autoGenPassword ? {} : { password: newPassword }), role: newRole, organisationId: newOrgId === "none" ? null : parseInt(newOrgId, 10), ...(isClientRole ? { flowMode: newFlowMode } : {}) }),
       });
       setUsers(prev => [...prev, result].sort((a, b) => a.name.localeCompare(b.name)));
-      setNewName(""); setNewEmail(""); setNewPassword(""); setAutoGenPassword(true); setNewRole("actimise_consultant"); setNewOrgId("none");
+      setNewName(""); setNewEmail(""); setNewPassword(""); setAutoGenPassword(true); setNewRole("actimise_consultant"); setNewOrgId("none"); setNewFlowMode("self_directed");
       setShowCreate(false);
       setInviteCredentials({ name: result.name, email: result.email, password: result.tempPassword ?? (autoGenPassword ? "(auto-generated)" : newPassword), role: result.role });
     } catch (err: any) { toast({ title: "Failed to create user", description: err.message, variant: "destructive" }); }
@@ -205,8 +207,10 @@ export default function UsersPage() {
     if (!editUser) return;
     setSaving(true);
     try {
+      const isClientRole = ["client_owner", "client_viewer"].includes(editDraft.role ?? "");
       const body: Record<string, any> = { name: editDraft.name, email: editDraft.email, role: editDraft.role, organisationId: editDraft.organisationId === null ? null : editDraft.organisationId };
       if (newEditPassword) body.password = newEditPassword;
+      if (isClientRole && editDraft.flowMode) body.flowMode = editDraft.flowMode;
       const updated = await apiFetch<User>(`/users/${editUser.id}`, token, { method: "PATCH", body: JSON.stringify(body) });
       setUsers(prev => prev.map(u => u.id === updated.id ? updated : u));
       toast({ title: "User updated" });
@@ -890,13 +894,25 @@ export default function UsersPage() {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <Label className="text-xs">Role *</Label>
-                <Select value={newRole} onValueChange={setNewRole}><SelectTrigger className="mt-0.5 text-sm"><SelectValue /></SelectTrigger><SelectContent>{ROLES.map(r => <SelectItem key={r.value} value={r.value}>{r.label}</SelectItem>)}</SelectContent></Select>
+                <Select value={newRole} onValueChange={v => { setNewRole(v); if (!["client_owner","client_viewer"].includes(v)) setNewFlowMode("self_directed"); }}><SelectTrigger className="mt-0.5 text-sm"><SelectValue /></SelectTrigger><SelectContent>{ROLES.map(r => <SelectItem key={r.value} value={r.value}>{r.label}</SelectItem>)}</SelectContent></Select>
               </div>
               <div>
                 <Label className="text-xs">Organisation</Label>
                 <Select value={newOrgId} onValueChange={setNewOrgId}><SelectTrigger className="mt-0.5 text-sm"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">— None —</SelectItem>{orgs.map(o => <SelectItem key={o.id} value={String(o.id)}>{o.name}</SelectItem>)}</SelectContent></Select>
               </div>
             </div>
+            {["client_owner", "client_viewer"].includes(newRole) && (
+              <div>
+                <Label className="text-xs">Flow Mode</Label>
+                <Select value={newFlowMode} onValueChange={setNewFlowMode}>
+                  <SelectTrigger className="mt-0.5 text-sm"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="self_directed">Self-directed — client progresses independently</SelectItem>
+                    <SelectItem value="consultant_led">Consultant-led — consultant drives phase progression</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
           </div>
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={() => setShowCreate(false)}>Cancel</Button>
@@ -942,6 +958,18 @@ export default function UsersPage() {
               <div><Label className="text-xs">Role</Label><Select value={editDraft.role ?? "actimise_consultant"} onValueChange={v => setEditDraft(d => ({ ...d, role: v }))}><SelectTrigger className="mt-0.5 text-sm"><SelectValue /></SelectTrigger><SelectContent>{ROLES.map(r => <SelectItem key={r.value} value={r.value}>{r.label}</SelectItem>)}</SelectContent></Select></div>
               <div><Label className="text-xs">Organisation</Label><Select value={editDraft.organisationId ? String(editDraft.organisationId) : "none"} onValueChange={v => setEditDraft(d => ({ ...d, organisationId: v === "none" ? null : parseInt(v, 10) }))}><SelectTrigger className="mt-0.5 text-sm"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">— None —</SelectItem>{orgs.map(o => <SelectItem key={o.id} value={String(o.id)}>{o.name}</SelectItem>)}</SelectContent></Select></div>
             </div>
+            {["client_owner", "client_viewer"].includes(editDraft.role ?? "") && (
+              <div>
+                <Label className="text-xs">Flow Mode</Label>
+                <Select value={editDraft.flowMode ?? "self_directed"} onValueChange={v => setEditDraft(d => ({ ...d, flowMode: v }))}>
+                  <SelectTrigger className="mt-0.5 text-sm"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="self_directed">Self-directed — client progresses independently</SelectItem>
+                    <SelectItem value="consultant_led">Consultant-led — consultant drives phase progression</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
           </div>
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={() => setEditUser(null)}>Cancel</Button>

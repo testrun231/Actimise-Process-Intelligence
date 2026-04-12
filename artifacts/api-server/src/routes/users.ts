@@ -13,6 +13,7 @@ const USER_SELECT = {
   name: usersTable.name,
   role: usersTable.role,
   organisationId: usersTable.organisationId,
+  flowMode: usersTable.flowMode,
   createdAt: usersTable.createdAt,
 };
 
@@ -28,7 +29,8 @@ const CreateUserBody = z.object({
   name: z.string().min(1),
   role: z.enum(["actimise_admin", "actimise_consultant", "client_owner", "client_viewer"]).default("actimise_consultant"),
   organisationId: z.number().nullable().optional(),
-  password: z.string().min(8).optional(), // if omitted, a temp password is generated
+  password: z.string().min(8).optional(),
+  flowMode: z.enum(["self_directed", "consultant_led"]).optional(),
 });
 
 const PatchUserBody = z.object({
@@ -37,6 +39,7 @@ const PatchUserBody = z.object({
   role: z.enum(["actimise_admin", "actimise_consultant", "client_owner", "client_viewer"]).optional(),
   organisationId: z.number().nullable().optional(),
   password: z.string().min(8).optional(),
+  flowMode: z.enum(["self_directed", "consultant_led"]).optional(),
 });
 
 router.get("/users", requireConsultant, async (_req, res): Promise<void> => {
@@ -50,7 +53,7 @@ router.post("/users", requireConsultant, async (req, res): Promise<void> => {
     res.status(400).json({ error: parsed.error.issues.map(i => i.message).join(", ") }); return;
   }
 
-  const { email, name, role, organisationId } = parsed.data;
+  const { email, name, role, organisationId, flowMode } = parsed.data;
   // Use provided password or generate a secure temp one
   const tempPassword = parsed.data.password ? null : generateTempPassword();
   const plainPassword = parsed.data.password ?? tempPassword!;
@@ -63,6 +66,7 @@ router.post("/users", requireConsultant, async (req, res): Promise<void> => {
       passwordHash,
       role,
       organisationId: organisationId ?? null,
+      flowMode: flowMode ?? "self_directed",
     }).returning(USER_SELECT);
 
     res.status(201).json({
@@ -98,7 +102,7 @@ router.patch("/users/:id", requireConsultant, async (req, res): Promise<void> =>
     res.status(400).json({ error: parsed.error.issues.map(i => i.message).join(", ") }); return;
   }
 
-  const { name, email, role, organisationId, password } = parsed.data;
+  const { name, email, role, organisationId, password, flowMode } = parsed.data;
 
   // Build updates using explicit column references so Drizzle maps correctly
   const setClauses: Parameters<typeof db.update>[0] extends never ? never : any = {};
@@ -113,13 +117,14 @@ router.patch("/users/:id", requireConsultant, async (req, res): Promise<void> =>
     );
   }
 
-  if (Object.keys(setClauses).length > 0) {
+  if (Object.keys(setClauses).length > 0 || flowMode !== undefined) {
     // Build SET clause from explicit column names
     const fieldUpdates: Record<string, any> = {};
     if (name !== undefined) fieldUpdates.name = name.trim();
     if (email !== undefined) fieldUpdates.email = email.trim().toLowerCase();
     if (role !== undefined) fieldUpdates.role = role;
     if (organisationId !== undefined) fieldUpdates.organisationId = organisationId;
+    if (flowMode !== undefined) fieldUpdates.flowMode = flowMode;
     await db.update(usersTable).set(fieldUpdates).where(eq(usersTable.id, id));
   }
 

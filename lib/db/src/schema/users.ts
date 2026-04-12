@@ -19,6 +19,12 @@ export const usersTable = pgTable("users", {
    * Increment this to invalidate all live tokens for that user (logout, access removal).
    */
   tokenVersion: integer("token_version").notNull().default(0),
+  /**
+   * Flow mode for client users.
+   * "self_directed" — client progresses independently (default).
+   * "consultant_led" — consultant drives all phase progression.
+   */
+  flowMode: text("flow_mode").notNull().default("self_directed"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });

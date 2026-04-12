@@ -699,17 +699,20 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
             </div>
           )}
 
-          {/* Sign-off required callout */}
+          {/* Admin review required callout */}
           {canAdvance && nextPhaseData && clientSignOffRequired && (
-            <div className="mt-8 rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 p-5">
-              <div className="flex items-start gap-3">
-                <div className="w-9 h-9 rounded-full bg-amber-100 dark:bg-amber-500/20 flex items-center justify-center shrink-0 mt-0.5">
-                  <Lock className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+            <div className="mt-8 rounded-xl border-2 border-amber-300 dark:border-amber-500/50 bg-amber-50 dark:bg-amber-500/10 p-5 shadow-sm">
+              <div className="flex items-start gap-4">
+                <div className="w-10 h-10 rounded-full bg-amber-100 dark:bg-amber-500/25 flex items-center justify-center shrink-0 mt-0.5">
+                  <Lock className="h-5 w-5 text-amber-600 dark:text-amber-400" />
                 </div>
-                <div>
-                  <p className="font-semibold text-sm mb-0.5 text-amber-900 dark:text-amber-300">Awaiting consultant sign-off</p>
-                  <p className="text-xs text-amber-800 dark:text-amber-400 leading-relaxed max-w-md">
-                    Your consultant will review progress and advance the engagement to Phase {currentPhase + 1}: {nextPhaseData.label} when ready. You'll be notified when that happens.
+                <div className="flex-1 min-w-0">
+                  <p className="font-bold text-sm mb-1 text-amber-900 dark:text-amber-200">Awaiting admin review before advancing</p>
+                  <p className="text-sm text-amber-800 dark:text-amber-300 leading-relaxed">
+                    You've completed all the work for <strong>Phase {currentPhase}: {currentPhaseData?.label}</strong>. Your Actimise consultant will review your progress and unlock <strong>Phase {currentPhase + 1}: {nextPhaseData.label}</strong> when everything is ready.
+                  </p>
+                  <p className="text-xs text-amber-700 dark:text-amber-400 mt-2 opacity-80">
+                    No action needed from you right now — you'll be notified as soon as the next phase opens.
                   </p>
                 </div>
               </div>

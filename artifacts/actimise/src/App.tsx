@@ -23,6 +23,7 @@ import IssuesPage from "@/pages/console/issues";
 import DisclaimersPage from "@/pages/console/disclaimers";
 import EvalPage from "@/pages/console/eval";
 import TeamPage from "@/pages/console/team";
+import DemoPage from "@/pages/console/demo";
 
 // Console extras
 import TimePage from "@/pages/console/time";
@@ -107,6 +108,7 @@ function Router() {
       <ProtectedRoute path="/console/engagement/:engId/proposal" component={ProposalPage} allowedRoles={CONSULTANT_ROLES} />
       <ProtectedRoute path="/console/search" component={SearchPage} allowedRoles={CONSULTANT_ROLES} />
       <ProtectedRoute path="/console/team-capacity" component={TeamCapacityPage} allowedRoles={CONSULTANT_ROLES} />
+      <ProtectedRoute path="/console/demo" component={DemoPage} allowedRoles={["actimise_admin"]} />
 
       {/* Console phase routes */}
       <ProtectedRoute path="/console/engagement/:engId/discovery" component={DiscoveryPage} allowedRoles={CONSULTANT_ROLES} />

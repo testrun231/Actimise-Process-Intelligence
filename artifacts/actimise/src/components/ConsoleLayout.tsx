@@ -28,6 +28,7 @@ import {
   Shield,
   Search,
   Play,
+  Clapperboard,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -45,6 +46,10 @@ const NAV_ITEMS = [
   { label: "Disclaimers", path: "/console/disclaimers", icon: Shield },
   { label: "AI Eval", path: "/console/eval", icon: FlaskConical },
   { label: "Search", path: "/console/search", icon: Search },
+];
+
+const ADMIN_NAV_ITEMS = [
+  { label: "Demo Run", path: "/console/demo", icon: Clapperboard },
 ];
 
 export function ConsoleLayout({ children, title }: ConsoleLayoutProps) {
@@ -106,7 +111,7 @@ export function ConsoleLayout({ children, title }: ConsoleLayoutProps) {
 
           {/* Desktop nav */}
           <nav className="hidden md:flex items-center gap-0.5 ml-2">
-            {NAV_ITEMS.map(item => {
+            {[...NAV_ITEMS, ...(user?.role === "actimise_admin" ? ADMIN_NAV_ITEMS : [])].map(item => {
               const active = location === item.path || (item.path !== "/console" && location.startsWith(item.path));
               return (
                 <button
@@ -195,7 +200,7 @@ export function ConsoleLayout({ children, title }: ConsoleLayoutProps) {
         {/* Mobile Nav */}
         {mobileOpen && (
           <div className="md:hidden border-t bg-card">
-            {NAV_ITEMS.map(item => {
+            {[...NAV_ITEMS, ...(user?.role === "actimise_admin" ? ADMIN_NAV_ITEMS : [])].map(item => {
               const active = location === item.path || (item.path !== "/console" && location.startsWith(item.path));
               return (
                 <button
