@@ -13,7 +13,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
 import {
   Settings, Save, Loader2, Bot, Slack, Bell, ShieldCheck, AlertTriangle,
-  CheckCircle2, Info, Zap, Send, Palette
+  CheckCircle2, Info, Zap, Send, Palette, FlaskConical, Play, Copy
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -70,6 +70,10 @@ export default function SettingsPage() {
   const [brandAccentColour, setBrandAccentColour] = useState("#ffd427");
   const [brandLogoUrl, setBrandLogoUrl] = useState("");
   const [brandPortalWelcomeMessage, setBrandPortalWelcomeMessage] = useState("");
+
+  // Demo seed
+  const [seedingDemo, setSeedingDemo] = useState(false);
+  const [seedResult, setSeedResult] = useState<{ credentials?: { consultant: { email: string; password: string }; client: { email: string; password: string } }; log?: string[] } | null>(null);
 
   const load = async () => {
     setLoading(true);
@@ -141,6 +145,20 @@ export default function SettingsPage() {
       toast({ title: "Slack test failed", description: err.message, variant: "destructive" });
     } finally {
       setTestingSlack(false);
+    }
+  };
+
+  const handleSeedDemo = async () => {
+    setSeedingDemo(true);
+    setSeedResult(null);
+    try {
+      const data = await apiFetch<any>("/settings/seed-demo", token, { method: "POST" });
+      setSeedResult(data.details);
+      toast({ title: "Demo data loaded", description: "Thornfield Financial Services demo is ready." });
+    } catch (err: any) {
+      toast({ title: "Seed failed", description: err.message, variant: "destructive" });
+    } finally {
+      setSeedingDemo(false);
     }
   };
 
@@ -455,6 +473,67 @@ export default function SettingsPage() {
             ))}
           </CardContent>
         </Card>
+
+        {/* ── Demo Data ───────────────────────────────────────────────────── */}
+        {isAdmin && (
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <FlaskConical className="h-4 w-4 text-primary" />Demo Data
+              </CardTitle>
+              <CardDescription>
+                Load the Thornfield Financial Services demo engagement — a fully-populated 8-phase example showing the complete process intelligence workflow. Safe to run multiple times (idempotent).
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="rounded-lg border bg-muted/40 p-4 space-y-2">
+                <p className="text-sm font-medium">What gets created</p>
+                <ul className="text-xs text-muted-foreground space-y-1 list-disc pl-4">
+                  <li>Organisation: <span className="font-medium text-foreground">Thornfield Financial Services</span></li>
+                  <li>Engagement: <span className="font-medium text-foreground">Client Onboarding Process Improvement</span> (Phase 8 — all phases populated)</li>
+                  <li>2 demo users: consultant &amp; client with pre-set credentials</li>
+                  <li>Full 8-phase data: discovery, capture (10 AS-IS + 10 TO-BE steps), diagnosis, design, plan, enable, implement, measure</li>
+                </ul>
+              </div>
+
+              {seedResult && (
+                <div className="rounded-lg border border-green-200 bg-green-50 dark:bg-green-950/20 dark:border-green-900 p-4 space-y-3">
+                  <p className="text-sm font-semibold text-green-800 dark:text-green-400 flex items-center gap-2">
+                    <CheckCircle2 className="h-4 w-4" />Demo data loaded successfully
+                  </p>
+                  <div className="grid grid-cols-2 gap-3">
+                    {seedResult.credentials && (
+                      <>
+                        <div className="rounded-md border bg-white dark:bg-background p-3 space-y-1">
+                          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Consultant login</p>
+                          <p className="text-sm font-mono">{seedResult.credentials.consultant.email}</p>
+                          <p className="text-sm font-mono text-muted-foreground">{seedResult.credentials.consultant.password}</p>
+                          <p className="text-xs text-muted-foreground">Login at <span className="font-medium">/console/login</span></p>
+                        </div>
+                        <div className="rounded-md border bg-white dark:bg-background p-3 space-y-1">
+                          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Client login</p>
+                          <p className="text-sm font-mono">{seedResult.credentials.client.email}</p>
+                          <p className="text-sm font-mono text-muted-foreground">{seedResult.credentials.client.password}</p>
+                          <p className="text-xs text-muted-foreground">Login at <span className="font-medium">/portal/login</span></p>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between">
+                <div className="text-xs text-muted-foreground">
+                  Existing data is preserved — this will not delete or overwrite anything.
+                </div>
+                <Button onClick={handleSeedDemo} disabled={seedingDemo} className="gap-2">
+                  {seedingDemo ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+                  {seedingDemo ? "Loading demo..." : "Load Demo Data"}
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        )}
 
         {/* ── Security ────────────────────────────────────────────────────── */}
         <Card>
