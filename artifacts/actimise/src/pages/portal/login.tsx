@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
@@ -6,11 +6,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
-import { Loader2, Mail, Lock, ArrowRight } from "lucide-react";
+import { Loader2, Mail, Lock, ArrowRight, MonitorPlay, Copy, Check } from "lucide-react";
 
 const BRAND_NAVY = "hsl(217 57% 12%)";
 const BRAND_NAVY_MID = "hsl(217 54% 18%)";
 const BRAND_YELLOW = "#ffd427";
+
+const DEMO_EMAIL = "client@demo.com";
+const DEMO_PASSWORD = "client2024";
 
 export default function PortalLogin() {
   const [, setLocation] = useLocation();
@@ -20,6 +23,24 @@ export default function PortalLogin() {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showcaseMode, setShowcaseMode] = useState(false);
+  const [copiedField, setCopiedField] = useState<"email" | "password" | null>(null);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("showcase") === "true") {
+      setShowcaseMode(true);
+      setEmail(DEMO_EMAIL);
+      setPassword(DEMO_PASSWORD);
+    }
+  }, []);
+
+  const copyField = async (field: "email" | "password") => {
+    const value = field === "email" ? DEMO_EMAIL : DEMO_PASSWORD;
+    await navigator.clipboard.writeText(value);
+    setCopiedField(field);
+    setTimeout(() => setCopiedField(null), 2000);
+  };
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -135,6 +156,37 @@ export default function PortalLogin() {
         </div>
 
         <div className="w-full max-w-[360px]">
+          {/* Showcase mode banner */}
+          {showcaseMode && (
+            <div className="mb-6 rounded-xl border border-yellow-400/30 bg-yellow-400/10 p-4 space-y-3">
+              <div className="flex items-center gap-2">
+                <MonitorPlay className="h-4 w-4 shrink-0" style={{ color: BRAND_YELLOW }} />
+                <p className="text-sm font-semibold" style={{ color: BRAND_YELLOW }}>Demo Showcase Mode</p>
+              </div>
+              <p className="text-xs text-white/50">Credentials are pre-filled. Click Sign In to begin the showcase.</p>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between rounded-lg bg-white/[0.06] px-3 py-2">
+                  <div>
+                    <p className="text-[10px] text-white/30 uppercase tracking-wide">Email</p>
+                    <p className="text-xs font-mono text-white/80">{DEMO_EMAIL}</p>
+                  </div>
+                  <button onClick={() => copyField("email")} className="text-white/30 hover:text-white/60 transition-colors p-1">
+                    {copiedField === "email" ? <Check className="h-3.5 w-3.5 text-green-400" /> : <Copy className="h-3.5 w-3.5" />}
+                  </button>
+                </div>
+                <div className="flex items-center justify-between rounded-lg bg-white/[0.06] px-3 py-2">
+                  <div>
+                    <p className="text-[10px] text-white/30 uppercase tracking-wide">Password</p>
+                    <p className="text-xs font-mono text-white/80">{DEMO_PASSWORD}</p>
+                  </div>
+                  <button onClick={() => copyField("password")} className="text-white/30 hover:text-white/60 transition-colors p-1">
+                    {copiedField === "password" ? <Check className="h-3.5 w-3.5 text-green-400" /> : <Copy className="h-3.5 w-3.5" />}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Form header */}
           <div className="mb-8">
             <h2 className="text-2xl font-bold text-white tracking-tight">Sign in</h2>

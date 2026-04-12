@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
@@ -6,7 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
-import { ArrowRight, Loader2, BarChart3, Users2, Layers } from "lucide-react";
+import { ArrowRight, Loader2, BarChart3, Users2, Layers, MonitorPlay, Copy, Check } from "lucide-react";
+
+const DEMO_EMAIL = "fhtfc7@gmail.com";
+const DEMO_PASSWORD = "actimise2024";
 
 export default function ConsoleLogin() {
   const [, setLocation] = useLocation();
@@ -15,6 +18,24 @@ export default function ConsoleLogin() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const [showcaseMode, setShowcaseMode] = useState(false);
+  const [copiedField, setCopiedField] = useState<"email" | "password" | null>(null);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("showcase") === "true") {
+      setShowcaseMode(true);
+      setEmail(DEMO_EMAIL);
+      setPassword(DEMO_PASSWORD);
+    }
+  }, []);
+
+  const copyField = async (field: "email" | "password") => {
+    const value = field === "email" ? DEMO_EMAIL : DEMO_PASSWORD;
+    await navigator.clipboard.writeText(value);
+    setCopiedField(field);
+    setTimeout(() => setCopiedField(null), 2000);
+  };
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -119,6 +140,37 @@ export default function ConsoleLogin() {
               className="h-8 w-auto object-contain"
             />
           </div>
+
+          {/* Showcase mode banner */}
+          {showcaseMode && (
+            <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4 space-y-3">
+              <div className="flex items-center gap-2 text-amber-800">
+                <MonitorPlay className="h-4 w-4 shrink-0" />
+                <p className="text-sm font-semibold">Demo Showcase Mode</p>
+              </div>
+              <p className="text-xs text-amber-700/70">Consultant credentials are pre-filled. Click Sign In to explore.</p>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between rounded-lg bg-amber-100 px-3 py-2">
+                  <div>
+                    <p className="text-[10px] text-amber-500 uppercase tracking-wide">Email</p>
+                    <p className="text-xs font-mono text-amber-900">{DEMO_EMAIL}</p>
+                  </div>
+                  <button onClick={() => copyField("email")} className="text-amber-400 hover:text-amber-600 transition-colors p-1">
+                    {copiedField === "email" ? <Check className="h-3.5 w-3.5 text-green-600" /> : <Copy className="h-3.5 w-3.5" />}
+                  </button>
+                </div>
+                <div className="flex items-center justify-between rounded-lg bg-amber-100 px-3 py-2">
+                  <div>
+                    <p className="text-[10px] text-amber-500 uppercase tracking-wide">Password</p>
+                    <p className="text-xs font-mono text-amber-900">{DEMO_PASSWORD}</p>
+                  </div>
+                  <button onClick={() => copyField("password")} className="text-amber-400 hover:text-amber-600 transition-colors p-1">
+                    {copiedField === "password" ? <Check className="h-3.5 w-3.5 text-green-600" /> : <Copy className="h-3.5 w-3.5" />}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
 
           <div className="mb-8">
             <h2 className="text-2xl font-bold tracking-tight text-slate-900">Consultant sign in</h2>

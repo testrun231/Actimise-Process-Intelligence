@@ -13,7 +13,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
 import {
   Settings, Save, Loader2, Bot, Slack, Bell, ShieldCheck, AlertTriangle,
-  CheckCircle2, Info, Zap, Send, Palette, FlaskConical, Play, Copy
+  CheckCircle2, Info, Zap, Send, Palette, FlaskConical, Play, Copy, MonitorPlay, ExternalLink
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -530,6 +530,36 @@ export default function SettingsPage() {
                   {seedingDemo ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
                   {seedingDemo ? "Loading demo..." : "Load Demo Data"}
                 </Button>
+              </div>
+
+              <div className="border-t pt-4">
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <p className="text-sm font-medium flex items-center gap-2">
+                      <MonitorPlay className="h-4 w-4 text-primary" />Run Showcase
+                    </p>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Open the client portal or consultant console in a new tab — the demo credentials are pre-loaded so you can walk a client through the platform instantly.
+                    </p>
+                  </div>
+                  <div className="flex gap-2 shrink-0">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="gap-1.5"
+                      onClick={() => window.open(`${window.location.origin}/console/login?showcase=true`, "_blank")}
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />Consultant View
+                    </Button>
+                    <Button
+                      size="sm"
+                      className="gap-1.5"
+                      onClick={() => window.open(`${window.location.origin}/portal/login?showcase=true`, "_blank")}
+                    >
+                      <MonitorPlay className="h-3.5 w-3.5" />Client Showcase
+                    </Button>
+                  </div>
+                </div>
               </div>
             </CardContent>
           </Card>
