@@ -20,6 +20,7 @@ export const sopEntriesTable = pgTable("sop_entries", {
   approvalRules: text("approval_rules"),
   exceptionHandling: text("exception_handling"),
   escalationPath: text("escalation_path"),
+  context: text("context"), // root cause / improvement rationale for why this SOP exists
   isDraft: boolean("is_draft").notNull().default(true),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });

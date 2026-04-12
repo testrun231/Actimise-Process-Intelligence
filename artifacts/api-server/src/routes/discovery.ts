@@ -435,4 +435,89 @@ router.delete("/discovery/:engId/baseline-metrics/:id", requireAuth, async (req,
   res.sendStatus(204);
 });
 
+// ── AI Coverage Gap Analysis ──────────────────────────────────────────────────
+router.post("/discovery/:engId/analyse-gaps", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+
+  const [rawContext, rawStakeholders, rawMetrics, rawSession, rawResearch] = await Promise.all([
+    db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId)),
+    db.select().from(stakeholdersTable).where(eq(stakeholdersTable.engagementId, engId)),
+    db.select().from(baselineMetricsTable).where(eq(baselineMetricsTable.engagementId, engId)),
+    db.select().from(discoverySessionsTable).where(eq(discoverySessionsTable.engagementId, engId)),
+    db.select().from(marketResearchTable).where(eq(marketResearchTable.engagementId, engId)),
+  ]);
+
+  const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
+  const stakeholders = decryptMany(rawStakeholders, STAKEHOLDER_FIELDS);
+  const metrics = decryptMany(rawMetrics, METRIC_FIELDS);
+  const research = rawResearch[0] ? decryptFields(rawResearch[0], RESEARCH_FIELDS) : null;
+
+  let transcript = "";
+  if (rawSession[0]) {
+    const rawMessages = await db.select().from(discoveryMessagesTable)
+      .where(eq(discoveryMessagesTable.sessionId, rawSession[0].id))
+      .orderBy(asc(discoveryMessagesTable.createdAt));
+    const messages = decryptMany(rawMessages, MSG_FIELDS);
+    transcript = messages.map(m => `${m.role.toUpperCase()}: ${m.content}`).join("\n\n");
+  }
+
+  const prompt = `You are a senior management consultant reviewing a Discovery phase data package. Identify gaps in the information captured so far.
+
+CLIENT CONTEXT CAPTURED:
+${JSON.stringify(context ?? "Not captured")}
+
+STAKEHOLDERS IDENTIFIED:
+${stakeholders.map(s => `- ${s.name} (${s.role})`).join("\n") || "None"}
+
+BASELINE METRICS RECORDED:
+${metrics.map(m => `- ${m.metricName}: ${m.currentValue}`).join("\n") || "None"}
+
+DISCOVERY TRANSCRIPT (excerpt):
+${transcript ? transcript.slice(0, 3000) : "No transcript available"}
+
+MARKET RESEARCH COMPLETED:
+${research ? "Yes" : "Not yet"}
+
+Analyse this discovery data package and identify what is missing or insufficiently detailed. Return valid JSON:
+{
+  "coverageScore": <integer 0-100, where 100 = fully complete discovery>,
+  "coverageSummary": "<1-2 sentences: overall assessment of discovery completeness>",
+  "gaps": [
+    {
+      "area": "<area name — e.g. 'Baseline Metrics', 'Stakeholder Coverage', 'Systems Documentation', 'Problem Statement', 'Constraints & Budget', 'Success Criteria'>",
+      "severity": "<critical | high | medium | low>",
+      "gapDescription": "<1-2 sentences: what is missing or insufficient and why it matters for the analysis phase>",
+      "recommendation": "<1 sentence: specific action to close this gap — who should do what>"
+    }
+  ],
+  "readyForAnalysis": <true | false — can the analysis phase begin with confidence?>
+}
+
+Focus only on genuine gaps. Do not flag areas that are adequately captured. Order gaps by severity.`;
+
+  const raw = await generateText("You are a process improvement consultant assessing discovery completeness. Return only valid JSON.", prompt);
+
+  let gapData: Record<string, unknown> = {};
+  try {
+    const match = raw.match(/\{[\s\S]*\}/);
+    if (match) gapData = JSON.parse(match[0]);
+  } catch {
+    res.status(500).json({ error: "Failed to parse gap analysis response" });
+    return;
+  }
+
+  // Persist to knownGaps in clientContextTable
+  const gapStr = JSON.stringify(gapData);
+  if (rawContext[0]) {
+    await db.update(clientContextTable)
+      .set(encryptFields({ knownGaps: gapStr } as any, CTX_FIELDS))
+      .where(eq(clientContextTable.engagementId, engId));
+  } else {
+    await db.insert(clientContextTable)
+      .values(encryptFields({ engagementId: engId, knownGaps: gapStr } as any, CTX_FIELDS));
+  }
+
+  res.json(gapData);
+});
+
 export default router;

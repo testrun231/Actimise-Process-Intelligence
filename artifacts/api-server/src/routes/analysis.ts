@@ -31,7 +31,7 @@ const router = Router();
 router.use(requireAuth);
 router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next));
 
-const ANALYSIS_FIELDS = ["inefficiencyExplanation","keyObservations","automationOpportunities","businessCaseEstimate","benchmarkComparison","dataQualityWarning","technicalDetail"] as const;
+const ANALYSIS_FIELDS = ["inefficiencyExplanation","keyObservations","automationOpportunities","businessCaseEstimate","benchmarkComparison","clientVsBenchmark","dataQualityWarning","technicalDetail"] as const;
 const RC_FIELDS = ["title","description","whyChain","linkedSteps","linkedStepNames","impactedKpi","opportunitySize","symptomDescription","rootCauseCategory","expectedKpiEffect"] as const;
 const PROC_CTX_FIELDS = ["processName","caseObject","processTrigger","endState","teamsInvolved","systemsInUse","normalPathSummary","exceptionPathSummary","accountableOwner","currentKPIs","scopeBoundaries","inScope","outOfScope","businessArea","rolesInvolved","targetKPIs","complianceRequirements","evidenceGaps","manualToolsUsed","supportingDocuments","approversReviewers","secondaryObjects","objectRelationships","missingRolesToInterview","missingSystemsToCapture","missingDocumentsToCollect"] as const;
 const CTX_FIELDS = ["businessDescription","sector","companySize","geography","targetProcess","problemStatement","systemsInUse","previousAttempts","constraints","successCriteria","painPoints"] as const;
@@ -231,6 +231,15 @@ Return valid JSON with this exact structure. All text must be clean British busi
   ],
   "businessCaseEstimate": "<2-3 sentences giving an indicative value and rationale with stated assumptions>",
   "benchmarkComparison": "<1-2 sentences comparing to sector norms, or stating benchmarks are unavailable>",
+  "clientVsBenchmark": [
+    {
+      "kpi": "<KPI name — e.g. Cycle time, Error rate, Manual step ratio, Handoffs per case, Cost per transaction>",
+      "clientValue": "<client's actual or estimated value — compute from the metrics and step data above; state clearly if estimated>",
+      "benchmark": "<industry benchmark for this KPI — use the MARKET RESEARCH data above where available, otherwise state typical range for this sector>",
+      "gap": "<the gap — how far client is from benchmark, expressed in same unit as the KPI, with sign: '+' means worse than benchmark, '-' means better>",
+      "interpretation": "<1 sentence: what this gap means for the business and which root cause it reflects>"
+    }
+  ],
   "rootCauses": [
     {
       "title": "<short root cause title — max 8 words>",
@@ -315,6 +324,7 @@ Return valid JSON with this exact structure. All text must be clean British busi
     automationOpportunities: automationOpportunitiesStr,
     businessCaseEstimate: (analysisData.businessCaseEstimate as string) ?? null,
     benchmarkComparison: (analysisData.benchmarkComparison as string) ?? null,
+    clientVsBenchmark: Array.isArray(analysisData.clientVsBenchmark) ? JSON.stringify(analysisData.clientVsBenchmark) : (typeof analysisData.clientVsBenchmark === "string" ? analysisData.clientVsBenchmark : null),
     totalCycleTimeMinutes: totalCycleTime || null,
     totalHandleTimeMinutes: totalHandleTime || null,
     totalWaitTimeMinutes: totalWaitTime || null,

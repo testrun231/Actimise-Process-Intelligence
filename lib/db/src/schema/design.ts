@@ -21,6 +21,7 @@ export const recommendationsTable = pgTable("recommendations", {
   // Root cause linkage enrichment
   addressesRootCause: text("addresses_root_cause"), // description of which root cause this addresses
   changeType: text("change_type"),       // removes | consolidates | automates | standardises | resequences | governs
+  linkedRootCauseRationale: text("linked_root_cause_rationale"), // why this rec addresses the linked root cause
   isDraft: boolean("is_draft").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),

@@ -8,6 +8,7 @@ import {
   clientContextTable,
   recommendationsTable,
   roadmapItemsTable,
+  rootCausesTable,
 } from "@workspace/db";
 import { eq, asc } from "drizzle-orm";
 import { requireAuth, requireEngagementAccess } from "../lib/auth";
@@ -21,12 +22,13 @@ const router = Router();
 router.use(requireAuth);
 router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next));
 
-const SOP_FIELDS = ["stepName","purpose","scope","rolesAndResponsibilities","trigger","requiredInputs","procedure","decisionRules","qualityChecks","approvalRules","exceptionHandling","escalationPath"] as const;
+const SOP_FIELDS = ["stepName","purpose","scope","rolesAndResponsibilities","trigger","requiredInputs","procedure","decisionRules","qualityChecks","approvalRules","exceptionHandling","escalationPath","context"] as const;
 const GOV_FIELDS = ["processOwner","reviewCadence","kpis","governanceStructure","escalationRoutes","day30Checkpoints","day60Checkpoints","day90Checkpoints"] as const;
 const TRAINING_FIELDS = ["role","title","content"] as const;
 const STEP_FIELDS = ["stepName","description","painPoints","inputs","outputs"] as const;
 const CTX_FIELDS = ["businessDescription","sector","companySize","geography","targetProcess","problemStatement","systemsInUse","previousAttempts","constraints","successCriteria","painPoints"] as const;
 const REC_FIELDS = ["title","description","expectedBenefit","affectedSteps"] as const;
+const RC_FIELDS = ["title","description","whyChain","opportunitySize","expectedKpiEffect","linkedStepNames","rootCauseCategory","severity"] as const;
 const ROADMAP_FIELDS = ["description","owner","timeline","dependencies"] as const;
 
 router.get("/enable/:engId", requireAuth, async (req, res): Promise<void> => {
@@ -59,6 +61,12 @@ router.post("/enable/:engId/generate", requireAuth, async (req, res): Promise<vo
   const recommendations = decryptMany(rawRecs, REC_FIELDS);
   const rawRoadmap = await db.select().from(roadmapItemsTable).where(eq(roadmapItemsTable.engagementId, engId));
   const roadmap = decryptMany(rawRoadmap, ROADMAP_FIELDS);
+  const rawRootCauses = await db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId));
+  const rootCauses = decryptMany(rawRootCauses, RC_FIELDS);
+
+  const rootCauseContextBlock = rootCauses.length > 0
+    ? `ROOT CAUSES BEING ADDRESSED BY THIS PROGRAMME:\n${rootCauses.map(rc => `- [${(rc as any).severity?.toUpperCase() ?? "MEDIUM"} severity] ${rc.title}: ${rc.description}${(rc as any).whyChain ? `\n  Why-chain: ${(rc as any).whyChain}` : ""}${(rc as any).opportunitySize ? `\n  Opportunity: ${(rc as any).opportunitySize}` : ""}`).join("\n")}`
+    : "";
 
   const hasSteps = targetSteps.length > 0;
   const sopContext = hasSteps
@@ -74,11 +82,14 @@ ${sopContext}
 CLIENT CONTEXT:
 ${JSON.stringify(context ?? "Not available")}
 
+${rootCauseContextBlock ? rootCauseContextBlock + "\n\nIMPORTANT: Each SOP must include a 'context' field that explains which root cause(s) this procedure addresses and what improvement it delivers. Reference the root cause title and opportunity size where relevant." : ""}
+
 Return a JSON array. Each SOP must be highly specific, role-named, and actionable:
 [
   {
     "processStepId": null,
     "stepName": "<clear, specific name for this procedure>",
+    "context": "<1-2 sentences: which root cause(s) this SOP addresses and what improvement it delivers — reference root cause titles from above; or 'Supports standardisation of the future-state process' if no direct root cause link>",
     "purpose": "<why this procedure exists — business rationale in 1-2 sentences>",
     "scope": "<what is in scope and explicitly what is out of scope>",
     "rolesAndResponsibilities": "<specific named roles and what each does — use RACI language>",
@@ -118,6 +129,7 @@ Return a JSON array. Each SOP must be highly specific, role-named, and actionabl
       approvalRules: (sop.approvalRules as string) ?? null,
       exceptionHandling: (sop.exceptionHandling as string) ?? null,
       escalationPath: (sop.escalationPath as string) ?? null,
+      context: (sop.context as string) ?? null,
       isDraft: true,
     };
     const [entry] = await db.insert(sopEntriesTable).values(encryptFields(plainSop as any, SOP_FIELDS)).returning();
@@ -293,6 +305,7 @@ Be highly specific. Use exact role names from the context. Number all procedure 
       approvalRules: (sop.approvalRules as string) ?? null,
       exceptionHandling: (sop.exceptionHandling as string) ?? null,
       escalationPath: (sop.escalationPath as string) ?? null,
+      context: (sop.context as string) ?? null,
       isDraft: true,
     };
     const [entry] = await db.insert(sopEntriesTable).values(encryptFields(plainSop as any, SOP_FIELDS)).returning();

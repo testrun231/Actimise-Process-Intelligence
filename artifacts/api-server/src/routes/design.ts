@@ -32,7 +32,7 @@ const router = Router();
 router.use(requireAuth);
 router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next));
 
-const REC_FIELDS = ["title","description","expectedBenefit","affectedSteps"] as const;
+const REC_FIELDS = ["title","description","expectedBenefit","affectedSteps","linkedRootCauseRationale"] as const;
 const TECH_FIELDS = ["productName","problemSolved","integrationConsiderations","alternatives","businessRelevance","keyFeatures"] as const;
 const RACI_FIELDS = ["processStep","responsible","accountable","consulted","informed"] as const;
 const CI_FIELDS = ["area","description","affectedRoles","mitigationActions"] as const;
@@ -132,11 +132,37 @@ router.post("/design/:engId/recommendations/generate", requireAuth, async (req, 
 ${approachBlock}
 Generate specific, ranked process improvement recommendations for this engagement that strictly follow the programme approach above.
 
-ROOT CAUSES IDENTIFIED:
-${JSON.stringify(rootCauses.map(r => ({ id: r.id, title: r.title ?? r.description ?? String(r) })))}
+ROOT CAUSES IDENTIFIED (full diagnostic data — each recommendation MUST link to one of these):
+${JSON.stringify(rootCauses.map(r => ({
+  id: (r as any).id,
+  title: r.title,
+  description: r.description,
+  symptomDescription: (r as any).symptomDescription,
+  whyChain: r.whyChain,
+  severity: (r as any).severity,
+  confidenceLevel: (r as any).confidenceLevel,
+  rootCauseCategory: (r as any).rootCauseCategory,
+  opportunitySize: (r as any).opportunitySize,
+  expectedKpiEffect: (r as any).expectedKpiEffect,
+  linkedStepNames: (r as any).linkedStepNames,
+  impactedKpi: (r as any).impactedKpi,
+})), null, 2)}
 
 ANALYSIS SUMMARY:
-${JSON.stringify(analysis)}
+${JSON.stringify({
+  inefficiencyScore: (analysis as any)?.inefficiencyScore,
+  inefficiencyExplanation: (analysis as any)?.inefficiencyExplanation,
+  keyObservations: (analysis as any)?.keyObservations,
+  businessCaseEstimate: (analysis as any)?.businessCaseEstimate,
+  benchmarkComparison: (analysis as any)?.benchmarkComparison,
+  totalCycleTimeMinutes: (analysis as any)?.totalCycleTimeMinutes,
+  totalHandleTimeMinutes: (analysis as any)?.totalHandleTimeMinutes,
+  totalWaitTimeMinutes: (analysis as any)?.totalWaitTimeMinutes,
+  valueAddRatio: (analysis as any)?.valueAddRatio,
+  manualStepRatio: (analysis as any)?.manualStepRatio,
+  bottleneckCount: (analysis as any)?.bottleneckCount,
+  reworkCount: (analysis as any)?.reworkCount,
+}, null, 2)}
 
 CLIENT CONTEXT:
 ${JSON.stringify(context ?? "Not available")}
@@ -153,20 +179,22 @@ Generate 6-9 specific, actionable recommendations. Return ONLY a valid JSON arra
     "title": "Specific action title (max 10 words)",
     "description": "Exactly what changes, how it changes, and why — be specific about the process impact",
     "category": "automation|elimination|consolidation|resequence|digitise|governance|standardise",
-    "linkedRootCauseId": <integer id from root causes above, or null>,
+    "linkedRootCauseId": <integer id from root causes above — MUST be set for every recommendation>,
+    "linkedRootCauseRationale": "1-2 sentences explaining precisely why this recommendation addresses the linked root cause — reference the symptom, why-chain, or expected KPI effect from the root cause data above",
     "priority": "high|medium|low",
     "effort": "high|medium|low",
     "impact": "high|medium|low",
-    "expectedBenefit": "Quantified expected outcome e.g. 'Removes 3 manual handoffs, saves ~2 hrs/case' or 'Eliminates rework loop affecting 40% of cases'",
-    "affectedSteps": "Comma-separated names of specific process steps this addresses"
+    "expectedBenefit": "Quantified expected outcome — reference the opportunitySize or expectedKpiEffect from the root cause data where available",
+    "affectedSteps": "Comma-separated names of specific process steps this addresses — use names from linkedStepNames in root cause data"
   }
 ]
 
 Rules:
-- Each recommendation must address a specific root cause or observed issue — no generic advice
+- Every recommendation MUST link to one of the root causes above via linkedRootCauseId
+- linkedRootCauseRationale must explicitly reference the symptom or why-chain from the root cause data
 - Order by priority (high first), then by impact-to-effort ratio
 - category must be exactly one of: automation, elimination, consolidation, resequence, digitise, governance, standardise
-- expectedBenefit must be quantified where possible
+- expectedBenefit must be quantified, using root cause opportunitySize or expectedKpiEffect as the basis
 - Return JSON only, no markdown, no prose`;
 
   const raw = await generateText("You are a senior process improvement consultant. Return only valid JSON arrays.", prompt, 4096);
@@ -194,6 +222,7 @@ Rules:
       category: (r.category as string) ?? null,
       expectedBenefit: (r.expectedBenefit as string) ?? null,
       affectedSteps: (r.affectedSteps as string) ?? null,
+      linkedRootCauseRationale: (r.linkedRootCauseRationale as string) ?? null,
       isDraft: true,
     };
     const [rec] = await db.insert(recommendationsTable).values(encryptFields(plainRec as any, REC_FIELDS)).returning();

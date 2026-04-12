@@ -13,6 +13,8 @@ import {
   engagementsTable,
   engagementAccessTable,
   usersTable,
+  rootCausesTable,
+  analysisResultsTable,
 } from "@workspace/db";
 import { eq, asc, desc, count, and } from "drizzle-orm";
 import { requireAuth, requireEngagementAccess } from "../lib/auth";
@@ -29,7 +31,9 @@ router.use(requireAuth);
 router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next));
 
 const REVIEW_FIELDS = ["actualMetrics","whatIsWorking","whatIsNotWorking","adjustmentsRequired","implementationFeedback"] as const;
-const ROI_FIELDS = ["actualImprovementAchieved","roiNarrative"] as const;
+const ROI_FIELDS = ["actualImprovementAchieved","roiNarrative","rootCauseResolutionSummary"] as const;
+const RC_FIELDS = ["title","description","opportunitySize","expectedKpiEffect","severity","rootCauseCategory"] as const;
+const ANALYSIS_FIELDS = ["inefficiencyExplanation","businessCaseEstimate","benchmarkComparison","totalCycleTimeMinutes","totalHandleTimeMinutes","manualStepRatio","bottleneckCount","reworkCount"] as const;
 const REPORT_FIELDS = ["content"] as const;
 const METRIC_FIELDS = ["metricName","currentValue","notes"] as const;
 const ROADMAP_FIELDS = ["description","owner","timeline","dependencies"] as const;
@@ -104,16 +108,29 @@ router.post("/measure/:engId/roi/calculate", requireAuth, async (req, res): Prom
   const recommendations = decryptMany(rawRecs, REC_FIELDS);
   const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
   const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
+  const rawRootCauses = await db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId));
+  const rootCauses = decryptMany(rawRootCauses, RC_FIELDS);
+  const rawAnalysis = await db.select().from(analysisResultsTable).where(eq(analysisResultsTable.engagementId, engId));
+  const analysisResult = rawAnalysis[0] ? decryptFields(rawAnalysis[0], ANALYSIS_FIELDS) : null;
 
   const { implementationCost, engagementCost } = req.body as { implementationCost?: number; engagementCost?: number };
+
+  const rootCauseBlock = rootCauses.length > 0
+    ? `ROOT CAUSES ORIGINALLY IDENTIFIED (assess which have been resolved by the implemented changes):\n${rootCauses.map(rc => `- [${(rc as any).severity?.toUpperCase() ?? "MEDIUM"}] ${rc.title}: ${rc.description}\n  Opportunity: ${(rc as any).opportunitySize ?? "Not quantified"}\n  Expected KPI effect: ${(rc as any).expectedKpiEffect ?? "Not specified"}`).join("\n")}`
+    : "";
 
   const prompt = `You are a senior management consultant with 50 years of experience validating business cases for process improvement programmes. Use British English throughout.
 ${measureApproachBlock}
 
-Calculate ROI and business outcomes for this process improvement engagement. Frame the ROI analysis strictly according to the programme approach above.
+Calculate ROI and business outcomes for this process improvement engagement. Frame the ROI analysis strictly according to the programme approach above. Where possible, tie measured improvements back to the root causes originally identified.
 
-BASELINE METRICS:
+BASELINE METRICS (pre-improvement state):
 ${JSON.stringify(baseline)}
+
+PRE-IMPROVEMENT ANALYSIS SUMMARY:
+${JSON.stringify(analysisResult ?? "Not available")}
+
+${rootCauseBlock}
 
 POST-IMPLEMENTATION REVIEWS:
 ${JSON.stringify(reviews)}
@@ -137,7 +154,15 @@ Calculate ROI. Return valid JSON:
   "costAvoided": <number or null>,
   "timeSaved": <hours per year number or null>,
   "roiPercentage": <number or null>,
-  "roiNarrative": "<executive narrative of the ROI and value delivered>"
+  "roiNarrative": "<executive narrative of the ROI and value delivered>",
+  "rootCauseResolutionSummary": [
+    {
+      "rootCause": "<root cause title — exactly as listed above>",
+      "resolved": "<fully | partially | not_yet — based on review evidence>",
+      "evidence": "<1-2 sentences: what evidence from the reviews shows this root cause has/has not been resolved>",
+      "kpiDelta": "<the improvement in the impacted KPI, quantified where evidence allows, otherwise qualified>"
+    }
+  ]
 }
 
 Show your working. If costs are not provided, make reasonable assumptions and state them.`;
@@ -150,8 +175,14 @@ Show your working. If costs are not provided, make reasonable assumptions and st
     if (jsonStr) roi = JSON.parse(jsonStr);
   } catch { }
 
+  const rootCauseResolutionStr = Array.isArray((roi as any).rootCauseResolutionSummary)
+    ? JSON.stringify((roi as any).rootCauseResolutionSummary)
+    : (typeof (roi as any).rootCauseResolutionSummary === "string" ? (roi as any).rootCauseResolutionSummary : null);
+  delete (roi as any).rootCauseResolutionSummary;
+
   const plainRoi = {
     ...roi,
+    rootCauseResolutionSummary: rootCauseResolutionStr,
     implementationCost: implementationCost ?? null,
     engagementCost: engagementCost ?? null,
   };

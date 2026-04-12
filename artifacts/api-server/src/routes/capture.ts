@@ -1881,7 +1881,8 @@ const TOBE_STEP_SCHEMA = `[
     "isRework": false,
     "isAutomationCandidate": true,
     "isValueAdd": true,
-    "improvementNote": "One sentence explaining what this step improves or fixes compared to the old process — null for start/end steps"
+    "improvementNote": "One sentence explaining what this step improves or fixes compared to the old process — null for start/end steps",
+    "improvementRationale": "One sentence naming the specific root cause title (from ROOT CAUSES above) this step directly resolves, and the expected benefit — e.g. 'Resolves [Weak Approval Governance] root cause by introducing a single accountable reviewer, expected to reduce approval cycle time by 30-50%' — null for start/end steps or steps with no direct root cause link"
   }
 ]`;
 
@@ -1981,9 +1982,17 @@ router.post("/design/:engId/tobe-map/generate", requireAuth, async (req, res): P
     return lines.join("\n");
   })();
 
-  // Build root cause block for TO-BE grounding
+  // Build root cause block for TO-BE grounding (enriched)
   const rootCauseBlock = rootCauses.length > 0
-    ? `ROOT CAUSES TO ADDRESS IN TO-BE DESIGN:\n${rootCauses.map(rc => `  - ${rc.title}: ${rc.description ?? ""} [category: ${(rc as any).rootCauseCategory ?? "unknown"}, severity: ${rc.severity ?? "medium"}]`).join("\n")}`
+    ? `ROOT CAUSES TO ADDRESS IN TO-BE DESIGN (each TO-BE step that addresses one must cite it explicitly in improvementRationale):\n${rootCauses.map(rc => [
+        `  - [${(rc.severity ?? "medium").toUpperCase()} — ${(rc as any).rootCauseCategory ?? "unknown"}] ${rc.title}`,
+        rc.description ? `    Description: ${rc.description}` : null,
+        (rc as any).symptomDescription ? `    Observable symptom: ${(rc as any).symptomDescription}` : null,
+        rc.whyChain ? `    Why-chain: ${rc.whyChain}` : null,
+        (rc as any).opportunitySize ? `    Opportunity: ${(rc as any).opportunitySize}` : null,
+        (rc as any).expectedKpiEffect ? `    Expected KPI effect: ${(rc as any).expectedKpiEffect}` : null,
+        (rc as any).linkedStepNames ? `    Linked AS-IS steps: ${(rc as any).linkedStepNames}` : null,
+      ].filter(Boolean).join("\n")).join("\n\n")}`
     : "";
 
   // Build PDP constraints block
@@ -2026,6 +2035,8 @@ Design an optimised TO-BE process. For each step provide:
    - Set isExistingSystem=true if the tool was in the existing systems list; false if newly recommended.
 
 3. IMPROVEMENT NOTE: One sentence naming which root cause, symptom, or variant pattern this step directly resolves, and what benefit it delivers. Be specific — reference the symptom or root cause. (null for start/end steps).
+
+4. IMPROVEMENT RATIONALE: Cite the EXACT root cause title from the ROOT CAUSES list above that this step resolves. Include the expected benefit from the opportunitySize or expectedKpiEffect data. (null for start/end steps or steps not directly linked to a root cause).
 
 Return ONLY a valid JSON array: ${TOBE_STEP_SCHEMA}
 

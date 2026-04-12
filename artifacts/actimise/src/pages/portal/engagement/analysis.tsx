@@ -665,6 +665,73 @@ export default function PortalAnalysisPage({ params }: Props) {
           <div className="space-y-6">
             <AiDraftBanner clientFacing />
 
+            {/* What We Found — client-facing summary */}
+            {(rootCauses.length > 0 || result?.inefficiencyScore != null) && (() => {
+              const topObservations: string[] = parseList<string>(result?.keyObservations)?.slice(0, 3) ?? [];
+              const sevCounts = rootCauses.reduce((acc: Record<string, number>, rc: any) => {
+                const s = rc.severity ?? "medium";
+                acc[s] = (acc[s] ?? 0) + 1;
+                return acc;
+              }, {});
+              const criticalOrHigh = (sevCounts.critical ?? 0) + (sevCounts.high ?? 0);
+              return (
+                <div className="rounded-2xl border border-slate-200 dark:border-border bg-slate-50 dark:bg-muted/20 p-5 space-y-4">
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <h2 className="text-base font-bold tracking-tight">What We Found</h2>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {rootCauses.length > 0 && (
+                        <span className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-full bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30">
+                          {rootCauses.length} root cause{rootCauses.length !== 1 ? "s" : ""} identified
+                        </span>
+                      )}
+                      {criticalOrHigh > 0 && (
+                        <span className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-full bg-red-100 dark:bg-red-500/20 text-red-800 dark:text-red-300 border border-red-200 dark:border-red-500/30">
+                          {criticalOrHigh} high-priority
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  {topObservations.length > 0 && (
+                    <ul className="space-y-2">
+                      {topObservations.map((obs, i) => (
+                        <li key={i} className="flex items-start gap-2.5">
+                          <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-slate-500 dark:bg-slate-400 shrink-0" />
+                          <p className="text-sm text-foreground/90 leading-relaxed">{obs}</p>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {rootCauses.length > 0 && (
+                    <div className="pt-1 border-t border-slate-200 dark:border-border">
+                      <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground mb-2">Primary issues identified</p>
+                      <div className="flex flex-wrap gap-2">
+                        {rootCauses.slice(0, 5).map((rc: any, i: number) => {
+                          const sev = rc.severity ?? "medium";
+                          const colour = sev === "critical" ? "bg-red-100 text-red-800 dark:text-red-300 border-red-200 dark:border-red-500/30"
+                            : sev === "high" ? "bg-amber-100 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-500/30"
+                            : sev === "medium" ? "bg-yellow-100 text-yellow-800 dark:text-yellow-300 border-yellow-200 dark:border-yellow-500/30"
+                            : "bg-slate-100 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700";
+                          return (
+                            <span key={i} className={cn("inline-flex items-center text-xs font-medium px-2.5 py-1 rounded-full border", colour)}>
+                              {rc.title}
+                            </span>
+                          );
+                        })}
+                        {rootCauses.length > 5 && (
+                          <span className="inline-flex items-center text-xs text-muted-foreground px-2.5 py-1">
+                            +{rootCauses.length - 5} more
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                  <p className="text-xs text-muted-foreground">
+                    Scroll down or use the Executive Summary view for the full report. The Design phase will present specific recommendations to address each root cause.
+                  </p>
+                </div>
+              );
+            })()}
+
             {/* View toggle */}
             <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-muted/50 rounded-lg w-fit">
               <button

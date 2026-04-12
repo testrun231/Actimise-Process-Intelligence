@@ -86,6 +86,10 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
   const [metricForm, setMetricForm] = useState({ metricName: "", currentValue: "", unit: "", notes: "" });
   const [savingMetric, setSavingMetric] = useState(false);
 
+  // Coverage gap analysis
+  const [analysingGaps, setAnalysingGaps] = useState(false);
+  const [gapAnalysis, setGapAnalysis] = useState<any>(null);
+
   const session = (data as any)?.session;
   const context = (data as any)?.clientContext;
   const stakeholders = (data as any)?.stakeholders ?? [];
@@ -225,6 +229,17 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
     } catch (err: any) {
       toast({ title: "Failed", description: err.message, variant: "destructive" });
     }
+  };
+
+  const runGapAnalysis = async () => {
+    setAnalysingGaps(true);
+    try {
+      const result = await apiFetch<any>(`/discovery/${engId}/analyse-gaps`, token, { method: "POST" });
+      setGapAnalysis(result);
+      toast({ title: "Coverage analysis complete", description: "Gaps have been identified and saved." });
+    } catch (err: any) {
+      toast({ title: "Gap analysis failed", description: err.message, variant: "destructive" });
+    } finally { setAnalysingGaps(false); }
   };
 
   if (isLoading) return (
@@ -823,6 +838,91 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
             </Card>
           </TabsContent>
         </Tabs>
+
+        {/* Coverage Gaps Analysis Card */}
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0">
+            <div>
+              <CardTitle className="flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 text-amber-500" />
+                Coverage Gap Analysis
+              </CardTitle>
+              <CardDescription>
+                AI-powered review of what's missing from your discovery pack before moving to analysis
+              </CardDescription>
+            </div>
+            <Button size="sm" onClick={runGapAnalysis} disabled={analysingGaps || !context}>
+              <RefreshCw className={cn("h-4 w-4 mr-2", analysingGaps && "animate-spin")} />
+              {analysingGaps ? "Analysing…" : gapAnalysis ? "Re-analyse" : "Analyse Gaps"}
+            </Button>
+          </CardHeader>
+          <CardContent>
+            {!gapAnalysis ? (
+              <div className="text-center py-6 text-muted-foreground">
+                <AlertCircle className="h-8 w-8 mx-auto mb-2 opacity-30" />
+                <p className="text-sm">
+                  {!context
+                    ? "Complete the discovery interview and extract context before running gap analysis."
+                    : "Click 'Analyse Gaps' to get an AI review of your discovery completeness and identify what to capture before analysis."}
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {/* Coverage score */}
+                <div className="flex items-center gap-4 p-4 rounded-xl border bg-slate-50 dark:bg-muted/30">
+                  <div className="text-center min-w-[80px]">
+                    <p className={cn("text-4xl font-bold", (gapAnalysis.coverageScore ?? 0) >= 75 ? "text-emerald-600 dark:text-emerald-400" : (gapAnalysis.coverageScore ?? 0) >= 50 ? "text-amber-600 dark:text-amber-400" : "text-red-600 dark:text-red-400")}>
+                      {gapAnalysis.coverageScore ?? "—"}
+                    </p>
+                    <p className="text-xs text-muted-foreground">/ 100</p>
+                  </div>
+                  <div className="flex-1">
+                    <p className="text-sm font-semibold mb-1">Discovery Completeness</p>
+                    {gapAnalysis.coverageSummary && <p className="text-sm text-muted-foreground leading-relaxed">{gapAnalysis.coverageSummary}</p>}
+                    <div className="mt-2">
+                      {gapAnalysis.readyForAnalysis
+                        ? <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400"><CheckCircle2 className="h-3.5 w-3.5" /> Ready for analysis phase</span>
+                        : <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-400"><AlertTriangle className="h-3.5 w-3.5" /> Not yet ready for analysis</span>}
+                    </div>
+                  </div>
+                </div>
+                {/* Gaps list */}
+                {Array.isArray(gapAnalysis.gaps) && gapAnalysis.gaps.length > 0 && (
+                  <div className="space-y-2">
+                    {gapAnalysis.gaps.map((gap: any, i: number) => {
+                      const severityConfig = {
+                        critical: "border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10",
+                        high: "border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10",
+                        medium: "border-yellow-200 dark:border-yellow-500/30 bg-yellow-50 dark:bg-yellow-500/10",
+                        low: "border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-muted/30",
+                      }[gap.severity as string] ?? "border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-muted/30";
+                      const badgeConfig = {
+                        critical: "bg-red-100 text-red-800 dark:text-red-300 border-red-200 dark:border-red-500/30",
+                        high: "bg-amber-100 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-500/30",
+                        medium: "bg-yellow-100 text-yellow-800 dark:text-yellow-300 border-yellow-200 dark:border-yellow-500/30",
+                        low: "bg-slate-100 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700",
+                      }[gap.severity as string] ?? "bg-slate-100 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700";
+                      return (
+                        <div key={i} className={cn("rounded-lg border p-3 space-y-1", severityConfig)}>
+                          <div className="flex items-center gap-2">
+                            <span className="text-sm font-semibold">{gap.area}</span>
+                            <Badge className={cn("text-xs capitalize border", badgeConfig)} variant="outline">{gap.severity}</Badge>
+                          </div>
+                          {gap.gapDescription && <p className="text-sm text-muted-foreground leading-relaxed">{gap.gapDescription}</p>}
+                          {gap.recommendation && (
+                            <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                              <span className="text-blue-700 dark:text-blue-400">Action: </span>{gap.recommendation}
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </CardContent>
+        </Card>
 
         {/* Advance Phase */}
         <div className="flex justify-end pt-4 border-t">

@@ -12,6 +12,7 @@ export const analysisResultsTable = pgTable("analysis_results", {
   automationOpportunities: text("automation_opportunities"),
   businessCaseEstimate: text("business_case_estimate"),
   benchmarkComparison: text("benchmark_comparison"),
+  clientVsBenchmark: text("client_vs_benchmark"), // JSON: { kpi, clientValue, benchmark, gap, interpretation }[]
   totalCycleTimeMinutes: real("total_cycle_time_minutes"),
   totalHandleTimeMinutes: real("total_handle_time_minutes"),
   totalWaitTimeMinutes: real("total_wait_time_minutes"),

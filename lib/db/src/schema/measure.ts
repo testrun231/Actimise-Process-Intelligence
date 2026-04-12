@@ -27,6 +27,7 @@ export const roiSummaryTable = pgTable("roi_summary", {
   engagementCost: real("engagement_cost"),
   roiPercentage: real("roi_percentage"),
   roiNarrative: text("roi_narrative"),
+  rootCauseResolutionSummary: text("root_cause_resolution_summary"), // JSON: { rootCause, resolved, evidence, kpiDelta }[]
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });
 
