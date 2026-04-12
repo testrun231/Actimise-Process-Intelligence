@@ -41,18 +41,18 @@ function parseTechDetail(raw: string | null | undefined): Record<string, any> | 
 }
 
 const CATEGORY_META: Record<string, { label: string; colour: string }> = {
-  process:    { label: "Process",    colour: "bg-orange-100 text-orange-800 dark:text-orange-300 border-orange-200 dark:border-orange-500/30" },
-  technology: { label: "Technology", colour: "bg-blue-100 text-blue-800 dark:text-blue-300 border-blue-200 dark:border-blue-500/30" },
-  people:     { label: "People",     colour: "bg-purple-100 text-purple-800 dark:text-purple-300 border-purple-200 dark:border-purple-500/30" },
-  governance: { label: "Governance", colour: "bg-red-100 text-red-800 dark:text-red-300 border-red-200 dark:border-red-500/30" },
+  process:    { label: "Process",    colour: "bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-300 border-orange-200 dark:border-orange-500/40" },
+  technology: { label: "Technology", colour: "bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300 border-blue-200 dark:border-blue-500/40" },
+  people:     { label: "People",     colour: "bg-purple-100 text-purple-800 dark:bg-purple-900/40 dark:text-purple-300 border-purple-200 dark:border-purple-500/40" },
+  governance: { label: "Governance", colour: "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300 border-red-200 dark:border-red-500/40" },
 };
 
 function ScoreBadge({ score }: { score: number }) {
   const level = score >= 70
-    ? { label: "High inefficiency",   bar: "bg-red-50 dark:bg-red-500/100",     badge: "bg-red-100 text-red-800 dark:text-red-300 border-red-200 dark:border-red-500/30" }
+    ? { label: "High inefficiency",     bar: "bg-red-500",     badge: "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300 border-red-200 dark:border-red-500/40" }
     : score >= 40
-    ? { label: "Moderate inefficiency", bar: "bg-amber-50 dark:bg-amber-500/100",  badge: "bg-amber-100 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-500/30" }
-    : { label: "Low inefficiency",    bar: "bg-emerald-50 dark:bg-emerald-500/100", badge: "bg-emerald-100 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30" };
+    ? { label: "Moderate inefficiency", bar: "bg-amber-500",   badge: "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300 border-amber-200 dark:border-amber-500/40" }
+    : { label: "Low inefficiency",      bar: "bg-emerald-500", badge: "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/40" };
   return (
     <div className="space-y-3">
       <div className="flex items-end gap-3">
@@ -75,7 +75,7 @@ function ReportSection({ number, icon, title, children, id }: {
   return (
     <div id={id} className="scroll-mt-4">
       <div className="flex items-center gap-3 mb-4">
-        <div className="flex items-center justify-center w-7 h-7 rounded-full bg-slate-900 text-white text-xs font-bold shrink-0">
+        <div className="flex items-center justify-center w-7 h-7 rounded-full bg-slate-600 dark:bg-slate-500 text-white text-xs font-bold shrink-0">
           {number}
         </div>
         <div className="flex items-center gap-2">{icon}<h2 className="text-base font-semibold">{title}</h2></div>
@@ -701,12 +701,12 @@ export default function PortalAnalysisPage({ params }: Props) {
                     <h2 className="text-base font-bold tracking-tight">What We Found</h2>
                     <div className="flex items-center gap-2 flex-wrap">
                       {rootCauses.length > 0 && (
-                        <span className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-full bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30">
+                        <span className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-500/40">
                           {rootCauses.length} root cause{rootCauses.length !== 1 ? "s" : ""} identified
                         </span>
                       )}
                       {criticalOrHigh > 0 && (
-                        <span className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-full bg-red-100 dark:bg-red-500/20 text-red-800 dark:text-red-300 border border-red-200 dark:border-red-500/30">
+                        <span className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-full bg-red-100 dark:bg-red-900/40 text-red-800 dark:text-red-300 border border-red-200 dark:border-red-500/40">
                           {criticalOrHigh} high-priority
                         </span>
                       )}
@@ -728,10 +728,10 @@ export default function PortalAnalysisPage({ params }: Props) {
                       <div className="flex flex-wrap gap-2">
                         {rootCauses.slice(0, 5).map((rc: any, i: number) => {
                           const sev = rc.severity ?? "medium";
-                          const colour = sev === "critical" ? "bg-red-100 text-red-800 dark:text-red-300 border-red-200 dark:border-red-500/30"
-                            : sev === "high" ? "bg-amber-100 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-500/30"
-                            : sev === "medium" ? "bg-yellow-100 text-yellow-800 dark:text-yellow-300 border-yellow-200 dark:border-yellow-500/30"
-                            : "bg-slate-100 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700";
+                          const colour = sev === "critical" ? "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300 border-red-200 dark:border-red-500/40"
+                            : sev === "high" ? "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300 border-amber-200 dark:border-amber-500/40"
+                            : sev === "medium" ? "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/40 dark:text-yellow-300 border-yellow-200 dark:border-yellow-500/40"
+                            : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border-slate-200 dark:border-slate-700";
                           return (
                             <span key={i} className={cn("inline-flex items-center text-xs font-medium px-2.5 py-1 rounded-full border", colour)}>
                               {rc.title}
@@ -761,7 +761,7 @@ export default function PortalAnalysisPage({ params }: Props) {
                   "flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium transition-all",
                   view === "overview"
                     ? "bg-white dark:bg-card shadow-sm text-slate-900 dark:text-slate-100"
-                    : "text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:text-slate-300"
+                    : "text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
                 )}
               >
                 <FileText className="h-4 w-4" />
@@ -773,7 +773,7 @@ export default function PortalAnalysisPage({ params }: Props) {
                   "flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium transition-all",
                   view === "technical"
                     ? "bg-white dark:bg-card shadow-sm text-slate-900 dark:text-slate-100"
-                    : "text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:text-slate-300"
+                    : "text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
                 )}
               >
                 <FlaskConical className="h-4 w-4" />
