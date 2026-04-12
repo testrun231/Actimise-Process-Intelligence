@@ -2,14 +2,21 @@ import app from "./app";
 import { logger } from "./lib/logger";
 import { verifySmtpConnection } from "./lib/email";
 
-const rawPort = process.env["PORT"];
+const REQUIRED_VARS = ["DATABASE_URL", "SESSION_SECRET", "ENCRYPTION_KEY"];
+const missing = REQUIRED_VARS.filter(v => !process.env[v]);
 
-if (!rawPort) {
-  throw new Error(
-    "PORT environment variable is required but was not provided.",
-  );
+if (missing.length > 0) {
+  if (process.env.NODE_ENV === "production") {
+    console.error("❌ FATAL — Missing required environment variables:", missing.join(", "));
+    process.exit(1);
+  } else {
+    console.warn("⚠️  SETUP REQUIRED — Missing environment variables:", missing.join(", "));
+    console.warn("   Run: pnpm --filter @workspace/scripts run setup");
+    console.warn("   Or add them manually in Replit Secrets (padlock icon in sidebar)");
+  }
 }
 
+const rawPort = process.env["PORT"] ?? "8080";
 const port = Number(rawPort);
 
 if (Number.isNaN(port) || port <= 0) {

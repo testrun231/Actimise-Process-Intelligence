@@ -1,5 +1,6 @@
 import { Router, type IRouter } from "express";
 import healthRouter from "./health";
+import setupStatusRouter from "./setup-status";
 import authRouter from "./auth";
 import usersRouter from "./users";
 import organisationsRouter from "./organisations";
@@ -30,6 +31,7 @@ const router: IRouter = Router();
 // Public and lightly-guarded routes must come before any sub-router that has
 // a blanket router.use(requireAuth) — those intercept every unmatched request.
 router.use(healthRouter);
+router.use(setupStatusRouter);
 router.use(authRouter);
 router.use(settingsRouter);
 router.use(invitationsRouter);

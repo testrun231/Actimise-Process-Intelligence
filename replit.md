@@ -1,5 +1,22 @@
 # Workspace — Actimise Process Intelligence Platform
 
+## First-Time Setup (New Replit Account)
+
+When importing this project to a new Replit account:
+
+1. **Add PostgreSQL database**: Tools → Database → Create (auto-adds `DATABASE_URL` to Secrets)
+2. **Open Shell and run**: `pnpm --filter @workspace/scripts run setup`
+   - Generates `SESSION_SECRET` and `ENCRYPTION_KEY` automatically
+   - Creates all database tables
+   - Creates the first admin account with a randomly generated password (shown once)
+3. **Copy the generated values** into Replit Secrets (padlock icon in the sidebar)
+4. **Restart the Replit**
+5. **Log in** at `/console/login` with the admin credentials shown by the setup script
+
+Done. The app will be fully operational.
+
+If any step is missed, the frontend will show a setup guidance screen listing exactly what is missing instead of a blank page.
+
 ## Overview
 
 Full-stack SaaS consulting platform. pnpm monorepo with TypeScript. Two React UIs: `/console` (Actimise consultants) and `/portal` (clients). 8 programme phases: Discovery, Capture, Diagnose, Design, Plan, Enable, Implement, Measure.

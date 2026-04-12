@@ -4,6 +4,15 @@ export function apiUrl(path: string): string {
   return `${BASE}/api${path}`;
 }
 
+export async function checkApiConnection(): Promise<boolean> {
+  try {
+    const res = await fetch(apiUrl("/healthz"), { credentials: "include" });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 export class ApiError extends Error {
   status: number;
   data: any;
