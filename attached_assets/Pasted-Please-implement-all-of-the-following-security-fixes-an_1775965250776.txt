@@ -1,0 +1,392 @@
+Please implement all of the following security fixes and improvements. Work through them in priority order. Do not change any AI prompt content, UI components, or business logic unless explicitly instructed.
+ 
+---
+ 
+PRIORITY 1 — CRITICAL: Fix hardcoded seed-admin fallback key
+ 
+In artifacts/api-server/src/routes/settings.ts, POST /settings/seed-admin:
+ 
+1. Remove the hardcoded fallback "actimise-admin-seed-2024" entirely. If ADMIN_SEED_KEY env var is not set, return 503 { error: "Seed endpoint is not configured" }
+ 
+2. In production (NODE_ENV === "production"), check if any actimise_admin already exists — if so return 404 immediately (endpoint disappears after first use):
+   const [existingAdmin] = await db.select({ id: usersTable.id }).from(usersTable).where(eq(usersTable.role, "actimise_admin"));
+   if (existingAdmin) { res.status(404).json({ error: "Not found" }); return; }
+ 
+---
+ 
+PRIORITY 2 — CRITICAL: Fix invite role escalation
+ 
+In artifacts/api-server/src/routes/invitations.ts, POST /invitations currently accepts any role string from the request body with no validation. A consultant could create an actimise_admin invite.
+ 
+Fix: add role validation immediately after the email/role check:
+const ALLOWED_INVITE_ROLES = ["client_owner", "client_viewer"];
+if (!ALLOWED_INVITE_ROLES.includes(role)) {
+  res.status(400).json({ error: "Invalid role. Invitations can only be created for client_owner or client_viewer roles." });
+  return;
+}
+ 
+---
+ 
+PRIORITY 3 — CRITICAL: Fix password reset token
+ 
+In artifacts/api-server/src/routes/settings.ts, POST /settings/reset-password/:userId uses Math.random() which is not cryptographically secure, and the token is never stored in the DB so it cannot be validated.
+ 
+Fix:
+1. Add a password_reset_tokens table to lib/db with columns:
+   - id: serial primary key
+   - userId: integer (FK to users)
+   - token: text (unique)
+   - expiresAt: timestamp
+   - usedAt: timestamp (nullable)
+   - createdAt: timestamp (defaultNow)
+ 
+2. In POST /settings/reset-password/:userId, generate token using:
+   crypto.randomBytes(32).toString("hex")
+   Store it in password_reset_tokens with expiresAt = now + 24 hours
+   Return the reset URL as before
+ 
+3. In POST /invitations/:token/accept, when query param reset=1 is present:
+   - Look up token in password_reset_tokens (not invitations)
+   - Validate not expired (expiresAt > now) and usedAt is null
+   - Allow user to set new password
+   - Set usedAt = now() to invalidate the token
+   - Return success
+ 
+---
+ 
+PRIORITY 4 — HIGH: Fix requireAuth DB failure handling
+ 
+In artifacts/api-server/src/lib/auth.ts, the tokenVersion DB lookup has no error handling. Wrap it:
+ 
+try {
+  const [user] = await db.select({ tokenVersion: usersTable.tokenVersion })
+    .from(usersTable)
+    .where(eq(usersTable.id, payload.userId));
+  if (!user || user.tokenVersion !== payload.tokenVersion) {
+    res.status(401).json({ error: "Token has been revoked" });
+    return;
+  }
+} catch {
+  res.status(503).json({ error: "Service temporarily unavailable" });
+  return;
+}
+ 
+---
+ 
+PRIORITY 5 — HIGH: Restrict eval routes to consultants only
+ 
+In artifacts/api-server/src/routes/eval.ts, every route uses requireAuth which means portal clients can access the AI evaluation framework, test cases, and methodology details.
+ 
+Change every route handler from requireAuth to requireConsultant:
+- GET /eval/test-cases
+- POST /eval/test-cases
+- DELETE /eval/test-cases/:id
+- GET /eval/runs
+- GET /eval/runs/:runId/results
+- POST /eval/run
+ 
+Alternatively add router.use(requireConsultant) at the top of the file which applies to all routes at once — this is cleaner.
+ 
+---
+ 
+PRIORITY 6 — HIGH: Add message length limits to chat and assist
+ 
+A) In artifacts/api-server/src/routes/chat.ts, after the messages check add:
+const lastMessage = messages[messages.length - 1];
+if (lastMessage?.content && lastMessage.content.length > 4000) {
+  res.status(400).json({ error: "Message too long. Please keep messages under 4000 characters." });
+  return;
+}
+Also cap the messages array: const cappedMessages = messages.slice(-20);
+Use cappedMessages instead of messages when calling streamText.
+ 
+B) In artifacts/api-server/src/routes/assist.ts, after the message trim check add:
+if (message.length > 4000) {
+  res.status(400).json({ error: "Message too long. Please keep messages under 4000 characters." });
+  return;
+}
+Also cap history: const cappedHistory = (history ?? []).slice(-8); (already done but verify)
+ 
+---
+ 
+PRIORITY 7 — HIGH: Validate image MIME type in assist
+ 
+In artifacts/api-server/src/routes/assist.ts, imageMimeType comes from the request body with no validation and is passed directly to OpenAI.
+ 
+Add validation after the message length check:
+const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
+if (imageBase64 && imageMimeType) {
+  if (!ALLOWED_IMAGE_TYPES.includes(imageMimeType)) {
+    res.status(400).json({ error: "Invalid image type. Only JPEG, PNG, GIF, and WebP are supported." });
+    return;
+  }
+  // Also validate base64 isn't enormous (max ~4MB decoded = ~5.5MB base64)
+  if (imageBase64.length > 5_500_000) {
+    res.status(400).json({ error: "Image too large. Please use an image under 4MB." });
+    return;
+  }
+}
+ 
+---
+ 
+PRIORITY 8 — HIGH: Add engagement access checks to missing routes
+ 
+Three route files have engId routes but no router.param access check:
+ 
+A) artifacts/api-server/src/routes/automate.ts
+Add after imports:
+  import { requireAuth, requireEngagementAccess } from "../lib/auth";
+Add after router is created:
+  router.use(requireAuth);
+  router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next));
+ 
+B) artifacts/api-server/src/routes/issues.ts
+Add router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next)) after router is created.
+Note: PATCH /issues/:issueId and DELETE /issues/:issueId use issueId not engId and are requireConsultant — leave those unchanged.
+ 
+C) artifacts/api-server/src/routes/freshness.ts
+Add router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next)) after router is created.
+ 
+---
+ 
+PRIORITY 9 — MEDIUM: Restrict GET /users/:id
+ 
+In artifacts/api-server/src/routes/users.ts, GET /users/:id uses requireAuth meaning any portal client can look up any user's profile.
+ 
+Fix the handler to only allow users to fetch their own profile, unless they are a consultant or admin:
+router.get("/users/:id", requireAuth, async (req, res): Promise<void> => {
+  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  const requestingUser = req.user!;
+  const isConsultant = ["actimise_admin", "actimise_consultant"].includes(requestingUser.role);
+  if (!isConsultant && requestingUser.userId !== id) {
+    res.status(403).json({ error: "Forbidden" });
+    return;
+  }
+  const [user] = await db.select(USER_SELECT).from(usersTable).where(eq(usersTable.id, id));
+  if (!user) { res.status(404).json({ error: "User not found" }); return; }
+  res.json(user);
+});
+ 
+---
+ 
+PRIORITY 10 — MEDIUM: Fix disclaimer link ownership check
+ 
+In artifacts/api-server/src/routes/disclaimers.ts, PATCH /disclaimers/:sigId/link allows any authenticated user to link any disclaimer to any engagement by guessing the sigId.
+ 
+Fix: verify the disclaimer belongs to the requesting user:
+router.patch("/disclaimers/:sigId/link", requireAuth, async (req, res): Promise<void> => {
+  const sigId = parseInt(req.params.sigId, 10);
+  const body = z.object({ engagementId: z.number() }).safeParse(req.body);
+  if (!body.success) { res.status(400).json({ error: "engagementId required" }); return; }
+ 
+  // Verify this disclaimer belongs to the requesting user
+  const [sig] = await db.select({ userId: disclaimerSignaturesTable.userId })
+    .from(disclaimerSignaturesTable)
+    .where(eq(disclaimerSignaturesTable.id, sigId));
+  if (!sig) { res.status(404).json({ error: "Not found" }); return; }
+  if (sig.userId !== req.user!.userId) { res.status(403).json({ error: "Forbidden" }); return; }
+ 
+  await db.update(disclaimerSignaturesTable)
+    .set({ engagementId: body.data.engagementId })
+    .where(eq(disclaimerSignaturesTable.id, sigId));
+  res.json({ ok: true });
+});
+ 
+---
+ 
+PRIORITY 11 — MEDIUM: Add Slack webhook URL validation
+ 
+In artifacts/api-server/src/routes/settings.ts, the Slack webhook URL is fetched directly with no domain validation (SSRF risk).
+ 
+In POST /settings/test-slack, add before the fetch call:
+const url = settings.slackWebhookUrl;
+if (!url.startsWith("https://hooks.slack.com/")) {
+  res.status(400).json({ error: "Invalid Slack webhook URL" });
+  return;
+}
+ 
+Also add the same check in PATCH /settings when saving slackWebhookUrl:
+if (slackWebhookUrl && !slackWebhookUrl.startsWith("https://hooks.slack.com/")) {
+  res.status(400).json({ error: "Slack webhook URL must start with https://hooks.slack.com/" });
+  return;
+}
+ 
+---
+ 
+PRIORITY 12 — MEDIUM: Add rate limiting to public endpoints
+ 
+In artifacts/api-server/src/routes/invitations.ts, add at the top after imports:
+ 
+import { rateLimit } from "express-rate-limit";
+ 
+const publicLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  message: { error: "Too many requests. Please try again later." },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+ 
+const strictLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: { error: "Too many attempts. Please try again later." },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+ 
+Apply:
+- publicLimiter to GET /invitations/:token
+- strictLimiter to POST /invitations/:token/accept
+- publicLimiter to POST /access-requests
+ 
+In artifacts/api-server/src/routes/automate.ts, apply publicLimiter to GET /shared-blueprint/:token.
+ 
+---
+ 
+PRIORITY 13 — MEDIUM: Add input length limits on key free-text fields
+ 
+In lib/api-zod (or wherever Zod schemas are defined for captures/context), add .max() limits on fields that get injected into AI prompts to prevent cost abuse:
+ 
+Key fields to limit:
+- processName: max 200 chars
+- problemStatement: max 3000 chars  
+- painPoints: max 3000 chars
+- businessDescription: max 3000 chars
+- stepName: max 300 chars
+- description (on steps): max 2000 chars
+- message (on chat): max 4000 chars (already handled in Priority 6)
+ 
+If schemas are auto-generated from OpenAPI spec, add maxLength constraints in the OpenAPI spec instead and regenerate.
+ 
+---
+ 
+PRIORITY 14 — LOW: Add input validation to access requests
+ 
+In artifacts/api-server/src/routes/invitations.ts, POST /access-requests currently accepts any length strings. Add Zod validation:
+ 
+const AccessRequestBody = z.object({
+  name: z.string().min(1).max(200),
+  email: z.string().email().max(300),
+  company: z.string().min(1).max(300),
+  jobTitle: z.string().min(1).max(200),
+  message: z.string().max(2000).optional(),
+});
+ 
+const parsed = AccessRequestBody.safeParse(req.body);
+if (!parsed.success) {
+  res.status(400).json({ error: parsed.error.errors[0]?.message ?? "Invalid request" });
+  return;
+}
+// Use parsed.data instead of req.body for all fields below
+ 
+---
+ 
+PRIORITY 15 — FEATURE: Add manual edit endpoints for report and ROI
+ 
+In artifacts/api-server/src/routes/measure.ts, add:
+ 
+A) PATCH /measure/:engId/report/:reportId
+Allows consultant to edit report content after AI generation:
+router.patch("/measure/:engId/report/:reportId", requireAuth, async (req, res): Promise<void> => {
+  const reportId = parseInt(req.params.reportId, 10);
+  const { content } = req.body as { content: string };
+  if (!content?.trim()) { res.status(400).json({ error: "Content required" }); return; }
+  const [report] = await db.update(measureReportsTable)
+    .set(encryptFields({ content, isDraft: false } as any, REPORT_FIELDS))
+    .where(eq(measureReportsTable.id, reportId))
+    .returning();
+  if (!report) { res.status(404).json({ error: "Not found" }); return; }
+  res.json(decryptFields(report, REPORT_FIELDS));
+});
+ 
+B) PATCH /measure/:engId/roi
+Allows manual correction of any ROI fields:
+router.patch("/measure/:engId/roi", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(req.params.engId, 10);
+  const { actualImprovementAchieved, costAvoided, timeSaved, roiPercentage, roiNarrative, implementationCost, engagementCost } = req.body;
+  const updates: Record<string, unknown> = {};
+  if (actualImprovementAchieved !== undefined) updates.actualImprovementAchieved = actualImprovementAchieved;
+  if (costAvoided !== undefined) updates.costAvoided = costAvoided;
+  if (timeSaved !== undefined) updates.timeSaved = timeSaved;
+  if (roiPercentage !== undefined) updates.roiPercentage = roiPercentage;
+  if (roiNarrative !== undefined) updates.roiNarrative = roiNarrative;
+  if (implementationCost !== undefined) updates.implementationCost = implementationCost;
+  if (engagementCost !== undefined) updates.engagementCost = engagementCost;
+  const existing = await db.select().from(roiSummaryTable).where(eq(roiSummaryTable.engagementId, engId));
+  if (!existing[0]) { res.status(404).json({ error: "ROI summary not found. Generate it first." }); return; }
+  const [result] = await db.update(roiSummaryTable)
+    .set(encryptFields(updates as any, ROI_FIELDS))
+    .where(eq(roiSummaryTable.engagementId, engId))
+    .returning();
+  res.json(decryptFields(result, ROI_FIELDS));
+});
+ 
+---
+ 
+PRIORITY 16 — FEATURE: Demo seed script
+ 
+Create scripts/src/seed-demo.ts with a complete demo engagement for sales conversations:
+ 
+Organisation: "Thornfield Financial Services"
+Engagement: "Invoice Approval Process Improvement" — set to phase 8
+ 
+Users (create if not exists):
+- Consultant: email fhtfc7@gmail.com / password actimise2024 / role actimise_consultant
+- Client: email client@demo.com / password client2024 / role client_owner — give access to the engagement
+ 
+Populate all 8 phases with realistic invoice approval data:
+ 
+Discovery:
+- Client context: financial services sector, 200 staff, London, target process "Invoice Approval", problem statement "Manual invoice approval process causing payment delays, supplier relationship issues, and high error rates"
+- 3 stakeholders: Finance Director (decision maker), Operations Manager (process owner), AP Team Lead (day-to-day)
+- 3 baseline metrics: avg approval time 8 days, error rate 12%, cost per invoice £47
+ 
+Capture:
+- processContext: use invoice_approval template fields
+- 12 AS-IS steps: Receive Invoice → Log in ERP → Match to PO manually → Route to approver via email → Chase approver → Senior approval if >£10k → Finance Director approval if >£50k → Post to ledger → Schedule payment run → Release payment → Send remittance → Archive
+- Each step should have ownerRole, systemTool, painPoints populated realistically
+- 2 evidence sources (one interview recording, one process document)
+- 1 resolved evidence conflict
+ 
+Analysis:
+- inefficiencyScore: 72, bottleneckCount: 4, reworkCount: 3
+- 4 root causes:
+  1. "No automated PO matching" — severity: critical, confidenceLevel: proven, opportunitySize: "£180k/year in staff time"
+  2. "Email-based approval routing with no escalation rules" — severity: high, confidenceLevel: proven, opportunitySize: "4.2 days average delay"
+  3. "Dual approval thresholds not enforced by system" — severity: high, confidenceLevel: likely
+  4. "No real-time payment status visibility" — severity: medium, confidenceLevel: hypothesis
+ 
+Design:
+- 3 recommendations: implement 3-way match automation, deploy workflow tool for approvals, integrate supplier portal
+- 2 tech recommendations: Kofax or similar AP automation, DocuWare for document management
+- Change impacts: AP team role change, Finance Director reduced manual approvals, IT integration work required
+- selectedApproach: "practical"
+ 
+Plan:
+- 8 roadmap items across quick_wins (process documentation, approval matrix), medium_term (AP automation deployment, workflow tool), long_term (supplier portal, continuous improvement)
+- 3 risks: change resistance from AP team, ERP integration complexity, supplier adoption
+- 2 decisions logged
+ 
+Enable:
+- 2 SOPs: Invoice Receipt and Matching, Approval Routing and Escalation
+- Governance model with named process owner (Finance Director), monthly review cadence
+- 2 training materials: quick reference for AP team, facilitator guide for Finance Director
+ 
+Measure:
+- 2 post-impl reviews: 30-day (positive early results) and 60-day (targets being met)
+- ROI summary: roiPercentage 340, timeSaved 1200 hours/year, costAvoided 156000, actualImprovementAchieved "Average approval time reduced from 8 days to 2.1 days. Error rate down from 12% to 2.3%. Cost per invoice reduced from £47 to £18."
+- 1 executive report (mark isDraft: false)
+ 
+Add to scripts/package.json: "seed-demo": "tsx src/seed-demo.ts"
+Print completion message with login credentials when done.
+ 
+---
+ 
+After completing all fixes:
+1. pnpm run typecheck — must pass with zero errors
+2. Verify POST /invitations with role "actimise_admin" returns 400
+3. Verify portal client cannot access GET /eval/test-cases (should get 403)
+4. Verify GET /users/999 as a portal client returns 403
+5. Verify POST /settings/seed-admin with no ADMIN_SEED_KEY env var returns 503 (not 403 with hardcoded key)
+6. Verify demo seed script runs cleanly and client@demo.com can log in

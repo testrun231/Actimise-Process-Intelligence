@@ -50,16 +50,18 @@ app.use((_req, res, next) => {
   next();
 });
 
-// Explicit CORS allowlist — prevents any origin from making credentialed requests.
-// Set ALLOWED_ORIGINS env var (comma-separated) to extend in production.
-const ALLOWED_ORIGINS = process.env.ALLOWED_ORIGINS
-  ? process.env.ALLOWED_ORIGINS.split(",").map((o) => o.trim())
-  : ["http://localhost:25213", "http://localhost:5173"];
-
+// CORS configuration.
+// In development (Replit), the frontend and API share the same proxy domain,
+// so we allow all origins to avoid false rejections from the proxy's Origin header.
+// In production, restrict to ALLOWED_ORIGINS env var (comma-separated list).
 app.use(
   cors({
     origin: (origin, cb) => {
-      if (!origin || ALLOWED_ORIGINS.includes(origin)) return cb(null, true);
+      if (process.env.NODE_ENV !== "production") return cb(null, true);
+      const allowed = process.env.ALLOWED_ORIGINS
+        ? process.env.ALLOWED_ORIGINS.split(",").map((o) => o.trim())
+        : [];
+      if (!origin || allowed.includes(origin)) return cb(null, true);
       cb(new Error("Not allowed by CORS"));
     },
     credentials: true,
