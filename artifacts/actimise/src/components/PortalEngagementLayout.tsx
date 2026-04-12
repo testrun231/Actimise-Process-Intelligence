@@ -14,6 +14,7 @@ import {
   ChevronRight, Shield, AlertTriangle, X, History,
   Users, Clock, UserCircle2, ArrowRightLeft, FileText, Flag, Loader2,
   UserPlus, Mail, Copy, Check, MailCheck, MailX, Sun, Moon, Zap, Star,
+  Download,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Logo } from "@/components/Logo";
@@ -35,11 +36,16 @@ const PHASES = [
 ];
 
 const ACTION_LABELS: Record<string, string> = {
-  phase_advanced: "Phase advanced",
-  task_updated:   "Task status updated",
-  issue_raised:   "Issue raised",
-  content_generated: "Content generated",
-  session_started: "Session started",
+  phase_advanced:       "Phase advanced",
+  engagement_completed: "Programme complete",
+  task_updated:         "Task status updated",
+  issue_raised:         "Issue raised",
+  issue_resolved:       "Issue resolved",
+  report_ready:         "Report ready",
+  sop_generated:        "SOPs generated",
+  content_generated:    "Content generated",
+  session_started:      "Session started",
+  data_exported:        "Data export downloaded",
 };
 
 function initials(name: string) {
@@ -122,6 +128,13 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
   const [feedbackHover, setFeedbackHover] = useState(0);
   const [feedbackComment, setFeedbackComment] = useState("");
   const [feedbackSubmitting, setFeedbackSubmitting] = useState(false);
+
+  // Export state
+  const [exporting, setExporting] = useState(false);
+
+  // Programme activity state (filtered events for portal)
+  const [programmeActivity, setProgrammeActivity] = useState<ActivityEvent[]>([]);
+  const [programmeActivityLoaded, setProgrammeActivityLoaded] = useState(false);
 
   // Invite collaborator state
   const [showInviteDialog, setShowInviteDialog] = useState(false);
@@ -256,6 +269,38 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
   }, [clearPresence]);
 
   const handleLogout = () => { logout(); setLocation("/portal/login"); };
+
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      const res = await apiFetch<any>(`/engagements/${engagementId}/export`, token);
+      const blob = new Blob([JSON.stringify(res, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `actimise-engagement-${engagementId}-export.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      toast({ title: "Export downloaded", description: "Your engagement data has been downloaded." });
+    } catch {
+      toast({ title: "Export failed", description: "Could not download your data. Please try again.", variant: "destructive" });
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const openProgrammeActivity = async () => {
+    setShowHistory(true);
+    if (!programmeActivityLoaded) {
+      try {
+        const data = await apiFetch<ActivityEvent[]>(`/engagements/${engagementId}/activity`, token);
+        setProgrammeActivity(data ?? []);
+        setProgrammeActivityLoaded(true);
+      } catch { /* silent */ }
+    }
+  };
 
   const handleDisclaimerAccept = async (signerName: string) => {
     setDisclaimerSigning(true);
@@ -423,8 +468,22 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
             <Button variant="ghost" size="sm" onClick={() => setShowIssueDialog(true)} className="sm:hidden" title="Raise Issue">
               <Flag className="h-4 w-4 text-amber-600" />
             </Button>
-            {/* History button */}
-            <Button variant="ghost" size="sm" onClick={() => setShowHistory(true)} title="View activity history">
+            {/* Export Data button — client_owner only */}
+            {(user?.role === "client_owner" || user?.role === "client") && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleExport}
+                disabled={exporting}
+                title="Download a complete copy of your engagement data"
+                className="gap-1.5 hidden sm:flex"
+              >
+                {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+                Export
+              </Button>
+            )}
+            {/* Programme Activity button */}
+            <Button variant="ghost" size="sm" onClick={openProgrammeActivity} title="View programme activity">
               <History className="h-4 w-4" />
             </Button>
             <Button
@@ -685,8 +744,8 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
               <div className="flex items-center gap-2.5">
                 <History className="h-4 w-4 text-white/70" />
                 <div>
-                  <p className="font-semibold text-sm">Activity History</p>
-                  <p className="text-[11px] text-white/50">Log of changes to this engagement</p>
+                  <p className="font-semibold text-sm">Programme Activity</p>
+                  <p className="text-[11px] text-white/50">Key events in this engagement</p>
                 </div>
               </div>
               <button onClick={() => setShowHistory(false)} className="w-7 h-7 rounded-full bg-white dark:bg-card/10 hover:bg-white dark:bg-card/20 flex items-center justify-center transition-colors">
@@ -695,7 +754,7 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
             </div>
 
             <div className="flex-1 overflow-y-auto">
-              {activity.length === 0 ? (
+              {programmeActivity.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
                   <History className="h-8 w-8 mb-3 opacity-30" />
                   <p className="text-sm">No activity recorded yet</p>
@@ -703,16 +762,16 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
                 </div>
               ) : (
                 <div className="p-4 space-y-3">
-                  {activity.map((evt, i) => {
+                  {programmeActivity.map((evt, i) => {
                     const isFirst = i === 0;
-                    const isPhaseChange = evt.action === "phase_advanced";
+                    const isPhaseChange = evt.action === "phase_advanced" || evt.action === "engagement_completed";
                     return (
                       <div key={evt.id} className={cn(
                         "relative pl-8",
-                        i < activity.length - 1 && "pb-3"
+                        i < programmeActivity.length - 1 && "pb-3"
                       )}>
                         {/* Timeline line */}
-                        {i < activity.length - 1 && (
+                        {i < programmeActivity.length - 1 && (
                           <div className="absolute left-[11px] top-6 bottom-0 w-px bg-border" />
                         )}
                         {/* Dot */}
@@ -761,7 +820,7 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
 
             <div className="px-5 py-3 border-t bg-muted/40 shrink-0">
               <p className="text-[10px] text-muted-foreground text-center">
-                Showing the last {activity.length} activities · Data encrypted at rest
+                Showing the last {programmeActivity.length} programme events · Data encrypted at rest
               </p>
             </div>
           </aside>

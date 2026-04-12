@@ -1,3 +1,12 @@
+import * as Sentry from "@sentry/node";
+
+Sentry.init({
+  dsn: process.env.SENTRY_DSN ?? "",
+  environment: process.env.NODE_ENV ?? "development",
+  enabled: !!process.env.SENTRY_DSN,
+  tracesSampleRate: 0.1,
+});
+
 import express, { type Express } from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
@@ -13,6 +22,8 @@ app.set("trust proxy", 1);
 
 // pino-http auto-generates req.id on every request; it is included in the serializer
 // output below so that failed requests can be correlated across log lines.
+app.use(Sentry.Handlers.requestHandler());
+
 app.use(
   pinoHttp({
     logger,
@@ -80,10 +91,14 @@ app.use(express.urlencoded({ extended: true, limit: "512kb" }));
 
 app.use("/api", router);
 
+// Sentry error handler — must come before the global error handler
+app.use(Sentry.Handlers.errorHandler());
+
 // Global error handler — catches any error passed to next(err) or thrown in async routes.
 // Must be defined last, after all routes.
 app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   const status: number = err.status ?? 500;
+  if (status >= 500) Sentry.captureException(err);
   const message: string = status < 500 ? (err.message ?? "Bad request") : "Internal server error";
   res.status(status).json({ error: message });
 });

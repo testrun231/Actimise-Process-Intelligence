@@ -38,7 +38,11 @@ router.get("/process-library/:id", requireConsultant, async (req, res): Promise<
   }
 });
 
-router.post("/admin/process-library/update", requireConsultant, async (_req, res): Promise<void> => {
+router.post("/admin/process-library/update", requireConsultant, async (req, res): Promise<void> => {
+  if (req.user!.role !== "actimise_admin") {
+    res.status(403).json({ error: "Admin access required" });
+    return;
+  }
   try {
     const completeEngagements = await db.select().from(engagementsTable)
       .where(eq(engagementsTable.status, "complete"));

@@ -7,7 +7,11 @@ import {
   evidenceSourcesTable, evidenceConflictsTable, analysisResultsTable, asisSnapshotTable,
   proposalsTable, clientContextTable, stakeholdersTable, baselineMetricsTable,
   phaseFeedbackTable,
+  roadmapItemsTable, sopDocumentsTable, governanceModelTable, trainingMaterialsTable,
+  sopEntriesTable, postImplReviewsTable, roiSummaryTable, measureReportsTable,
+  recommendationsTable, techRecommendationsTable,
 } from "@workspace/db";
+import { decryptMany } from "../lib/crypto";
 import { eq, and, sql, desc, inArray, gt } from "drizzle-orm";
 import { requireAuth, requireConsultant, incrementTokenVersion } from "../lib/auth";
 import { checkAiRateLimit } from "../lib/ai-rate-limit";
@@ -782,6 +786,8 @@ Clear call to action to sign and return. Include a signature line placeholder.
 
 ---
 
+Additional requirement: In Section 2 (Our Understanding of Your Situation), specifically name each stakeholder listed in the client context by name and role, and reference any baseline metrics by their exact name and current value. Write Section 2 as if you have studied this client specifically — the client should read it and think "they really listened", not "this could be for anyone".
+
 CLIENT CONTEXT:
 ${contextData}`;
 
@@ -859,7 +865,7 @@ Summarise: what was delivered, primary improvements made, and headline outcomes 
       .where(eq(engagementsTable.id, engId))
       .returning();
 
-    await logActivity(engId, req.user!.userId, req.user!.name ?? req.user!.email, "phase_advanced", "Engagement completed");
+    await logActivity(engId, req.user!.userId, req.user!.name ?? req.user!.email, "engagement_completed", `Engagement marked complete by ${req.user!.name ?? req.user!.email}`);
 
     res.json({ ...updated, completionSummary });
 
@@ -885,8 +891,136 @@ Summarise: what was delivered, primary improvements made, and headline outcomes 
 // ── Sub-engagements ────────────────────────────────────────────────────────
 router.get("/engagements/:id/sub-engagements", requireAuth, async (req, res): Promise<void> => {
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  const user = req.user!;
+  const isConsultant = ["actimise_admin", "actimise_consultant"].includes(user.role);
+  if (!isConsultant) {
+    const [access] = await db.select({ id: engagementAccessTable.id })
+      .from(engagementAccessTable)
+      .where(and(
+        eq(engagementAccessTable.engagementId, id),
+        eq(engagementAccessTable.userId, user.userId),
+      ));
+    if (!access) { res.status(403).json({ error: "Forbidden" }); return; }
+  }
   const children = await baseQuery().where(eq(engagementsTable.parentEngagementId, id));
   res.json(children);
+});
+
+// ── Activity log (portal-visible events) ────────────────────────────────────
+const PORTAL_ACTIONS = ["phase_advanced", "engagement_completed", "report_ready", "issue_resolved", "sop_generated"];
+
+router.get("/engagements/:engId/activity", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  try {
+    const user = req.user!;
+    const isConsultant = ["actimise_admin", "actimise_consultant"].includes(user.role);
+    if (!isConsultant) {
+      const [access] = await db.select({ id: engagementAccessTable.id })
+        .from(engagementAccessTable)
+        .where(and(
+          eq(engagementAccessTable.engagementId, engId),
+          eq(engagementAccessTable.userId, user.userId),
+        ));
+      if (!access) { res.status(403).json({ error: "Forbidden" }); return; }
+    }
+
+    const whereClause = isConsultant
+      ? eq(engagementActivityTable.engagementId, engId)
+      : and(
+          eq(engagementActivityTable.engagementId, engId),
+          inArray(engagementActivityTable.action, PORTAL_ACTIONS),
+        );
+
+    const entries = await db.select().from(engagementActivityTable)
+      .where(whereClause)
+      .orderBy(desc(engagementActivityTable.createdAt))
+      .limit(20);
+
+    res.json(entries);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ── Bulk data export (GDPR right to portability) ─────────────────────────────
+router.get("/engagements/:engId/export", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  try {
+    const user = req.user!;
+    const isConsultant = ["actimise_admin", "actimise_consultant"].includes(user.role);
+    if (!isConsultant) {
+      const [access] = await db.select({ id: engagementAccessTable.id })
+        .from(engagementAccessTable)
+        .where(and(
+          eq(engagementAccessTable.engagementId, engId),
+          eq(engagementAccessTable.userId, user.userId),
+        ));
+      if (!access) { res.status(403).json({ error: "Forbidden" }); return; }
+    }
+
+    const [engagement] = await baseQuery().where(eq(engagementsTable.id, engId));
+    if (!engagement) { res.status(404).json({ error: "Engagement not found" }); return; }
+
+    const [clientCtx] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+    const stakeholders = await db.select().from(stakeholdersTable).where(eq(stakeholdersTable.engagementId, engId));
+    const metrics = await db.select().from(baselineMetricsTable).where(eq(baselineMetricsTable.engagementId, engId));
+
+    const processStepsRaw = await db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId));
+    const steps = decryptMany(processStepsRaw, ["title", "description"] as any);
+
+    const rootCausesRaw = await db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId));
+    const rootCauses = decryptMany(rootCausesRaw, ["title", "description"] as any);
+
+    const recsRaw = await db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId));
+    const recommendations = decryptMany(recsRaw, ["title", "description"] as any);
+
+    const techRecsRaw = await db.select().from(techRecommendationsTable).where(eq(techRecommendationsTable.engagementId, engId));
+    const techRecommendations = decryptMany(techRecsRaw, ["title", "description"] as any);
+
+    const roadmapItems = await db.select().from(roadmapItemsTable).where(eq(roadmapItemsTable.engagementId, engId));
+
+    const sopsRaw = await db.select().from(sopDocumentsTable).where(eq(sopDocumentsTable.engagementId, engId));
+    const sops = decryptMany(sopsRaw, ["title", "content"] as any);
+
+    const sopEntriesRaw = await db.select().from(sopEntriesTable).where(eq(sopEntriesTable.engagementId, engId));
+    const sopEntries = decryptMany(sopEntriesRaw, ["title", "description"] as any);
+
+    const [governance] = await db.select().from(governanceModelTable).where(eq(governanceModelTable.engagementId, engId));
+
+    const trainingRaw = await db.select().from(trainingMaterialsTable).where(eq(trainingMaterialsTable.engagementId, engId));
+    const training = decryptMany(trainingRaw, ["title", "content"] as any);
+
+    const postImplReviews = await db.select().from(postImplReviewsTable).where(eq(postImplReviewsTable.engagementId, engId));
+    const [roiSummary] = await db.select().from(roiSummaryTable).where(eq(roiSummaryTable.engagementId, engId));
+    const measureReports = await db.select().from(measureReportsTable).where(eq(measureReportsTable.engagementId, engId));
+
+    const [proposal] = await db.select().from(proposalsTable)
+      .where(eq(proposalsTable.engagementId, engId))
+      .orderBy(desc(proposalsTable.generatedAt))
+      .limit(1);
+
+    await logActivity(engId, user.userId, user.name ?? user.email, "data_exported", `Client data export downloaded by ${user.name ?? user.email}`);
+
+    res.setHeader("Content-Disposition", `attachment; filename="actimise-engagement-${engId}-export.json"`);
+    res.setHeader("Content-Type", "application/json");
+    res.json({
+      exportedAt: new Date().toISOString(),
+      engagement,
+      phases: {
+        discovery: { clientContext: clientCtx, stakeholders, baselineMetrics: metrics },
+        capture: { processSteps: steps },
+        analysis: { rootCauses },
+        design: { recommendations, techRecommendations },
+        plan: { roadmapItems },
+        enable: { sops, sopEntries, governance, training },
+        implement: { postImplReviews },
+        measure: { roiSummary: roiSummary ?? null, measureReports },
+      },
+      proposal: proposal ?? null,
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 // ── Feedback summary for engagement header ──────────────────────────────────

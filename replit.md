@@ -273,4 +273,9 @@ All 15 security priorities verified working (as of April 2026):
 - Evidence source cards now show trust row: Observed / Inferred / Confirmed toggle buttons (single-select, colour-coded) + "Mark Sensitive" toggle
 - `updateSourceTrust()` function PATCHes fields to API; backend PATCH handler already handles both fields
 
+### Error Monitoring (Sentry)
+- Set `SENTRY_DSN` in Secrets to enable error monitoring. Get a free DSN at sentry.io.
+- Sentry is initialised in `app.ts` and is disabled when `SENTRY_DSN` is not set.
+- All 5xx errors are captured via `Sentry.captureException(err)` in the global error handler.
+
 See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and package details.

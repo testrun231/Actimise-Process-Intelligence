@@ -21,9 +21,13 @@ router.get("/benchmarks", requireConsultant, async (req, res): Promise<void> => 
   res.json(filtered);
 });
 
-// Update benchmarks from all engagement data
+// Update benchmarks from all engagement data — admin only
 router.post("/admin/benchmarks/update", requireConsultant, async (req, res): Promise<void> => {
-  const engagements = await db.select().from(engagementsTable).where(eq(engagementsTable.status, "completed"));
+  if (req.user!.role !== "actimise_admin") {
+    res.status(403).json({ error: "Admin access required" });
+    return;
+  }
+  const engagements = await db.select().from(engagementsTable).where(eq(engagementsTable.status, "complete"));
   const results: Record<string, { scores: number[]; steps: number[]; count: number }> = {};
 
   for (const eng of engagements) {
