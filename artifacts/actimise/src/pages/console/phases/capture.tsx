@@ -35,10 +35,11 @@ import {
   Layers, ShieldAlert, Brain, MessageSquare, Search, GitBranch, HelpCircle,
   List, ScanSearch, Wand2, ArrowRight, ExternalLink, Shield,
   Tag, BookMarked, Target, Zap, Clock, Flag, CheckSquare, XCircle,
-  BarChart3, Activity, MapPin
+  BarChart3, Activity, MapPin, Library
 } from "lucide-react";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
+import { ProcessLibrarySidebar } from "@/components/ProcessLibrarySidebar";
 
 interface Props { params: { engId: string } }
 
@@ -731,6 +732,7 @@ export default function CapturePage({ params }: Props) {
   const { data: engagement } = useGetEngagement(engId);
 
   const [tab, setTab] = useState("sessions");
+  const [showLibrary, setShowLibrary] = useState(false);
   const [confirmAdvance, setConfirmAdvance] = useState(false);
   const [gateCheck, setGateCheck] = useState<{ allowed: boolean; gateStatus: string; blockers: string[]; criteria: any[] } | null>(null);
   const [checkingGate, setCheckingGate] = useState(false);
@@ -3052,6 +3054,9 @@ export default function CapturePage({ params }: Props) {
                 </Select>
               </div>
               <div className="flex gap-2">
+                <Button size="sm" variant="outline" onClick={() => setShowLibrary(true)}>
+                  <Library className="h-3.5 w-3.5 mr-1.5" />Process Library
+                </Button>
                 <Button size="sm" variant="outline" onClick={generateMap} disabled={generatingMap || totalSteps === 0}>
                   {generatingMap ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> : <GitMerge className="h-3.5 w-3.5 mr-1.5" />}
                   {generatingMap ? "Generating..." : "Generate Map"}
@@ -4707,6 +4712,12 @@ export default function CapturePage({ params }: Props) {
           )}
         </div>
       </div>
+
+      <ProcessLibrarySidebar
+        open={showLibrary}
+        onClose={() => setShowLibrary(false)}
+        processName={processContext?.processName}
+      />
     </EngagementLayout>
   );
 }

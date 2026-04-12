@@ -32,6 +32,11 @@ import templatesRouter from "./templates";
 import benchmarksRouter from "./benchmarks";
 import analyticsRouter from "./analytics";
 import intakeRouter from "./intake";
+import consultantsRouter from "./consultants";
+import continuousImprovementRouter from "./continuous-improvement";
+import processLibraryRouter from "./process-library";
+import annotationsRouter from "./annotations";
+import phaseApprovalsRouter from "./phase-approvals";
 
 const router: IRouter = Router();
 
@@ -70,5 +75,10 @@ router.use(intakeRouter);
 router.use(templatesRouter);
 router.use(benchmarksRouter);
 router.use(analyticsRouter);
+router.use(consultantsRouter);
+router.use(continuousImprovementRouter);
+router.use(processLibraryRouter);
+router.use(annotationsRouter);
+router.use(phaseApprovalsRouter);
 
 export default router;

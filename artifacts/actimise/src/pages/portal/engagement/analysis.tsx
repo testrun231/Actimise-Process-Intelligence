@@ -18,6 +18,8 @@ import {
 } from "lucide-react";
 import { PageSectionNav } from "@/components/PageSectionNav";
 import { MarkdownContent } from "@/components/MarkdownContent";
+import { PhaseApprovalCard } from "@/components/PhaseApprovalCard";
+import { ClientAnnotations } from "@/components/AnnotationButton";
 import { cn } from "@/lib/utils";
 
 interface Props { params: { engId: string } }
@@ -771,6 +773,9 @@ export default function PortalAnalysisPage({ params }: Props) {
               ? <OverviewView result={result} rootCauses={rootCauses} />
               : <TechnicalView result={result} rootCauses={rootCauses} />
             }
+
+            {/* Phase approval */}
+            {result && <PhaseApprovalCard engId={engId} phase={3} className="mt-6" />}
           </div>
         )}
       </div>

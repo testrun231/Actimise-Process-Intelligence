@@ -23,3 +23,8 @@ export * from "./feedback";
 export * from "./templates";
 export * from "./benchmarks";
 export * from "./usage";
+export * from "./consultant-capacity";
+export * from "./continuous-improvement";
+export * from "./process-patterns";
+export * from "./consultant-annotations";
+export * from "./phase-approvals";

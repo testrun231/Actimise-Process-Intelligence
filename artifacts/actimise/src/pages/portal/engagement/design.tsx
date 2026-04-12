@@ -24,6 +24,8 @@ import { Link } from "wouter";
 import { cn } from "@/lib/utils";
 import { printDesignSop } from "@/lib/print-sop";
 import { ProgrammeApproach, type ApproachType } from "@/components/ProgrammeApproach";
+import { PhaseApprovalCard } from "@/components/PhaseApprovalCard";
+import { ClientAnnotations } from "@/components/AnnotationButton";
 
 interface Props { params: { engId: string } }
 
@@ -966,6 +968,9 @@ export default function PortalDesignPage({ params }: Props) {
           </TabsContent>
 
         </Tabs>
+
+        {/* Phase approval */}
+        <PhaseApprovalCard engId={engId} phase={4} className="mt-6" />
       </div>
     </PortalEngagementLayout>
   );

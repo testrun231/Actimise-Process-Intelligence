@@ -4,6 +4,7 @@ import { PhaseGuide } from "@/components/PhaseGuide";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
 import { StalenessAlert } from "@/components/StalenessAlert";
 import { ProgrammeApproach, type ApproachType } from "@/components/ProgrammeApproach";
+import { PhaseApprovalCard } from "@/components/PhaseApprovalCard";
 import { PageSectionNav } from "@/components/PageSectionNav";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -553,6 +554,9 @@ export default function PortalPlanPage({ params }: Props) {
             )}
           </div>
         )}
+
+        {/* Phase approval */}
+        <PhaseApprovalCard engId={engId} phase={5} className="mt-6" />
       </div>
     </PortalEngagementLayout>
   );

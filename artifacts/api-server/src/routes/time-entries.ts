@@ -9,7 +9,7 @@ const router = Router();
 router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next));
 
 router.get("/engagements/:engId/time-entries", requireConsultant, async (req, res): Promise<void> => {
-  const engId = parseInt(req.params.engId, 10);
+  const engId = parseInt(String(req.params.engId), 10);
   try {
     const entries = await db.select().from(timeEntriesTable)
       .where(eq(timeEntriesTable.engagementId, engId))
@@ -21,7 +21,7 @@ router.get("/engagements/:engId/time-entries", requireConsultant, async (req, re
 });
 
 router.post("/engagements/:engId/time-entries", requireConsultant, async (req, res): Promise<void> => {
-  const engId = parseInt(req.params.engId, 10);
+  const engId = parseInt(String(req.params.engId), 10);
   const user = req.user!;
   const { date, hours, description, phase, billable = true } = req.body as {
     date: string; hours: string | number; description: string; phase?: string; billable?: boolean;
@@ -52,7 +52,7 @@ router.post("/engagements/:engId/time-entries", requireConsultant, async (req, r
 });
 
 router.patch("/time-entries/:id", requireConsultant, async (req, res): Promise<void> => {
-  const id = parseInt(req.params.id, 10);
+  const id = parseInt(String(req.params.id), 10);
   const { date, hours, description, phase, billable } = req.body as {
     date?: string; hours?: string | number; description?: string; phase?: string; billable?: boolean;
   };
@@ -76,7 +76,7 @@ router.patch("/time-entries/:id", requireConsultant, async (req, res): Promise<v
 });
 
 router.delete("/time-entries/:id", requireConsultant, async (req, res): Promise<void> => {
-  const id = parseInt(req.params.id, 10);
+  const id = parseInt(String(req.params.id), 10);
   try {
     await db.delete(timeEntriesTable).where(eq(timeEntriesTable.id, id));
     res.status(204).send();
@@ -86,7 +86,7 @@ router.delete("/time-entries/:id", requireConsultant, async (req, res): Promise<
 });
 
 router.get("/engagements/:engId/time-summary", requireConsultant, async (req, res): Promise<void> => {
-  const engId = parseInt(req.params.engId, 10);
+  const engId = parseInt(String(req.params.engId), 10);
   try {
     const entries = await db.select().from(timeEntriesTable).where(eq(timeEntriesTable.engagementId, engId));
     const totalHours = entries.reduce((s, e) => s + parseFloat(e.hours ?? "0"), 0);

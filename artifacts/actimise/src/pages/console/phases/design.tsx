@@ -22,6 +22,7 @@ import {
   Building2, BarChart3, Star, Search, ExternalLink, Layers
 } from "lucide-react";
 import { ProgrammeApproach, type ApproachType } from "@/components/ProgrammeApproach";
+import { AnnotationButton } from "@/components/AnnotationButton";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
 
@@ -399,6 +400,9 @@ export default function DesignPage({ params }: Props) {
                                       </div>
                                     </div>
                                   </div>
+                                </div>
+                                <div className="flex justify-end mt-2">
+                                  <AnnotationButton engId={engId} targetType="recommendation" targetId={r.id} />
                                 </div>
                               </CardContent>
                             </Card>

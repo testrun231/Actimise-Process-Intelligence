@@ -6,6 +6,7 @@ import NotFound from "@/pages/not-found";
 import { AuthProvider } from "@/hooks/use-auth";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { SetupGuard } from "@/components/SetupGuard";
+import { BrandProvider } from "@/contexts/BrandContext";
 
 // Auth
 import ConsoleLogin from "@/pages/console/login";
@@ -27,6 +28,7 @@ import TeamPage from "@/pages/console/team";
 import TimePage from "@/pages/console/time";
 import ProposalPage from "@/pages/console/proposal";
 import SearchPage from "@/pages/console/search";
+import TeamCapacityPage from "@/pages/console/team-capacity";
 
 // Console phases
 import DiscoveryPage from "@/pages/console/phases/discovery";
@@ -56,6 +58,7 @@ import PortalMeasurePage from "@/pages/portal/engagement/measure";
 import PortalReportPage from "@/pages/portal/engagement/report";
 import PortalAssistPage from "@/pages/portal/engagement/assist";
 import PortalAutomatePage from "@/pages/portal/engagement/automate";
+import PortalCIPage from "@/pages/portal/engagement/ci";
 import BlueprintViewPage from "@/pages/BlueprintView";
 import GuidePage from "@/pages/guide";
 import StartPage from "@/pages/start";
@@ -101,6 +104,7 @@ function Router() {
       <ProtectedRoute path="/console/engagement/:engId/time" component={TimePage} allowedRoles={CONSULTANT_ROLES} />
       <ProtectedRoute path="/console/engagement/:engId/proposal" component={ProposalPage} allowedRoles={CONSULTANT_ROLES} />
       <ProtectedRoute path="/console/search" component={SearchPage} allowedRoles={CONSULTANT_ROLES} />
+      <ProtectedRoute path="/console/team-capacity" component={TeamCapacityPage} allowedRoles={CONSULTANT_ROLES} />
 
       {/* Console phase routes */}
       <ProtectedRoute path="/console/engagement/:engId/discovery" component={DiscoveryPage} allowedRoles={CONSULTANT_ROLES} />
@@ -128,6 +132,7 @@ function Router() {
       <ProtectedRoute path="/portal/engagement/:engId/measure" component={PortalMeasurePage} allowedRoles={CLIENT_ROLES} />
       <ProtectedRoute path="/portal/engagement/:engId/assist" component={PortalAssistPage} allowedRoles={CLIENT_ROLES} />
       <ProtectedRoute path="/portal/engagement/:engId/automate" component={PortalAutomatePage} allowedRoles={CLIENT_ROLES} />
+      <ProtectedRoute path="/portal/engagement/:engId/ci" component={PortalCIPage} allowedRoles={CLIENT_ROLES} />
 
       {/* Public blueprint share pages — no auth required */}
       <Route path="/blueprint/:token" component={BlueprintViewPage} />
@@ -140,16 +145,18 @@ function Router() {
 function App() {
   return (
     <SetupGuard>
-      <QueryClientProvider client={queryClient}>
-        <AuthProvider>
-          <TooltipProvider>
-            <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
-              <Router />
-            </WouterRouter>
-            <Toaster />
-          </TooltipProvider>
-        </AuthProvider>
-      </QueryClientProvider>
+      <BrandProvider>
+        <QueryClientProvider client={queryClient}>
+          <AuthProvider>
+            <TooltipProvider>
+              <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
+                <Router />
+              </WouterRouter>
+              <Toaster />
+            </TooltipProvider>
+          </AuthProvider>
+        </QueryClientProvider>
+      </BrandProvider>
     </SetupGuard>
   );
 }

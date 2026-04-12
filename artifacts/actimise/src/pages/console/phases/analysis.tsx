@@ -21,6 +21,7 @@ import {
   Repeat, Settings, ShieldCheck, XCircle, BarChart3
 } from "lucide-react";
 import { EvidenceChain } from "@/components/EvidenceChain";
+import { AnnotationButton } from "@/components/AnnotationButton";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
 
@@ -1212,6 +1213,10 @@ export default function AnalysisPage({ params }: Props) {
                                   <span><strong>Action required:</strong> This finding needs validation with process owners before it can be used to justify recommendations. Do not advance to Design until this is confirmed or ruled out.</span>
                                 </div>
                               )}
+
+                              <div className="flex justify-end pt-1">
+                                <AnnotationButton engId={engId} targetType="root_cause" targetId={rc.id} />
+                              </div>
                             </div>
                           )}
                         </div>

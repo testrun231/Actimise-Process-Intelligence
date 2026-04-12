@@ -13,7 +13,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
 import {
   Settings, Save, Loader2, Bot, Slack, Bell, ShieldCheck, AlertTriangle,
-  CheckCircle2, Info, Zap, Send
+  CheckCircle2, Info, Zap, Send, Palette
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -30,6 +30,10 @@ interface PlatformSettings {
   nudgeLoginEnabled: boolean;
   nudgeAnalysisEnabled: boolean;
   nudgePhaseStallEnabled: boolean;
+  brandPrimaryColour: string | null;
+  brandAccentColour: string | null;
+  brandLogoUrl: string | null;
+  brandPortalWelcomeMessage: string | null;
 }
 
 const AI_MODELS = [
@@ -61,6 +65,12 @@ export default function SettingsPage() {
   const [nudgeAnalysisEnabled, setNudgeAnalysisEnabled] = useState(true);
   const [nudgePhaseStallEnabled, setNudgePhaseStallEnabled] = useState(true);
 
+  // Branding
+  const [brandPrimaryColour, setBrandPrimaryColour] = useState("#1c3967");
+  const [brandAccentColour, setBrandAccentColour] = useState("#ffd427");
+  const [brandLogoUrl, setBrandLogoUrl] = useState("");
+  const [brandPortalWelcomeMessage, setBrandPortalWelcomeMessage] = useState("");
+
   const load = async () => {
     setLoading(true);
     try {
@@ -77,6 +87,10 @@ export default function SettingsPage() {
       setNudgeLoginEnabled(data.nudgeLoginEnabled ?? true);
       setNudgeAnalysisEnabled(data.nudgeAnalysisEnabled ?? true);
       setNudgePhaseStallEnabled(data.nudgePhaseStallEnabled ?? true);
+      setBrandPrimaryColour(data.brandPrimaryColour ?? "#1c3967");
+      setBrandAccentColour(data.brandAccentColour ?? "#ffd427");
+      setBrandLogoUrl(data.brandLogoUrl ?? "");
+      setBrandPortalWelcomeMessage(data.brandPortalWelcomeMessage ?? "");
     } catch (err: any) {
       toast({ title: "Failed to load settings", description: err.message, variant: "destructive" });
     } finally {
@@ -103,6 +117,10 @@ export default function SettingsPage() {
           nudgeLoginEnabled,
           nudgeAnalysisEnabled,
           nudgePhaseStallEnabled,
+          brandPrimaryColour: brandPrimaryColour || null,
+          brandAccentColour: brandAccentColour || null,
+          brandLogoUrl: brandLogoUrl.trim() || null,
+          brandPortalWelcomeMessage: brandPortalWelcomeMessage.trim() || null,
         }),
       });
       setSettings(updated);
@@ -177,6 +195,88 @@ export default function SettingsPage() {
               />
               <p className="text-xs text-muted-foreground mt-1">Shown in the portal header and client-facing pages.</p>
             </div>
+          </CardContent>
+        </Card>
+
+        {/* ── Branding ────────────────────────────────────────────────────── */}
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Palette className="h-4 w-4 text-primary" />White-Label Branding
+            </CardTitle>
+            <CardDescription>Customise the client portal colours, logo, and title.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <Label className="text-sm font-medium">Primary Colour</Label>
+                <div className="flex items-center gap-2 mt-1.5">
+                  <input
+                    type="color"
+                    value={brandPrimaryColour}
+                    onChange={e => setBrandPrimaryColour(e.target.value)}
+                    disabled={!isAdmin}
+                    className="h-9 w-14 rounded border cursor-pointer disabled:opacity-50"
+                  />
+                  <Input
+                    value={brandPrimaryColour}
+                    onChange={e => setBrandPrimaryColour(e.target.value)}
+                    placeholder="#1c3967"
+                    className="font-mono text-sm"
+                    disabled={!isAdmin}
+                  />
+                </div>
+                <p className="text-xs text-muted-foreground mt-1">Used for buttons and key actions in the portal.</p>
+              </div>
+              <div>
+                <Label className="text-sm font-medium">Accent Colour</Label>
+                <div className="flex items-center gap-2 mt-1.5">
+                  <input
+                    type="color"
+                    value={brandAccentColour}
+                    onChange={e => setBrandAccentColour(e.target.value)}
+                    disabled={!isAdmin}
+                    className="h-9 w-14 rounded border cursor-pointer disabled:opacity-50"
+                  />
+                  <Input
+                    value={brandAccentColour}
+                    onChange={e => setBrandAccentColour(e.target.value)}
+                    placeholder="#ffd427"
+                    className="font-mono text-sm"
+                    disabled={!isAdmin}
+                  />
+                </div>
+                <p className="text-xs text-muted-foreground mt-1">Secondary highlight colour.</p>
+              </div>
+            </div>
+            <div>
+              <Label className="text-sm font-medium">Portal Welcome Message</Label>
+              <Input
+                value={brandPortalWelcomeMessage}
+                onChange={e => setBrandPortalWelcomeMessage(e.target.value)}
+                placeholder="e.g. Welcome to your ACME Process Insights portal"
+                className="mt-1.5"
+                disabled={!isAdmin}
+              />
+              <p className="text-xs text-muted-foreground mt-1">Optional welcome message shown at the top of the client portal.</p>
+            </div>
+            <div>
+              <Label className="text-sm font-medium">Logo URL</Label>
+              <Input
+                value={brandLogoUrl}
+                onChange={e => setBrandLogoUrl(e.target.value)}
+                placeholder="https://example.com/logo.png"
+                className="mt-1.5"
+                disabled={!isAdmin}
+              />
+              <p className="text-xs text-muted-foreground mt-1">Public URL for your logo image (PNG/SVG, max 200×60 recommended).</p>
+            </div>
+            {brandLogoUrl && (
+              <div className="p-3 border rounded-lg bg-muted/30 flex items-center gap-3">
+                <img src={brandLogoUrl} alt="Brand logo preview" className="h-8 max-w-[120px] object-contain" onError={e => { (e.target as HTMLImageElement).style.display = "none"; }} />
+                <p className="text-xs text-muted-foreground">Logo preview — ensure the URL is publicly accessible.</p>
+              </div>
+            )}
           </CardContent>
         </Card>
 

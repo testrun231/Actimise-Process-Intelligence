@@ -14,6 +14,15 @@ export const settingsTable = pgTable("settings", {
   nudgeLoginEnabled: boolean("nudge_login_enabled").notNull().default(true),
   nudgeAnalysisEnabled: boolean("nudge_analysis_enabled").notNull().default(true),
   nudgePhaseStallEnabled: boolean("nudge_phase_stall_enabled").notNull().default(true),
+  // White-label branding
+  brandName: text("brand_name").notNull().default("Actimise"),
+  brandLogoUrl: text("brand_logo_url"),
+  brandPrimaryColour: text("brand_primary_colour").notNull().default("#1c3967"),
+  brandAccentColour: text("brand_accent_colour").notNull().default("#ffd427"),
+  brandEmailFromName: text("brand_email_from_name").notNull().default("Actimise"),
+  brandEmailFromAddress: text("brand_email_from_address"),
+  brandPortalWelcomeMessage: text("brand_portal_welcome_message"),
+  brandHideActimiseName: boolean("brand_hide_actimise_name").notNull().default(false),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });
 

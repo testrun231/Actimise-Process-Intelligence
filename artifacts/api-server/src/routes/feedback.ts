@@ -9,7 +9,7 @@ const router = Router();
 router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next));
 
 router.post("/engagements/:engId/feedback", requireAuth, async (req, res): Promise<void> => {
-  const engId = parseInt(req.params.engId, 10);
+  const engId = parseInt(String(req.params.engId), 10);
   const user = req.user!;
   const { phase, rating, comment } = req.body as { phase: number; rating: number; comment?: string };
   if (!phase || !rating || rating < 1 || rating > 5) {
@@ -31,7 +31,7 @@ router.post("/engagements/:engId/feedback", requireAuth, async (req, res): Promi
 });
 
 router.get("/engagements/:engId/feedback", requireConsultant, async (req, res): Promise<void> => {
-  const engId = parseInt(req.params.engId, 10);
+  const engId = parseInt(String(req.params.engId), 10);
   try {
     const feedback = await db.select().from(phaseFeedbackTable).where(eq(phaseFeedbackTable.engagementId, engId));
     res.json(feedback);
@@ -41,7 +41,7 @@ router.get("/engagements/:engId/feedback", requireConsultant, async (req, res): 
 });
 
 router.get("/engagements/:engId/feedback/summary", requireConsultant, async (req, res): Promise<void> => {
-  const engId = parseInt(req.params.engId, 10);
+  const engId = parseInt(String(req.params.engId), 10);
   try {
     const all = await db.select().from(phaseFeedbackTable).where(eq(phaseFeedbackTable.engagementId, engId));
     const totalResponses = all.length;

@@ -115,6 +115,15 @@ All engagement phase routes follow: `/console/engagement/:engId/<phase>`
 - **Plan roadmap overview bar**: 3-column count grid showing items per phase at a glance
 - **Enable By Role tab**: New tab aggregating training materials and SOP responsibilities by role
 
+## New Features (P7–P12 Build — April 2026)
+
+- **White-label Branding** (P7): `brandPrimaryColour`, `brandAccentColour`, `brandPortalWelcomeMessage` columns added to `settingsTable`. `GET /api/settings/brand` (public). `BrandContext` injects CSS variables `--brand-primary`, `--brand-accent` site-wide. Portal header uses brand colours. Console settings page has "Branding & White-Label" card.
+- **Consultant Capacity** (P8): `consultantCapacityTable` (consultantId, weekStarting, maxHours, bookedHours, projects). `GET /api/consultants/capacity`, `PATCH /api/consultants/:id/capacity`. `/console/team-capacity` page — per-consultant weekly utilisation table with inline capacity editing.
+- **Continuous Improvement** (P9): `continuousImprovementItemsTable` (engagementId, title, category, status, priority, dueDate, assignee, aiSuggested). AI generate route creates 5 items from engagement context. Portal CI page (`/portal/engagement/:engId/ci`) — Kanban-style board, AI generate button, inline status/note editing.
+- **Process Library** (P10): `processPatternsTable` (name, sector, processType, commonRootCauses jsonb, commonRecommendations jsonb, typicalStepCount, benchmarkKpis, sampleSize). `GET /api/process-library` (consultant+). `ProcessLibrarySidebar` component in Capture phase Steps tab — shows pattern analytics with frequency bars for root causes and recommendations.
+- **Consultant Annotations** (P11): `consultantAnnotationsTable` (engagementId, authorId, refType, refId, noteText, isClientVisible). Full CRUD + client-visibility toggle. `AnnotationButton` component integrated into console analysis (root causes), design (recommendations), and plan (roadmap items). Portal shows client-visible annotations via `ClientAnnotations` component.
+- **Phase Approvals** (P12): `phaseApprovalsTable` (engagementId, phase, approvedBy, approvalNote, ipAddress, approvedAt). `POST /api/engagements/:engId/approve-phase` (client_owner only, deduplication enforced). `PhaseApprovalCard` component on portal analysis (phase 3), design (phase 4), and plan (phase 5) pages.
+
 ## New Features (P1–P6 Build — April 2026)
 
 - **Engagement Templates** (P1): `engagementTemplatesTable` in DB. CRUD + save-as + apply API routes. Console new-engagement page has a collapsible "Start from a Template" panel that loads templates, lets consultant pick one, and calls `POST /templates/:id/apply/:engId` after creation.

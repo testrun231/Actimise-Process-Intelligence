@@ -7,6 +7,33 @@ import crypto from "crypto";
 
 const router = Router();
 
+router.get("/settings/brand", async (_req, res): Promise<void> => {
+  try {
+    const [settings] = await db.select().from(settingsTable);
+    if (!settings) {
+      res.json({
+        brandName: "Actimise",
+        brandLogoUrl: null,
+        brandPrimaryColour: "#1c3967",
+        brandAccentColour: "#ffd427",
+        brandPortalWelcomeMessage: null,
+        brandHideActimiseName: false,
+      });
+      return;
+    }
+    res.json({
+      brandName: settings.brandName,
+      brandLogoUrl: settings.brandLogoUrl,
+      brandPrimaryColour: settings.brandPrimaryColour,
+      brandAccentColour: settings.brandAccentColour,
+      brandPortalWelcomeMessage: settings.brandPortalWelcomeMessage,
+      brandHideActimiseName: settings.brandHideActimiseName,
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 router.get("/settings", requireConsultant, async (_req, res): Promise<void> => {
   try {
     const [settings] = await db.select().from(settingsTable);
@@ -48,6 +75,14 @@ router.patch("/settings", requireConsultant, async (req, res): Promise<void> => 
     if (req.body.nudgeLoginEnabled !== undefined) updates.nudgeLoginEnabled = Boolean(req.body.nudgeLoginEnabled);
     if (req.body.nudgeAnalysisEnabled !== undefined) updates.nudgeAnalysisEnabled = Boolean(req.body.nudgeAnalysisEnabled);
     if (req.body.nudgePhaseStallEnabled !== undefined) updates.nudgePhaseStallEnabled = Boolean(req.body.nudgePhaseStallEnabled);
+    if (req.body.brandName !== undefined) updates.brandName = req.body.brandName || "Actimise";
+    if (req.body.brandLogoUrl !== undefined) updates.brandLogoUrl = req.body.brandLogoUrl || null;
+    if (req.body.brandPrimaryColour !== undefined) updates.brandPrimaryColour = req.body.brandPrimaryColour || "#1c3967";
+    if (req.body.brandAccentColour !== undefined) updates.brandAccentColour = req.body.brandAccentColour || "#ffd427";
+    if (req.body.brandEmailFromName !== undefined) updates.brandEmailFromName = req.body.brandEmailFromName || "Actimise";
+    if (req.body.brandEmailFromAddress !== undefined) updates.brandEmailFromAddress = req.body.brandEmailFromAddress || null;
+    if (req.body.brandPortalWelcomeMessage !== undefined) updates.brandPortalWelcomeMessage = req.body.brandPortalWelcomeMessage || null;
+    if (req.body.brandHideActimiseName !== undefined) updates.brandHideActimiseName = Boolean(req.body.brandHideActimiseName);
 
     let result;
     if (existing[0]) {

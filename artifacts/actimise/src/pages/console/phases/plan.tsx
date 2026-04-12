@@ -4,6 +4,7 @@ import { EngagementLayout } from "@/components/EngagementLayout";
 import { SmartNextStep } from "@/components/SmartNextStep";
 import { StalenessAlert } from "@/components/StalenessAlert";
 import { ProgrammeApproach, type ApproachType } from "@/components/ProgrammeApproach";
+import { AnnotationButton } from "@/components/AnnotationButton";
 import { Layers } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -355,6 +356,9 @@ export default function PlanPage({ params }: Props) {
                                 {item.timeline && <div><p className="text-muted-foreground">Target timeline</p><p className="font-medium">{item.timeline}</p></div>}
                                 <div><p className="text-muted-foreground">Expected impact</p><p className="font-medium capitalize">{item.impactLevel}</p></div>
                                 <div><p className="text-muted-foreground">Delivery effort</p><p className="font-medium capitalize">{item.effortLevel}</p></div>
+                              </div>
+                              <div className="flex justify-end pt-1">
+                                <AnnotationButton engId={engId} targetType="roadmap_item" targetId={item.id} />
                               </div>
                             </div>
                           </details>
