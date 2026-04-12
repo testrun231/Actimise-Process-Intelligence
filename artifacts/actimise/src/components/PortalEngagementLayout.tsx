@@ -16,6 +16,7 @@ import {
   UserPlus, Mail, Copy, Check, MailCheck, MailX, Sun, Moon, Zap, Star,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Logo } from "@/components/Logo";
 import { GlobalChat } from "@/components/GlobalChat";
 import { Glossary, GlossarySidebarTrigger } from "@/components/Glossary";
 import { useToast } from "@/hooks/use-toast";
@@ -363,11 +364,7 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
           </Button>
           <div className="h-4 w-px bg-border" />
           <div className="flex items-center gap-2 flex-1 min-w-0">
-            <img
-              src={`${import.meta.env.BASE_URL}actimise-logo.png`}
-              alt="Actimise"
-              className="h-5 w-auto object-contain shrink-0 hidden sm:block"
-            />
+            <Logo className="h-5 w-auto object-contain shrink-0 hidden sm:block" />
             <img
               src={`${import.meta.env.BASE_URL}favicon.png`}
               alt="A"

@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
+import { Logo } from "@/components/Logo";
 import { useDarkMode } from "@/hooks/use-dark-mode";
 import { Button } from "@/components/ui/button";
 import {
@@ -82,11 +83,7 @@ export function ConsoleLayout({ children, title }: ConsoleLayoutProps) {
             className="flex items-center gap-3 cursor-pointer pr-6 mr-2 border-r border-border shrink-0"
             onClick={() => setLocation("/console")}
           >
-            <img
-              src={`${import.meta.env.BASE_URL}actimise-logo.png`}
-              alt="Actimise"
-              className="h-6 w-auto object-contain hidden sm:block"
-            />
+            <Logo className="h-6 w-auto object-contain hidden sm:block" />
             <img
               src={`${import.meta.env.BASE_URL}favicon.png`}
               alt="A"
