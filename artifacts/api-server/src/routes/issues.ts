@@ -9,10 +9,11 @@ const router = Router();
 
 router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next));
 
-// List all issues (admin/consultant)
-router.get("/issues", requireConsultant, async (_req, res): Promise<void> => {
+// List all issues (admin sees all; consultants scoped to their engagements)
+router.get("/issues", requireConsultant, async (req, res): Promise<void> => {
+  const user = req.user!;
   try {
-    const issues = await db
+    let query = db
       .select({
         id: clientIssuesTable.id,
         engagementId: clientIssuesTable.engagementId,
@@ -31,7 +32,21 @@ router.get("/issues", requireConsultant, async (_req, res): Promise<void> => {
       })
       .from(clientIssuesTable)
       .leftJoin(engagementsTable, eq(clientIssuesTable.engagementId, engagementsTable.id))
-      .orderBy(desc(clientIssuesTable.createdAt));
+      .$dynamic();
+
+    if (user.role !== "actimise_admin") {
+      // Consultants only see issues from their own engagements
+      const { inArray } = await import("drizzle-orm");
+      const engagements = await db
+        .select({ id: engagementsTable.id })
+        .from(engagementsTable)
+        .where(eq(engagementsTable.leadConsultantId, user.userId));
+      const engIds = engagements.map(e => e.id);
+      if (engIds.length === 0) { res.json([]); return; }
+      query = query.where(inArray(clientIssuesTable.engagementId, engIds));
+    }
+
+    const issues = await query.orderBy(desc(clientIssuesTable.createdAt));
     res.json(issues);
   } catch (err: any) {
     res.status(500).json({ error: err.message });

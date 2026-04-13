@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
-import { usersTable } from "@workspace/db";
-import { eq, sql } from "drizzle-orm";
+import { usersTable, engagementsTable, engagementAccessTable, invitationsTable } from "@workspace/db";
+import { eq, inArray, sql } from "drizzle-orm";
 import { requireConsultant, requireAuth, hashPassword } from "../lib/auth";
 import { z } from "zod";
 
@@ -42,8 +42,57 @@ const PatchUserBody = z.object({
   flowMode: z.enum(["self_directed", "consultant_led"]).optional(),
 });
 
-router.get("/users", requireConsultant, async (_req, res): Promise<void> => {
-  const users = await db.select(USER_SELECT).from(usersTable).orderBy(usersTable.name);
+const ADMIN_ROLES = ["actimise_admin", "actimise_consultant"];
+const CLIENT_ROLES = ["client_owner", "client_viewer"];
+
+router.get("/users", requireConsultant, async (req, res): Promise<void> => {
+  const user = req.user!;
+
+  if (user.role === "actimise_admin") {
+    const users = await db.select(USER_SELECT).from(usersTable).orderBy(usersTable.name);
+    res.json(users);
+    return;
+  }
+
+  // Consultants see only users relevant to their engagements + users they invited
+  const engagements = await db
+    .select({ id: engagementsTable.id })
+    .from(engagementsTable)
+    .where(eq(engagementsTable.leadConsultantId, user.userId));
+  const engIds = engagements.map(e => e.id);
+
+  const relevantUserIds = new Set<number>();
+
+  if (engIds.length > 0) {
+    const accessRows = await db
+      .select({ userId: engagementAccessTable.userId })
+      .from(engagementAccessTable)
+      .where(inArray(engagementAccessTable.engagementId, engIds));
+    for (const row of accessRows) relevantUserIds.add(row.userId);
+  }
+
+  // Also include users invited by this consultant
+  const invitedRows = await db
+    .select({ email: invitationsTable.email })
+    .from(invitationsTable)
+    .where(eq(invitationsTable.invitedByUserId, user.userId));
+
+  if (invitedRows.length > 0) {
+    const emails = invitedRows.map(r => r.email);
+    const matchedUsers = await db
+      .select({ id: usersTable.id })
+      .from(usersTable)
+      .where(inArray(usersTable.email, emails));
+    for (const row of matchedUsers) relevantUserIds.add(row.id);
+  }
+
+  if (relevantUserIds.size === 0) { res.json([]); return; }
+
+  const users = await db
+    .select(USER_SELECT)
+    .from(usersTable)
+    .where(inArray(usersTable.id, [...relevantUserIds]))
+    .orderBy(usersTable.name);
   res.json(users);
 });
 
@@ -54,6 +103,12 @@ router.post("/users", requireConsultant, async (req, res): Promise<void> => {
   }
 
   const { email, name, role, organisationId, flowMode } = parsed.data;
+
+  // Consultants can only create client accounts
+  if (req.user!.role !== "actimise_admin" && ADMIN_ROLES.includes(role)) {
+    res.status(403).json({ error: "Consultants can only create client accounts (client_owner or client_viewer)" }); return;
+  }
+
   // Use provided password or generate a secure temp one
   const tempPassword = parsed.data.password ? null : generateTempPassword();
   const plainPassword = parsed.data.password ?? tempPassword!;
@@ -85,7 +140,7 @@ router.post("/users", requireConsultant, async (req, res): Promise<void> => {
 router.get("/users/:id", requireAuth, async (req, res): Promise<void> => {
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
   const requestingUser = req.user!;
-  const isConsultant = ["actimise_admin", "actimise_consultant"].includes(requestingUser.role);
+  const isConsultant = ADMIN_ROLES.includes(requestingUser.role);
   if (!isConsultant && requestingUser.userId !== id) {
     res.status(403).json({ error: "Forbidden" });
     return;
@@ -103,6 +158,18 @@ router.patch("/users/:id", requireConsultant, async (req, res): Promise<void> =>
   }
 
   const { name, email, role, organisationId, password, flowMode } = parsed.data;
+
+  // Consultants cannot edit admin/consultant accounts or escalate roles
+  if (req.user!.role !== "actimise_admin") {
+    const [target] = await db.select({ role: usersTable.role }).from(usersTable).where(eq(usersTable.id, id));
+    if (!target) { res.status(404).json({ error: "User not found" }); return; }
+    if (ADMIN_ROLES.includes(target.role)) {
+      res.status(403).json({ error: "Consultants cannot edit admin or consultant accounts" }); return;
+    }
+    if (role && ADMIN_ROLES.includes(role)) {
+      res.status(403).json({ error: "Consultants cannot assign admin or consultant roles" }); return;
+    }
+  }
 
   // Build updates using explicit column references so Drizzle maps correctly
   const setClauses: Parameters<typeof db.update>[0] extends never ? never : any = {};

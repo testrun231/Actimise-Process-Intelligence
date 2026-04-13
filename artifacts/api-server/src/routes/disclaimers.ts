@@ -62,9 +62,11 @@ router.patch("/disclaimers/:sigId/link", requireAuth, async (req, res): Promise<
   res.json({ ok: true });
 });
 
-// GET /disclaimers — list all signed disclaimers (admin/consultant only)
-router.get("/disclaimers", requireConsultant, async (_req, res): Promise<void> => {
-  const rows = await db
+// GET /disclaimers — list signed disclaimers (scoped to consultant's engagements)
+router.get("/disclaimers", requireConsultant, async (req, res): Promise<void> => {
+  const user = req.user!;
+
+  let query = db
     .select({
       id: disclaimerSignaturesTable.id,
       engagementId: disclaimerSignaturesTable.engagementId,
@@ -82,8 +84,21 @@ router.get("/disclaimers", requireConsultant, async (_req, res): Promise<void> =
     .from(disclaimerSignaturesTable)
     .leftJoin(engagementsTable, eq(disclaimerSignaturesTable.engagementId, engagementsTable.id))
     .leftJoin(usersTable, eq(disclaimerSignaturesTable.userId, usersTable.id))
-    .orderBy(desc(disclaimerSignaturesTable.signedAt));
+    .$dynamic();
 
+  if (user.role !== "actimise_admin") {
+    // Consultants see only disclaimers for their own engagements
+    const engagements = await db
+      .select({ id: engagementsTable.id })
+      .from(engagementsTable)
+      .where(eq(engagementsTable.leadConsultantId, user.userId));
+    const engIds = engagements.map(e => e.id);
+    if (engIds.length === 0) { res.json([]); return; }
+    const { inArray } = await import("drizzle-orm");
+    query = query.where(inArray(disclaimerSignaturesTable.engagementId, engIds));
+  }
+
+  const rows = await query.orderBy(desc(disclaimerSignaturesTable.signedAt));
   res.json(rows);
 });
 

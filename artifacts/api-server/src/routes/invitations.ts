@@ -46,7 +46,7 @@ router.post("/invitations", requireConsultant, async (req, res): Promise<void> =
 
   const token = crypto.randomBytes(32).toString("hex");
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-  const invitedByUserId = (req as any).user?.id ?? null;
+  const invitedByUserId = (req as any).user?.userId ?? null;
 
   let engagementTitle: string | undefined;
   if (engagementId) {
@@ -78,8 +78,12 @@ router.post("/invitations", requireConsultant, async (req, res): Promise<void> =
 // ── Resend invitation email (consultant) ────────────────────────────────────
 router.post("/invitations/:id/resend", requireConsultant, async (req, res): Promise<void> => {
   const id = parseInt(req.params.id as string);
+  const user = req.user!;
   const [inv] = await db.select().from(invitationsTable).where(eq(invitationsTable.id, id));
   if (!inv) { res.status(404).json({ error: "Invitation not found" }); return; }
+  if (user.role !== "actimise_admin" && inv.invitedByUserId !== user.userId) {
+    res.status(403).json({ error: "You can only resend invitations you created" }); return;
+  }
   if (inv.status !== "pending") { res.status(400).json({ error: "Only pending invitations can be resent" }); return; }
 
   const newToken = crypto.randomBytes(32).toString("hex");
@@ -108,8 +112,12 @@ router.post("/invitations/:id/resend", requireConsultant, async (req, res): Prom
 // ── Revoke invitation (consultant) ─────────────────────────────────────────
 router.delete("/invitations/:id", requireConsultant, async (req, res): Promise<void> => {
   const id = parseInt(req.params.id as string);
+  const user = req.user!;
   const [inv] = await db.select().from(invitationsTable).where(eq(invitationsTable.id, id));
   if (!inv) { res.status(404).json({ error: "Invitation not found" }); return; }
+  if (user.role !== "actimise_admin" && inv.invitedByUserId !== user.userId) {
+    res.status(403).json({ error: "You can only revoke invitations you created" }); return;
+  }
   await db.update(invitationsTable).set({ status: "revoked" }).where(eq(invitationsTable.id, id));
   res.json({ success: true });
 });
@@ -220,7 +228,18 @@ router.post("/invitations/:token/accept", strictLimiter, async (req, res): Promi
 
 // ── List invitations (consultant) ──────────────────────────────────────────
 router.get("/invitations", requireConsultant, async (req, res): Promise<void> => {
-  const invites = await db.select().from(invitationsTable).orderBy(desc(invitationsTable.createdAt));
+  const user = req.user!;
+  if (user.role === "actimise_admin") {
+    const invites = await db.select().from(invitationsTable).orderBy(desc(invitationsTable.createdAt));
+    res.json(invites);
+    return;
+  }
+  // Consultants only see their own invitations
+  const invites = await db
+    .select()
+    .from(invitationsTable)
+    .where(eq(invitationsTable.invitedByUserId, user.userId))
+    .orderBy(desc(invitationsTable.createdAt));
   res.json(invites);
 });
 
@@ -285,7 +304,7 @@ router.post("/access-requests/:id/approve", requireConsultant, async (req, res):
 
   const token = crypto.randomBytes(32).toString("hex");
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-  const invitedByUserId = (req as any).user?.id ?? null;
+  const invitedByUserId = (req as any).user?.userId ?? null;
 
   await db.insert(invitationsTable).values({
     email: ar.email, inviteeName: ar.name, role: "client_owner", inviteType: "client",
@@ -306,7 +325,7 @@ router.post("/access-requests/:id/approve", requireConsultant, async (req, res):
 // Reject access request (consultant) ──────────────────────────────────────
 router.post("/access-requests/:id/reject", requireConsultant, async (req, res): Promise<void> => {
   const id = parseInt(req.params.id as string);
-  const invitedByUserId = (req as any).user?.id ?? null;
+  const invitedByUserId = (req as any).user?.userId ?? null;
   await db.update(accessRequestsTable).set({
     status: "rejected",
     reviewedAt: new Date(),
@@ -326,7 +345,7 @@ router.post("/engagements/:engId/invite-collaborator", requireAuth, async (req, 
 
   const token = crypto.randomBytes(32).toString("hex");
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-  const invitedByUserId = (req as any).user?.id ?? null;
+  const invitedByUserId = (req as any).user?.userId ?? null;
   const inviterName = (req as any).user?.name ?? "A team member";
 
   await db.insert(invitationsTable).values({

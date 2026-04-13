@@ -1,7 +1,7 @@
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
 import type { Request, Response, NextFunction, RequestHandler } from "express";
-import { db, engagementAccessTable, usersTable } from "@workspace/db";
+import { db, engagementAccessTable, usersTable, engagementsTable } from "@workspace/db";
 import { eq, and, sql } from "drizzle-orm";
 
 const JWT_SECRET = (() => {
@@ -116,6 +116,7 @@ export const requireAuth: RequestHandler = async (req, res, next) => {
   next();
 };
 
+/** Requires actimise_admin or actimise_consultant role. */
 export function requireConsultant(req: Request, res: Response, next: NextFunction): void {
   requireAuth(req, res, () => {
     if (!req.user || !["actimise_admin", "actimise_consultant"].includes(req.user.role)) {
@@ -126,18 +127,49 @@ export function requireConsultant(req: Request, res: Response, next: NextFunctio
   });
 }
 
+/** Requires actimise_admin role only. */
+export function requireAdmin(req: Request, res: Response, next: NextFunction): void {
+  requireAuth(req, res, () => {
+    if (!req.user || req.user.role !== "actimise_admin") {
+      res.status(403).json({ error: "Forbidden — admin access required" });
+      return;
+    }
+    next();
+  });
+}
+
 /**
  * Middleware that enforces per-engagement access control (IDOR fix).
  * Must run AFTER requireAuth (so req.user is populated).
- * Consultants and admins pass immediately; portal clients are checked against engagementAccessTable.
+ *
+ * Access rules:
+ *   - admins: global access to all engagements
+ *   - consultants: only engagements where they are the leadConsultant
+ *   - portal clients: must have a row in engagementAccessTable
  */
 export const requireEngagementAccess: RequestHandler = async (req, res, next) => {
   const user = req.user;
   if (!user) { next(); return; } // requireAuth upstream handles the 401
-  if (["actimise_admin", "actimise_consultant"].includes(user.role)) { next(); return; }
+
+  // Admins have unrestricted access
+  if (user.role === "actimise_admin") { next(); return; }
+
   const engIdRaw = req.params.engId;
   const engId = parseInt(Array.isArray(engIdRaw) ? engIdRaw[0] : engIdRaw, 10);
   if (isNaN(engId)) { res.status(400).json({ error: "Invalid engagement ID" }); return; }
+
+  if (user.role === "actimise_consultant") {
+    // Consultants may only access engagements they lead
+    const [eng] = await db
+      .select({ leadConsultantId: engagementsTable.leadConsultantId })
+      .from(engagementsTable)
+      .where(eq(engagementsTable.id, engId));
+    if (eng?.leadConsultantId === user.userId) { next(); return; }
+    res.status(403).json({ error: "Forbidden" });
+    return;
+  }
+
+  // Portal clients — must have an explicit access record
   const [access] = await db
     .select({ id: engagementAccessTable.id })
     .from(engagementAccessTable)

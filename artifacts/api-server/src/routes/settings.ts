@@ -13,7 +13,7 @@ import {
   postImplReviewsTable, roiSummaryTable, measureReportsTable,
 } from "@workspace/db";
 import { eq, and } from "drizzle-orm";
-import { requireConsultant, hashPassword } from "../lib/auth";
+import { requireConsultant, requireAdmin, hashPassword } from "../lib/auth";
 import crypto from "crypto";
 import bcrypt from "bcryptjs";
 
@@ -186,11 +186,7 @@ router.post("/settings/seed-admin", async (req, res): Promise<void> => {
 });
 
 // ── Demo Seed ────────────────────────────────────────────────────────────────
-router.post("/settings/seed-demo", requireConsultant, async (req: any, res): Promise<void> => {
-  if (req.user?.role !== "actimise_admin") {
-    res.status(403).json({ error: "Admin only" });
-    return;
-  }
+router.post("/settings/seed-demo", requireAdmin, async (req: any, res): Promise<void> => {
   try {
     const log: string[] = [];
     const hashPw = (plain: string) => bcrypt.hash(plain, 12);

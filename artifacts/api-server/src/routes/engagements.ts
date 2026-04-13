@@ -66,8 +66,14 @@ async function getAccessUsers(engagementId: number) {
 router.get("/engagements", requireAuth, async (req, res): Promise<void> => {
   const user = req.user!;
   let engagements;
-  if (["actimise_admin", "actimise_consultant"].includes(user.role)) {
+  if (user.role === "actimise_admin") {
+    // Admins see all engagements
     engagements = await baseQuery().orderBy(desc(engagementsTable.updatedAt));
+  } else if (user.role === "actimise_consultant") {
+    // Consultants only see engagements they lead
+    engagements = await baseQuery()
+      .where(eq(engagementsTable.leadConsultantId, user.userId))
+      .orderBy(desc(engagementsTable.updatedAt));
   } else {
     const access = await db.select({ engagementId: engagementAccessTable.engagementId })
       .from(engagementAccessTable)
@@ -109,8 +115,16 @@ router.get("/engagements", requireAuth, async (req, res): Promise<void> => {
   })));
 });
 
-router.get("/engagements/dashboard", requireConsultant, async (_req, res): Promise<void> => {
-  const engagements = await db.select().from(engagementsTable);
+router.get("/engagements/dashboard", requireConsultant, async (req, res): Promise<void> => {
+  const user = req.user!;
+  let engagements;
+  if (user.role === "actimise_admin") {
+    engagements = await db.select().from(engagementsTable);
+  } else {
+    // Consultants see stats only for their own engagements
+    engagements = await db.select().from(engagementsTable)
+      .where(eq(engagementsTable.leadConsultantId, user.userId));
+  }
   const total = engagements.length;
   const active = engagements.filter(e => e.status === "active").length;
   const byPhase = Array.from({ length: 8 }, (_, i) => ({
@@ -235,8 +249,22 @@ router.post("/engagements", requireConsultant, async (req, res): Promise<void> =
 
 router.get("/engagements/:id", requireAuth, async (req, res): Promise<void> => {
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  const user = req.user!;
   const result = await baseQuery().where(eq(engagementsTable.id, id));
   if (!result[0]) { res.status(404).json({ error: "Not found" }); return; }
+
+  // Consultants may only view their own engagements
+  if (user.role === "actimise_consultant" && result[0].leadConsultantId !== user.userId) {
+    res.status(403).json({ error: "Forbidden" }); return;
+  }
+
+  // Portal clients must have access
+  if (!["actimise_admin", "actimise_consultant"].includes(user.role)) {
+    const [access] = await db.select({ id: engagementAccessTable.id })
+      .from(engagementAccessTable)
+      .where(and(eq(engagementAccessTable.engagementId, id), eq(engagementAccessTable.userId, user.userId)));
+    if (!access) { res.status(403).json({ error: "Forbidden" }); return; }
+  }
 
   const [accessUsers, subEngagements] = await Promise.all([
     getAccessUsers(id),
@@ -248,6 +276,16 @@ router.get("/engagements/:id", requireAuth, async (req, res): Promise<void> => {
 
 router.patch("/engagements/:id", requireConsultant, async (req, res): Promise<void> => {
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  const user = req.user!;
+
+  // Consultants may only update engagements they lead
+  if (user.role === "actimise_consultant") {
+    const [eng] = await db.select({ leadConsultantId: engagementsTable.leadConsultantId })
+      .from(engagementsTable).where(eq(engagementsTable.id, id));
+    if (!eng) { res.status(404).json({ error: "Not found" }); return; }
+    if (eng.leadConsultantId !== user.userId) { res.status(403).json({ error: "Forbidden" }); return; }
+  }
+
   const body = z.object({
     title: z.string().min(1).optional(),
     description: z.string().nullable().optional(),

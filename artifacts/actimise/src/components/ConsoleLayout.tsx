@@ -27,8 +27,6 @@ import {
   Moon,
   Shield,
   Search,
-  Play,
-  Clapperboard,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -44,12 +42,11 @@ const NAV_ITEMS = [
   { label: "Users", path: "/console/users", icon: Users },
   { label: "Issues", path: "/console/issues", icon: AlertTriangle },
   { label: "Disclaimers", path: "/console/disclaimers", icon: Shield },
-  { label: "AI Eval", path: "/console/eval", icon: FlaskConical },
   { label: "Search", path: "/console/search", icon: Search },
 ];
 
 const ADMIN_NAV_ITEMS = [
-  { label: "Demo Run", path: "/console/demo", icon: Clapperboard },
+  { label: "AI Eval", path: "/console/eval", icon: FlaskConical },
 ];
 
 export function ConsoleLayout({ children, title }: ConsoleLayoutProps) {
@@ -145,16 +142,6 @@ export function ConsoleLayout({ children, title }: ConsoleLayoutProps) {
 
           {/* Right side: dark mode toggle + user menu */}
           <div className="md:ml-0 ml-auto flex items-center gap-1.5">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => window.open("/showcase", "_blank")}
-              className="h-8 gap-1.5 text-xs hidden sm:flex"
-              title="Open client showcase demo"
-            >
-              <Play className="h-3 w-3" />
-              Demo
-            </Button>
             <Button
               variant="ghost"
               size="sm"
