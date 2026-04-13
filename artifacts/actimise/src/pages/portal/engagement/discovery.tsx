@@ -248,7 +248,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
       const res = await fetch(apiUrl(`/discovery/${engId}/tts`), {
         method: "POST",
         headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
-        body: JSON.stringify({ text: text.slice(0, 600), voice: "nova" }),
+        body: JSON.stringify({ text: text.slice(0, 600), voice: "fable" }),
       });
       if (!res.ok) { setIsSpeaking(false); return; }
       const blob = await res.blob();
@@ -502,7 +502,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
               emoji: "💬",
               priority: "urgent",
               title: "Start by having a conversation with Alex",
-              description: "Alex is your Actimise consultant — think of them as your guide. They'll ask you some questions about your organisation and the process you want to improve. There are no right or wrong answers — just be open and honest.",
+              description: "Alex is your Actimise consultant — think of him as your guide. He'll ask you some questions about your organisation and the process you want to improve. There are no right or wrong answers — just be open and honest.",
               tip: "Click 'Start Discovery Interview' on the Interview tab below. The whole conversation takes about 15–20 minutes and you can pick up where you left off any time.",
             },
             {
@@ -511,7 +511,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
               emoji: "🗣️",
               priority: "urgent",
               title: "Keep chatting with Alex",
-              description: "The conversation has started — great! Keep answering Alex's questions as fully as you can. The more you share, the better Actimise can understand your situation and help you improve.",
+              description: "The conversation has started — great! Keep answering Alex's questions as fully as you can. The more you share, the better he can understand your situation.",
               tip: "Imagine briefing a new colleague who knows nothing about your business. What would they need to understand to help you?",
             },
             {
