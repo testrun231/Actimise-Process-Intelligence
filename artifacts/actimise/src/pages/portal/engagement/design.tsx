@@ -27,6 +27,7 @@ import { printDesignSop } from "@/lib/print-sop";
 import { ProgrammeApproach, type ApproachType } from "@/components/ProgrammeApproach";
 import { PhaseApprovalCard } from "@/components/PhaseApprovalCard";
 import { ClientAnnotations } from "@/components/AnnotationButton";
+import { TraceabilityPanel } from "@/components/TraceabilityPanel";
 
 interface Props { params: { engId: string } }
 
@@ -317,6 +318,7 @@ export default function PortalDesignPage({ params }: Props) {
                 <PageSectionNav sections={[
                   { id: "design-improvements", label: "Improvements" },
                   { id: "design-tech-recs", label: "Technology" },
+                  { id: "design-traceability", label: "Traceability" },
                 ]} />
 
                 {/* Summary stats */}
@@ -489,6 +491,24 @@ export default function PortalDesignPage({ params }: Props) {
                     </CardContent>
                   </Card>
                 </div>
+
+                {/* ── Traceability ─── */}
+                <div id="design-traceability" className="scroll-mt-4">
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="flex items-center gap-2 text-base">
+                        <GitMerge className="h-4 w-4 text-indigo-500" /> Traceability
+                      </CardTitle>
+                      <CardDescription className="mt-0.5">
+                        How each recommendation links back to a diagnosed root cause, supporting evidence, and forward to SOPs and KPI outcomes
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                      <TraceabilityPanel engagementId={engId} />
+                    </CardContent>
+                  </Card>
+                </div>
+
               </div>
             )}
           </TabsContent>

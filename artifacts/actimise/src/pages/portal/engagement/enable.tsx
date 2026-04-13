@@ -5,7 +5,7 @@ import { AiDraftBanner } from "@/components/AiDraftBanner";
 import { StalenessAlert } from "@/components/StalenessAlert";
 import { PhaseGuide } from "@/components/PhaseGuide";
 import { MarkdownContent } from "@/components/MarkdownContent";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -21,6 +21,8 @@ import { cn } from "@/lib/utils";
 import { PageSectionNav } from "@/components/PageSectionNav";
 import { printEnableSop, printAllEnableSops } from "@/lib/print-sop";
 import { ProgrammeApproach, type ApproachType } from "@/components/ProgrammeApproach";
+import { TraceabilityPanel } from "@/components/TraceabilityPanel";
+import { GitMerge } from "lucide-react";
 
 interface Props { params: { engId: string } }
 
@@ -812,6 +814,7 @@ export default function PortalEnablePage({ params }: Props) {
               { id: "enable-sops", label: "SOPs" },
               { id: "enable-governance", label: "Governance" },
               { id: "enable-training", label: "Training" },
+              { id: "enable-traceability", label: "Traceability" },
             ]} />
 
             {/* 1. SOPs */}
@@ -860,6 +863,24 @@ export default function PortalEnablePage({ params }: Props) {
                 <TrainingGrid materials={clientTraining.length > 0 ? clientTraining : training} />
               </SectionBlock>
             )}
+
+            {/* 4. Traceability */}
+            <div id="enable-traceability" className="scroll-mt-4">
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <GitMerge className="h-4 w-4 text-indigo-500" /> Traceability
+                  </CardTitle>
+                  <CardDescription className="mt-0.5">
+                    How each recommendation links back to a diagnosed root cause and forward to SOPs and KPI outcomes
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <TraceabilityPanel engagementId={engId} compact />
+                </CardContent>
+              </Card>
+            </div>
+
           </div>
         )}
       </div>

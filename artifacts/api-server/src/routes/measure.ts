@@ -184,11 +184,26 @@ Show your working. If costs are not provided, make reasonable assumptions and st
     : (typeof (roi as any).rootCauseResolutionSummary === "string" ? (roi as any).rootCauseResolutionSummary : null);
   delete (roi as any).rootCauseResolutionSummary;
 
+  // Derive traceability linkage from recommendations already in scope
+  const linkedRecIds = rawRecs.map(r => r.id).filter(Boolean) as number[];
+  // TO-BE step IDs are stored as JSONB on recommendation rows; gather any that have linkedToBeStepIds set
+  const linkedToBeStepIds: string[] = rawRecs.flatMap(r => ((r as any).linkedToBeStepIds as string[] | null) ?? []);
+  // Attribution: if we have post-impl reviews with actual metrics, treat as direct
+  const hasReviews = rawReviews.length > 0;
+  const attributionType: "direct" | "contributory" | "inferred" =
+    hasReviews && (roi.costAvoided || roi.timeSaved) ? "direct"
+    : hasReviews ? "contributory"
+    : "inferred";
+
   const plainRoi = {
     ...roi,
     rootCauseResolutionSummary: rootCauseResolutionStr,
     implementationCost: implementationCost ?? null,
     engagementCost: engagementCost ?? null,
+    linkedRecommendationIds: linkedRecIds.length > 0 ? linkedRecIds : null,
+    linkedToBeStepIds: linkedToBeStepIds.length > 0 ? linkedToBeStepIds : null,
+    linkedSopIds: null, // populated in backfill when SOP IDs are known
+    attributionType,
   };
 
   const existing = await db.select().from(roiSummaryTable).where(eq(roiSummaryTable.engagementId, engId));

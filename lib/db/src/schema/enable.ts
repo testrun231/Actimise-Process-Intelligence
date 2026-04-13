@@ -1,4 +1,4 @@
-import { pgTable, text, serial, timestamp, integer, boolean } from "drizzle-orm/pg-core";
+import { pgTable, text, serial, timestamp, integer, boolean, jsonb } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { engagementsTable } from "./engagements";
@@ -21,6 +21,11 @@ export const sopEntriesTable = pgTable("sop_entries", {
   exceptionHandling: text("exception_handling"),
   escalationPath: text("escalation_path"),
   context: text("context"), // root cause / improvement rationale for why this SOP exists
+  // Traceability fields
+  linkedRootCauseIds: jsonb("linked_root_cause_ids"),       // number[] — root causes this SOP helps address
+  linkedRecommendationIds: jsonb("linked_recommendation_ids"), // number[] — recommendations this SOP operationalises
+  traceabilityNote: text("traceability_note"),              // human-readable chain summary
+  traceabilityStatus: text("traceability_status"),          // "full" | "partial" | "none"
   isDraft: boolean("is_draft").notNull().default(true),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });

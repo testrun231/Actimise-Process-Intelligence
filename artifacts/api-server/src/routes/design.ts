@@ -11,6 +11,7 @@ import {
   processStepsTable,
   marketIntelligenceTable,
   sopDocumentsTable,
+  sopEntriesTable,
   engagementsTable,
   processContextTable,
 } from "@workspace/db";
@@ -72,6 +73,75 @@ router.get("/design/:engId", requireAuth, async (req, res): Promise<void> => {
     selectedApproach: rawCtx?.selectedApproach ?? null,
     generatedWithApproach: rawCtx?.designGeneratedWithApproach ?? null,
   });
+});
+
+// ── Traceability chain endpoint ───────────────────────────────────────────────
+// Returns a structured view of Evidence → Root Cause → Recommendation → TO-BE → SOP → KPI
+// for all entities in this engagement. Handles missing/partial links gracefully.
+router.get("/design/:engId/traceability", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+
+  const [rawRcs, rawRecs, rawSops] = await Promise.all([
+    db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId)),
+    db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId)).orderBy(asc(recommendationsTable.createdAt)),
+    db.select().from(sopEntriesTable).where(eq(sopEntriesTable.engagementId, engId)).orderBy(asc(sopEntriesTable.id)),
+  ]);
+
+  const rcs = decryptMany(rawRcs, RC_FIELDS);
+  const recs = decryptMany(rawRecs, REC_FIELDS);
+
+  // Build a traceability chain per recommendation (the primary anchor for the chain)
+  const chains = recs.map(rec => {
+    const rc = rcs.find(r => r.id === (rec as any).linkedRootCauseId) ?? null;
+    const evidenceIds: number[] = (rec as any).linkedEvidenceIds ?? (rc as any)?.linkedEvidenceIds ?? [];
+    const kpiEffect = (rec as any).expectedKpiEffect ?? (rc as any)?.expectedKpiEffect ?? null;
+    const linkedSops = rawSops.filter(s =>
+      ((s as any).linkedRecommendationIds as number[] | null)?.includes((rec as any).id)
+    );
+    const hasRootCause = rc !== null;
+    const hasEvidence = evidenceIds.length > 0;
+    const hasSops = linkedSops.length > 0;
+    const traceabilityStatus: "full" | "partial" | "none" =
+      hasRootCause && hasEvidence ? "full"
+      : hasRootCause || hasEvidence || hasSops ? "partial"
+      : "none";
+
+    return {
+      recommendation: {
+        id: (rec as any).id,
+        title: rec.title,
+        category: (rec as any).category,
+        priority: (rec as any).priority,
+        expectedBenefit: (rec as any).expectedBenefit,
+        expectedKpiEffect: kpiEffect,
+      },
+      rootCause: rc ? {
+        id: (rc as any).id,
+        title: rc.title,
+        severity: (rc as any).severity,
+        impactedKpi: (rc as any).impactedKpi,
+        expectedKpiEffect: (rc as any).expectedKpiEffect,
+        confidenceLevel: (rc as any).confidenceLevel,
+      } : null,
+      evidenceIds,
+      linkedSops: linkedSops.map(s => ({
+        id: (s as any).id,
+        stepName: (s as any).stepName,
+        traceabilityStatus: (s as any).traceabilityStatus ?? "partial",
+      })),
+      kpiEffect,
+      traceabilityStatus,
+      traceabilitySummary:
+        traceabilityStatus === "full"
+          ? `Addresses "${rc?.title}" · Expected: ${kpiEffect ?? "see root cause"}`
+          : traceabilityStatus === "partial"
+          ? rc ? `Linked to root cause "${rc.title}" — supporting evidence or SOP linkage incomplete`
+               : "Awaiting diagnosis linkage — root cause not yet confirmed"
+          : "Traceability will appear as supporting diagnosis and design links are confirmed.",
+    };
+  });
+
+  res.json({ engagementId: engId, chains });
 });
 
 router.get("/design/:engId/selected-approach", requireAuth, async (req, res): Promise<void> => {
@@ -216,11 +286,16 @@ Rules:
   await db.delete(recommendationsTable).where(eq(recommendationsTable.engagementId, engId));
   const inserted = [];
   for (const r of recs) {
+    // Carry expectedKpiEffect forward from the linked root cause where available
+    const linkedRcId = (r.linkedRootCauseId as number | null) ?? null;
+    const linkedRc = linkedRcId ? rawRootCauses.find(rc => rc.id === linkedRcId) : null;
+    const inheritedKpiEffect = (linkedRc as any)?.expectedKpiEffect ?? null;
+    const inheritedEvidenceIds = (linkedRc as any)?.linkedEvidenceIds ?? null;
     const plainRec = {
       engagementId: engId,
       title: (r.title as string) ?? "Recommendation",
       description: (r.description as string) ?? "",
-      linkedRootCauseId: (r.linkedRootCauseId as number | null) ?? null,
+      linkedRootCauseId: linkedRcId,
       priority: (r.priority as string) ?? "medium",
       effort: (r.effort as string) ?? "medium",
       impact: (r.impact as string) ?? "medium",
@@ -228,6 +303,8 @@ Rules:
       expectedBenefit: (r.expectedBenefit as string) ?? null,
       affectedSteps: (r.affectedSteps as string) ?? null,
       linkedRootCauseRationale: (r.linkedRootCauseRationale as string) ?? null,
+      expectedKpiEffect: inheritedKpiEffect,
+      linkedEvidenceIds: inheritedEvidenceIds,
       isDraft: true,
     };
     const [rec] = await db.insert(recommendationsTable).values(encryptFields(plainRec as any, REC_FIELDS)).returning();

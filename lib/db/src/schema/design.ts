@@ -22,6 +22,11 @@ export const recommendationsTable = pgTable("recommendations", {
   addressesRootCause: text("addresses_root_cause"), // description of which root cause this addresses
   changeType: text("change_type"),       // removes | consolidates | automates | standardises | resequences | governs
   linkedRootCauseRationale: text("linked_root_cause_rationale"), // why this rec addresses the linked root cause
+  // Traceability fields
+  expectedKpiEffect: text("expected_kpi_effect"),       // KPI impact inherited from linked root cause (e.g. "Reduce cycle time by 30%")
+  linkedEvidenceIds: jsonb("linked_evidence_ids"),       // number[] — evidence items that support this recommendation
+  linkedToBeStepIds: jsonb("linked_tobe_step_ids"),      // string[] — TO-BE step names/keys this recommendation produces
+  linkedSopIds: jsonb("linked_sop_ids"),                 // number[] — SOP entries that operationalise this recommendation
   isDraft: boolean("is_draft").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),

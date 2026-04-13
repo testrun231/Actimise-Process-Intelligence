@@ -115,9 +115,42 @@ Return a JSON array. Each SOP must be highly specific, role-named, and actionabl
     if (m) sops = JSON.parse(m);
   } catch { }
 
+  // Build a step-name → recommendation lookup for traceability linkage
+  const recsByStepName = new Map<string, typeof recommendations[number][]>();
+  for (const rec of recommendations) {
+    const affected = ((rec as any).affectedSteps ?? "").split(",").map((s: string) => s.trim().toLowerCase()).filter(Boolean);
+    for (const stepKey of affected) {
+      if (!recsByStepName.has(stepKey)) recsByStepName.set(stepKey, []);
+      recsByStepName.get(stepKey)!.push(rec);
+    }
+  }
+
   await db.delete(sopEntriesTable).where(eq(sopEntriesTable.engagementId, engId));
   const insertedSops = [];
   for (const sop of sops) {
+    const sopName = ((sop.stepName as string) ?? "").toLowerCase();
+    // Find recommendations that mention this SOP's step name
+    const matchedRecs = recommendations.filter(rec => {
+      const affected = ((rec as any).affectedSteps ?? "").toLowerCase();
+      return sopName && affected.includes(sopName.split(" ").slice(0, 3).join(" "));
+    });
+    const recsByKeyword = matchedRecs.length > 0 ? matchedRecs : [];
+    const linkedRecIds = recsByKeyword.map(r => (r as any).id).filter(Boolean) as number[];
+    const linkedRcIds = [...new Set(recsByKeyword.map(r => (r as any).linkedRootCauseId).filter(Boolean))] as number[];
+
+    // Derive traceability status for this SOP
+    const traceabilityStatus: "full" | "partial" | "none" =
+      linkedRecIds.length > 0 && linkedRcIds.length > 0 ? "full"
+      : linkedRecIds.length > 0 || linkedRcIds.length > 0 ? "partial"
+      : "none";
+    const traceabilityNote = traceabilityStatus === "full"
+      ? `Operationalises ${linkedRecIds.length} recommendation(s) addressing ${linkedRcIds.length} root cause(s)`
+      : traceabilityStatus === "partial"
+      ? linkedRecIds.length > 0
+        ? `Derived from recommendation(s); root cause link not yet fully confirmed`
+        : `Operationalised from TO-BE design; diagnosis link incomplete`
+      : "Operationalised from future-state process; diagnosis linkage not yet confirmed";
+
     const plainSop = {
       engagementId: engId,
       processStepId: (sop.processStepId as number | null) ?? null,
@@ -134,6 +167,10 @@ Return a JSON array. Each SOP must be highly specific, role-named, and actionabl
       exceptionHandling: (sop.exceptionHandling as string) ?? null,
       escalationPath: (sop.escalationPath as string) ?? null,
       context: (sop.context as string) ?? null,
+      linkedRecommendationIds: linkedRecIds.length > 0 ? linkedRecIds : null,
+      linkedRootCauseIds: linkedRcIds.length > 0 ? linkedRcIds : null,
+      traceabilityNote,
+      traceabilityStatus,
       isDraft: true,
     };
     const [entry] = await db.insert(sopEntriesTable).values(encryptFields(plainSop as any, SOP_FIELDS)).returning();

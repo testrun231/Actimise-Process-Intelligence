@@ -1,4 +1,4 @@
-import { pgTable, text, serial, timestamp, integer, boolean, real } from "drizzle-orm/pg-core";
+import { pgTable, text, serial, timestamp, integer, boolean, real, jsonb } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { engagementsTable } from "./engagements";
@@ -28,6 +28,11 @@ export const roiSummaryTable = pgTable("roi_summary", {
   roiPercentage: real("roi_percentage"),
   roiNarrative: text("roi_narrative"),
   rootCauseResolutionSummary: text("root_cause_resolution_summary"), // JSON: { rootCause, resolved, evidence, kpiDelta }[]
+  // Traceability fields
+  linkedRecommendationIds: jsonb("linked_recommendation_ids"), // number[] — recommendations that contributed to this ROI
+  linkedToBeStepIds: jsonb("linked_tobe_step_ids"),            // string[] — TO-BE steps involved in changes measured
+  linkedSopIds: jsonb("linked_sop_ids"),                       // number[] — SOPs that operationalised the changes
+  attributionType: text("attribution_type"),                   // "direct" | "contributory" | "inferred"
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });
 
