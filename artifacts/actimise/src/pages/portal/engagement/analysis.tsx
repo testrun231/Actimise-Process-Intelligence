@@ -218,7 +218,7 @@ function OverviewView({ result, rootCauses, clientSummary }: { result: any; root
             <div className="w-2 h-2 rounded-full bg-blue-500 shrink-0" />
             <h2 className="text-sm font-bold uppercase tracking-widest text-blue-700 dark:text-blue-400">What We Found</h2>
           </div>
-          <p className="text-sm leading-relaxed text-blue-900 dark:text-blue-200">{clientSummary}</p>
+          <MarkdownContent content={clientSummary} className="[&_p]:text-sm [&_p]:leading-relaxed [&_p]:text-blue-900 [&_p]:dark:text-blue-200 [&_strong]:text-blue-900 [&_strong]:dark:text-blue-100 [&_strong]:font-semibold" />
         </div>
       )}
 
