@@ -153,22 +153,25 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
   const heartbeatRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const feedbackStorageKey = `actimise-feedback-${engagementId}`;
+
   useEffect(() => {
     if (!phaseKey || !engagementId) return;
-    const key = `actimise-feedback-${engagementId}-phase-${phaseKey}`;
-    if (localStorage.getItem(key)) return;
+    // Only show once per engagement — if already seen/submitted, never show again
+    if (localStorage.getItem(feedbackStorageKey)) return;
+    // Show after the client has spent 45 seconds on the Design phase (first meaningful view)
+    if (phaseKey !== "design") return;
     feedbackTimerRef.current = setTimeout(() => {
       setShowFeedbackModal(true);
-    }, 3000);
+    }, 45000);
     return () => {
       if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
     };
-  }, [phaseKey, engagementId]);
+  }, [phaseKey, engagementId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const submitFeedback = async (skip = false) => {
     if (skip) {
-      const key = `actimise-feedback-${engagementId}-phase-${phaseKey}`;
-      localStorage.setItem(key, "skipped");
+      localStorage.setItem(feedbackStorageKey, "skipped");
       setShowFeedbackModal(false);
       return;
     }
@@ -180,8 +183,7 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
         method: "POST",
         body: JSON.stringify({ phase: phaseNum, rating: feedbackRating, comment: feedbackComment.trim() || null }),
       });
-      const key = `actimise-feedback-${engagementId}-phase-${phaseKey}`;
-      localStorage.setItem(key, "done");
+      localStorage.setItem(feedbackStorageKey, "done");
       setShowFeedbackModal(false);
       setFeedbackRating(0);
       setFeedbackComment("");
