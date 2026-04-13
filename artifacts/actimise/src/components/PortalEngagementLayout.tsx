@@ -104,6 +104,7 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
   const [engagement, setEngagement] = useState<Engagement | null>(null);
   const [advancing, setAdvancing] = useState(false);
   const [showAdvanceConfirm, setShowAdvanceConfirm] = useState(false);
+  const [showSignOffInfo, setShowSignOffInfo] = useState(false);
 
   // Presence & activity state
   const [others, setOthers] = useState<PresenceUser[]>([]);
@@ -695,49 +696,97 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
           {children}
 
           {/* Phase advancement footer */}
-          {canAdvance && nextPhaseData && !clientSignOffRequired && (
-            <div className="mt-8 rounded-xl border-2 border-dashed border-primary/20 bg-primary/5 p-5">
+          {canAdvance && nextPhaseData && (
+            <div className={cn(
+              "mt-8 rounded-xl border-2 p-5",
+              clientSignOffRequired
+                ? "border-dashed border-muted-foreground/20 bg-muted/30"
+                : "border-dashed border-primary/20 bg-primary/5"
+            )}>
               <div className="flex items-start justify-between gap-4 flex-wrap">
                 <div className="flex items-start gap-3">
-                  <div className="w-9 h-9 rounded-full bg-primary/10 flex items-center justify-center shrink-0 mt-0.5">
-                    <ChevronRight className="h-5 w-5 text-primary" />
+                  <div className={cn(
+                    "w-9 h-9 rounded-full flex items-center justify-center shrink-0 mt-0.5",
+                    clientSignOffRequired ? "bg-muted" : "bg-primary/10"
+                  )}>
+                    {clientSignOffRequired
+                      ? <Lock className="h-4 w-4 text-muted-foreground" />
+                      : <ChevronRight className="h-5 w-5 text-primary" />
+                    }
                   </div>
                   <div>
-                    <p className="font-semibold text-sm mb-0.5">Ready to move to Phase {currentPhase + 1}: {nextPhaseData.label}?</p>
+                    <p className="font-semibold text-sm mb-0.5">
+                      {clientSignOffRequired
+                        ? `Phase ${currentPhase + 1}: ${nextPhaseData.label} is coming up next`
+                        : `Ready to move to Phase ${currentPhase + 1}: ${nextPhaseData.label}?`
+                      }
+                    </p>
                     <p className="text-xs text-muted-foreground leading-relaxed max-w-md">
-                      When you feel this phase is complete, you can advance at any time. The AI Guide and assistant remain available throughout.
+                      {clientSignOffRequired
+                        ? "Your consultant will review your progress here and open the next phase when you're all set."
+                        : "When you feel this phase is complete, you can advance at any time. The AI Guide and assistant remain available throughout."
+                      }
                     </p>
                   </div>
                 </div>
-                <Button onClick={() => setShowAdvanceConfirm(true)} disabled={advancing} className="shrink-0 gap-2">
-                  {advancing ? "Advancing…" : `Move to ${nextPhaseData.label}`}
-                  <ChevronRight className="h-4 w-4" />
-                </Button>
-              </div>
-            </div>
-          )}
-
-          {/* Admin review required callout */}
-          {canAdvance && nextPhaseData && clientSignOffRequired && (
-            <div className="mt-8 rounded-xl border-2 border-amber-300 dark:border-amber-500/50 bg-amber-50 dark:bg-amber-500/10 p-5 shadow-sm">
-              <div className="flex items-start gap-4">
-                <div className="w-10 h-10 rounded-full bg-amber-100 dark:bg-amber-500/25 flex items-center justify-center shrink-0 mt-0.5">
-                  <Lock className="h-5 w-5 text-amber-600 dark:text-amber-400" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="font-bold text-sm mb-1 text-amber-900 dark:text-amber-200">Awaiting admin review before advancing</p>
-                  <p className="text-sm text-amber-800 dark:text-amber-300 leading-relaxed">
-                    You've completed all the work for <strong>Phase {currentPhase}: {currentPhaseData?.label}</strong>. Your Actimise consultant will review your progress and unlock <strong>Phase {currentPhase + 1}: {nextPhaseData.label}</strong> when everything is ready.
-                  </p>
-                  <p className="text-xs text-amber-700 dark:text-amber-400 mt-2 opacity-80">
-                    No action needed from you right now — you'll be notified as soon as the next phase opens.
-                  </p>
-                </div>
+                {clientSignOffRequired ? (
+                  <Button
+                    variant="outline"
+                    onClick={() => setShowSignOffInfo(true)}
+                    className="shrink-0 gap-2 border-muted-foreground/30 text-muted-foreground hover:text-foreground"
+                  >
+                    <Lock className="h-4 w-4" />
+                    Awaiting consultant sign-off
+                  </Button>
+                ) : (
+                  <Button onClick={() => setShowAdvanceConfirm(true)} disabled={advancing} className="shrink-0 gap-2">
+                    {advancing ? "Advancing…" : `Move to ${nextPhaseData.label}`}
+                    <ChevronRight className="h-4 w-4" />
+                  </Button>
+                )}
               </div>
             </div>
           )}
         </main>
       </div>
+
+      {/* Consultant sign-off required — friendly info dialog */}
+      {showSignOffInfo && nextPhaseData && currentPhaseData && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <div className="bg-card rounded-2xl shadow-2xl w-full max-w-md overflow-hidden border">
+            <div className="px-6 pt-6 pb-2 flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
+                  <Shield className="h-5 w-5 text-primary" />
+                </div>
+                <div>
+                  <p className="font-semibold text-base">Almost there!</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">Phase {currentPhaseData.num}: {currentPhaseData.label} → Phase {nextPhaseData.num}: {nextPhaseData.label}</p>
+                </div>
+              </div>
+              <button onClick={() => setShowSignOffInfo(false)} className="text-muted-foreground hover:opacity-70 mt-1">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="px-6 py-5 space-y-3">
+              <p className="text-sm leading-relaxed text-foreground">
+                You've done the work for <strong>Phase {currentPhaseData.num}: {currentPhaseData.label}</strong> — well done! 🎉
+              </p>
+              <p className="text-sm leading-relaxed text-muted-foreground">
+                Your Actimise consultant is keeping an eye on your progress and will review this phase before opening <strong>Phase {nextPhaseData.num}: {nextPhaseData.label}</strong>. This short check-in ensures everything is on track and you're set up for success.
+              </p>
+              <div className="rounded-lg bg-muted/50 border px-4 py-3">
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  <strong className="text-foreground">No action needed from you.</strong> You'll receive a notification as soon as the next phase is unlocked. In the meantime, feel free to revisit any earlier phase content.
+                </p>
+              </div>
+            </div>
+            <div className="px-6 pb-5">
+              <Button className="w-full" onClick={() => setShowSignOffInfo(false)}>Got it, thanks</Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Advance confirmation overlay */}
       {showAdvanceConfirm && nextPhaseData && currentPhaseData && (
