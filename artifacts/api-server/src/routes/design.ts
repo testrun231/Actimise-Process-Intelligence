@@ -301,19 +301,19 @@ Generate 4-7 precise technology recommendations. Each must:
 - Address a specific root cause or automation opportunity from the data above
 - Include implementation complexity reflecting realistic IT effort
 - Note whether existing Microsoft 365 / Google Workspace licences already cover some functionality
-- Write "problemSolved" as 2-3 sentences explaining the specific business problem and how the tool resolves it with measurable benefit language (e.g. "reduces manual touchpoints by ~60%")
-- Write "businessRelevance" as 2-3 sentences describing where in THIS client's specific business/process the tool would be used, which departments or roles would use it, and the tangible business benefit they would experience
-- Write "keyFeatures" as a comma-separated list of 3-4 specific product features most relevant to this client's situation (e.g. "AI document classification, automated chase emails, audit trail dashboard")
-- Write "integrationConsiderations" covering data migration, API availability, SSO, and any legacy system constraints
-- Name 2 real alternatives in "alternatives" with brief differentiation notes
+- Write "problemSolved" as 2-3 plain sentences written directly to the client, like a consultant explaining face-to-face. Use simple, jargon-free language. Start with the pain they currently feel, then explain what the tool does about it, then state the tangible benefit (e.g. "Your team currently spends hours each week manually chasing approvals. [Product] automates these chases so nothing falls through the cracks, saving your team around 4 hours a week and reducing late approvals by 60%."). Do NOT use technical jargon. Write as "We recommend X because..." or "Your team..." — never "This tool enables..."
+- Write "businessRelevance" as 1-2 plain sentences describing exactly where in THIS client's day-to-day this fits — which specific team or role uses it and what they stop having to do manually
+- Write "keyFeatures" as a comma-separated list of 3-4 features written in plain English, not product marketing language (e.g. "Automatically sends reminder emails, tracks who has approved what, shows a live dashboard of bottlenecks, connects to your existing email system")
+- Write "integrationConsiderations" as 1-2 plain sentences covering what will need to connect to existing systems and any likely effort involved
+- Name 2 real alternatives in "alternatives" with a brief plain-English note on the difference
 
 Return valid JSON array only:
 [
   {
     "productName": "<Vendor Product Name>",
-    "problemSolved": "<2-3 sentences: specific problem + how tool solves it + expected benefit>",
-    "businessRelevance": "<2-3 sentences: where in this business this tool fits, who uses it, tangible benefit>",
-    "keyFeatures": "<feature 1, feature 2, feature 3, feature 4>",
+    "problemSolved": "<2-3 plain sentences: why we recommend this, written directly to the client — what problem they have, what this does about it, and the tangible benefit>",
+    "businessRelevance": "<1-2 plain sentences: exactly where in this business this fits and what the specific team stops doing manually>",
+    "keyFeatures": "<plain English feature 1, feature 2, feature 3, feature 4>",
     "linkedRootCauseId": <integer id from root causes above, or null>,
     "implementationComplexity": "<high|medium|low>",
     "priceTier": "<enterprise|mid-market|low-cost|open-source>",

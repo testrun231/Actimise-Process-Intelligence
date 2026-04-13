@@ -469,7 +469,26 @@ export default function DesignPage({ params }: Props) {
                         </CardHeader>
                         <CardContent className="space-y-3 pb-4">
                           {t.problemSolved && (
-                            <p className="text-sm text-foreground leading-relaxed">{t.problemSolved}</p>
+                            <div>
+                              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-1">Why we recommend this</p>
+                              <p className="text-sm text-foreground leading-relaxed">{t.problemSolved}</p>
+                            </div>
+                          )}
+                          {t.businessRelevance && (
+                            <div>
+                              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-1">Where it fits</p>
+                              <p className="text-sm text-foreground/80 leading-relaxed">{t.businessRelevance}</p>
+                            </div>
+                          )}
+                          {t.keyFeatures && (
+                            <div>
+                              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-1.5">What it does</p>
+                              <div className="flex flex-wrap gap-1.5">
+                                {t.keyFeatures.split(",").map((f: string, fi: number) => f.trim() && (
+                                  <span key={fi} className="px-2 py-0.5 bg-muted text-foreground text-xs rounded-full font-medium">{f.trim()}</span>
+                                ))}
+                              </div>
+                            </div>
                           )}
                           {t.integrationConsiderations && (
                             <div className="rounded-md bg-amber-50 dark:bg-amber-500/10 border border-amber-100 dark:border-amber-500/20 px-3 py-2">
@@ -480,7 +499,7 @@ export default function DesignPage({ params }: Props) {
                           {t.alternatives && (
                             <div className="rounded-md bg-slate-50 dark:bg-muted/30 border border-slate-100 dark:border-slate-800 px-3 py-2">
                               <p className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-0.5">Alternatives to consider</p>
-                              <p className="text-xs text-slate-600">{t.alternatives}</p>
+                              <p className="text-xs text-slate-600 dark:text-slate-400">{t.alternatives}</p>
                             </div>
                           )}
                         </CardContent>

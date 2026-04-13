@@ -444,20 +444,20 @@ export default function PortalDesignPage({ params }: Props) {
                               {/* Body */}
                               <div className="p-4 space-y-3">
                                 {tech.problemSolved && (
-                                  <div>
-                                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-1">Problem Solved</p>
-                                    <p className="text-sm text-foreground/80 leading-relaxed">{tech.problemSolved}</p>
+                                  <div className="bg-blue-50 dark:bg-blue-500/10 border border-blue-200 dark:border-blue-500/20 rounded-lg px-3 py-2.5">
+                                    <p className="text-xs font-semibold text-blue-700 dark:text-blue-400 uppercase tracking-wide mb-1">Why we recommend this</p>
+                                    <p className="text-sm text-foreground/90 leading-relaxed">{tech.problemSolved}</p>
                                   </div>
                                 )}
                                 {tech.businessRelevance && (
-                                  <div className="bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-500/20 rounded-lg px-3 py-2.5">
-                                    <p className="text-xs font-semibold  uppercase tracking-wide mb-1">Relevance to Your Business</p>
-                                    <p className="text-sm text-foreground/90 leading-relaxed">{tech.businessRelevance}</p>
+                                  <div>
+                                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-1">Where it fits for you</p>
+                                    <p className="text-sm text-foreground/80 leading-relaxed">{tech.businessRelevance}</p>
                                   </div>
                                 )}
                                 {tech.keyFeatures && (
                                   <div>
-                                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-1.5">Key Features</p>
+                                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-1.5">What it does</p>
                                     <div className="flex flex-wrap gap-1.5">
                                       {tech.keyFeatures.split(",").map((f: string, fi: number) => f.trim() && (
                                         <span key={fi} className="px-2 py-0.5 bg-muted text-foreground text-xs rounded-full font-medium">{f.trim()}</span>
@@ -465,19 +465,22 @@ export default function PortalDesignPage({ params }: Props) {
                                     </div>
                                   </div>
                                 )}
-                                <div className="border-t pt-2.5 space-y-2">
-                                  {tech.integrationConsiderations && (
-                                    <div className="text-xs text-muted-foreground flex items-start gap-1.5">
-                                      <Database className="h-3 w-3 shrink-0 mt-0.5 text-muted-foreground" />
-                                      <span><span className="font-medium text-foreground">Integration:</span> {tech.integrationConsiderations}</span>
-                                    </div>
-                                  )}
-                                  {tech.alternatives && (
-                                    <div className="text-xs text-muted-foreground">
-                                      <span className="font-medium text-foreground">Alternatives:</span> {tech.alternatives}
-                                    </div>
-                                  )}
-                                </div>
+                                {(tech.integrationConsiderations || tech.alternatives) && (
+                                  <div className="border-t pt-2.5 space-y-2">
+                                    {tech.integrationConsiderations && (
+                                      <div className="text-xs text-muted-foreground flex items-start gap-1.5">
+                                        <Database className="h-3 w-3 shrink-0 mt-0.5 text-muted-foreground" />
+                                        <span><span className="font-medium text-foreground">Connects to:</span> {tech.integrationConsiderations}</span>
+                                      </div>
+                                    )}
+                                    {tech.alternatives && (
+                                      <div className="text-xs text-muted-foreground flex items-start gap-1.5">
+                                        <span className="font-medium text-foreground shrink-0">Alternatives:</span>
+                                        <span>{tech.alternatives}</span>
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
                               </div>
                             </div>
                           ))}
