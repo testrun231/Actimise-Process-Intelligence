@@ -311,6 +311,166 @@ export function printAllEnableSops(sops: any[]) {
   openPrintWindow(html);
 }
 
+// ── Training Materials export ─────────────────────────────────────────────────
+// Converts the markdown `content` field to clean print-ready HTML.
+
+const TYPE_LABEL_MAP: Record<string, string> = {
+  quick_reference:   "Quick Reference",
+  facilitator_guide: "Facilitator Guide",
+  e_learning:        "E-Learning",
+  "e-learning":      "E-Learning",
+};
+
+/**
+ * Lightweight markdown → HTML converter suitable for the structured content
+ * that the AI generates for training materials. Handles: headings (H1-H4),
+ * bold/italic, unordered and ordered lists, horizontal rules, inline code,
+ * and paragraph breaks. Does NOT support tables or nested blockquotes.
+ */
+function mdToHtml(md: string): string {
+  if (!md) return "";
+
+  // Escape HTML in raw text segments only (not in generated tags)
+  const esc = (s: string) =>
+    s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+  // Inline: **bold**, *italic*, `code`
+  const inline = (s: string) =>
+    esc(s)
+      .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+      .replace(/\*(.+?)\*/g, "<em>$1</em>")
+      .replace(/`(.+?)`/g, `<code style="background:#f1f5f9;padding:1px 4px;border-radius:3px;font-size:0.8em">$1</code>`);
+
+  const lines = md.split("\n");
+  const out: string[] = [];
+  let inUl = false;
+  let inOl = false;
+
+  const closeList = () => {
+    if (inUl) { out.push("</ul>"); inUl = false; }
+    if (inOl) { out.push("</ol>"); inOl = false; }
+  };
+
+  for (const raw of lines) {
+    const line = raw.trimEnd();
+
+    // Headings
+    const hMatch = line.match(/^(#{1,4})\s+(.*)/);
+    if (hMatch) {
+      closeList();
+      const level = Math.min(hMatch[1].length + 1, 5); // H1 → h2, H2 → h3 etc.
+      const sizes = ["","","1rem","0.9rem","0.82rem","0.78rem"];
+      const weights = ["","","700","600","600","600"];
+      out.push(`<h${level} style="font-size:${sizes[level]};font-weight:${weights[level]};margin:14px 0 5px">${inline(hMatch[2])}</h${level}>`);
+      continue;
+    }
+
+    // Horizontal rule
+    if (/^---+$/.test(line.trim())) {
+      closeList();
+      out.push(`<hr style="border:none;border-top:1px solid #e2e8f0;margin:12px 0">`);
+      continue;
+    }
+
+    // Unordered list item
+    const ulMatch = line.match(/^[-*+]\s+(.*)/);
+    if (ulMatch) {
+      if (!inUl) { closeList(); out.push("<ul>"); inUl = true; }
+      out.push(`<li>${inline(ulMatch[1])}</li>`);
+      continue;
+    }
+
+    // Ordered list item
+    const olMatch = line.match(/^\d+[.)]\s+(.*)/);
+    if (olMatch) {
+      if (!inOl) { closeList(); out.push("<ol>"); inOl = true; }
+      out.push(`<li>${inline(olMatch[1])}</li>`);
+      continue;
+    }
+
+    // Empty line → paragraph break
+    if (line.trim() === "") {
+      closeList();
+      out.push("<br>");
+      continue;
+    }
+
+    // Default: paragraph line
+    closeList();
+    out.push(`<p style="margin:3px 0">${inline(line)}</p>`);
+  }
+  closeList();
+  return out.join("\n");
+}
+
+export function printTrainingMaterials(materials: Array<{
+  id?: number;
+  role?: string;
+  type?: string;
+  title?: string;
+  content?: string | null;
+  isDraft?: boolean;
+}>) {
+  if (!materials.length) return;
+
+  const date = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+
+  // Accent palette for module headers (cycles)
+  const headerColours = ["#1d4ed8","#6d28d9","#0f766e","#b45309","#be185d","#4338ca"];
+
+  const moduleHtmls = materials.map((m, idx) => {
+    const typeLabel = TYPE_LABEL_MAP[m.type ?? ""] ?? (m.type ?? "Training Module");
+    const colour    = headerColours[idx % headerColours.length];
+    const draftBadge = m.isDraft
+      ? `<span style="background:#fef9c3;color:#a16207;font-size:0.65rem;font-weight:700;padding:2px 7px;border-radius:12px;border:1px solid #fde68a;vertical-align:middle;margin-left:8px">DRAFT</span>`
+      : "";
+    const contentHtml = m.content ? mdToHtml(m.content) : `<p style="color:#94a3b8;font-style:italic">No content available.</p>`;
+    const separator = idx > 0 ? `<div style="page-break-before:always;height:1px;background:transparent"></div>` : "";
+
+    return `
+      ${separator}
+      <div style="margin-bottom:32px">
+        <div style="background:${colour};color:#fff;padding:18px 28px 16px;border-radius:8px 8px 0 0;margin-bottom:0">
+          <div style="display:flex;align-items:baseline;gap:8px;margin-bottom:4px">
+            <span style="font-size:0.65rem;font-weight:700;text-transform:uppercase;letter-spacing:0.1em;opacity:0.75">${escHtml(typeLabel)}</span>
+            ${m.role ? `<span style="font-size:0.72rem;opacity:0.85">— ${escHtml(m.role)}</span>` : ""}
+            <span style="font-size:0.65rem;opacity:0.6;margin-left:auto">Module ${idx + 1} of ${materials.length}</span>
+          </div>
+          <h2 style="font-size:1.05rem;font-weight:700;color:#fff;margin:0">${escHtml(m.title ?? "Training Module")}${draftBadge}</h2>
+        </div>
+        <div style="border:1px solid #e2e8f0;border-top:none;border-radius:0 0 8px 8px;padding:20px 28px">
+          ${contentHtml}
+        </div>
+      </div>`;
+  }).join("");
+
+  const html = `<!DOCTYPE html><html lang="en"><head>
+    <meta charset="utf-8">
+    <title>Training Materials — Actimise</title>
+    <style>
+      ${pageStyle()}
+      ul { padding-left: 20px; }
+      ul li { margin-bottom: 4px; }
+      ol { padding-left: 20px; }
+      ol li { margin-bottom: 4px; }
+    </style>
+  </head><body>
+    <div class="brand-header">
+      <h1>Training Materials</h1>
+      <p>Actimise Process Intelligence · ${materials.length} module${materials.length !== 1 ? "s" : ""} · AI-assisted draft — review before distributing</p>
+    </div>
+    <div class="page" style="padding-top:24px">
+      ${moduleHtmls}
+      <div class="footer" style="margin-top:32px">
+        <span>Actimise Process Intelligence · Generated ${date}</span>
+        <span>${materials.length} training module${materials.length !== 1 ? "s" : ""}</span>
+      </div>
+    </div>
+  </body></html>`;
+
+  openPrintWindow(html);
+}
+
 // ── Shared window opener ─────────────────────────────────────────────────────
 
 function openPrintWindow(html: string) {

@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PageSectionNav } from "@/components/PageSectionNav";
-import { printEnableSop, printAllEnableSops } from "@/lib/print-sop";
+import { printEnableSop, printAllEnableSops, printTrainingMaterials } from "@/lib/print-sop";
 import { ProgrammeApproach, type ApproachType } from "@/components/ProgrammeApproach";
 import { TraceabilityPanel } from "@/components/TraceabilityPanel";
 import { GitMerge } from "lucide-react";
@@ -860,6 +860,17 @@ export default function PortalEnablePage({ params }: Props) {
                 badge={<Badge variant="outline" className="text-xs ml-1">{training.length} module{training.length !== 1 ? "s" : ""}</Badge>}
                 description="Each card shows the role and format. Click to open the full module inline."
               >
+                <div className="flex justify-end mb-3">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="gap-1.5 text-xs"
+                    onClick={() => printTrainingMaterials(clientTraining.length > 0 ? clientTraining : training)}
+                  >
+                    <Printer className="h-3.5 w-3.5" />
+                    Export Training PDF
+                  </Button>
+                </div>
                 <TrainingGrid materials={clientTraining.length > 0 ? clientTraining : training} />
               </SectionBlock>
             )}
