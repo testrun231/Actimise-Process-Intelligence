@@ -44,6 +44,8 @@ export async function apiFetch<T>(path: string, token: string | null, options: R
     // "/portal/login" as the return target and cause an infinite loop.
     const alreadyOnLogin = currentPath === loginPath || currentPath.startsWith(loginPath);
     if (!alreadyOnLogin) {
+      // Clear stale cached auth so ProtectedRoute doesn't flash a false logged-in state
+      localStorage.removeItem("actimise_user");
       sessionStorage.setItem("actimise-redirect-after-login", currentPath);
       window.location.href = loginPath;
     }

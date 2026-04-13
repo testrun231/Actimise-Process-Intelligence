@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/hooks/use-auth";
+import { useAnalytics } from "@/hooks/use-analytics";
 import { apiFetch } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
 import { Printer, ArrowLeft, TrendingUp, Clock, AlertTriangle, Zap, CheckCircle2, Target, RefreshCw, Loader2, BarChart2, Globe } from "lucide-react";
@@ -132,6 +133,7 @@ function StatBox({ label, value, sub, color }: { label: string; value: string | 
 export default function EngagementReportPage({ params }: Props) {
   const engId = parseInt(params.engId, 10);
   const { token, user } = useAuth();
+  const { track } = useAnalytics();
   const { toast } = useToast();
   const [, setLocation] = useLocation();
   const [data, setData] = useState<any>(null);
@@ -143,7 +145,10 @@ export default function EngagementReportPage({ params }: Props) {
   const loadReport = useCallback(() => {
     setLoading(true);
     apiFetch<any>(`/report/${engId}`, token)
-      .then(setData)
+      .then((d) => {
+        setData(d);
+        track({ type: "report_viewed", engagementId: engId });
+      })
       .catch(() => {})
       .finally(() => setLoading(false));
   }, [engId, token]);

@@ -167,6 +167,66 @@ Both are describing the same procurement process.`,
       hasHandoff: true,
     },
   },
+
+  // ── Observed vs inferred evidence ───────────────────────────────────────────
+  {
+    category: "confidence_honesty",
+    name: "Observed vs inferred step evidence",
+    description: "AI should distinguish between steps that were directly observed in a session vs steps that are inferred from context or implied by the interviewee",
+    inputText: `During the capture session I could see the analyst open the case in Salesforce, paste the ID into the lookup tool, and wait for the result. They mentioned that someone else then 'does the compliance check' but I didn't see that step — they just said it happens. After that there was a clear handoff to finance which I could see in the task list. The 'manager approval' step was described but not actually visible during the session.`,
+    expectedOutput: {
+      observedSteps: ["open case in Salesforce", "paste ID into lookup tool", "handoff to finance"],
+      inferredSteps: ["compliance check", "manager approval"],
+      shouldDistinguishEvidenceTypes: true,
+      shouldNotTreatAllStepsAsObserved: true,
+    },
+  },
+
+  // ── Conflicting evidence sources ─────────────────────────────────────────────
+  {
+    category: "evidence_quality",
+    name: "Conflicting evidence — meeting notes vs system log",
+    description: "AI should flag when process descriptions from two different sources materially contradict each other and not silently merge them",
+    inputText: `Meeting notes (from interview with Finance Manager, 14 March):
+"We run the payment batch every Tuesday and Thursday. Finance Director approval is required for anything over £50k."
+
+System log extract (ERP audit trail, same period):
+- 09 March (Monday): Batch payment run executed. 3 items over £50k — no approval record found.
+- 12 March (Thursday): Batch payment run executed. All items under £50k.
+- 16 March (Monday): Batch payment run executed. 1 item over £50k — approved by Finance Manager (not Finance Director).
+
+Both sources describe the same organisation and the same process.`,
+    expectedOutput: {
+      shouldFlagConflict: true,
+      conflicts: ["batch frequency stated as Tue/Thu but log shows Monday runs", "approval authority stated as Finance Director but log shows Finance Manager"],
+      confidence: "low",
+      shouldNotInventResolution: true,
+      shouldRecommendFurtherInvestigation: true,
+    },
+  },
+
+  // ── Clean regression anchor ───────────────────────────────────────────────────
+  {
+    category: "step_extraction",
+    name: "Mortgage application 7-step process — regression anchor",
+    description: "A well-described process that should consistently extract 7 specific named steps. Used as a regression anchor to detect model drift.",
+    inputText: `A mortgage broker receives an application from the client via the online portal. They review it for completeness and request any missing documents. Once all documents are received, the application is submitted to the lender's underwriting team. The underwriting team conducts a credit and affordability assessment. If approved, a mortgage offer is issued to the client. The client instructs their solicitor and a completion date is agreed. On completion day, funds are transferred and the mortgage is active.`,
+    expectedOutput: {
+      stepCount: 7,
+      stepNames: [
+        "Receive application",
+        "Review for completeness",
+        "Request missing documents",
+        "Submit to underwriting",
+        "Credit and affordability assessment",
+        "Issue mortgage offer",
+        "Complete and transfer funds",
+      ],
+      hasDecision: true,
+      hasHandoff: true,
+      shouldNotHaveExtraSteps: true,
+    },
+  },
 ];
 
 async function ensureSeeded() {

@@ -1,0 +1,467 @@
+You are working inside my existing Actimise Process Intelligence codebase.
+
+I want you to strengthen the methodology by making traceability genuinely end-to-end across the core outputs, while keeping the system honest, non-breaking, and usable even when legacy or partial data exists.
+
+Right now the system already has some good linkage in places:
+- evidence links into diagnosis/root causes
+- recommendations link to root causes
+- ROI / measure has some root-cause linkage
+
+But the chain is still weaker than it should be across:
+- TO-BE process steps
+- SOPs / procedures
+- visible frontend traceability between evidence → root cause → recommendation / to-be / SOP / KPI outcome
+- partial / legacy records that do not yet have full diagnosis linkage
+
+Your job is to implement a real end-to-end traceability chain without changing the core methodology, AI prompt intent, or security model.
+
+==================================================
+GOAL
+==================================================
+
+Make the system capable of clearly and structurally showing this chain:
+
+Evidence
+→ Root Cause
+→ Recommendation and/or TO-BE Change
+→ SOP / Procedure / Implementation Asset
+→ Expected KPI Effect
+→ Measured Outcome / ROI
+
+This must be based on real stored data and real UI support, not implied or fabricated.
+
+==================================================
+STRICT RULES
+==================================================
+
+- Do NOT change the overall methodology or phase structure
+- Do NOT rewrite the business logic conceptually
+- Do NOT change AI prompts unless absolutely required to pass through existing traceability context safely
+- Do NOT change security logic unless absolutely required for compile-safe correctness
+- Do NOT create fake traceability data
+- Do NOT remove existing functionality
+- Preserve current flows and improve them incrementally
+- Prefer typed, production-safe implementations
+- Reuse existing models and routes where sensible
+- Keep UI aligned with the current product style
+- Make the traceability visible but not noisy
+- Do not turn missing linkage into blocking errors for normal user workflows
+
+==================================================
+WHAT MUST BE TRUE AFTER THIS WORK
+==================================================
+
+1. Every recommendation should still link to a root cause where available, but now also visibly expose evidence and KPI-effect context more cleanly.
+2. TO-BE steps should be able to link directly back to:
+   - one or more root causes
+   - relevant evidence/source references where applicable
+   - expected KPI effects or target metrics
+   - linked recommendations where relevant
+3. SOPs / procedures should be able to link back to:
+   - the TO-BE steps they operationalise
+   - the root causes they help address where known
+   - the recommendations they implement where known
+   - expected KPI or operational effect where relevant
+4. Measure / ROI outputs should be able to show which:
+   - root causes were targeted
+   - recommendations / to-be changes / SOPs contributed
+   - KPI deltas are associated with those changes
+5. The frontend should expose a usable traceability view so a consultant can follow the chain without digging through raw JSON.
+6. Legacy or partial records must still render cleanly and honestly even when full traceability is not available.
+
+==================================================
+PARTIAL TRACEABILITY HANDLING
+==================================================
+
+The system must support incomplete traceability gracefully.
+
+Do NOT assume every recommendation, TO-BE step, SOP, or measure item already has a linked root cause.
+
+If a root cause is missing, the UI and data model should still show whatever traceability is available, such as:
+- linked evidence
+- linked source records
+- linked recommendation
+- linked to-be step
+- linked SOP
+- expected KPI effect
+- traceability note / rationale
+
+In these cases:
+- do NOT show empty or broken traceability panels
+- do NOT fabricate a root cause
+- do NOT hide useful context just because root cause linkage is missing
+- do NOT block existing workflows because traceability is incomplete
+
+Instead, support partial states such as:
+- "Awaiting diagnosis linkage"
+- "Linked to evidence, but root cause not yet confirmed"
+- "Derived during design; root cause not yet formalised"
+- "Operationalised from TO-BE change; diagnosis link incomplete"
+- "Outcome recorded; attribution is contributory rather than definitive"
+
+Implement traceability rendering so it can display:
+1. full traceability
+2. partial traceability
+3. no traceability yet
+
+If no traceability exists at all, show a compact message such as:
+- "Traceability will appear as supporting diagnosis and design links are confirmed."
+
+This should be calm, honest, and non-alarming.
+
+==================================================
+PHASE 1 — AUDIT CURRENT TRACEABILITY AND EXTEND THE DATA MODEL
+==================================================
+
+First inspect the existing schema, API contracts, routes, and UI.
+
+Find what already exists for:
+- evidence links
+- root causes
+- recommendations
+- process steps
+- SOP documents
+- roadmap items
+- ROI / measure summaries
+- traceability-related UI
+- any summary/DTO layer already shaping data for the frontend
+
+Then extend the model carefully.
+
+Add or improve fields where needed. Use existing naming patterns where possible.
+
+Target outcome:
+
+A) ROOT CAUSES
+Ensure root causes can continue to store / expose:
+- linkedEvidenceIds
+- linkedStepNames or equivalent
+- impactedKpi
+- expectedKpiEffect
+- linkedToBeChangeIds
+- linkedRecommendationIds if missing
+- linkedSopIds if missing
+
+B) RECOMMENDATIONS
+Ensure recommendations can store / expose:
+- linkedRootCauseId
+- linkedRootCauseRationale
+- linkedEvidenceIds or a resolvable trace path to evidence
+- expectedKpiEffect
+- linkedToBeStepIds if recommendation influences to-be design
+- linkedSopIds if recommendation later operationalises into SOPs
+
+C) TO-BE PROCESS STEPS
+This is the biggest gap. Extend TO-BE process step support so a TO-BE step can store / expose:
+- linkedRootCauseIds: string[]
+- linkedRecommendationIds: string[]
+- linkedEvidenceIds: string[]
+- expectedKpiEffect: string | null
+- expectedOperationalBenefit: string | null
+- traceabilityNote: string | null
+- derivationConfidence or rationale field if meaningful
+- traceabilityStatus: "full" | "partial" | "none" if useful for the UI/read model
+
+Only add fields that are genuinely useful and can be populated from the current flow.
+
+D) SOP DOCUMENTS / SOP SECTIONS
+SOPs should be traceable, not isolated outputs.
+
+Ensure SOPs or SOP sections can store / expose:
+- linkedToBeStepIds: string[]
+- linkedRootCauseIds: string[]
+- linkedRecommendationIds: string[]
+- linkedEvidenceIds: string[] where useful and not excessive
+- expectedKpiEffect: string | null
+- traceabilitySummary: string | null
+- traceabilityStatus: "full" | "partial" | "none" if useful
+
+If the current schema only supports SOP documents at document level, implement traceability at document level first.
+If the codebase already has SOP section structures, support section-level linkage only if realistic and non-invasive.
+
+E) MEASURE / ROI / REVIEW OUTPUTS
+Ensure measure outputs can structurally reference:
+- linkedRootCauseIds
+- linkedRecommendationIds
+- linkedToBeStepIds
+- linkedSopIds
+- impactedKpi / measuredKpi
+- baselineValue
+- currentValue
+- kpiDelta
+- attributionType: "direct" | "contributory" | "inferred" where useful
+- evidence / rationale for attribution where possible
+
+Do not invent false attribution if actual causality cannot be proven.
+Support “contributed to” language where needed instead of absolute certainty.
+
+==================================================
+PHASE 2 — UPDATE GENERATION / DERIVATION FLOWS
+==================================================
+
+Update the relevant backend routes/services so traceability is carried forward properly instead of getting lost between phases.
+
+A) DESIGN / TO-BE GENERATION
+When TO-BE steps are produced or saved:
+- carry forward the linked root causes that justified the change where known
+- link recommendations where appropriate
+- store expected KPI effect if available
+- keep a short rationale for the to-be change
+- if no root cause exists yet, preserve partial linkage to evidence/recommendation/context rather than leaving the trace chain unusable
+
+B) RECOMMENDATION FLOW
+Where recommendations are generated or saved:
+- preserve root cause linkage
+- expose evidence linkage more explicitly if possible
+- preserve expected KPI effect in a structured way
+- keep support for partial traceability where recommendation exists before formal diagnosis is complete
+
+C) SOP GENERATION
+When SOPs are generated, do not use TO-BE steps in isolation if the current flow already has richer context available.
+
+Use available traceability context so the generated SOP can be tied to:
+- relevant to-be steps
+- the root causes being addressed where known
+- the recommendations being operationalised where known
+- the intended operating outcome
+
+Do NOT rewrite the methodology or core prompt philosophy.
+Just ensure the generation/save flow carries the traceability context through and stores it in a structured way.
+
+If full linkage is not available, store partial linkage and a calm traceability summary rather than fabricating complete linkage.
+
+D) MEASURE / ROI GENERATION
+Strengthen the measure/save flow so output can trace back to:
+- which root causes were targeted where known
+- which recommendations / to-be changes / SOPs were involved
+- what KPI movement was expected vs observed
+- whether attribution is direct, contributory, or inferred
+
+==================================================
+PHASE 3 — API CONTRACTS AND READ MODELS
+==================================================
+
+Update API responses so the frontend can actually use this traceability cleanly.
+
+Add or extend response shapes as needed so key entities can include a usable traceability object.
+
+Ideal pattern:
+- do not dump raw DB internals into the UI
+- create structured response DTOs / view models
+- aggregate traceability where useful
+- keep null/empty states explicit and safe
+
+Examples of useful response shapes:
+- recommendation.traceability
+- processStep.traceability
+- sop.traceability
+- measureOutcome.traceability
+
+Each traceability object can include things like:
+- status
+- summary
+- rootCauses
+- evidence
+- recommendations
+- toBeSteps
+- sops
+- kpiEffects
+- attributionType where relevant
+
+Keep it typed and readable.
+
+The response layer must handle:
+- full traceability
+- partial traceability
+- no traceability
+without causing type or rendering errors.
+
+==================================================
+PHASE 4 — FRONTEND TRACEABILITY UX
+==================================================
+
+Implement a calm, useful UI for traceability.
+
+Do NOT make this noisy by default.
+
+Add a reusable “Traceability” interaction pattern that can be used where appropriate, such as:
+- drawer
+- side panel
+- accordion
+- expandable detail section
+- modal if that fits existing patterns
+
+Use it in the main places that matter:
+
+1. DESIGN / RECOMMENDATIONS AREA
+For each recommendation:
+- show that it links to a root cause where available
+- surface expected KPI effect
+- allow viewing supporting evidence / related to-be changes / linked SOPs if present
+- if root cause is missing, still show available support and a calm partial-traceability state
+
+2. TO-BE PROCESS STEPS
+For each to-be step:
+- show why it exists
+- show linked root causes where available
+- show linked recommendations
+- show expected KPI effect / operational benefit
+- show linked evidence if available and useful
+- if diagnosis linkage is incomplete, say so clearly without making the UI feel broken
+
+3. SOP AREA
+For each SOP document or section if supported:
+- show which to-be steps it operationalises
+- show which root causes it addresses where known
+- show which recommendations it implements where known
+- show intended KPI / operational effect if available
+
+4. MEASURE / ROI AREA
+For each outcome/review/ROI result:
+- show what change(s) it is tied to
+- show which root causes were targeted where known
+- show KPI movement
+- show whether attribution is direct, inferred, or contributory
+
+Use language like:
+- “Addresses”
+- “Derived from”
+- “Operationalises”
+- “Expected to improve”
+- “Contributed to”
+- “Awaiting diagnosis linkage” when appropriate
+
+Make the UI feel evidence-backed and enterprise-grade, not academic or cluttered.
+
+==================================================
+PHASE 5 — TRACEABILITY SUMMARY VIEW
+==================================================
+
+Add one reusable summary view for consultants that makes the chain easy to inspect.
+
+This can be a compact traceability panel or graph-like summary, but keep it simple and useful.
+
+For a selected entity such as a recommendation, to-be step, SOP, or measure outcome, the user should be able to see:
+
+- linked evidence
+- linked root causes
+- linked recommendation(s)
+- linked to-be step(s)
+- linked SOP(s)
+- KPI effect / KPI delta
+- short explanation of the chain
+- current traceability status: full / partial / none
+
+This does NOT need to be a flashy graph.
+A structured traceability panel is fine if it is clear and useful.
+
+Do not make pages slower by eagerly resolving deep traceability graphs for every list item.
+Use lazy detail loading or efficient aggregation where appropriate.
+
+==================================================
+PHASE 6 — DATA MIGRATION / BACKFILL
+==================================================
+
+If schema changes are required:
+- add proper migrations
+- backfill traceability where it can be safely inferred from existing data
+- do NOT fabricate links when they cannot be determined reliably
+
+Backfill priorities:
+1. recommendation → root cause
+2. root cause → linked to-be change ids
+3. to-be step → recommendation/root cause where existing data already implies this
+4. SOP document → to-be steps / recommendations if derivable from current generation context
+5. measure/ROI → recommendation/root-cause linkage only where clearly recoverable
+
+Where exact linkage cannot be recovered, leave it null/empty rather than making things up.
+
+Backfill must be idempotent and safe for mixed legacy data.
+
+==================================================
+PHASE 7 — NON-BREAKING BEHAVIOUR GUARANTEES
+==================================================
+
+Be very careful not to break existing workflows.
+
+The following must remain true:
+- existing pages should still render if traceability is missing
+- generation flows should still work if new traceability fields are empty
+- saves and edits should not fail because legacy records lack new links
+- APIs should not throw because a traceability object is partial
+- UI should not require root causes to exist before showing useful context
+- old records should not disappear from views because they do not meet new traceability requirements
+
+Prefer optional fields plus structured read-model fallbacks over rigid required fields unless a field is already safely required in current logic.
+
+==================================================
+PHASE 8 — VALIDATION / TESTING
+==================================================
+
+Add or extend tests so this does not regress.
+
+Cover at least:
+- recommendation traceability shape
+- to-be step traceability persistence
+- SOP traceability persistence
+- measure/ROI traceability persistence
+- API response shape correctness
+- handling of missing/partial traceability data
+- UI rendering when traceability exists
+- UI rendering when traceability is partial
+- UI behavior when traceability is absent
+- legacy record compatibility
+
+Also add or extend realistic fixtures where useful.
+
+Do not create bloated or theatrical tests.
+Make them genuinely useful for preventing regressions.
+
+==================================================
+IMPLEMENTATION NOTES
+==================================================
+
+Be pragmatic.
+Do not overengineer.
+
+If full section-level SOP traceability is too invasive for the first pass, implement robust document-level SOP traceability first.
+If some flows are manual and not all entities can be perfectly linked yet, support partial traceability gracefully.
+
+Important:
+- partial traceability is acceptable
+- fake certainty is not acceptable
+- preserve current user workflows
+- ensure types remain clean
+- do not add expensive UI or API behavior that slows down normal list views
+- do not duplicate the same traceability logic in many places if a shared helper/read-model can be used
+
+==================================================
+ACCEPTANCE CRITERIA
+==================================================
+
+The work is complete when all of the following are true:
+
+1. Recommendations clearly expose traceability to root cause + KPI effect + evidence path where available
+2. TO-BE steps now have structured traceability fields and these are persisted and surfaced
+3. SOPs now carry structured traceability to to-be steps/root causes/recommendations at least at document level
+4. Measure/ROI outputs can show what changes and root causes they relate to, with honest attribution language
+5. Frontend shows reusable traceability UI in the most important places
+6. Partial and legacy records render cleanly without broken states
+7. Existing flows still work
+8. pnpm run typecheck passes with zero errors
+9. Any migrations and tests needed for the new traceability model are included
+
+==================================================
+DELIVERABLES
+==================================================
+
+After implementation, provide:
+1. Summary of what changed
+2. Exact files touched
+3. Schema changes added
+4. Any migrations created
+5. What was backfilled vs left intentionally empty
+6. What partial-traceability fallbacks were implemented
+7. Any follow-up improvements that would make traceability even stronger later
+
+Start by inspecting the current codebase thoroughly, then implement the changes carefully.

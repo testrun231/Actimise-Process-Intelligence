@@ -102,60 +102,60 @@ function Router() {
         <Route path="/console/login" component={ConsoleLogin} />
         <Route path="/portal/login" component={PortalLogin} />
         <Route path="/portal/accept-invite" component={AcceptInvitePage} />
-        <Route path="/request-access" component={RequestAccessPage as any} />
-        <Route path="/guide" component={GuidePage as any} />
-        <Route path="/start" component={StartPage as any} />
-        <Route path="/showcase" component={ShowcasePage as any} />
+        <Route path="/request-access">{() => <RequestAccessPage />}</Route>
+        <Route path="/guide">{() => <GuidePage />}</Route>
+        <Route path="/start">{() => <StartPage />}</Route>
+        <Route path="/showcase">{() => <ShowcasePage />}</Route>
 
         {/* Console */}
-        <ProtectedRoute path="/console" component={ConsoleDashboard as any} allowedRoles={CONSULTANT_ROLES} />
-        <ProtectedRoute path="/console/engagements" component={EngagementsPage as any} allowedRoles={CONSULTANT_ROLES} />
-        <ProtectedRoute path="/console/engagements/new" component={NewEngagementPage as any} allowedRoles={CONSULTANT_ROLES} />
-        <ProtectedRoute path="/console/organisations" component={OrganisationsPage as any} allowedRoles={CONSULTANT_ROLES} />
-        <ProtectedRoute path="/console/users" component={UsersPage as any} allowedRoles={CONSULTANT_ROLES} />
-        <ProtectedRoute path="/console/settings" component={SettingsPage as any} allowedRoles={CONSULTANT_ROLES} />
-        <ProtectedRoute path="/console/issues" component={IssuesPage as any} allowedRoles={CONSULTANT_ROLES} />
-        <ProtectedRoute path="/console/disclaimers" component={DisclaimersPage as any} allowedRoles={CONSULTANT_ROLES} />
-        <ProtectedRoute path="/console/eval" component={EvalPage as any} allowedRoles={CONSULTANT_ROLES} />
-        <ProtectedRoute path="/console/engagement/:engId/team" component={TeamPage as any} allowedRoles={CONSULTANT_ROLES} />
-        <ProtectedRoute path="/console/engagement/:engId/time" component={TimePage as any} allowedRoles={CONSULTANT_ROLES} />
-        <ProtectedRoute path="/console/engagement/:engId/proposal" component={ProposalPage as any} allowedRoles={CONSULTANT_ROLES} />
-        <ProtectedRoute path="/console/search" component={SearchPage as any} allowedRoles={CONSULTANT_ROLES} />
-        <ProtectedRoute path="/console/team-capacity" component={TeamCapacityPage as any} allowedRoles={CONSULTANT_ROLES} />
-        <ProtectedRoute path="/console/demo" component={DemoPage as any} allowedRoles={["actimise_admin"]} />
+        <ProtectedRoute path="/console" component={ConsoleDashboard} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/engagements" component={EngagementsPage} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/engagements/new" component={NewEngagementPage} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/organisations" component={OrganisationsPage} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/users" component={UsersPage} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/settings" component={SettingsPage} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/issues" component={IssuesPage} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/disclaimers" component={DisclaimersPage} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/eval" component={EvalPage} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/engagement/:engId/team" component={TeamPage} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/engagement/:engId/time" component={TimePage} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/engagement/:engId/proposal" component={ProposalPage} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/search" component={SearchPage} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/team-capacity" component={TeamCapacityPage} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/demo" component={DemoPage} allowedRoles={["actimise_admin"]} />
 
         {/* Console phase routes */}
-        <ProtectedRoute path="/console/engagement/:engId/discovery" component={DiscoveryPage as any} allowedRoles={CONSULTANT_ROLES} />
-        <ProtectedRoute path="/console/engagement/:engId/capture" component={CapturePage as any} allowedRoles={CONSULTANT_ROLES} />
-        <ProtectedRoute path="/console/engagement/:engId/analysis" component={AnalysisPage as any} allowedRoles={CONSULTANT_ROLES} />
-        <ProtectedRoute path="/console/engagement/:engId/design" component={DesignPage as any} allowedRoles={CONSULTANT_ROLES} />
-        <ProtectedRoute path="/console/engagement/:engId/plan" component={PlanPage as any} allowedRoles={CONSULTANT_ROLES} />
-        <ProtectedRoute path="/console/engagement/:engId/enable" component={EnablePage as any} allowedRoles={CONSULTANT_ROLES} />
-        <ProtectedRoute path="/console/engagement/:engId/implement" component={ImplementPage as any} allowedRoles={CONSULTANT_ROLES} />
-        <ProtectedRoute path="/console/engagement/:engId/measure" component={MeasurePage as any} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/engagement/:engId/discovery" component={DiscoveryPage} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/engagement/:engId/capture" component={CapturePage} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/engagement/:engId/analysis" component={AnalysisPage} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/engagement/:engId/design" component={DesignPage} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/engagement/:engId/plan" component={PlanPage} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/engagement/:engId/enable" component={EnablePage} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/engagement/:engId/implement" component={ImplementPage} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/engagement/:engId/measure" component={MeasurePage} allowedRoles={CONSULTANT_ROLES} />
 
         {/* Portal */}
-        <ProtectedRoute path="/portal/welcome" component={PortalWelcomePage as any} allowedRoles={CLIENT_ROLES} />
-        <ProtectedRoute path="/portal" component={PortalDashboard as any} allowedRoles={CLIENT_ROLES} />
+        <ProtectedRoute path="/portal/welcome" component={PortalWelcomePage} allowedRoles={CLIENT_ROLES} />
+        <ProtectedRoute path="/portal" component={PortalDashboard} allowedRoles={CLIENT_ROLES} />
 
         {/* Portal phase routes */}
-        <ProtectedRoute path="/portal/engagement/:engId/discovery" component={PortalDiscoveryPage as any} allowedRoles={CLIENT_ROLES} />
-        <ProtectedRoute path="/portal/engagement/:engId/capture" component={PortalCapturePage as any} allowedRoles={CLIENT_ROLES} />
-        <ProtectedRoute path="/portal/engagement/:engId/analysis" component={PortalAnalysisPage as any} allowedRoles={CLIENT_ROLES} />
-        <ProtectedRoute path="/portal/engagement/:engId/design" component={PortalDesignPage as any} allowedRoles={CLIENT_ROLES} />
-        <ProtectedRoute path="/portal/engagement/:engId/report" component={PortalReportPage as any} allowedRoles={CLIENT_ROLES} />
-        <ProtectedRoute path="/portal/engagement/:engId/plan" component={PortalPlanPage as any} allowedRoles={CLIENT_ROLES} />
-        <ProtectedRoute path="/portal/engagement/:engId/enable" component={PortalEnablePage as any} allowedRoles={CLIENT_ROLES} />
-        <ProtectedRoute path="/portal/engagement/:engId/implement" component={PortalImplementPage as any} allowedRoles={CLIENT_ROLES} />
-        <ProtectedRoute path="/portal/engagement/:engId/measure" component={PortalMeasurePage as any} allowedRoles={CLIENT_ROLES} />
-        <ProtectedRoute path="/portal/engagement/:engId/assist" component={PortalAssistPage as any} allowedRoles={CLIENT_ROLES} />
-        <ProtectedRoute path="/portal/engagement/:engId/automate" component={PortalAutomatePage as any} allowedRoles={CLIENT_ROLES} />
-        <ProtectedRoute path="/portal/engagement/:engId/ci" component={PortalCIPage as any} allowedRoles={CLIENT_ROLES} />
+        <ProtectedRoute path="/portal/engagement/:engId/discovery" component={PortalDiscoveryPage} allowedRoles={CLIENT_ROLES} />
+        <ProtectedRoute path="/portal/engagement/:engId/capture" component={PortalCapturePage} allowedRoles={CLIENT_ROLES} />
+        <ProtectedRoute path="/portal/engagement/:engId/analysis" component={PortalAnalysisPage} allowedRoles={CLIENT_ROLES} />
+        <ProtectedRoute path="/portal/engagement/:engId/design" component={PortalDesignPage} allowedRoles={CLIENT_ROLES} />
+        <ProtectedRoute path="/portal/engagement/:engId/report" component={PortalReportPage} allowedRoles={CLIENT_ROLES} />
+        <ProtectedRoute path="/portal/engagement/:engId/plan" component={PortalPlanPage} allowedRoles={CLIENT_ROLES} />
+        <ProtectedRoute path="/portal/engagement/:engId/enable" component={PortalEnablePage} allowedRoles={CLIENT_ROLES} />
+        <ProtectedRoute path="/portal/engagement/:engId/implement" component={PortalImplementPage} allowedRoles={CLIENT_ROLES} />
+        <ProtectedRoute path="/portal/engagement/:engId/measure" component={PortalMeasurePage} allowedRoles={CLIENT_ROLES} />
+        <ProtectedRoute path="/portal/engagement/:engId/assist" component={PortalAssistPage} allowedRoles={CLIENT_ROLES} />
+        <ProtectedRoute path="/portal/engagement/:engId/automate" component={PortalAutomatePage} allowedRoles={CLIENT_ROLES} />
+        <ProtectedRoute path="/portal/engagement/:engId/ci" component={PortalCIPage} allowedRoles={CLIENT_ROLES} />
 
         {/* Public blueprint share pages */}
-        <Route path="/blueprint/:token" component={BlueprintViewPage as any} />
+        <Route path="/blueprint/:token">{() => <BlueprintViewPage />}</Route>
 
-        <Route component={NotFound as any} />
+        <Route>{() => <NotFound />}</Route>
       </Switch>
     </Suspense>
   );

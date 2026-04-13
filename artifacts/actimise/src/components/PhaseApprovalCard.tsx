@@ -5,6 +5,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
+import { useAnalytics } from "@/hooks/use-analytics";
 import { apiFetch } from "@/lib/api";
 import { CheckCircle2, ShieldCheck, Loader2, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -36,6 +37,7 @@ interface Props {
 
 export function PhaseApprovalCard({ engId, phase, className }: Props) {
   const { token, user } = useAuth();
+  const { track } = useAnalytics();
   const { toast } = useToast();
   const isClientOwner = user?.role === "client_owner";
   const isConsultant = user?.role === "actimise_admin" || user?.role === "actimise_consultant";
@@ -68,6 +70,7 @@ export function PhaseApprovalCard({ engId, phase, className }: Props) {
       });
       setApproval(result);
       setShowForm(false);
+      track({ type: "approval_action", engagementId: engId, action: "phase_approved", phase: `phase_${phase}` });
       toast({ title: `${phaseName} approved`, description: "Your approval has been recorded with a timestamp." });
     } catch (err: any) {
       toast({ title: "Approval failed", description: err.message, variant: "destructive" });

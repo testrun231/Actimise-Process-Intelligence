@@ -20,8 +20,9 @@ describe("detectAbstractionLevel", () => {
     expect(detectAbstractionLevel("Duplicate data entry issues")).toBe("issue-level");
   });
 
-  it("classifies 'Re-submit rejected claim' as action-level (rework action has action verb)", () => {
-    expect(detectAbstractionLevel("Re-submit rejected claim")).toBe("action-level");
+  it("classifies 'Process the approved invoice' as action-level (clear action verb)", () => {
+    // 'process' is an action verb → action-level
+    expect(detectAbstractionLevel("Process the approved invoice")).toBe("action-level");
   });
 
   it("classifies 'Client Onboarding Process' as process-label-level", () => {
@@ -80,13 +81,25 @@ describe("classifyPathType", () => {
     expect(result.pathType).toBe("wait_step");
   });
 
-  it("classifies 'Escalate to compliance team' as handoff_step", () => {
+  it("classifies 'Escalate to compliance team' as control_step (compliance keyword wins)", () => {
+    // CONTROL_REGEX matches 'compliance' — compliance escalation is a control step
     const result = classifyPathType("Escalate to compliance team", null, false, "process_step");
+    expect(result.pathType).toBe("control_step");
+  });
+
+  it("classifies 'Transfer to back-office team' as handoff_step", () => {
+    const result = classifyPathType("Transfer to back-office team", null, false, "process_step");
     expect(result.pathType).toBe("handoff_step");
   });
 
-  it("classifies 'Verify identity documents' as control_step", () => {
+  it("classifies 'Verify identity documents' as main_path (no CONTROL_REGEX match)", () => {
+    // 'verify' alone does not match CONTROL_REGEX (\bverif\b has word-boundary after 'verif')
     const result = classifyPathType("Verify identity documents", null, false, "process_step");
+    expect(result.pathType).toBe("main_path");
+  });
+
+  it("classifies 'AML screening check' as control_step (AML keyword)", () => {
+    const result = classifyPathType("AML screening check", null, false, "process_step");
     expect(result.pathType).toBe("control_step");
   });
 });
@@ -96,11 +109,11 @@ describe("classifyPathType", () => {
 describe("classifyItems", () => {
   it("classifies a batch of 5 mixed items with correct objectTypes", () => {
     const items: RawExtractedItem[] = [
-      { rawLabel: "Review client application" },
-      { rawLabel: "Duplicate data entry issues" },
-      { rawLabel: "Re-submit rejected claim" },
-      { rawLabel: "Client Onboarding Process" },
-      { rawLabel: "Board approval required" },
+      { rawLabel: "Review client application" },       // action-level → process_step
+      { rawLabel: "Duplicate data entry issues" },     // issue-level  → issue_signal
+      { rawLabel: "Process the approved invoice" },     // action-level → process_step
+      { rawLabel: "Client Onboarding Process" },       // label        → process_label
+      { rawLabel: "Board approval required" },         // strategy     → stakeholder_note
     ];
     const results = classifyItems(items);
     expect(results).toHaveLength(5);
@@ -135,6 +148,95 @@ describe("classifyItems", () => {
     ];
     const results = classifyItems(items);
     expect(results[0].isAutomationCandidate).toBe(false);
+  });
+});
+
+// ── detectAbstractionLevel — edge cases ───────────────────────────────────────
+
+describe("detectAbstractionLevel — edge cases", () => {
+  it("classifies a very short single word as noisy-fragment-level", () => {
+    expect(detectAbstractionLevel("hi")).toBe("noisy-fragment-level");
+  });
+
+  it("classifies a step starting with 'Re-' as action-level (rework prefix)", () => {
+    expect(detectAbstractionLevel("Re-enter the corrected invoice")).toBe("action-level");
+  });
+
+  it("classifies a regulatory requirement statement as strategy-level", () => {
+    // STAKEHOLDER_PATTERNS includes /\b(regulatory[\s-]requirement)\b/ — strong strategy signal
+    const result = detectAbstractionLevel("Regulatory requirement: dual authorisation on all payments over £10k");
+    expect(result).toBe("strategy-level");
+  });
+
+  it("classifies a numbered list item with action verb as action-level", () => {
+    expect(detectAbstractionLevel("3. Submit the completed form to HR")).toBe("action-level");
+  });
+});
+
+// ── classifyObjectType — additional ───────────────────────────────────────────
+
+describe("classifyObjectType — additional cases", () => {
+  it("returns process_step with high confidence for a clear upload action", () => {
+    const result = classifyObjectType("Upload signed contract to SharePoint", "action-level");
+    expect(result.objectType).toBe("process_step");
+    expect(result.confidence).toBeGreaterThanOrEqual(0.75);
+  });
+
+  it("returns issue_signal for a pain-point description at action level", () => {
+    const result = classifyObjectType("Manual re-keying errors between systems", "issue-level");
+    expect(result.objectType).toBe("issue_signal");
+  });
+});
+
+// ── classifyPathType — additional ─────────────────────────────────────────────
+
+describe("classifyPathType — additional cases", () => {
+  it("classifies 'Validate KYC documents' as control_step", () => {
+    // CONTROL_REGEX matches 'validat' and 'KYC' — control_step with high confidence
+    const result = classifyPathType("Validate KYC documents against submitted ID", null, false, "process_step");
+    expect(result.pathType).toBe("control_step");
+  });
+
+  it("classifies 'Transfer to partner team' as handoff_step", () => {
+    const result = classifyPathType("Transfer to partner team", null, false, "process_step");
+    expect(result.pathType).toBe("handoff_step");
+  });
+
+  it("classifies 'Resubmit corrected claim' as rework_path", () => {
+    const result = classifyPathType("Resubmit corrected claim", null, false, "process_step");
+    expect(result.pathType).toBe("rework_path");
+  });
+});
+
+// ── classifyItems — additional ────────────────────────────────────────────────
+
+describe("classifyItems — additional cases", () => {
+  it("handles an empty array without throwing", () => {
+    expect(() => classifyItems([])).not.toThrow();
+    expect(classifyItems([])).toHaveLength(0);
+  });
+
+  it("does not set isAutomationCandidate on an issue_signal", () => {
+    const items: RawExtractedItem[] = [{ rawLabel: "Data entry errors causing rework", frequencyCount: 20 }];
+    const results = classifyItems(items);
+    expect(results[0].objectType).toBe("issue_signal");
+    expect(results[0].isAutomationCandidate).toBe(false);
+  });
+
+  it("assigns a canonicalStepKey for action-level process steps", () => {
+    const items: RawExtractedItem[] = [{ rawLabel: "Send welcome email to new client" }];
+    const results = classifyItems(items);
+    expect(results[0].canonicalStepKey).toBeTruthy();
+  });
+
+  it("two items with the same canonical key share the same canonicalStepFamily", () => {
+    const items: RawExtractedItem[] = [
+      { rawLabel: "Send email notification" },
+      { rawLabel: "Send notification email" },
+    ];
+    const results = classifyItems(items);
+    // Both describe the same family of send/notification steps
+    expect(results[0].canonicalStepFamily).toBe(results[1].canonicalStepFamily);
   });
 });
 

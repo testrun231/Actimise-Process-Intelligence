@@ -63,12 +63,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = () => {
+    // Fire-and-forget — invalidates tokenVersion server-side and clears httpOnly cookie.
+    // We don't wait for this; the local state is cleared immediately so the UI updates instantly.
+    fetch(`${BASE_URL}/api/auth/logout`, { method: "POST", credentials: "include" }).catch(() => {});
     localStorage.removeItem("actimise_user");
     setUser(null);
   };
 
   const updateUser = (patch: Partial<User>) => {
-    setUser((prev) => {
+    setUser((prev: User | null) => {
       if (!prev) return prev;
       const updated = { ...prev, ...patch };
       localStorage.setItem("actimise_user", JSON.stringify(updated));
