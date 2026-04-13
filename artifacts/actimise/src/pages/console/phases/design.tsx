@@ -1025,88 +1025,96 @@ export default function DesignPage({ params }: Props) {
                     </CardDescription>
                   </CardHeader>
                   <CardContent>
-                    <Tabs value={activeOption} onValueChange={v => { if (!generating) setActiveOption(v as any); }}>
-                      <div className="relative mb-4">
-                        <TabsList className="w-full grid grid-cols-3">
-                          <TabsTrigger value="lean" className="text-xs gap-1">
-                            <CheckCircle2 className="h-3 w-3" /> Lean
-                          </TabsTrigger>
-                          <TabsTrigger value="practical" className="text-xs gap-1">
-                            <Target className="h-3 w-3" /> Practical
-                          </TabsTrigger>
-                          <TabsTrigger value="optimal" className="text-xs gap-1">
-                            <TrendingUp className="h-3 w-3" /> Optimal
-                          </TabsTrigger>
-                        </TabsList>
-                        {!!generating && (
-                          <div className="absolute inset-0 rounded-md bg-background/60 backdrop-blur-[1px] flex items-center justify-center cursor-not-allowed z-10">
-                            <div className="flex items-center gap-1.5 text-xs text-muted-foreground font-medium">
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              Generating…
-                            </div>
-                          </div>
-                        )}
-                      </div>
-
+                    {/* Option selector — plain buttons so switching is fully controlled */}
+                    <div className="flex gap-1.5 p-1 bg-muted rounded-lg mb-4">
                       {(["lean", "practical", "optimal"] as const).map(opt => {
-                        const optionMeta = {
-                          lean:      { label: "Lean — Governance & Clarity",   desc: "Minimal change. Fix ownership, eliminate redundant steps, add governance. No new procurement.",    color: "text-teal-700 dark:text-teal-400" },
-                          practical: { label: "Practical — Sensible Redesign", desc: "Targeted automation and operational improvements using mostly existing systems.",                   color: "text-blue-700 dark:text-blue-400" },
-                          optimal:   { label: "Optimal — Best Future State",   desc: "Maximum efficiency with appropriate tooling. Best-practice design. Highest implementation effort.", color: "text-purple-700 dark:text-purple-400" },
-                        }[opt];
-                        const iter = options[opt];
-                        const steps: any[] = iter?.steps ?? [];
-                        const autoCount = steps.filter((s: any) => s.isAutomationCandidate).length;
-                        const isGenerating = generating === `option-${opt}`;
-
+                        const icons = { lean: <CheckCircle2 className="h-3 w-3" />, practical: <Target className="h-3 w-3" />, optimal: <TrendingUp className="h-3 w-3" /> };
+                        const isActive = activeOption === opt;
+                        const isThisGenerating = generating === `option-${opt}`;
                         return (
-                          <TabsContent key={opt} value={opt} className="space-y-3">
-                            <div className="flex items-start justify-between gap-3">
-                              <div>
-                                <p className={cn("text-sm font-semibold", optionMeta.color)}>{optionMeta.label}</p>
-                                <p className="text-xs text-muted-foreground mt-0.5">{optionMeta.desc}</p>
-                              </div>
-                              <Button size="sm" variant={iter ? "outline" : "default"} onClick={() => generateOption(opt)} disabled={!!generating}>
-                                <GitMerge className={cn("h-3.5 w-3.5 mr-1.5", isGenerating && "animate-spin")} />
-                                {isGenerating ? "Generating…" : iter ? "Regenerate" : "Generate"}
-                              </Button>
-                            </div>
-
-                            {!iter ? (
-                              <div className="text-center py-8 border-2 border-dashed rounded-lg text-muted-foreground text-sm">
-                                Click Generate to produce the {optionMeta.label} design
-                              </div>
-                            ) : (
-                              <div className="space-y-2">
-                                <div className="flex items-center gap-4 text-xs text-muted-foreground">
-                                  <span><span className="font-medium text-foreground">{steps.length}</span> steps</span>
-                                  {autoCount > 0 && <span className="text-purple-600 font-medium flex items-center gap-1"><Zap className="h-3 w-3" /> {autoCount} automated</span>}
-                                  <span className="text-muted-foreground">{new Date(iter.createdAt).toLocaleDateString("en-GB")}</span>
-                                </div>
-                                <div className="max-h-72 overflow-y-auto border rounded-lg divide-y">
-                                  {steps.filter((s: any) => s.stepType !== "start" && s.stepType !== "end").map((s: any, si: number) => (
-                                    <div key={si} className="flex items-start gap-2.5 p-2.5 text-xs hover:bg-muted/30 transition-colors">
-                                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary text-[10px] font-bold">
-                                        {si + 1}
-                                      </span>
-                                      <div className="flex-1 min-w-0">
-                                        <div className="flex items-center gap-1.5 flex-wrap">
-                                          <span className="font-medium">{s.stepName}</span>
-                                          {s.isAutomationCandidate && <Zap className="h-3 w-3 text-purple-500 shrink-0" />}
-                                          {s.systemTool && <span className="text-muted-foreground">· {s.systemTool}</span>}
-                                        </div>
-                                        {s.improvementNote && <p className="text-muted-foreground mt-0.5 leading-tight line-clamp-2">{s.improvementNote}</p>}
-                                      </div>
-                                    </div>
-                                  ))}
-                                </div>
-                                {iter.notes && <p className="text-xs text-muted-foreground">{iter.notes}</p>}
-                              </div>
+                          <button
+                            key={opt}
+                            type="button"
+                            onClick={() => { if (!generating) setActiveOption(opt); }}
+                            disabled={!!generating}
+                            title={generating ? "Please wait for generation to finish" : undefined}
+                            className={cn(
+                              "flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-md text-xs font-medium transition-all select-none",
+                              isActive
+                                ? "bg-background text-foreground shadow-sm"
+                                : "text-muted-foreground",
+                              generating
+                                ? "cursor-not-allowed opacity-50"
+                                : "hover:text-foreground"
                             )}
-                          </TabsContent>
+                          >
+                            {isThisGenerating ? <Loader2 className="h-3 w-3 animate-spin" /> : icons[opt]}
+                            {opt.charAt(0).toUpperCase() + opt.slice(1)}
+                          </button>
                         );
                       })}
-                    </Tabs>
+                    </div>
+
+                    {/* Option content — rendered directly, not inside Radix Tabs */}
+                    {(["lean", "practical", "optimal"] as const).map(opt => {
+                      if (opt !== activeOption) return null;
+                      const optionMeta = {
+                        lean:      { label: "Lean — Governance & Clarity",   desc: "Minimal change. Fix ownership, eliminate redundant steps, add governance. No new procurement.",    color: "text-teal-700 dark:text-teal-400" },
+                        practical: { label: "Practical — Sensible Redesign", desc: "Targeted automation and operational improvements using mostly existing systems.",                   color: "text-blue-700 dark:text-blue-400" },
+                        optimal:   { label: "Optimal — Best Future State",   desc: "Maximum efficiency with appropriate tooling. Best-practice design. Highest implementation effort.", color: "text-purple-700 dark:text-purple-400" },
+                      }[opt];
+                      const iter = options[opt];
+                      const steps: any[] = iter?.steps ?? [];
+                      const autoCount = steps.filter((s: any) => s.isAutomationCandidate).length;
+                      const isGenerating = generating === `option-${opt}`;
+
+                      return (
+                        <div key={opt} className="space-y-3">
+                          <div className="flex items-start justify-between gap-3">
+                            <div>
+                              <p className={cn("text-sm font-semibold", optionMeta.color)}>{optionMeta.label}</p>
+                              <p className="text-xs text-muted-foreground mt-0.5">{optionMeta.desc}</p>
+                            </div>
+                            <Button size="sm" variant={iter ? "outline" : "default"} onClick={() => generateOption(opt)} disabled={!!generating}>
+                              <GitMerge className={cn("h-3.5 w-3.5 mr-1.5", isGenerating && "animate-spin")} />
+                              {isGenerating ? "Generating…" : iter ? "Regenerate" : "Generate"}
+                            </Button>
+                          </div>
+
+                          {!iter ? (
+                            <div className="text-center py-8 border-2 border-dashed rounded-lg text-muted-foreground text-sm">
+                              Click Generate to produce the {optionMeta.label} design
+                            </div>
+                          ) : (
+                            <div className="space-y-2">
+                              <div className="flex items-center gap-4 text-xs text-muted-foreground">
+                                <span><span className="font-medium text-foreground">{steps.length}</span> steps</span>
+                                {autoCount > 0 && <span className="text-purple-600 font-medium flex items-center gap-1"><Zap className="h-3 w-3" /> {autoCount} automated</span>}
+                                <span className="text-muted-foreground">{new Date(iter.createdAt).toLocaleDateString("en-GB")}</span>
+                              </div>
+                              <div className="max-h-72 overflow-y-auto border rounded-lg divide-y">
+                                {steps.filter((s: any) => s.stepType !== "start" && s.stepType !== "end").map((s: any, si: number) => (
+                                  <div key={si} className="flex items-start gap-2.5 p-2.5 text-xs hover:bg-muted/30 transition-colors">
+                                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary text-[10px] font-bold">
+                                      {si + 1}
+                                    </span>
+                                    <div className="flex-1 min-w-0">
+                                      <div className="flex items-center gap-1.5 flex-wrap">
+                                        <span className="font-medium">{s.stepName}</span>
+                                        {s.isAutomationCandidate && <Zap className="h-3 w-3 text-purple-500 shrink-0" />}
+                                        {s.systemTool && <span className="text-muted-foreground">· {s.systemTool}</span>}
+                                      </div>
+                                      {s.improvementNote && <p className="text-muted-foreground mt-0.5 leading-tight line-clamp-2">{s.improvementNote}</p>}
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                              {iter.notes && <p className="text-xs text-muted-foreground">{iter.notes}</p>}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </CardContent>
                 </Card>
           </TabsContent>
