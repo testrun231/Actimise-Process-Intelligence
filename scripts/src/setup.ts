@@ -166,6 +166,19 @@ async function setup() {
         console.log(`    Email:    ${adminEmail}`);
         console.log(`    Password: ${adminPassword}`);
         console.log("    ⚠  Save this password now — it won't be shown again.\n");
+
+        await pool.end();
+
+        console.log("  Seeding demo data (Thornfield Financial Services)...");
+        try {
+          execSync("pnpm --filter @workspace/scripts run seed-demo", {
+            cwd: root, stdio: "inherit", env: { ...process.env },
+          });
+          console.log("  ✓ Demo data seeded\n");
+        } catch {
+          console.error("  ✗ Demo seed failed — you can run it manually: pnpm --filter @workspace/scripts run seed-demo\n");
+        }
+        return;
       }
 
       await pool.end();
