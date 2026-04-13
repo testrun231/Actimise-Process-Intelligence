@@ -196,7 +196,7 @@ export default function PortalMeasurePage({ params }: Props) {
               <p>Your outcomes report and ROI analysis were generated using the <strong className="capitalize">{generatedWithApproach}</strong> approach, but <strong className="capitalize">{selectedApproach}</strong> is now selected. Ask your consultant to regenerate the reports to reflect the updated approach.</p>
             </div>
           )}
-          <ProgrammeApproach phase="measure" selectedApproach={selectedApproach} onSelect={selectApproach} saving={savingApproach} />
+          <ProgrammeApproach phase="measure" selectedApproach={selectedApproach} onSelect={selectApproach} saving={savingApproach || generating} />
         </div>
 
         {/* Programme Progress at a Glance */}

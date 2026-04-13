@@ -426,7 +426,7 @@ export default function EnablePage({ params }: Props) {
               <p>Enablement content (SOPs, governance, training) was generated using the <strong className="capitalize">{generatedWithApproach}</strong> approach, but <strong className="capitalize">{selectedApproach}</strong> is now selected. Click "Generate Enablement Pack" to regenerate with the updated approach.</p>
             </div>
           )}
-          <ProgrammeApproach phase="enable" selectedApproach={selectedApproach} onSelect={selectApproach} saving={savingApproach} />
+          <ProgrammeApproach phase="enable" selectedApproach={selectedApproach} onSelect={selectApproach} saving={savingApproach || !!generating} />
         </div>
 
         <SmartNextStep

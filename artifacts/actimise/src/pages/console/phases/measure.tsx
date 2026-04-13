@@ -133,7 +133,7 @@ export default function MeasurePage({ params }: Props) {
               <p>Measure content was generated using the <strong className="capitalize">{generatedWithApproach}</strong> approach, but <strong className="capitalize">{selectedApproach}</strong> is now selected. Regenerate the ROI analysis or outcomes report to reflect the updated approach.</p>
             </div>
           )}
-          <ProgrammeApproach phase="measure" selectedApproach={selectedApproach} onSelect={selectApproach} saving={savingApproach} />
+          <ProgrammeApproach phase="measure" selectedApproach={selectedApproach} onSelect={selectApproach} saving={savingApproach || !!generating} />
         </div>
 
         <SmartNextStep

@@ -184,7 +184,7 @@ export default function PortalPlanPage({ params }: Props) {
               <p>Your readiness plan was generated using the <strong className="capitalize">{generatedWithApproach}</strong> approach, but <strong className="capitalize">{selectedApproach}</strong> is now selected. Ask your consultant to regenerate the plan to align with the updated approach.</p>
             </div>
           )}
-          <ProgrammeApproach phase="plan" selectedApproach={selectedApproach} onSelect={selectApproach} saving={savingApproach} />
+          <ProgrammeApproach phase="plan" selectedApproach={selectedApproach} onSelect={selectApproach} saving={savingApproach || generating} />
         </div>
         <PhaseGuide phaseKey="plan" />
 

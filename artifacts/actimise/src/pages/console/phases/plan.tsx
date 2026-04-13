@@ -196,7 +196,7 @@ export default function PlanPage({ params }: Props) {
               <p>Plan content was generated using the <strong className="capitalize">{generatedWithApproach}</strong> approach, but <strong className="capitalize">{selectedApproach}</strong> is now selected. Regenerate the roadmap and risk register to align with the updated approach.</p>
             </div>
           )}
-          <ProgrammeApproach phase="plan" selectedApproach={selectedApproach} onSelect={selectApproach} saving={savingApproach} />
+          <ProgrammeApproach phase="plan" selectedApproach={selectedApproach} onSelect={selectApproach} saving={savingApproach || generating || generatingRisks} />
         </div>
         <SmartNextStep
           phaseKey="plan"

@@ -231,7 +231,7 @@ export default function PortalDesignPage({ params }: Props) {
               </span>
             </div>
           )}
-          <ProgrammeApproach phase="design" selectedApproach={selectedApproach} onSelect={selectApproach} saving={savingApproach} />
+          <ProgrammeApproach phase="design" selectedApproach={selectedApproach} onSelect={selectApproach} saving={savingApproach || generating || generatingMap || generatingSop} />
         </div>
 
         <Tabs defaultValue="recommendations">
