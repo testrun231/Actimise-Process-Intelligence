@@ -23,6 +23,34 @@ import { ProgrammeApproach, type ApproachType } from "@/components/ProgrammeAppr
 
 interface Props { params: { engId: string } }
 
+function FormattedText({ text, className }: { text: string; className?: string }) {
+  const numberedListPattern = /^\s*\d+\.\s/m;
+  if (numberedListPattern.test(text)) {
+    const parts = text.split(/(?=\d+\.\s)/).map(s => s.trim()).filter(Boolean);
+    return (
+      <ol className={cn("list-none space-y-1", className)}>
+        {parts.map((item, i) => {
+          const match = item.match(/^(\d+)\.\s+([\s\S]*)$/);
+          return match ? (
+            <li key={i} className="flex gap-1.5">
+              <span className="font-semibold shrink-0">{match[1]}.</span>
+              <span>{match[2]}</span>
+            </li>
+          ) : <li key={i}>{item}</li>;
+        })}
+      </ol>
+    );
+  }
+  return (
+    <p className={cn("whitespace-pre-line", className)}>{text}</p>
+  );
+}
+
+function ReviewTitle({ period }: { period: string }) {
+  const normalised = period.replace(/\breview\b/gi, "").trim().replace(/\s+/g, " ");
+  return <>{normalised} Review</>;
+}
+
 export default function PortalMeasurePage({ params }: Props) {
   const engId = parseInt(params.engId, 10);
   const { token } = useAuth();
@@ -339,37 +367,40 @@ export default function PortalMeasurePage({ params }: Props) {
             <CardContent className="space-y-3">
               {reviews.map((r: any) => (
                 <div key={r.id} className="p-4 border rounded-lg space-y-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="font-semibold">{r.reviewPeriod} Review — {r.reviewDate}</p>
-                  </div>
+                  <p className="font-semibold text-base">
+                    <ReviewTitle period={r.reviewPeriod} /> — {r.reviewDate}
+                  </p>
                   {r.actualMetrics && (
                     <div>
-                      <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1">Actual metrics measured</p>
-                      <p className="text-sm">{r.actualMetrics}</p>
+                      <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">Actual metrics measured</p>
+                      <FormattedText text={r.actualMetrics} className="text-sm leading-relaxed" />
                     </div>
                   )}
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                     {r.whatIsWorking && (
-                      <div className="p-2 bg-green-50 dark:bg-green-500/10 dark:bg-green-950/30 rounded">
-                        <p className="text-xs font-semibold  mb-1">Working well</p>
-                        <p className="text-xs text-green-700 dark:text-green-400 dark:text-green-300">{r.whatIsWorking}</p>
+                      <div className="p-3 bg-green-50 dark:bg-green-950/30 rounded border border-green-100 dark:border-green-900/40">
+                        <p className="text-xs font-semibold text-green-800 dark:text-green-400 mb-2">Working well</p>
+                        <FormattedText text={r.whatIsWorking} className="text-xs text-green-700 dark:text-green-300" />
                       </div>
                     )}
                     {r.whatIsNotWorking && (
-                      <div className="p-2 bg-red-50 dark:bg-red-500/10 dark:bg-red-950/30 rounded">
-                        <p className="text-xs font-semibold text-red-700 dark:text-red-400 mb-1">Still a problem</p>
-                        <p className="text-xs text-red-700 dark:text-red-400 dark:text-red-300">{r.whatIsNotWorking}</p>
+                      <div className="p-3 bg-red-50 dark:bg-red-950/30 rounded border border-red-100 dark:border-red-900/40">
+                        <p className="text-xs font-semibold text-red-700 dark:text-red-400 mb-2">Still a problem</p>
+                        <FormattedText text={r.whatIsNotWorking} className="text-xs text-red-700 dark:text-red-300" />
                       </div>
                     )}
                     {r.adjustmentsRequired && (
-                      <div className="p-2 bg-amber-50 dark:bg-amber-500/10 dark:bg-amber-950/30 rounded">
-                        <p className="text-xs font-semibold  mb-1">Adjustments needed</p>
-                        <p className="text-xs text-amber-700 dark:text-amber-400 dark:text-amber-300">{r.adjustmentsRequired}</p>
+                      <div className="p-3 bg-amber-50 dark:bg-amber-950/30 rounded border border-amber-100 dark:border-amber-900/40">
+                        <p className="text-xs font-semibold text-amber-800 dark:text-amber-400 mb-2">Adjustments needed</p>
+                        <FormattedText text={r.adjustmentsRequired} className="text-xs text-amber-700 dark:text-amber-300" />
                       </div>
                     )}
                   </div>
                   {r.implementationFeedback && (
-                    <p className="text-sm text-muted-foreground italic border-t pt-2">{r.implementationFeedback}</p>
+                    <div className="border-t pt-3 space-y-1">
+                      <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">Stakeholder feedback</p>
+                      <FormattedText text={r.implementationFeedback} className="text-sm text-muted-foreground italic" />
+                    </div>
                   )}
                 </div>
               ))}
