@@ -20,6 +20,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useDarkMode } from "@/hooks/use-dark-mode";
 import { DisclaimerModal, DISCLAIMER_VERSION } from "@/components/DisclaimerModal";
+import { Logo } from "@/components/Logo";
 
 const PHASE_KEYS = ["", "discovery", "capture", "analysis", "design", "plan", "enable", "implement", "measure"];
 const PHASE_NAMES = ["", "Discovery", "Capture", "Diagnose", "Design", "Plan", "Enable", "Implement", "Measure"];
@@ -312,11 +313,16 @@ export default function PortalDashboard() {
       {/* ── Header ── */}
       <header className="border-b bg-card sticky top-0 z-40">
         <div className="flex items-center h-14 px-4 gap-4 max-w-5xl mx-auto">
-          <div className="flex items-center gap-2">
-            <div className="h-7 w-7 rounded bg-primary flex items-center justify-center">
-              <span className="text-primary-foreground font-bold text-sm">A</span>
-            </div>
-            <span className="font-semibold tracking-tight">Actimise</span>
+          <div className="flex items-center gap-2.5">
+            {/* Favicon icon — shown on mobile where the wordmark is too wide */}
+            <img
+              src={`${import.meta.env.BASE_URL}favicon.png`}
+              alt="Actimise"
+              className="h-7 w-7 object-contain rounded-md sm:hidden"
+            />
+            {/* Full wordmark — hidden on mobile */}
+            <Logo className="h-5 w-auto object-contain shrink-0 hidden sm:block" />
+            <div className="hidden sm:block h-4 w-px bg-border mx-0.5" />
             <span className="text-muted-foreground text-sm hidden sm:block">Client Portal</span>
           </div>
           <div className="ml-auto flex items-center gap-2">
