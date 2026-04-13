@@ -37,6 +37,7 @@ import continuousImprovementRouter from "./continuous-improvement";
 import processLibraryRouter from "./process-library";
 import annotationsRouter from "./annotations";
 import phaseApprovalsRouter from "./phase-approvals";
+import artefactsRouter from "./artefacts";
 
 const router: IRouter = Router();
 
@@ -80,5 +81,6 @@ router.use(continuousImprovementRouter);
 router.use(processLibraryRouter);
 router.use(annotationsRouter);
 router.use(phaseApprovalsRouter);
+router.use(artefactsRouter);
 
 export default router;

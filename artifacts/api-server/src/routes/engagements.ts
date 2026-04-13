@@ -37,6 +37,10 @@ function baseQuery() {
       leadConsultantName: usersTable.name,
       parentEngagementId: engagementsTable.parentEngagementId,
       clientCanAdvancePhase: engagementsTable.clientCanAdvancePhase,
+      deliveryMode: engagementsTable.deliveryMode,
+      autoReleaseEnabled: engagementsTable.autoReleaseEnabled,
+      deliveryModeChangedAt: engagementsTable.deliveryModeChangedAt,
+      deliveryModePreviousValue: engagementsTable.deliveryModePreviousValue,
       createdAt: engagementsTable.createdAt,
       updatedAt: engagementsTable.updatedAt,
     })
@@ -159,6 +163,12 @@ router.post("/portal/engagements", requireAuth, async (req, res): Promise<void> 
       title: engTitle,
       organisationId: org.id,
       leadConsultantId: null,
+      // Safe defaults for client-created engagements:
+      // clients cannot advance phases without consultant sign-off,
+      // no auto-release, and delivery is always reviewed mode.
+      clientCanAdvancePhase: false,
+      deliveryMode: "reviewed",
+      autoReleaseEnabled: false,
     }).returning();
 
     await tx.insert(engagementAccessTable).values({
@@ -245,9 +255,42 @@ router.patch("/engagements/:id", requireConsultant, async (req, res): Promise<vo
     leadConsultantId: z.number().nullable().optional(),
     parentEngagementId: z.number().nullable().optional(),
     clientCanAdvancePhase: z.boolean().optional(),
+    deliveryMode: z.enum(["reviewed", "live"]).optional(),
+    autoReleaseEnabled: z.boolean().optional(),
   }).safeParse(req.body);
   if (!body.success) { res.status(400).json({ error: body.error.message }); return; }
-  await db.update(engagementsTable).set(body.data).where(eq(engagementsTable.id, id));
+
+  const { deliveryMode, ...rest } = body.data;
+
+  // Build update payload; if deliveryMode is changing, record audit trail
+  type UpdatePayload = {
+    title?: string;
+    description?: string | null;
+    status?: string;
+    leadConsultantId?: number | null;
+    parentEngagementId?: number | null;
+    clientCanAdvancePhase?: boolean;
+    autoReleaseEnabled?: boolean;
+    deliveryMode?: string;
+    deliveryModeChangedAt?: Date;
+    deliveryModeChangedBy?: number;
+    deliveryModePreviousValue?: string;
+  };
+  const updatePayload: UpdatePayload = { ...rest };
+  if (deliveryMode !== undefined) {
+    const [current] = await db.select({ deliveryMode: engagementsTable.deliveryMode })
+      .from(engagementsTable).where(eq(engagementsTable.id, id));
+    if (current && current.deliveryMode !== deliveryMode) {
+      updatePayload.deliveryMode = deliveryMode;
+      updatePayload.deliveryModeChangedAt = new Date();
+      updatePayload.deliveryModeChangedBy = req.user!.userId;
+      updatePayload.deliveryModePreviousValue = current.deliveryMode;
+    } else {
+      updatePayload.deliveryMode = deliveryMode;
+    }
+  }
+
+  await db.update(engagementsTable).set(updatePayload).where(eq(engagementsTable.id, id));
   const result = await baseQuery().where(eq(engagementsTable.id, id));
   if (!result[0]) { res.status(404).json({ error: "Not found" }); return; }
   res.json(result[0]);

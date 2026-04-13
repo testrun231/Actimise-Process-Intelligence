@@ -115,6 +115,16 @@ All engagement phase routes follow: `/console/engagement/:engId/<phase>`
 - **Plan roadmap overview bar**: 3-column count grid showing items per phase at a glance
 - **Enable By Role tab**: New tab aggregating training materials and SOP responsibilities by role
 
+## New Features (Dual Delivery Modes — April 2026)
+
+- **Delivery Mode per Engagement**: `deliveryMode` (`reviewed` | `live`), `autoReleaseEnabled`, and audit columns (`deliveryModeChangedAt`, `deliveryModeChangedBy`, `deliveryModePreviousValue`) added to `engagementsTable`. New `artefact_releases` table (`artefactReleasesTable`) tracks per-artefact lifecycle status (`draft` | `reviewed` | `released`), visibility (`internal` | `client`), review/release/revoke timestamps and actors, and release policy flags (`requiresReview`, `autoReleaseEligible`, `overrideAutoRelease`).
+- **Release Policy Helper** (`artifacts/api-server/src/lib/release-policy.ts`): `getDefaultArtefactPolicy(type)` returns per-type policy. `isClientVisible(isDraft, release)` used for client-side filtering with legacy isDraft fallback. `shouldAutoRelease()` checks live mode + autoRelease eligibility.
+- **Artefacts API** (`artifacts/api-server/src/routes/artefacts.ts`): `GET /api/engagements/:engId/artefacts` — full artefact summary with release states (admin/consultant only). `POST .../review`, `.../release`, `.../revoke` — lifecycle transitions with audit logging. `PATCH .../artefacts/:type/:artefactId` — per-artefact policy overrides.
+- **Delivery Mode PATCH**: `PATCH /api/engagements/:id` extended to accept `deliveryMode` and `autoReleaseEnabled` with audit trail (who changed it, when, previous value).
+- **Client Visibility Filtering**: `design.ts` GET filters recommendations + techRecommendations; `analysis.ts` GET filters analysis results + root causes — both use release records with isDraft fallback. Consultants/admins always see everything.
+- **Admin Console Delivery Dialog**: Engagement cards show delivery mode badge (Live/Reviewed) and "Delivery" button. Settings dialog has two tabs: Mode & Controls (deliveryMode selector, autoRelease toggle, clientCanAdvancePhase toggle) and Artefact Status (summary strip + per-artefact review/release/revoke actions).
+- **Portal Safe Defaults**: Portal-created engagements enforce `clientCanAdvancePhase: false`, `deliveryMode: "reviewed"`, `autoReleaseEnabled: false`.
+
 ## New Features (P7–P12 Build — April 2026)
 
 - **White-label Branding** (P7): `brandPrimaryColour`, `brandAccentColour`, `brandPortalWelcomeMessage` columns added to `settingsTable`. `GET /api/settings/brand` (public). `BrandContext` injects CSS variables `--brand-primary`, `--brand-accent` site-wide. Portal header uses brand colours. Console settings page has "Branding & White-Label" card.

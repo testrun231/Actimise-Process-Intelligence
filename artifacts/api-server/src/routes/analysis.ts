@@ -18,9 +18,11 @@ import {
   variantsTable,
   evidenceSourcesTable,
   evidenceConflictsTable,
+  artefactReleasesTable,
 } from "@workspace/db";
 import { eq, asc } from "drizzle-orm";
 import { requireAuth, requireEngagementAccess } from "../lib/auth";
+import { isClientVisible } from "../lib/release-policy";
 import { generateText, extractJsonObject } from "../lib/ai";
 import { CreateRootCauseBody, UpdateRootCauseBody } from "@workspace/api-zod";
 import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
@@ -43,11 +45,37 @@ const STEP_FIELDS = ["stepName","description","painPoints","inputs","outputs"] a
 
 router.get("/analysis/:engId", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
-  const [result] = await db.select().from(analysisResultsTable).where(eq(analysisResultsTable.engagementId, engId));
-  const rootCauses = await db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId)).orderBy(asc(rootCausesTable.createdAt));
+  const isClient = !["actimise_admin", "actimise_consultant"].includes(req.user!.role);
+
+  const [[result], rootCauses] = await Promise.all([
+    db.select().from(analysisResultsTable).where(eq(analysisResultsTable.engagementId, engId)),
+    db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId)).orderBy(asc(rootCausesTable.createdAt)),
+  ]);
+  const releases = isClient
+    ? await db.select().from(artefactReleasesTable).where(eq(artefactReleasesTable.engagementId, engId))
+    : ([] as (typeof artefactReleasesTable.$inferSelect)[]);
+
+  // For portal clients: filter artefacts by release state
+  let visibleResult = result ?? null;
+  let visibleRootCauses = rootCauses;
+  if (isClient) {
+    const releaseMap = new Map(releases.map(r => [`${r.artefactType}:${r.artefactId}`, r]));
+    // Analysis result: use isDraft or release record
+    if (result && !isClientVisible(result.isDraft, releaseMap.get(`analysis:${result.id}`) ?? null)) {
+      visibleResult = null;
+    }
+    // Root causes: fall back to analysis isDraft if no dedicated release record
+    visibleRootCauses = rootCauses.filter(rc => {
+      const rcRelease = releaseMap.get(`root_cause:${rc.id}`) ?? null;
+      if (rcRelease) return isClientVisible(null, rcRelease);
+      // No dedicated release record — inherit analysis visibility
+      return visibleResult !== null;
+    });
+  }
+
   res.json({
-    result: result ? decryptFields(result, ANALYSIS_FIELDS) : null,
-    rootCauses: decryptMany(rootCauses, RC_FIELDS),
+    result: visibleResult ? decryptFields(visibleResult, ANALYSIS_FIELDS) : null,
+    rootCauses: decryptMany(visibleRootCauses, RC_FIELDS),
   });
 });
 

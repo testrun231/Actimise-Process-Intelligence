@@ -14,9 +14,11 @@ import {
   sopEntriesTable,
   engagementsTable,
   processContextTable,
+  artefactReleasesTable,
 } from "@workspace/db";
 import { eq, asc } from "drizzle-orm";
 import { requireAuth, requireEngagementAccess } from "../lib/auth";
+import { isClientVisible } from "../lib/release-policy";
 import { generateText, extractJsonObject, extractJsonArray } from "../lib/ai";
 import { fetchSelectedApproach, buildApproachBlock, buildTechApproachBlock, buildSopApproachBlock } from "../lib/approach";
 import {
@@ -56,6 +58,8 @@ async function markGeneratedApproach(engId: number, approach: string | null) {
 
 router.get("/design/:engId", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const isClient = !["actimise_admin", "actimise_consultant"].includes(req.user!.role);
+
   const [rawRecs, rawTechRecs, rawRaci, rawCI, [rawMI], [rawCtx]] = await Promise.all([
     db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId)).orderBy(asc(recommendationsTable.createdAt)),
     db.select().from(techRecommendationsTable).where(eq(techRecommendationsTable.engagementId, engId)).orderBy(asc(techRecommendationsTable.createdAt)),
@@ -64,9 +68,22 @@ router.get("/design/:engId", requireAuth, async (req, res): Promise<void> => {
     db.select().from(marketIntelligenceTable).where(eq(marketIntelligenceTable.engagementId, engId)),
     db.select({ selectedApproach: processContextTable.selectedApproach, designGeneratedWithApproach: processContextTable.designGeneratedWithApproach }).from(processContextTable).where(eq(processContextTable.engagementId, engId)),
   ]);
+  const releases = isClient
+    ? await db.select().from(artefactReleasesTable).where(eq(artefactReleasesTable.engagementId, engId))
+    : ([] as (typeof artefactReleasesTable.$inferSelect)[]);
+
+  // For portal clients: filter recommendations to only client-visible ones
+  let filteredRecs = rawRecs;
+  let filteredTechRecs = rawTechRecs;
+  if (isClient) {
+    const releaseMap = new Map(releases.map(r => [`${r.artefactType}:${r.artefactId}`, r]));
+    filteredRecs = rawRecs.filter(r => isClientVisible(r.isDraft, releaseMap.get(`recommendation:${r.id}`) ?? null));
+    filteredTechRecs = rawTechRecs.filter(r => isClientVisible(r.isDraft, releaseMap.get(`tech_recommendation:${r.id}`) ?? null));
+  }
+
   res.json({
-    recommendations: decryptMany(rawRecs, REC_FIELDS),
-    techRecommendations: decryptMany(rawTechRecs, TECH_FIELDS),
+    recommendations: decryptMany(filteredRecs, REC_FIELDS),
+    techRecommendations: decryptMany(filteredTechRecs, TECH_FIELDS),
     raciMatrix: decryptMany(rawRaci, RACI_FIELDS),
     changeImpacts: decryptMany(rawCI, CI_FIELDS),
     marketIntelligence: rawMI ? decryptFields(rawMI, MI_FIELDS) : null,

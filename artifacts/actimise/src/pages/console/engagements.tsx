@@ -14,9 +14,12 @@ import { apiFetch } from "@/lib/api";
 import {
   Plus, Search, Briefcase, Users, Link2, ChevronRight, Loader2,
   UserPlus, X, Building2, Layers, Shield, UserCheck, Eye, GitMerge,
-  Mail, Copy, CheckCheck, ExternalLink, Lock
+  Mail, Copy, CheckCheck, ExternalLink, Lock, Settings2,
+  CheckCircle2, SendHorizonal, AlertCircle, Info,
+  Zap, BookOpen, FileText,
 } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 
 const PHASE_NAMES = ["", "Discovery", "Capture", "Diagnose", "Design", "Plan", "Enable", "Implement", "Measure"];
@@ -57,7 +60,28 @@ interface EngagementListItem {
   leadConsultantId: number | null; leadConsultantName: string | null;
   parentEngagementId: number | null; subEngagementCount: number; accessUserCount: number;
   clientCanAdvancePhase: boolean;
+  deliveryMode: string; autoReleaseEnabled: boolean;
+  deliveryModeChangedAt: string | null; deliveryModePreviousValue: string | null;
   createdAt: string; updatedAt: string;
+}
+
+interface ArtefactItem {
+  type: string; id: number; label: string; isDraft: boolean | null;
+  effectiveStatus: string; effectiveVisibility: string;
+  requiresReview: boolean; autoReleaseEligible: boolean;
+  release: {
+    status: string; visibility: string; requiresReview: boolean; autoReleaseEligible: boolean;
+    reviewedAt: string | null; releasedAt: string | null; revokedAt: string | null;
+    notes: string | null;
+  } | null;
+}
+
+interface DeliveryData {
+  deliveryMode: string; autoReleaseEnabled: boolean;
+  deliveryModeChangedAt: string | null; deliveryModePreviousValue: string | null;
+  modeChangedByName: string | null;
+  artefacts: ArtefactItem[];
+  summary: { total: number; draft: number; reviewed: number; released: number; clientVisible: number; pendingReview: number };
 }
 
 interface AccessUser {
@@ -98,6 +122,13 @@ export default function EngagementsPage() {
   const [copied, setCopied] = useState(false);
   const [updatingPhaseControl, setUpdatingPhaseControl] = useState(false);
 
+  // Delivery settings dialog
+  const [deliveryEng, setDeliveryEng] = useState<EngagementListItem | null>(null);
+  const [deliveryData, setDeliveryData] = useState<DeliveryData | null>(null);
+  const [loadingDelivery, setLoadingDelivery] = useState(false);
+  const [updatingDelivery, setUpdatingDelivery] = useState(false);
+  const [artefactActioning, setArtefactActioning] = useState<string | null>(null);
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
@@ -127,6 +158,59 @@ export default function EngagementsPage() {
     setSelectedUserId("none"); setSelectedAccessRole("consultant");
     setInviteEmail(""); setInviteLink(null); setCopied(false);
     loadAccess(eng.id);
+  };
+
+  const openDelivery = async (eng: EngagementListItem) => {
+    setDeliveryEng(eng);
+    setDeliveryData(null);
+    setLoadingDelivery(true);
+    try {
+      const data = await apiFetch<DeliveryData>(`/engagements/${eng.id}/artefacts`, token);
+      setDeliveryData(data);
+    } catch (err: any) {
+      toast({ title: "Failed to load delivery data", description: err.message, variant: "destructive" });
+    } finally { setLoadingDelivery(false); }
+  };
+
+  const handleUpdateDeliverySettings = async (patch: { deliveryMode?: string; autoReleaseEnabled?: boolean }) => {
+    if (!deliveryEng) return;
+    setUpdatingDelivery(true);
+    try {
+      const updated = await apiFetch<EngagementListItem>(`/engagements/${deliveryEng.id}`, token, {
+        method: "PATCH",
+        body: JSON.stringify(patch),
+      });
+      setDeliveryEng(updated);
+      setEngagements(prev => prev.map(e => e.id === deliveryEng.id ? { ...e, ...patch } : e));
+      if (patch.deliveryMode) {
+        toast({ title: `Mode set to ${patch.deliveryMode === "live" ? "Live" : "Reviewed"}`,
+          description: patch.deliveryMode === "live"
+            ? "Eligible artefacts can now auto-release to the client portal."
+            : "All artefacts will stay internal until reviewed and released." });
+        // Refresh artefact data after mode change
+        const data = await apiFetch<DeliveryData>(`/engagements/${deliveryEng.id}/artefacts`, token);
+        setDeliveryData(data);
+      }
+    } catch (err: any) {
+      toast({ title: "Failed to update", description: err.message, variant: "destructive" });
+    } finally { setUpdatingDelivery(false); }
+  };
+
+  const handleArtefactAction = async (action: "review" | "release" | "revoke", artefactType: string, artefactId: number) => {
+    if (!deliveryEng) return;
+    const key = `${action}:${artefactType}:${artefactId}`;
+    setArtefactActioning(key);
+    try {
+      await apiFetch(`/engagements/${deliveryEng.id}/artefacts/${action}`, token, {
+        method: "POST",
+        body: JSON.stringify({ artefactType, artefactId }),
+      });
+      const data = await apiFetch<DeliveryData>(`/engagements/${deliveryEng.id}/artefacts`, token);
+      setDeliveryData(data);
+      toast({ title: action === "review" ? "Marked as reviewed" : action === "release" ? "Released to client portal" : "Revoked from client portal" });
+    } catch (err: any) {
+      toast({ title: "Action failed", description: err.message, variant: "destructive" });
+    } finally { setArtefactActioning(null); }
   };
 
   const handleTogglePhaseControlInline = async (eng: EngagementListItem, value: boolean) => {
@@ -358,6 +442,15 @@ export default function EngagementsPage() {
                                 <Layers className="h-3 w-3" />{eng.subEngagementCount}
                               </Badge>
                             )}
+                            {/* Delivery mode badge */}
+                            <span className={cn(
+                              "h-5 px-1.5 text-[10px] font-medium flex items-center gap-1 rounded",
+                              (eng.deliveryMode ?? "reviewed") === "live"
+                                ? "bg-emerald-100 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
+                                : "bg-slate-100 dark:bg-muted/60 text-slate-500 dark:text-slate-400"
+                            )}>
+                              {(eng.deliveryMode ?? "reviewed") === "live" ? <><Zap className="h-2.5 w-2.5" />Live</> : <>Reviewed</>}
+                            </span>
                             {/* Admin review inline toggle */}
                             <button
                               type="button"
@@ -372,6 +465,9 @@ export default function EngagementsPage() {
                             >
                               <Lock className="h-3 w-3" />
                               <span className="hidden sm:inline">{eng.clientCanAdvancePhase ? "Review off" : "Review on"}</span>
+                            </button>
+                            <button type="button" onClick={e => { e.stopPropagation(); openDelivery(eng); }} className="h-7 px-2 text-xs flex items-center gap-1 rounded border hover:bg-muted text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity">
+                              <Settings2 className="h-3.5 w-3.5" />Delivery
                             </button>
                             <button type="button" onClick={() => openManage(eng)} className="h-7 px-2 text-xs flex items-center gap-1 rounded border hover:bg-muted text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity">
                               <UserPlus className="h-3.5 w-3.5" />Users
@@ -522,6 +618,258 @@ export default function EngagementsPage() {
           </div>
 
           <DialogFooter><Button type="button" variant="ghost" onClick={() => setManagingEng(null)}>Done</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Delivery Settings Dialog ─────────────────────────────────────── */}
+      <Dialog open={!!deliveryEng} onOpenChange={open => { if (!open) setDeliveryEng(null); }}>
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Settings2 className="h-5 w-5 text-primary" />Delivery Settings
+            </DialogTitle>
+            <DialogDescription>
+              Control how outputs are published and what your client sees for <strong>{deliveryEng?.title}</strong>.
+            </DialogDescription>
+          </DialogHeader>
+
+          <Tabs defaultValue="settings">
+            <TabsList className="w-full grid grid-cols-2">
+              <TabsTrigger value="settings">Mode &amp; Controls</TabsTrigger>
+              <TabsTrigger value="artefacts">
+                Artefact Status
+                {deliveryData && deliveryData.summary.pendingReview > 0 && (
+                  <span className="ml-1.5 h-4 w-4 rounded-full bg-amber-500 text-white text-[10px] flex items-center justify-center">{deliveryData.summary.pendingReview}</span>
+                )}
+              </TabsTrigger>
+            </TabsList>
+
+            {/* ── Settings tab ── */}
+            <TabsContent value="settings" className="space-y-4 pt-3">
+              {/* Delivery mode */}
+              <div className="rounded-lg border p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-sm font-medium">Delivery mode</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">Controls how outputs are published and what the client sees</p>
+                  </div>
+                  {updatingDelivery && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={updatingDelivery}
+                    onClick={() => handleUpdateDeliverySettings({ deliveryMode: "reviewed" })}
+                    className={cn(
+                      "flex flex-col items-start gap-1 p-3 rounded-lg border text-left transition-all",
+                      (deliveryEng?.deliveryMode ?? "reviewed") === "reviewed"
+                        ? "border-primary bg-primary/5 dark:bg-primary/10"
+                        : "border-border hover:border-muted-foreground/40 hover:bg-muted/30"
+                    )}
+                  >
+                    <div className="flex items-center gap-2">
+                      <BookOpen className="h-4 w-4 text-slate-600 dark:text-slate-400" />
+                      <span className="text-sm font-medium">Reviewed</span>
+                      {(deliveryEng?.deliveryMode ?? "reviewed") === "reviewed" && <CheckCircle2 className="h-3.5 w-3.5 text-primary ml-auto" />}
+                    </div>
+                    <p className="text-xs text-muted-foreground">Outputs stay internal until you review and release them</p>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={updatingDelivery}
+                    onClick={() => handleUpdateDeliverySettings({ deliveryMode: "live" })}
+                    className={cn(
+                      "flex flex-col items-start gap-1 p-3 rounded-lg border text-left transition-all",
+                      (deliveryEng?.deliveryMode ?? "reviewed") === "live"
+                        ? "border-emerald-500 bg-emerald-50 dark:bg-emerald-500/10"
+                        : "border-border hover:border-muted-foreground/40 hover:bg-muted/30"
+                    )}
+                  >
+                    <div className="flex items-center gap-2">
+                      <Zap className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                      <span className="text-sm font-medium">Live</span>
+                      {(deliveryEng?.deliveryMode ?? "reviewed") === "live" && <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 ml-auto" />}
+                    </div>
+                    <p className="text-xs text-muted-foreground">Eligible outputs can appear automatically in the client portal</p>
+                  </button>
+                </div>
+                {deliveryData?.deliveryModeChangedAt && (
+                  <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+                    <Info className="h-3 w-3 shrink-0" />
+                    Changed from <strong>{deliveryData.deliveryModePreviousValue}</strong>
+                    {deliveryData.modeChangedByName && <> by <strong>{deliveryData.modeChangedByName}</strong></>}
+                    {" "}on {new Date(deliveryData.deliveryModeChangedAt).toLocaleDateString()}
+                  </p>
+                )}
+              </div>
+
+              {/* Auto-release control */}
+              <div className="rounded-lg border p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <div className="mt-0.5 h-7 w-7 rounded-full bg-emerald-50 dark:bg-emerald-500/10 flex items-center justify-center shrink-0">
+                      <SendHorizonal className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                    </div>
+                    <div>
+                      <p className="text-xs font-medium leading-tight">Auto-release eligible artefacts</p>
+                      <p className="text-[11px] text-muted-foreground mt-0.5 leading-snug">
+                        {(deliveryEng?.autoReleaseEnabled)
+                          ? "Low-risk artefacts marked as auto-release eligible will appear in the client portal automatically in Live mode."
+                          : "All artefacts require manual release even if the mode is Live."}
+                      </p>
+                    </div>
+                  </div>
+                  <Switch
+                    checked={deliveryEng?.autoReleaseEnabled ?? false}
+                    onCheckedChange={v => handleUpdateDeliverySettings({ autoReleaseEnabled: v })}
+                    disabled={updatingDelivery}
+                    className="shrink-0 mt-0.5"
+                  />
+                </div>
+              </div>
+
+              {/* Phase advancement control */}
+              <div className="rounded-lg border p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <div className="mt-0.5 h-7 w-7 rounded-full bg-amber-50 dark:bg-amber-500/10 flex items-center justify-center shrink-0">
+                      <Lock className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                    </div>
+                    <div>
+                      <p className="text-xs font-medium leading-tight">Client can advance phases</p>
+                      <p className="text-[11px] text-muted-foreground mt-0.5 leading-snug">
+                        Separate from delivery mode — controls whether clients can move the programme forward without your sign-off.
+                      </p>
+                    </div>
+                  </div>
+                  <Switch
+                    checked={deliveryEng?.clientCanAdvancePhase ?? true}
+                    onCheckedChange={async v => {
+                      if (!deliveryEng) return;
+                      setUpdatingDelivery(true);
+                      try {
+                        const updated = await apiFetch<EngagementListItem>(`/engagements/${deliveryEng.id}`, token, {
+                          method: "PATCH", body: JSON.stringify({ clientCanAdvancePhase: v }),
+                        });
+                        setDeliveryEng(updated);
+                        setEngagements(prev => prev.map(e => e.id === deliveryEng.id ? { ...e, clientCanAdvancePhase: v } : e));
+                      } catch (err: any) {
+                        toast({ title: "Failed to update", description: err.message, variant: "destructive" });
+                      } finally { setUpdatingDelivery(false); }
+                    }}
+                    disabled={updatingDelivery}
+                    className="shrink-0 mt-0.5"
+                  />
+                </div>
+              </div>
+
+              <div className="bg-blue-50 dark:bg-blue-500/10 border border-blue-200 dark:border-blue-500/30 rounded p-2.5 text-xs text-blue-800 dark:text-blue-300">
+                <strong>Reviewed mode:</strong> Consultant-led and curated — client sees "Reviewed by your consultant" labels.<br />
+                <strong>Live mode:</strong> Faster and collaborative — client sees "Live update" and "Recently generated" labels.
+              </div>
+            </TabsContent>
+
+            {/* ── Artefacts tab ── */}
+            <TabsContent value="artefacts" className="pt-3 space-y-3">
+              {loadingDelivery ? (
+                <div className="flex items-center justify-center py-8"><Loader2 className="h-5 w-5 animate-spin" /></div>
+              ) : !deliveryData ? (
+                <div className="text-center py-6 text-muted-foreground text-sm">No data available</div>
+              ) : (
+                <>
+                  {/* Summary strip */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {[
+                      { label: "Draft", value: deliveryData.summary.draft, color: "bg-slate-100 dark:bg-muted/50 text-slate-600 dark:text-slate-400" },
+                      { label: "Reviewed", value: deliveryData.summary.reviewed, color: "bg-blue-50 dark:bg-blue-500/10 text-blue-700 dark:text-blue-400" },
+                      { label: "Released", value: deliveryData.summary.released, color: "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" },
+                      { label: "Client visible", value: deliveryData.summary.clientVisible, color: "bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-400" },
+                    ].map(s => (
+                      <div key={s.label} className={cn("rounded-lg p-2.5 text-center", s.color)}>
+                        <p className="text-xl font-bold leading-tight">{s.value}</p>
+                        <p className="text-xs mt-0.5 opacity-80">{s.label}</p>
+                      </div>
+                    ))}
+                  </div>
+
+                  {deliveryData.summary.pendingReview > 0 && (
+                    <div className="flex items-center gap-2 p-2.5 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-lg text-xs text-amber-800 dark:text-amber-300">
+                      <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                      <span><strong>{deliveryData.summary.pendingReview}</strong> artefact{deliveryData.summary.pendingReview !== 1 ? "s" : ""} awaiting consultant review before they can be released.</span>
+                    </div>
+                  )}
+
+                  {/* Artefact list */}
+                  {deliveryData.artefacts.length === 0 ? (
+                    <div className="text-center py-6 border-2 border-dashed rounded-lg text-sm text-muted-foreground">
+                      <FileText className="h-7 w-7 mx-auto mb-2 opacity-30" />
+                      No artefacts generated yet for this engagement.
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5 max-h-72 overflow-y-auto">
+                      {deliveryData.artefacts.map(art => {
+                        const key = `${art.type}:${art.id}`;
+                        const isActioning = artefactActioning?.startsWith(`review:${art.type}:${art.id}`) ||
+                          artefactActioning?.startsWith(`release:${art.type}:${art.id}`) ||
+                          artefactActioning?.startsWith(`revoke:${art.type}:${art.id}`);
+                        return (
+                          <div key={key} className="flex items-center justify-between gap-2 p-2.5 border rounded-lg text-sm hover:bg-muted/20">
+                            <div className="flex items-center gap-2 min-w-0 flex-1">
+                              <span className={cn("h-2 w-2 rounded-full shrink-0",
+                                art.effectiveStatus === "released" ? "bg-emerald-500" :
+                                art.effectiveStatus === "reviewed" ? "bg-blue-500" : "bg-slate-300 dark:bg-slate-600"
+                              )} />
+                              <span className="text-xs truncate text-muted-foreground font-medium">{art.label}</span>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <span className={cn("text-[10px] px-1.5 py-0.5 rounded font-medium",
+                                art.effectiveStatus === "released" ? "bg-emerald-100 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400" :
+                                art.effectiveStatus === "reviewed" ? "bg-blue-100 dark:bg-blue-500/15 text-blue-700 dark:text-blue-400" :
+                                "bg-slate-100 dark:bg-muted/50 text-slate-500 dark:text-slate-400"
+                              )}>
+                                {art.effectiveStatus}
+                              </span>
+                              {art.effectiveVisibility === "client" && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-violet-100 dark:bg-violet-500/15 text-violet-700 dark:text-violet-400 font-medium">client</span>
+                              )}
+                              {isActioning ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+                              ) : (
+                                <>
+                                  {art.effectiveStatus === "draft" && (
+                                    <button type="button" onClick={() => handleArtefactAction("review", art.type, art.id)}
+                                      className="h-6 px-2 text-[10px] rounded border hover:bg-blue-50 dark:hover:bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-200 dark:border-blue-500/30 font-medium">
+                                      Review
+                                    </button>
+                                  )}
+                                  {(art.effectiveStatus === "reviewed" || art.effectiveStatus === "draft") && (
+                                    <button type="button" onClick={() => handleArtefactAction("release", art.type, art.id)}
+                                      className="h-6 px-2 text-[10px] rounded border hover:bg-emerald-50 dark:hover:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/30 font-medium">
+                                      Release
+                                    </button>
+                                  )}
+                                  {art.effectiveStatus === "released" && (
+                                    <button type="button" onClick={() => handleArtefactAction("revoke", art.type, art.id)}
+                                      className="h-6 px-2 text-[10px] rounded border hover:bg-red-50 dark:hover:bg-red-500/10 text-red-600 dark:text-red-400 border-red-200 dark:border-red-500/30 font-medium">
+                                      Revoke
+                                    </button>
+                                  )}
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              )}
+            </TabsContent>
+          </Tabs>
+
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={() => setDeliveryEng(null)}>Done</Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </ConsoleLayout>
