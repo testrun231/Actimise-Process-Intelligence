@@ -1,0 +1,355 @@
+import { useState, useEffect } from "react";
+import { useLocation } from "wouter";
+import { useAuth } from "@/hooks/use-auth";
+import { apiFetch } from "@/lib/api";
+import { ConsoleLayout } from "@/components/ConsoleLayout";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { useToast } from "@/hooks/use-toast";
+import {
+  Clock, CheckCircle2, XCircle, Building2, User, MessageSquare,
+  Briefcase, ChevronDown, ChevronUp, ExternalLink, Loader2,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+
+interface EngagementRequest {
+  id: number;
+  companyName: string;
+  sector: string | null;
+  size: string | null;
+  engagementTitle: string | null;
+  message: string | null;
+  status: string;
+  consultantNotes: string | null;
+  engagementId: number | null;
+  createdAt: string;
+  clientUserId: number;
+  clientName: string;
+  clientEmail: string;
+}
+
+const STATUS_CONFIG = {
+  pending: { label: "Pending", color: "bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300", icon: Clock },
+  approved: { label: "Approved", color: "bg-green-100 text-green-700 dark:bg-green-500/15 dark:text-green-300", icon: CheckCircle2 },
+  rejected: { label: "Rejected", color: "bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300", icon: XCircle },
+};
+
+function relativeTime(dateStr: string) {
+  const diff = Date.now() - new Date(dateStr).getTime();
+  const mins = Math.floor(diff / 60000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  if (days < 7) return `${days}d ago`;
+  return new Date(dateStr).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
+
+export default function EngagementRequestsPage() {
+  const { token } = useAuth();
+  const [, setLocation] = useLocation();
+  const { toast } = useToast();
+
+  const [requests, setRequests] = useState<EngagementRequest[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [expandedId, setExpandedId] = useState<number | null>(null);
+  const [filter, setFilter] = useState<"all" | "pending" | "approved" | "rejected">("pending");
+
+  const [actionDialogOpen, setActionDialogOpen] = useState(false);
+  const [actionType, setActionType] = useState<"approve" | "reject">("approve");
+  const [selectedRequest, setSelectedRequest] = useState<EngagementRequest | null>(null);
+  const [consultantNotes, setConsultantNotes] = useState("");
+  const [actioning, setActioning] = useState(false);
+
+  const loadRequests = async () => {
+    setLoading(true);
+    try {
+      const data = await apiFetch<EngagementRequest[]>("/engagement-requests", token);
+      setRequests(data ?? []);
+    } catch {
+      setRequests([]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { loadRequests(); }, [token]);
+
+  const openAction = (req: EngagementRequest, type: "approve" | "reject") => {
+    setSelectedRequest(req);
+    setActionType(type);
+    setConsultantNotes("");
+    setActionDialogOpen(true);
+  };
+
+  const handleAction = async () => {
+    if (!selectedRequest) return;
+    setActioning(true);
+    try {
+      await apiFetch(`/engagement-requests/${selectedRequest.id}/${actionType}`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ consultantNotes: consultantNotes.trim() || null }),
+      });
+      toast({
+        title: actionType === "approve" ? "Request approved" : "Request rejected",
+        description: actionType === "approve"
+          ? "The engagement has been created and the client notified."
+          : "The client has been notified.",
+      });
+      setActionDialogOpen(false);
+      loadRequests();
+    } catch (err: any) {
+      toast({ title: "Error", description: err.message ?? "Something went wrong.", variant: "destructive" });
+    } finally {
+      setActioning(false);
+    }
+  };
+
+  const pendingCount = requests.filter(r => r.status === "pending").length;
+  const filtered = filter === "all" ? requests : requests.filter(r => r.status === filter);
+
+  return (
+    <ConsoleLayout>
+      <div className="space-y-6">
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight">Engagement Requests</h1>
+            <p className="text-muted-foreground">Review and approve new engagement requests from clients</p>
+          </div>
+          {pendingCount > 0 && (
+            <Badge className="bg-amber-100 text-amber-700 text-sm px-3 py-1">
+              {pendingCount} pending
+            </Badge>
+          )}
+        </div>
+
+        {/* Filter tabs */}
+        <div className="flex gap-2 flex-wrap">
+          {(["pending", "all", "approved", "rejected"] as const).map(f => (
+            <Button
+              key={f}
+              size="sm"
+              variant={filter === f ? "default" : "outline"}
+              onClick={() => setFilter(f)}
+              className="capitalize"
+            >
+              {f === "all" ? "All" : f}
+              {f !== "all" && (
+                <span className="ml-1.5 text-xs opacity-70">
+                  ({requests.filter(r => r.status === f).length})
+                </span>
+              )}
+            </Button>
+          ))}
+        </div>
+
+        {loading ? (
+          <div className="space-y-4">
+            {[1, 2, 3].map(i => <Skeleton key={i} className="h-28 w-full" />)}
+          </div>
+        ) : filtered.length === 0 ? (
+          <Card>
+            <CardContent className="py-16 text-center">
+              <Briefcase className="h-10 w-10 mx-auto mb-3 opacity-30" />
+              <p className="font-medium text-muted-foreground">
+                {filter === "pending" ? "No pending requests" : `No ${filter} requests`}
+              </p>
+              {filter === "pending" && (
+                <p className="text-sm text-muted-foreground mt-1">New requests from clients will appear here.</p>
+              )}
+            </CardContent>
+          </Card>
+        ) : (
+          <div className="space-y-3">
+            {filtered.map(req => {
+              const cfg = STATUS_CONFIG[req.status as keyof typeof STATUS_CONFIG] ?? STATUS_CONFIG.pending;
+              const StatusIcon = cfg.icon;
+              const isExpanded = expandedId === req.id;
+
+              return (
+                <Card key={req.id} className={cn(
+                  "transition-all",
+                  req.status === "pending" && "border-amber-200 dark:border-amber-500/20"
+                )}>
+                  <CardContent className="pt-4 pb-4">
+                    <div className="flex items-start gap-3">
+                      <div className={cn(
+                        "h-9 w-9 rounded-lg flex items-center justify-center shrink-0",
+                        req.status === "approved" ? "bg-green-100 dark:bg-green-500/15"
+                          : req.status === "rejected" ? "bg-red-100 dark:bg-red-500/15"
+                          : "bg-amber-100 dark:bg-amber-500/15"
+                      )}>
+                        <Building2 className={cn(
+                          "h-4 w-4",
+                          req.status === "approved" ? "text-green-600"
+                            : req.status === "rejected" ? "text-red-500"
+                            : "text-amber-600"
+                        )} />
+                      </div>
+
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-start justify-between gap-3 flex-wrap">
+                          <div>
+                            <h3 className="font-semibold">
+                              {req.engagementTitle || `${req.companyName} — Process Improvement Programme`}
+                            </h3>
+                            <div className="flex items-center gap-3 mt-0.5 flex-wrap">
+                              <div className="flex items-center gap-1 text-xs text-muted-foreground">
+                                <Building2 className="h-3 w-3" />
+                                {req.companyName}
+                              </div>
+                              {req.sector && (
+                                <span className="text-xs text-muted-foreground">{req.sector}</span>
+                              )}
+                              {req.size && (
+                                <span className="text-xs text-muted-foreground">{req.size}</span>
+                              )}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className={cn("text-xs font-semibold px-2 py-0.5 rounded-full flex items-center gap-1", cfg.color)}>
+                              <StatusIcon className="h-3 w-3" />
+                              {cfg.label}
+                            </span>
+                            <span className="text-xs text-muted-foreground">{relativeTime(req.createdAt)}</span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 mt-2 flex-wrap">
+                          <div className="flex items-center gap-1 text-xs text-muted-foreground">
+                            <User className="h-3 w-3" />
+                            {req.clientName} · {req.clientEmail}
+                          </div>
+                        </div>
+
+                        {/* Expand/collapse */}
+                        <button
+                          className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground mt-2 transition-colors"
+                          onClick={() => setExpandedId(isExpanded ? null : req.id)}
+                        >
+                          {isExpanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                          {isExpanded ? "Less detail" : "More detail"}
+                        </button>
+
+                        {isExpanded && (
+                          <div className="mt-3 space-y-2 border-t pt-3">
+                            {req.message && (
+                              <div className="flex items-start gap-2">
+                                <MessageSquare className="h-3.5 w-3.5 text-muted-foreground shrink-0 mt-0.5" />
+                                <p className="text-sm text-muted-foreground italic">"{req.message}"</p>
+                              </div>
+                            )}
+                            {req.consultantNotes && (
+                              <div className="p-2.5 rounded-lg bg-muted/50 text-xs text-muted-foreground">
+                                <span className="font-semibold">Consultant note: </span>{req.consultantNotes}
+                              </div>
+                            )}
+                            {req.engagementId && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-7 text-xs gap-1"
+                                onClick={() => setLocation(`/console/engagement/${req.engagementId}/discovery`)}
+                              >
+                                <ExternalLink className="h-3 w-3" />
+                                Open engagement
+                              </Button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {req.status === "pending" && (
+                      <div className="flex gap-2 mt-4 pt-3 border-t">
+                        <Button
+                          size="sm"
+                          onClick={() => openAction(req, "approve")}
+                          className="gap-1.5 bg-green-600 hover:bg-green-700 text-white"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          Approve & Set Up
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => openAction(req, "reject")}
+                          className="gap-1.5 text-red-600 border-red-200 hover:bg-red-50"
+                        >
+                          <XCircle className="h-3.5 w-3.5" />
+                          Decline
+                        </Button>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Action dialog */}
+      <Dialog open={actionDialogOpen} onOpenChange={setActionDialogOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {actionType === "approve" ? "Approve Engagement Request" : "Decline Engagement Request"}
+            </DialogTitle>
+            <DialogDescription>
+              {actionType === "approve"
+                ? `This will create an engagement workspace for ${selectedRequest?.companyName} and notify the client.`
+                : `This will notify ${selectedRequest?.clientName} that their request cannot be processed at this time.`}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 py-1">
+            <div>
+              <Label htmlFor="notes">
+                {actionType === "approve" ? "Note to client" : "Reason"}{" "}
+                <span className="text-muted-foreground text-xs font-normal">(optional)</span>
+              </Label>
+              <Textarea
+                id="notes"
+                placeholder={
+                  actionType === "approve"
+                    ? "e.g. Welcome! Your programme has been set up. I'll be in touch shortly to schedule our first session."
+                    : "e.g. We are at full capacity at present. We'll be in touch when we can take on new programmes."
+                }
+                value={consultantNotes}
+                onChange={e => setConsultantNotes(e.target.value)}
+                rows={3}
+                className="mt-1 resize-none"
+              />
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setActionDialogOpen(false)} disabled={actioning}>
+              Cancel
+            </Button>
+            <Button
+              onClick={handleAction}
+              disabled={actioning}
+              className={cn("gap-2", actionType === "approve"
+                ? "bg-green-600 hover:bg-green-700 text-white"
+                : "bg-red-600 hover:bg-red-700 text-white")}
+            >
+              {actioning
+                ? <><Loader2 className="h-4 w-4 animate-spin" />{actionType === "approve" ? "Approving…" : "Declining…"}</>
+                : actionType === "approve"
+                ? <><CheckCircle2 className="h-4 w-4" />Approve & Create Engagement</>
+                : <><XCircle className="h-4 w-4" />Decline Request</>}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </ConsoleLayout>
+  );
+}

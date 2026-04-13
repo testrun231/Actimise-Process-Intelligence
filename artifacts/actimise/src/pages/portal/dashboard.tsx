@@ -15,11 +15,11 @@ import {
   LogOut, Briefcase, ArrowRight, CheckCircle2, ChevronDown,
   Search, FileText, BarChart2, Lightbulb, Map, BookOpen,
   Rocket, TrendingUp, MessageCircle, Info, Lock, ShieldCheck, Eye,
-  Plus, Building2, Loader2, AlertCircle, Sun, Moon,
+  Plus, Building2, Loader2, AlertCircle, Sun, Moon, Send, Clock, XCircle,
 } from "lucide-react";
+import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { useDarkMode } from "@/hooks/use-dark-mode";
-import { DisclaimerModal, DISCLAIMER_VERSION } from "@/components/DisclaimerModal";
 import { Logo } from "@/components/Logo";
 
 const PHASE_KEYS = ["", "discovery", "capture", "analysis", "design", "plan", "enable", "implement", "measure"];
@@ -190,16 +190,18 @@ export default function PortalDashboard() {
   const [showHowItWorks, setShowHowItWorks] = useState(false);
   const [activityMap, setActivityMap] = useState<Record<number, any[]>>({});
 
-  // Disclaimer + create engagement dialog
-  const [showDisclaimer, setShowDisclaimer] = useState(false);
-  const [disclaimerSigning, setDisclaimerSigning] = useState(false);
-  const [showCreate, setShowCreate] = useState(false);
+  // Request engagement dialog
+  const [showRequest, setShowRequest] = useState(false);
   const [companyName, setCompanyName] = useState("");
   const [sector, setSector] = useState("none");
   const [orgSize, setOrgSize] = useState("none");
   const [engTitle, setEngTitle] = useState("");
-  const [creating, setCreating] = useState(false);
-  const [createError, setCreateError] = useState<string | null>(null);
+  const [requestMessage, setRequestMessage] = useState("");
+  const [requesting, setRequesting] = useState(false);
+  const [requestError, setRequestError] = useState<string | null>(null);
+
+  // Pending engagement requests
+  const [myRequests, setMyRequests] = useState<any[]>([]);
 
   const loadEngagements = () => {
     apiFetch<Engagement[]>("/engagements", token)
@@ -220,6 +222,12 @@ export default function PortalDashboard() {
       .finally(() => setLoading(false));
   };
 
+  const loadRequests = () => {
+    apiFetch<any[]>("/portal/engagement-requests", token)
+      .then(reqs => setMyRequests(reqs ?? []))
+      .catch(() => {});
+  };
+
   useEffect(() => {
     // Redirect first-time users to the welcome/onboarding page
     if (user && !(user as any).onboarded) {
@@ -227,6 +235,7 @@ export default function PortalDashboard() {
       return;
     }
     loadEngagements();
+    loadRequests();
   }, [token]);
 
   const handleLogout = () => {
@@ -239,67 +248,42 @@ export default function PortalDashboard() {
     setLocation(`/portal/engagement/${eng.id}/${phaseKey}`);
   };
 
-  const openCreateDialog = () => {
+  const openRequestDialog = () => {
     setCompanyName("");
     setSector("none");
     setOrgSize("none");
     setEngTitle("");
-    setCreateError(null);
-    // Always show disclaimer first before the create form
-    setShowDisclaimer(true);
+    setRequestMessage("");
+    setRequestError(null);
+    setShowRequest(true);
   };
 
-  const handleDisclaimerAccept = async (signerName: string) => {
-    setDisclaimerSigning(true);
-    try {
-      // Pre-sign without an engagementId — will link after creation
-      const sig = await apiFetch<{ id: number }>("/disclaimers", token, {
-        method: "POST",
-        body: JSON.stringify({ signerName, disclaimerVersion: DISCLAIMER_VERSION }),
-      });
-      // Store sig ID in sessionStorage for linking after engagement creation
-      sessionStorage.setItem("pendingDisclaimerId", String(sig.id));
-      setShowDisclaimer(false);
-      setShowCreate(true);
-    } catch (err: any) {
-      toast({ title: "Could not record signature", description: err.message, variant: "destructive" });
-    } finally {
-      setDisclaimerSigning(false);
-    }
-  };
-
-  const handleCreate = async (e: React.FormEvent) => {
+  const handleRequest = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!companyName.trim()) { setCreateError("Please enter your company name."); return; }
-    setCreateError(null);
-    setCreating(true);
+    if (!companyName.trim()) { setRequestError("Please enter your company name."); return; }
+    setRequestError(null);
+    setRequesting(true);
     try {
-      const newEng = await apiFetch<Engagement>("/portal/engagements", token, {
+      const newRequest = await apiFetch<any>("/portal/engagement-requests", token, {
         method: "POST",
         body: JSON.stringify({
           companyName: companyName.trim(),
           sector: sector !== "none" ? sector : null,
           size: orgSize !== "none" ? orgSize : null,
-          title: engTitle.trim() || null,
+          engagementTitle: engTitle.trim() || null,
+          message: requestMessage.trim() || null,
         }),
       });
-      setEngagements(prev => [newEng, ...prev]);
-      setShowCreate(false);
-      // Link the pre-signed disclaimer to this engagement
-      const pendingSigId = sessionStorage.getItem("pendingDisclaimerId");
-      if (pendingSigId) {
-        sessionStorage.removeItem("pendingDisclaimerId");
-        apiFetch(`/disclaimers/${pendingSigId}/link`, token, {
-          method: "PATCH",
-          body: JSON.stringify({ engagementId: newEng.id }),
-        }).catch(() => {});
-      }
-      toast({ title: "Engagement created", description: "Your programme workspace is ready." });
-      openEngagement(newEng);
+      setMyRequests(prev => [newRequest, ...prev]);
+      setShowRequest(false);
+      toast({
+        title: "Request submitted",
+        description: "Your consultant has been notified and will set up your engagement shortly.",
+      });
     } catch (err: any) {
-      setCreateError(err.message ?? "Something went wrong. Please try again.");
+      setRequestError(err.message ?? "Something went wrong. Please try again.");
     } finally {
-      setCreating(false);
+      setRequesting(false);
     }
   };
 
@@ -435,20 +419,14 @@ export default function PortalDashboard() {
             </div>
             {isClient && !loading && (
               <div className="flex items-center gap-3 shrink-0">
-                {!atLimit && (
-                  <span className="text-xs text-muted-foreground hidden sm:block">
-                    {slotsRemaining} of {MAX_ENGAGEMENTS} slots remaining
-                  </span>
-                )}
                 <Button
                   size="sm"
-                  onClick={openCreateDialog}
-                  disabled={atLimit}
+                  onClick={openRequestDialog}
                   className="gap-1.5 border-0 font-semibold"
                   style={{ background: "#ffd427", color: "#1c3967" }}
                 >
                   <Plus className="h-4 w-4" />
-                  New Engagement
+                  Request Engagement
                 </Button>
               </div>
             )}
@@ -462,9 +440,9 @@ export default function PortalDashboard() {
               <p className="font-medium">No engagements yet</p>
               {isClient ? (
                 <div className="mt-3">
-                  <p className="text-sm mb-4">Get started by creating your first process improvement engagement.</p>
-                  <Button onClick={openCreateDialog} className="gap-2">
-                    <Plus className="h-4 w-4" /> Start your first engagement
+                  <p className="text-sm mb-4">Request your first process improvement engagement and your consultant will set it up for you.</p>
+                  <Button onClick={openRequestDialog} className="gap-2" style={{ background: "#ffd427", color: "#1c3967" }}>
+                    <Send className="h-4 w-4" /> Request an engagement
                   </Button>
                 </div>
               ) : (
@@ -654,6 +632,48 @@ export default function PortalDashboard() {
           )}
         </div>
 
+        {/* ── My Engagement Requests ── */}
+        {isClient && myRequests.length > 0 && (
+          <div>
+            <h2 className="text-base font-bold mb-3">Engagement Requests</h2>
+            <div className="space-y-3">
+              {myRequests.map((req: any) => (
+                <div key={req.id} className={cn(
+                  "rounded-xl border px-4 py-3 flex items-start gap-3",
+                  req.status === "approved" ? "bg-green-50 dark:bg-green-500/5 border-green-200 dark:border-green-500/20"
+                    : req.status === "rejected" ? "bg-red-50 dark:bg-red-500/5 border-red-200 dark:border-red-500/20"
+                    : "bg-amber-50 dark:bg-amber-500/5 border-amber-200 dark:border-amber-500/20"
+                )}>
+                  {req.status === "approved"
+                    ? <CheckCircle2 className="h-4 w-4 text-green-600 shrink-0 mt-0.5" />
+                    : req.status === "rejected"
+                    ? <XCircle className="h-4 w-4 text-red-500 shrink-0 mt-0.5" />
+                    : <Clock className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />}
+                  <div className="flex-1 min-w-0">
+                    <p className="font-medium text-sm">{req.engagementTitle || `${req.companyName} — Process Improvement Programme`}</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      {req.status === "pending" && "Under review — your consultant has been notified and will set this up shortly."}
+                      {req.status === "approved" && "Approved — your engagement workspace is ready above."}
+                      {req.status === "rejected" && "Unable to proceed with this request at this time."}
+                    </p>
+                    {req.consultantNotes && (
+                      <p className="text-xs mt-1 italic text-muted-foreground">Note: {req.consultantNotes}</p>
+                    )}
+                  </div>
+                  <span className={cn(
+                    "text-xs font-semibold px-2 py-0.5 rounded-full shrink-0 capitalize",
+                    req.status === "approved" ? "bg-green-100 text-green-700"
+                      : req.status === "rejected" ? "bg-red-100 text-red-700"
+                      : "bg-amber-100 text-amber-700"
+                  )}>
+                    {req.status}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* ── Security & Privacy trust bar ── */}
         <div className="rounded-xl border bg-slate-50 dark:bg-muted/30 px-5 py-4">
           <p className="text-xs font-semibold text-slate-600 uppercase tracking-wide mb-3">Your data is safe with us</p>
@@ -690,33 +710,20 @@ export default function PortalDashboard() {
 
       </main>
 
-      {/* ── Disclaimer Modal ── */}
-      <DisclaimerModal
-        open={showDisclaimer}
-        onAccept={handleDisclaimerAccept}
-        onCancel={() => setShowDisclaimer(false)}
-        loading={disclaimerSigning}
-      />
-
-      {/* ── Create Engagement Dialog ── */}
-      <Dialog open={showCreate} onOpenChange={setShowCreate}>
+      {/* ── Request Engagement Dialog ── */}
+      <Dialog open={showRequest} onOpenChange={setShowRequest}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <Building2 className="h-5 w-5 text-primary" />
-              Start a New Engagement
+              <Send className="h-5 w-5 text-primary" />
+              Request a New Engagement
             </DialogTitle>
             <DialogDescription>
-              Tell us about your organisation and we'll set up your process improvement programme workspace.
-              {!loading && (
-                <span className="block mt-1 text-xs font-medium text-muted-foreground">
-                  {slotsRemaining} of {MAX_ENGAGEMENTS} engagement slots remaining
-                </span>
-              )}
+              Tell us about your organisation and what you'd like to improve. Your consultant will review this and set up your programme workspace.
             </DialogDescription>
           </DialogHeader>
 
-          <form onSubmit={handleCreate} className="space-y-4 pt-2">
+          <form onSubmit={handleRequest} className="space-y-4 pt-2">
             <div>
               <Label htmlFor="companyName">Company name <span className="text-red-500">*</span></Label>
               <Input
@@ -760,33 +767,44 @@ export default function PortalDashboard() {
             </div>
 
             <div>
-              <Label htmlFor="engTitle">Engagement title <span className="text-muted-foreground text-xs font-normal">(optional)</span></Label>
+              <Label htmlFor="engTitle">What would you like to improve? <span className="text-muted-foreground text-xs font-normal">(optional)</span></Label>
               <Input
                 id="engTitle"
-                placeholder={companyName.trim() ? `${companyName.trim()} — Process Improvement Programme` : "e.g. Sales Order Processing Improvement"}
+                placeholder="e.g. Sales Order Processing, Client Onboarding"
                 value={engTitle}
                 onChange={e => setEngTitle(e.target.value)}
                 className="mt-1"
               />
-              <p className="text-xs text-muted-foreground mt-1">Leave blank to use a default title based on your company name.</p>
             </div>
 
-            {createError && (
+            <div>
+              <Label htmlFor="requestMessage">Additional context <span className="text-muted-foreground text-xs font-normal">(optional)</span></Label>
+              <Textarea
+                id="requestMessage"
+                placeholder="Describe the problem you're facing, any urgency, or anything else you'd like your consultant to know…"
+                value={requestMessage}
+                onChange={e => setRequestMessage(e.target.value)}
+                className="mt-1 resize-none"
+                rows={3}
+              />
+            </div>
+
+            {requestError && (
               <div className="flex items-start gap-2 p-3 bg-red-50 dark:bg-red-500/10 border border-red-100 dark:border-red-500/20 rounded-lg text-sm text-red-700 dark:text-red-400">
                 <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-                {createError}
+                {requestError}
               </div>
             )}
 
             <DialogFooter className="pt-2">
-              <Button type="button" variant="outline" onClick={() => setShowCreate(false)} disabled={creating}>
+              <Button type="button" variant="outline" onClick={() => setShowRequest(false)} disabled={requesting}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={creating || !companyName.trim()} className="gap-2">
-                {creating ? (
-                  <><Loader2 className="h-4 w-4 animate-spin" />Creating…</>
+              <Button type="submit" disabled={requesting || !companyName.trim()} className="gap-2">
+                {requesting ? (
+                  <><Loader2 className="h-4 w-4 animate-spin" />Submitting…</>
                 ) : (
-                  <><Plus className="h-4 w-4" />Create Engagement</>
+                  <><Send className="h-4 w-4" />Submit Request</>
                 )}
               </Button>
             </DialogFooter>

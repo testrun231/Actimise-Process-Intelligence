@@ -38,6 +38,7 @@ import processLibraryRouter from "./process-library";
 import annotationsRouter from "./annotations";
 import phaseApprovalsRouter from "./phase-approvals";
 import artefactsRouter from "./artefacts";
+import engagementRequestsRouter from "./engagement-requests";
 
 const router: IRouter = Router();
 
@@ -82,5 +83,6 @@ router.use(processLibraryRouter);
 router.use(annotationsRouter);
 router.use(phaseApprovalsRouter);
 router.use(artefactsRouter);
+router.use(engagementRequestsRouter);
 
 export default router;

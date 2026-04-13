@@ -642,6 +642,89 @@ export async function sendPasswordResetEmail(opts: {
   return sendMail({ to: opts.toEmail, subject: "Reset your Actimise password", html, text });
 }
 
+export async function sendEngagementRequestNotification(opts: {
+  toEmail: string;
+  toName?: string;
+  clientName: string;
+  clientEmail: string;
+  companyName: string;
+  sector?: string;
+  size?: string;
+  engagementTitle?: string;
+  message?: string;
+  requestId: number;
+}): Promise<EmailResult> {
+  const greeting = opts.toName ? `Hi ${opts.toName.split(" ")[0]},` : "Hello,";
+  const consoleUrl = `${APP_URL}/console/engagement-requests`;
+  const html = emailWrap(
+    "New Engagement Request",
+    `<h2>New Engagement Request</h2>
+    <p>${greeting}</p>
+    <p>A client has requested a new process improvement engagement. Please review and set it up at your convenience.</p>
+    <table>
+      <tr><td>Client</td><td>${opts.clientName} (${opts.clientEmail})</td></tr>
+      <tr><td>Company</td><td>${opts.companyName}</td></tr>
+      ${opts.sector ? `<tr><td>Sector</td><td>${opts.sector}</td></tr>` : ""}
+      ${opts.size ? `<tr><td>Company size</td><td>${opts.size}</td></tr>` : ""}
+      ${opts.engagementTitle ? `<tr><td>Requested title</td><td>${opts.engagementTitle}</td></tr>` : ""}
+    </table>
+    ${opts.message ? `<div class="note"><strong>Message from client:</strong><br>${opts.message}</div>` : ""}
+    <div class="cta-wrap"><a href="${consoleUrl}" class="cta">Review Request</a></div>`,
+    "This notification was sent because a client submitted an engagement request on the Actimise platform."
+  );
+  const text = [
+    greeting, "",
+    `New engagement request from ${opts.clientName} (${opts.clientEmail}).`,
+    `Company: ${opts.companyName}`,
+    opts.sector ? `Sector: ${opts.sector}` : "",
+    opts.message ? `Message: ${opts.message}` : "",
+    "",
+    `Review at: ${consoleUrl}`,
+    "", "---", "Actimise Process Intelligence",
+  ].filter(Boolean).join("\n");
+  return sendMail({ to: opts.toEmail, subject: `New engagement request — ${opts.companyName}`, html, text });
+}
+
+export async function sendEngagementRequestOutcome(opts: {
+  toEmail: string;
+  toName?: string;
+  approved: boolean;
+  companyName: string;
+  consultantNotes?: string;
+  engagementId?: number;
+}): Promise<EmailResult> {
+  const greeting = opts.toName ? `Hi ${opts.toName.split(" ")[0]},` : "Hello,";
+  const portalUrl = opts.engagementId ? `${APP_URL}/portal/engagement/${opts.engagementId}/discovery` : `${APP_URL}/portal/dashboard`;
+  const subject = opts.approved
+    ? `Your engagement request has been approved — ${opts.companyName}`
+    : `Your engagement request — ${opts.companyName}`;
+  const html = emailWrap(
+    subject,
+    opts.approved
+      ? `<h2>Your Request Has Been Approved</h2>
+         <p>${greeting}</p>
+         <p>Great news — your request for a process improvement engagement for <strong>${opts.companyName}</strong> has been approved. Your programme workspace is ready and your consultant will be in touch shortly.</p>
+         ${opts.consultantNotes ? `<div class="note"><strong>Note from your consultant:</strong><br>${opts.consultantNotes}</div>` : ""}
+         <div class="cta-wrap"><a href="${portalUrl}" class="cta">Open Your Programme</a></div>`
+      : `<h2>Engagement Request Update</h2>
+         <p>${greeting}</p>
+         <p>Thank you for your interest in a process improvement engagement for <strong>${opts.companyName}</strong>. Unfortunately we are unable to proceed with this request at this time.</p>
+         ${opts.consultantNotes ? `<div class="note"><strong>Note from your consultant:</strong><br>${opts.consultantNotes}</div>` : ""}
+         <p>If you have questions, please reach out to your Actimise contact directly.</p>`,
+    "This notification was sent because your engagement request was reviewed on the Actimise platform."
+  );
+  const text = [
+    greeting, "",
+    opts.approved
+      ? `Your engagement request for ${opts.companyName} has been approved. Your workspace is ready.`
+      : `Your engagement request for ${opts.companyName} could not be approved at this time.`,
+    opts.consultantNotes ? `\nNote from your consultant: ${opts.consultantNotes}` : "",
+    opts.approved ? `\nOpen your programme: ${portalUrl}` : "",
+    "", "---", "Actimise Process Intelligence",
+  ].filter(Boolean).join("\n");
+  return sendMail({ to: opts.toEmail, subject, html, text });
+}
+
 /**
  * Verify the SMTP connection — called on startup to surface mis-configuration early.
  */

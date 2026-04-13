@@ -1,0 +1,280 @@
+import { Router } from "express";
+import { db } from "@workspace/db";
+import {
+  engagementRequestsTable, usersTable, engagementsTable,
+  engagementAccessTable, organisationsTable,
+} from "@workspace/db";
+import { eq, desc, and, sql, inArray } from "drizzle-orm";
+import { requireAuth, requireConsultant } from "../lib/auth";
+import { z } from "zod";
+import { sendEngagementRequestNotification, sendEngagementRequestOutcome } from "../lib/email";
+
+const router = Router();
+
+const CreateRequestBody = z.object({
+  companyName: z.string().min(1).max(200),
+  sector: z.string().optional().nullable(),
+  size: z.string().optional().nullable(),
+  engagementTitle: z.string().optional().nullable(),
+  message: z.string().max(2000).optional().nullable(),
+});
+
+function baseRequestQuery() {
+  const clientUser = usersTable;
+  return db
+    .select({
+      id: engagementRequestsTable.id,
+      companyName: engagementRequestsTable.companyName,
+      sector: engagementRequestsTable.sector,
+      size: engagementRequestsTable.size,
+      engagementTitle: engagementRequestsTable.engagementTitle,
+      message: engagementRequestsTable.message,
+      status: engagementRequestsTable.status,
+      consultantNotes: engagementRequestsTable.consultantNotes,
+      engagementId: engagementRequestsTable.engagementId,
+      createdAt: engagementRequestsTable.createdAt,
+      updatedAt: engagementRequestsTable.updatedAt,
+      clientUserId: engagementRequestsTable.clientUserId,
+      clientName: clientUser.name,
+      clientEmail: clientUser.email,
+    })
+    .from(engagementRequestsTable)
+    .innerJoin(clientUser, eq(engagementRequestsTable.clientUserId, clientUser.id));
+}
+
+router.post("/portal/engagement-requests", requireAuth, async (req, res): Promise<void> => {
+  const user = req.user!;
+  if (user.role !== "client_owner" && user.role !== "client_viewer") {
+    res.status(403).json({ error: "Clients only." });
+    return;
+  }
+
+  const parsed = CreateRequestBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Company name is required." });
+    return;
+  }
+
+  const { companyName, sector, size, engagementTitle, message } = parsed.data;
+
+  const [request] = await db.insert(engagementRequestsTable).values({
+    clientUserId: user.userId,
+    companyName: companyName.trim(),
+    sector: sector ?? null,
+    size: size ?? null,
+    engagementTitle: engagementTitle?.trim() || null,
+    message: message?.trim() || null,
+    status: "pending",
+  }).returning();
+
+  // Determine who to notify: the lead consultant on the client's most recent engagement,
+  // or all admins if the client has no existing engagements.
+  (async () => {
+    try {
+      const [clientUserRow] = await db.select({ name: usersTable.name, email: usersTable.email })
+        .from(usersTable).where(eq(usersTable.id, user.userId));
+
+      // Find the lead consultant for the client's most recent engagement
+      const recentAccess = await db.select({ engagementId: engagementAccessTable.engagementId })
+        .from(engagementAccessTable)
+        .where(eq(engagementAccessTable.userId, user.userId))
+        .limit(5);
+
+      let consultantsToNotify: { name: string; email: string }[] = [];
+
+      if (recentAccess.length > 0) {
+        const engIds = recentAccess.map(a => a.engagementId);
+        const engs = await db.select({
+          leadConsultantId: engagementsTable.leadConsultantId,
+        })
+          .from(engagementsTable)
+          .where(sql`${engagementsTable.id} = ANY(ARRAY[${sql.join(engIds.map(id => sql`${id}`), sql`, `)}]::int[])`)
+          .orderBy(desc(engagementsTable.updatedAt))
+          .limit(3);
+
+        const consultantIds = [...new Set(engs.map(e => e.leadConsultantId).filter(Boolean) as number[])];
+        if (consultantIds.length > 0) {
+          const consultants = await db.select({ name: usersTable.name, email: usersTable.email })
+            .from(usersTable)
+            .where(sql`${usersTable.id} = ANY(ARRAY[${sql.join(consultantIds.map(id => sql`${id}`), sql`, `)}]::int[])`);
+          consultantsToNotify = consultants;
+        }
+      }
+
+      // Fall back to all admins if no consultant found
+      if (consultantsToNotify.length === 0) {
+        consultantsToNotify = await db.select({ name: usersTable.name, email: usersTable.email })
+          .from(usersTable)
+          .where(sql`${usersTable.role} IN ('actimise_admin', 'actimise_consultant')`);
+      }
+
+      for (const consultant of consultantsToNotify) {
+        await sendEngagementRequestNotification({
+          toEmail: consultant.email,
+          toName: consultant.name,
+          clientName: clientUserRow?.name ?? "A client",
+          clientEmail: clientUserRow?.email ?? "",
+          companyName,
+          sector: sector ?? undefined,
+          size: size ?? undefined,
+          engagementTitle: engagementTitle ?? undefined,
+          message: message ?? undefined,
+          requestId: request.id,
+        });
+      }
+    } catch (err) {
+      console.error("[engagement-requests] notification error:", err);
+    }
+  })();
+
+  res.status(201).json(request);
+});
+
+// Client: view their own requests
+router.get("/portal/engagement-requests", requireAuth, async (req, res): Promise<void> => {
+  const user = req.user!;
+  const requests = await baseRequestQuery()
+    .where(eq(engagementRequestsTable.clientUserId, user.userId))
+    .orderBy(desc(engagementRequestsTable.createdAt));
+  res.json(requests);
+});
+
+// Consultant/Admin: view all requests
+router.get("/engagement-requests", requireAuth, requireConsultant, async (req, res): Promise<void> => {
+  const requests = await baseRequestQuery()
+    .orderBy(desc(engagementRequestsTable.createdAt));
+  res.json(requests);
+});
+
+// Consultant/Admin: approve a request → create the engagement
+router.patch("/engagement-requests/:id/approve", requireAuth, requireConsultant, async (req, res): Promise<void> => {
+  const id = parseInt(req.params.id, 10);
+  const user = req.user!;
+
+  const body = z.object({
+    consultantNotes: z.string().max(2000).optional().nullable(),
+    leadConsultantId: z.number().optional().nullable(),
+  }).safeParse(req.body);
+
+  if (!body.success) { res.status(400).json({ error: "Invalid body." }); return; }
+
+  const [request] = await db.select().from(engagementRequestsTable).where(eq(engagementRequestsTable.id, id));
+  if (!request) { res.status(404).json({ error: "Request not found." }); return; }
+  if (request.status !== "pending") {
+    res.status(400).json({ error: "Request has already been reviewed." });
+    return;
+  }
+
+  const leadConsultantId = body.data.leadConsultantId ?? user.userId;
+
+  // Create the organisation + engagement + access in a transaction
+  const eng = await db.transaction(async (tx) => {
+    const [org] = await tx.insert(organisationsTable).values({
+      name: request.companyName,
+      sector: request.sector ?? null,
+      size: request.size ?? null,
+    }).returning();
+
+    const title = request.engagementTitle || `${request.companyName} — Process Improvement Programme`;
+    const [eng] = await tx.insert(engagementsTable).values({
+      title,
+      organisationId: org.id,
+      leadConsultantId,
+      clientCanAdvancePhase: false,
+      deliveryMode: "reviewed",
+      autoReleaseEnabled: false,
+    }).returning();
+
+    await tx.insert(engagementAccessTable).values({
+      engagementId: eng.id,
+      userId: request.clientUserId,
+      role: "client_owner",
+    });
+
+    await tx.update(usersTable)
+      .set({ organisationId: org.id })
+      .where(and(eq(usersTable.id, request.clientUserId), sql`${usersTable.organisationId} IS NULL`));
+
+    return eng;
+  });
+
+  // Mark request as approved
+  await db.update(engagementRequestsTable).set({
+    status: "approved",
+    reviewedBy: user.userId,
+    reviewedAt: new Date(),
+    consultantNotes: body.data.consultantNotes ?? null,
+    engagementId: eng.id,
+    updatedAt: new Date(),
+  }).where(eq(engagementRequestsTable.id, id));
+
+  // Notify the client
+  (async () => {
+    try {
+      const [clientUser] = await db.select({ name: usersTable.name, email: usersTable.email })
+        .from(usersTable).where(eq(usersTable.id, request.clientUserId));
+      if (clientUser) {
+        await sendEngagementRequestOutcome({
+          toEmail: clientUser.email,
+          toName: clientUser.name,
+          approved: true,
+          companyName: request.companyName,
+          consultantNotes: body.data.consultantNotes ?? undefined,
+          engagementId: eng.id,
+        });
+      }
+    } catch (err) {
+      console.error("[engagement-requests] outcome notification error:", err);
+    }
+  })();
+
+  res.json({ success: true, engagementId: eng.id });
+});
+
+// Consultant/Admin: reject a request
+router.patch("/engagement-requests/:id/reject", requireAuth, requireConsultant, async (req, res): Promise<void> => {
+  const id = parseInt(req.params.id, 10);
+  const user = req.user!;
+
+  const body = z.object({
+    consultantNotes: z.string().max(2000).optional().nullable(),
+  }).safeParse(req.body);
+
+  const [request] = await db.select().from(engagementRequestsTable).where(eq(engagementRequestsTable.id, id));
+  if (!request) { res.status(404).json({ error: "Request not found." }); return; }
+  if (request.status !== "pending") {
+    res.status(400).json({ error: "Request has already been reviewed." });
+    return;
+  }
+
+  await db.update(engagementRequestsTable).set({
+    status: "rejected",
+    reviewedBy: user.userId,
+    reviewedAt: new Date(),
+    consultantNotes: body.success ? (body.data.consultantNotes ?? null) : null,
+    updatedAt: new Date(),
+  }).where(eq(engagementRequestsTable.id, id));
+
+  // Notify the client
+  (async () => {
+    try {
+      const [clientUser] = await db.select({ name: usersTable.name, email: usersTable.email })
+        .from(usersTable).where(eq(usersTable.id, request.clientUserId));
+      if (clientUser) {
+        await sendEngagementRequestOutcome({
+          toEmail: clientUser.email,
+          toName: clientUser.name,
+          approved: false,
+          companyName: request.companyName,
+          consultantNotes: body.success ? (body.data.consultantNotes ?? undefined) : undefined,
+        });
+      }
+    } catch (err) {
+      console.error("[engagement-requests] outcome notification error:", err);
+    }
+  })();
+
+  res.json({ success: true });
+});
+
+export default router;

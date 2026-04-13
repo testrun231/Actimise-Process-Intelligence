@@ -27,6 +27,7 @@ import {
   Moon,
   Shield,
   Search,
+  Send,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -38,6 +39,7 @@ interface ConsoleLayoutProps {
 const NAV_ITEMS = [
   { label: "Dashboard", path: "/console", icon: LayoutDashboard },
   { label: "Engagements", path: "/console/engagements", icon: Briefcase },
+  { label: "Requests", path: "/console/engagement-requests", icon: Send },
   { label: "Organisations", path: "/console/organisations", icon: Building2 },
   { label: "Users", path: "/console/users", icon: Users },
   { label: "Issues", path: "/console/issues", icon: AlertTriangle },
