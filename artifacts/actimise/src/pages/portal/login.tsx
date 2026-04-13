@@ -62,24 +62,31 @@ export default function PortalLogin() {
         method: "POST",
         body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
       });
-      if (response.user.role.startsWith("actimise_")) {
+      const user = response?.user;
+      if (!user) {
+        setError("Wrong username or password.");
+        return;
+      }
+      if (user.role?.startsWith("actimise_")) {
         setError("Consultant accounts must use the Actimise Console to sign in.");
         return;
       }
-      setAuth(response.user);
+      setAuth(user);
       const redirect = sessionStorage.getItem("actimise-redirect-after-login");
       if (redirect) {
         sessionStorage.removeItem("actimise-redirect-after-login");
         setLocation(redirect);
-      } else if (!response.user.onboarded) {
+      } else if (!user.onboarded) {
         setLocation("/portal/welcome");
       } else {
         setLocation("/portal");
       }
     } catch (err: any) {
-      setError(err.status === 401
-        ? "Your email or password is incorrect. Please try again."
-        : (err.message ?? "Something went wrong. Please try again."));
+      if (err.status === 429) {
+        setError(err.message || "Too many login attempts. Please try again in 15 minutes.");
+      } else {
+        setError("Wrong username or password.");
+      }
     } finally {
       setLoading(false);
     }

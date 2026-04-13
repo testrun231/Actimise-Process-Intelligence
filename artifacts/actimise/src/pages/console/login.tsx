@@ -73,9 +73,9 @@ export default function ConsoleLogin() {
     } catch (error: any) {
       toast({
         title: "Login failed",
-        description: error.status === 401
-          ? "Your email or password is incorrect. Please try again."
-          : (error.message || "Something went wrong. Please try again."),
+        description: error.status === 429
+          ? (error.message || "Too many login attempts. Please try again in 15 minutes.")
+          : "Wrong username or password.",
         variant: "destructive",
       });
     } finally {
