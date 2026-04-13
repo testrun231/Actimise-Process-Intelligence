@@ -1,0 +1,410 @@
+You are working inside my existing Actimise Process Intelligence codebase.
+
+I want to support two delivery styles inside the same programme without duplicating the methodology or creating two separate phase systems.
+
+The goal is to support:
+1. Reviewed delivery mode = consultant-led, internal review before client release
+2. Live delivery mode = more autonomous, eligible outputs can be released to the client automatically
+
+Do NOT create two separate methodologies or duplicate all phases.
+Use one phase structure and one data model, with delivery-mode-based visibility and approval behavior.
+
+Very important:
+ALL of this must be controllable from the admin / consultant console.
+Do not make this dependent on direct database edits, hidden flags, or code changes.
+I need to be able to manage the mode, review state, release state, and client visibility from the admin panel / consultant UI.
+
+==================================================
+GOAL
+==================================================
+
+Implement dual delivery modes for engagements/programmes:
+
+- reviewed
+- live
+
+These modes should affect:
+- how outputs are published
+- whether consultant review is required
+- what the client can see
+- whether the client can advance phases
+- how portal labels and state messaging appear
+
+But they should NOT change:
+- the core methodology
+- the phase order
+- security model
+- core business logic of what each phase does
+
+==================================================
+ADMIN PANEL / CONSOLE CONTROL IS MANDATORY
+==================================================
+
+This feature must be fully manageable from the admin / consultant console.
+
+At minimum, from the admin panel I must be able to:
+
+1. Set and change the engagement/programme delivery mode:
+- Reviewed
+- Live
+
+2. See the current delivery mode clearly on the engagement
+
+3. See artefact status clearly for relevant outputs:
+- Draft
+- Reviewed
+- Released
+- Internal only / Client visible
+
+4. Manually perform actions from the admin panel:
+- Mark reviewed
+- Release to client
+- Pull back from client visibility if allowed/safe
+- Override auto-release for a specific artefact
+- Require review for a specific artefact
+- Allow auto-release for a specific eligible artefact
+- See who reviewed/released something and when
+
+5. Configure engagement-level behavior from the admin panel:
+- deliveryMode
+- clientCanAdvancePhase
+- whether reviewed mode is enforced
+- whether auto-release is allowed at all for that engagement
+- whether specific artefact categories require review
+
+6. See a clear summary in the admin panel of:
+- what is still internal only
+- what is reviewed but not yet released
+- what is live in the client portal
+- what is blocked pending consultant review
+
+Do NOT implement this in a way that leaves the logic hidden in the backend without proper admin UI controls.
+
+==================================================
+CLIENT-CREATED ENGAGEMENT SAFETY IS MANDATORY
+==================================================
+
+Clients may be able to create an engagement/programme.
+
+This must NOT break delivery mode, visibility, or approval logic.
+
+Rules for client-created engagements:
+
+1. SAFE DEFAULTS
+- If a client creates an engagement, it must default to safe settings unless explicitly configured otherwise by an admin/consultant.
+- Default deliveryMode must be: "reviewed"
+- Default clientCanAdvancePhase must be false unless existing approved logic explicitly allows otherwise
+- Default auto-release must be disabled
+- Default artefact visibility must be internal until reviewed/released according to the mode rules
+
+2. CREATOR DOES NOT BYPASS VISIBILITY RULES
+- A client being the creator of an engagement must NOT grant them access to draft/internal outputs
+- Portal visibility must always be based on release/visibility rules, not on creator identity
+- Do not assume "engagement creator" means "can see all engagement data"
+
+3. CLIENT MUST NOT CONTROL DELIVERY SETTINGS UNLESS EXPLICITLY ALLOWED
+- Clients must not be able to change deliveryMode, release state, review state, auto-release settings, or artefact visibility just because they created the engagement
+- Only admin/consultant roles should control delivery mode and release controls unless there is already an explicit, secure permission model supporting otherwise
+- Keep clientCanAdvancePhase separate and limited to phase progression only
+
+4. CLIENT-CREATED ENGAGEMENTS MUST STILL BE ADMIN-MANAGEABLE
+- Once created, the engagement must appear in the admin/consultant console with all required delivery controls available
+- Consultants/admins must be able to review, configure, and take ownership cleanly
+- If the current product supports consultant assignment, preserve or strengthen that flow rather than bypassing it
+
+5. NO MODE LEAKAGE
+- If an engagement is in reviewed mode, it must not behave like live mode
+- If an engagement is in live mode, it must not be blocked by reviewed-only logic except where artefacts explicitly require review
+- Delivery mode must be enforced consistently in backend rules, API responses, and portal read models
+
+==================================================
+MODE-SWITCHING RULES ARE MANDATORY
+==================================================
+
+Switching between reviewed and live mode must be safe and predictable.
+
+Implement clear rules for changing mode mid-engagement:
+
+1. REVIEWED → LIVE
+- Future eligible artefacts may auto-release according to live-mode rules
+- Existing internal draft artefacts should NOT automatically become client-visible unless explicitly eligible and intentionally released according to a defined policy
+- Prefer safe behavior over surprise exposure
+
+2. LIVE → REVIEWED
+- Future artefacts must stop auto-releasing
+- Existing released artefacts should remain visible unless manually pulled back by an admin/consultant
+- Do not silently hide already released client-facing outputs unless an explicit revoke action is taken
+
+3. MODE CHANGE MUST BE AUDITABLE
+- Store when the mode changed
+- Store who changed it
+- If helpful, store previous value for audit/history
+
+4. NO ACCIDENTAL CROSS-BEHAVIOR
+- Reviewed mode must not accidentally auto-release artefacts
+- Live mode must not accidentally force everything into internal-only reviewed flow unless artefact/category rules require it
+
+==================================================
+CORE PRODUCT RULES
+==================================================
+
+Keep one shared phase structure.
+
+Do NOT:
+- create duplicate sets of phase pages
+- create separate methodologies
+- fork core logic unnecessarily
+- expose unsafe or half-finished outputs to clients unless delivery mode explicitly allows it and the artefact is eligible
+
+Prefer:
+- one programme model
+- one artefact lifecycle
+- one set of views with delivery-mode-aware behavior
+- shared helpers for release/visibility logic
+
+==================================================
+DELIVERY MODES
+==================================================
+
+Add or extend a programme / engagement setting such as:
+
+deliveryMode: "reviewed" | "live"
+
+Behavior:
+
+A) REVIEWED MODE
+- generated outputs default to internal draft
+- consultant must review before client visibility
+- client only sees released outputs
+- client-facing phase completion should depend on released outputs, not just generation
+- tone should feel consultant-led and curated
+
+B) LIVE MODE
+- eligible outputs may auto-release to the client
+- low-risk artefacts can appear as soon as generated/saved
+- high-risk or sensitive artefacts can still require review
+- the system should feel faster and more autonomous, but not reckless
+- tone can feel more live / collaborative
+
+==================================================
+ARTEFACT LIFECYCLE
+==================================================
+
+Implement or strengthen a shared artefact lifecycle model such as:
+
+status: "draft" | "reviewed" | "released"
+visibility: "internal" | "client"
+requiresReview: boolean
+autoReleaseEligible: boolean
+releasedAt: datetime | null
+releasedBy: userId | null
+reviewedAt: datetime | null
+reviewedBy: userId | null
+
+Use existing entities/patterns where possible.
+
+Rules:
+- In reviewed mode, outputs should default to draft/internal unless explicitly released
+- In live mode, outputs marked autoReleaseEligible may move to released/client automatically
+- Outputs that requireReview should never bypass review even in live mode
+- Existing flows should continue to work if some entities do not yet support full artefact lifecycle fields
+
+==================================================
+WHAT SHOULD USUALLY REQUIRE REVIEW
+==================================================
+
+Unless the current product already has stronger logic, default these to review-required:
+- diagnosis / analysis conclusions
+- root cause confirmation
+- recommendations
+- final to-be designs
+- final roadmap outputs
+- SOP publication
+- anything framed as a consultant conclusion
+
+Items that may be auto-release eligible:
+- low-risk progress updates
+- phase activity
+- generated summaries clearly marked as draft/live
+- implementation progress logs
+- measurement/progress data where it is operational rather than advisory
+
+Be practical. Do not overcomplicate this.
+
+==================================================
+CLIENT PHASE ADVANCEMENT
+==================================================
+
+This new delivery mode must coexist cleanly with clientCanAdvancePhase.
+
+Rules:
+- deliveryMode controls release behavior and experience style
+- clientCanAdvancePhase controls whether clients are allowed to move the programme forward
+
+Do not merge these into one setting.
+They are separate concerns.
+
+Both must be visible and editable from the admin panel / consultant console.
+
+==================================================
+PORTAL EXPERIENCE
+==================================================
+
+Update the portal experience so it reflects the mode.
+
+In reviewed mode:
+- language should feel curated and consultant-led
+- show labels like:
+  - Reviewed by your consultant
+  - Released to your portal
+  - Awaiting consultant review
+  - Prepared for your review
+
+In live mode:
+- language can feel more real-time and collaborative
+- show labels like:
+  - Live update
+  - Recently generated
+  - Available for your review
+  - Updated automatically
+
+Do not make the portal confusing.
+Keep language calm and premium.
+
+==================================================
+CONSOLE / ADMIN EXPERIENCE
+==================================================
+
+Add a proper programme/engagement setting area in the admin / consultant console.
+
+This must include:
+
+A) DELIVERY MODE CONTROL
+- Label: Delivery mode
+- Options:
+  - Reviewed
+  - Live
+- Help text:
+  - Reviewed: Outputs stay internal until reviewed and released by a consultant
+  - Live: Eligible outputs can appear automatically in the client portal
+
+B) CLIENT PHASE ADVANCEMENT CONTROL
+- existing or improved control for clientCanAdvancePhase
+- keep this separate from deliveryMode
+
+C) AUTO-RELEASE CONTROL
+At engagement level, allow admin/consultant to control:
+- whether auto-release is enabled at all
+- whether only selected artefact types can auto-release
+- whether reviewed mode is enforced regardless of delivery mode for certain categories
+
+D) ARTEFACT STATUS CONTROL
+For relevant artefacts in the admin panel, show:
+- Draft
+- Reviewed
+- Released
+- Internal only
+- Client visible
+- Requires review
+- Auto-release eligible
+
+And give admin actions such as:
+- Mark reviewed
+- Release to client
+- Revoke/pull back from client visibility if appropriate
+- Toggle requires review
+- Toggle auto-release eligibility
+- View audit metadata for review/release
+
+E) ADMIN SUMMARY VIEW
+Add a simple summary in the admin panel showing:
+- Draft items awaiting consultant review
+- Reviewed items not yet released
+- Released items currently visible to client
+- Items blocked due to required review
+- Which mode the engagement is in
+
+This should make the whole feature manageable without guessing.
+
+==================================================
+IMPLEMENTATION APPROACH
+==================================================
+
+Implement this carefully across:
+- schema/model if needed
+- relevant API routes
+- console/admin settings/actions
+- portal visibility filtering
+- artefact read models
+- release/review helpers
+- phase completion logic where relevant
+
+Do NOT create giant duplicated code paths.
+
+Prefer:
+- shared release policy helpers
+- shared artefact visibility helpers
+- shared delivery-mode rules
+- shared admin actions
+- read-model filtering rather than duplicated page logic
+
+==================================================
+PARTIAL SUPPORT / LEGACY DATA
+==================================================
+
+Not every historical record will have the new lifecycle fields or delivery mode fields.
+
+Handle legacy data gracefully:
+- if an engagement or artefact has no explicit lifecycle yet, use a safe fallback
+- if deliveryMode is missing, default safely to reviewed behavior unless existing production logic clearly dictates otherwise
+- do not break older engagements
+- do not hide legacy outputs incorrectly
+- do not require a full migration before the app can run
+
+Prefer sensible defaults and read-model fallbacks.
+
+==================================================
+NON-BREAKING REQUIREMENTS
+==================================================
+
+- Preserve current methodology
+- Preserve phase structure
+- Preserve existing user flows
+- Do not break security/permissions
+- Do not break current portal rendering for older engagements
+- Do not change AI prompts or methodology logic unless absolutely necessary to pass through release metadata safely
+- Keep changes typed and production-safe
+
+==================================================
+VALIDATION
+==================================================
+
+After implementation:
+1. pnpm run typecheck must pass with zero errors
+2. Verify reviewed mode keeps outputs internal until review/release
+3. Verify live mode auto-releases only eligible artefacts
+4. Verify clientCanAdvancePhase still works independently of deliveryMode
+5. Verify portal only shows what should be visible in each mode
+6. Verify consultants/admins can see and manage everything from the admin panel cleanly
+7. Verify legacy engagements still render safely
+8. Verify artefact review/release controls are usable from the admin UI without direct backend/database intervention
+9. Create a client-created engagement and verify it defaults safely to reviewed mode with no unintended auto-release
+10. Verify a client-created engagement creator still cannot see internal/draft artefacts unless explicitly released
+11. Verify reviewed engagements do not accidentally behave like live engagements, and live engagements do not accidentally behave like reviewed ones except where review is explicitly required
+12. Verify switching modes mid-engagement follows the defined safe behavior without accidental exposure or disappearance of client-visible artefacts
+
+==================================================
+DELIVERABLES
+==================================================
+
+After implementation, provide:
+1. summary of what changed
+2. files touched
+3. schema changes added
+4. any migrations created
+5. how reviewed vs live mode works
+6. what is controllable from the admin panel
+7. how client-created engagements are kept safe
+8. any follow-up improvements worth doing later
+
+Start by inspecting the current codebase and existing release/visibility behavior, then implement this cleanly without duplicating the programme structure.
