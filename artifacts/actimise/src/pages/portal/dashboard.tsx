@@ -321,7 +321,9 @@ export default function PortalDashboard() {
               className="h-7 w-7 object-contain rounded-md sm:hidden"
             />
             {/* Full wordmark — hidden on mobile */}
-            <Logo className="h-5 w-auto object-contain shrink-0 hidden sm:block" />
+            <div className="hidden sm:block shrink-0">
+              <Logo className="h-5 w-auto object-contain" />
+            </div>
             <div className="hidden sm:block h-4 w-px bg-border mx-0.5" />
             <span className="text-muted-foreground text-sm hidden sm:block">Client Portal</span>
           </div>
