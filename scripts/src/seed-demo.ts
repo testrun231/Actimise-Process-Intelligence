@@ -70,7 +70,7 @@ async function seed() {
   if (!client) {
     [client] = await db.insert(usersTable).values({
       email: "client@demo.com", name: "Sarah Thompson",
-      passwordHash: await hashPw("client2024"), role: "client",
+      passwordHash: await hashPw("client2024"), role: "client_owner",
       organisationId: org.id, jobTitle: "Head of Client Operations",
       onboarded: true, tokenVersion: 0,
     }).returning();

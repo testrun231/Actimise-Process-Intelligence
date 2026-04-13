@@ -73,7 +73,9 @@ export default function ConsoleLogin() {
     } catch (error: any) {
       toast({
         title: "Login failed",
-        description: error.message || "Invalid credentials",
+        description: error.status === 401
+          ? "Your email or password is incorrect. Please try again."
+          : (error.message || "Something went wrong. Please try again."),
         variant: "destructive",
       });
     } finally {

@@ -77,7 +77,9 @@ export default function PortalLogin() {
         setLocation("/portal");
       }
     } catch (err: any) {
-      setError(err.message ?? "Invalid email or password. Please try again.");
+      setError(err.status === 401
+        ? "Your email or password is incorrect. Please try again."
+        : (err.message ?? "Something went wrong. Please try again."));
     } finally {
       setLoading(false);
     }
