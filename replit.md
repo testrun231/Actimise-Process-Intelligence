@@ -1,5 +1,9 @@
 # Workspace — Actimise Process Intelligence Platform
 
+## Replit Migration Status
+
+Migration completed. All packages installed, database migrated, OpenAI AI integration provisioned, ENCRYPTION_KEY set, and both services running.
+
 ## First-Time Setup (New Replit Account)
 
 When importing this project to a new Replit account:

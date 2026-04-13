@@ -4,6 +4,10 @@ export function apiUrl(path: string): string {
   return `${BASE}/api${path}`;
 }
 
+export function getApiUrl(path: string): string {
+  return apiUrl(path);
+}
+
 export async function checkApiConnection(): Promise<boolean> {
   try {
     const res = await fetch(apiUrl("/healthz"), { credentials: "include" });
