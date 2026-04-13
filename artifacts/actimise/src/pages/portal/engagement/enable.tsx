@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import { useGeneration } from "@/context/generation";
 import { PortalEngagementLayout } from "@/components/PortalEngagementLayout";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
 import { StalenessAlert } from "@/components/StalenessAlert";
@@ -696,7 +697,9 @@ export default function PortalEnablePage({ params }: Props) {
 
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [generating, setGenerating] = useState(false);
+  const { start: genStart, finish: genFinish, isActive: genActive, subscribe: genSubscribe } = useGeneration();
+  const genKey = `portal:${engId}:enable`;
+  const generating = genActive(genKey);
   const [selectedApproach, setSelectedApproach] = useState<ApproachType | null>(null);
   const [generatedWithApproach, setGeneratedWithApproach] = useState<ApproachType | null>(null);
   const [savingApproach, setSavingApproach] = useState(false);
@@ -709,6 +712,10 @@ export default function PortalEnablePage({ params }: Props) {
   };
 
   useEffect(() => { load(); }, [engId, token]);
+
+  useEffect(() => {
+    if (genActive(genKey)) return genSubscribe(genKey, load);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     apiFetch<any>(`/design/${engId}/selected-approach`, token)
       .then(r => {
@@ -732,7 +739,7 @@ export default function PortalEnablePage({ params }: Props) {
   };
 
   const generateContent = async () => {
-    setGenerating(true);
+    genStart(genKey, "enable", "Enablement Pack");
     try {
       await apiFetch(`/enable/${engId}/generate`, token, { method: "POST" });
       toast({ title: "Enablement pack created", description: "SOPs, governance framework and training materials are ready." });
@@ -740,7 +747,7 @@ export default function PortalEnablePage({ params }: Props) {
       await load();
     } catch (err: any) {
       toast({ title: "Generation failed", description: err.message, variant: "destructive" });
-    } finally { setGenerating(false); }
+    } finally { genFinish(genKey); }
   };
 
   const sops = data?.sops ?? [];

@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { useGeneration } from "@/context/generation";
 import { EngagementLayout } from "@/components/EngagementLayout";
 import { SmartNextStep } from "@/components/SmartNextStep";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
@@ -86,6 +87,8 @@ export default function DesignPage({ params }: Props) {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState<string | null>(null);
+  const { start: genStart, finish: genFinish, isActive: genActive, subscribe: genSubscribe } = useGeneration();
+  const genKey = `console:${engId}:design`;
   const [advancing, setAdvancing] = useState(false);
   const [gateBlocked, setGateBlocked] = useState<{ reasons: string[]; actions: string[] } | null>(null);
   const [overriding, setOverriding] = useState(false);
@@ -124,8 +127,16 @@ export default function DesignPage({ params }: Props) {
 
   useEffect(() => { loadAll(); }, [engId, token]);
 
+  useEffect(() => {
+    if (genActive(genKey)) {
+      setGenerating("active");
+      return genSubscribe(genKey, () => { setGenerating(null); loadAll(); });
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   const generate = async (type: string) => {
     setGenerating(type);
+    genStart(genKey, "design", type.charAt(0).toUpperCase() + type.slice(1));
     try {
       const endpoints: Record<string, string> = {
         recommendations: `/design/${engId}/recommendations/generate`,
@@ -142,11 +153,12 @@ export default function DesignPage({ params }: Props) {
       await loadAll();
     } catch (err: any) {
       toast({ title: "Generation failed", description: err.message, variant: "destructive" });
-    } finally { setGenerating(null); }
+    } finally { setGenerating(null); genFinish(genKey); }
   };
 
   const generateTobeMap = async () => {
     setGenerating("tobeMap");
+    genStart(genKey, "design", "TO-BE Map");
     try {
       const result = await apiFetch<any>(`/design/${engId}/tobe-map/generate`, token, { method: "POST" });
       setTobeSteps(result?.steps ?? []);
@@ -154,11 +166,12 @@ export default function DesignPage({ params }: Props) {
       toast({ title: "TO-BE map generated" });
     } catch (err: any) {
       toast({ title: "TO-BE map failed", description: err.message, variant: "destructive" });
-    } finally { setGenerating(null); }
+    } finally { setGenerating(null); genFinish(genKey); }
   };
 
   const generateOption = async (optionType: "lean" | "practical" | "optimal") => {
     setGenerating(`option-${optionType}`);
+    genStart(genKey, "design", `${optionType.charAt(0).toUpperCase() + optionType.slice(1)} Option`);
     try {
       const result = await apiFetch<any>(`/design/${engId}/tobe-map/generate-option`, token, {
         method: "POST",
@@ -168,7 +181,7 @@ export default function DesignPage({ params }: Props) {
       toast({ title: `${optionType.charAt(0).toUpperCase() + optionType.slice(1)} option generated` });
     } catch (err: any) {
       toast({ title: "Option generation failed", description: err.message, variant: "destructive" });
-    } finally { setGenerating(null); }
+    } finally { setGenerating(null); genFinish(genKey); }
   };
 
   const iterateMap = async () => {

@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
+import { useGeneration } from "@/context/generation";
 import { PortalEngagementLayout } from "@/components/PortalEngagementLayout";
 import { PhaseGuide } from "@/components/PhaseGuide";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
@@ -69,9 +70,13 @@ export default function PortalDesignPage({ params }: Props) {
   const [iterations, setIterations] = useState<any[]>([]);
   const [sop, setSop] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [generating, setGenerating] = useState(false);
-  const [generatingMap, setGeneratingMap] = useState(false);
-  const [generatingSop, setGeneratingSop] = useState(false);
+  const { start: genStart, finish: genFinish, isActive: genActive, subscribe: genSubscribe } = useGeneration();
+  const recsKey = `portal:${engId}:design:recs`;
+  const mapKey = `portal:${engId}:design:map`;
+  const sopKey = `portal:${engId}:design:sop`;
+  const generating = genActive(recsKey);
+  const generatingMap = genActive(mapKey);
+  const generatingSop = genActive(sopKey);
   const [iterating, setIterating] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [showBreakdown, setShowBreakdown] = useState(true);
@@ -113,8 +118,18 @@ export default function PortalDesignPage({ params }: Props) {
   };
 
   useEffect(() => { load(); }, [engId, token]);
+
+  // Reconnect to any in-progress generation when this page remounts
+  useEffect(() => {
+    const unsubs: Array<() => void> = [];
+    if (genActive(recsKey)) unsubs.push(genSubscribe(recsKey, load));
+    if (genActive(mapKey)) unsubs.push(genSubscribe(mapKey, load));
+    if (genActive(sopKey)) unsubs.push(genSubscribe(sopKey, load));
+    return () => unsubs.forEach(u => u());
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   const generateDesign = async () => {
-    setGenerating(true);
+    genStart(recsKey, "design", "Design Improvements");
     try {
       await apiFetch(`/design/${engId}/recommendations/generate`, token, { method: "POST" });
       // Also regenerate tech recs in tandem so both reflect the selected approach
@@ -123,11 +138,11 @@ export default function PortalDesignPage({ params }: Props) {
       await load();
     } catch (err: any) {
       toast({ title: "Generation failed", description: err.message, variant: "destructive" });
-    } finally { setGenerating(false); }
+    } finally { genFinish(recsKey); }
   };
 
   const generateTobeMap = async () => {
-    setGeneratingMap(true);
+    genStart(mapKey, "design", "TO-BE Map");
     try {
       const result = await apiFetch<any>(`/design/${engId}/tobe-map/generate`, token, { method: "POST" });
       setTobeSteps(result?.steps ?? []);
@@ -135,7 +150,7 @@ export default function PortalDesignPage({ params }: Props) {
       toast({ title: "TO-BE map generated", description: "Future state process map is ready." });
     } catch (err: any) {
       toast({ title: "Map generation failed", description: err.message, variant: "destructive" });
-    } finally { setGeneratingMap(false); }
+    } finally { genFinish(mapKey); }
   };
 
   const iterateMap = async () => {
@@ -168,14 +183,14 @@ export default function PortalDesignPage({ params }: Props) {
   };
 
   const generateSop = async () => {
-    setGeneratingSop(true);
+    genStart(sopKey, "design", "SOP");
     try {
       const result = await apiFetch<any>(`/design/${engId}/sop/generate`, token, { method: "POST" });
       setSop(result);
       toast({ title: "SOP generated", description: "Standard Operating Procedure is ready to review and print." });
     } catch (err: any) {
       toast({ title: "SOP generation failed", description: err.message, variant: "destructive" });
-    } finally { setGeneratingSop(false); }
+    } finally { genFinish(sopKey); }
   };
 
   const printSop = () => { if (sop) printDesignSop(sop); };

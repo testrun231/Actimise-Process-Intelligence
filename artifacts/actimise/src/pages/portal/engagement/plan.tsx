@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { useGeneration } from "@/context/generation";
 import { PortalEngagementLayout } from "@/components/PortalEngagementLayout";
 import { PhaseGuide } from "@/components/PhaseGuide";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
@@ -90,7 +91,9 @@ export default function PortalPlanPage({ params }: Props) {
 
   const [readiness, setReadiness] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [generating, setGenerating] = useState(false);
+  const { start: genStart, finish: genFinish, isActive: genActive, subscribe: genSubscribe } = useGeneration();
+  const genKey = `portal:${engId}:plan`;
+  const generating = genActive(genKey);
   const [togglingIdx, setTogglingIdx] = useState<number | null>(null);
   const [selectedApproach, setSelectedApproach] = useState<ApproachType | null>(null);
   const [generatedWithApproach, setGeneratedWithApproach] = useState<ApproachType | null>(null);
@@ -127,15 +130,19 @@ export default function PortalPlanPage({ params }: Props) {
 
   useEffect(() => { load(); }, [load]);
 
+  useEffect(() => {
+    if (genActive(genKey)) return genSubscribe(genKey, load);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   const generate = async () => {
-    setGenerating(true);
+    genStart(genKey, "plan", "Readiness Plan");
     try {
       const d = await apiFetch<any>(`/plan/${engId}/readiness/generate`, token, { method: "POST" });
       setReadiness(d);
       toast({ title: "Readiness plan generated", description: "Your change readiness assessment is ready." });
     } catch (err: any) {
       toast({ title: "Generation failed", description: err.message, variant: "destructive" });
-    } finally { setGenerating(false); }
+    } finally { genFinish(genKey); }
   };
 
   const togglePrecondition = async (idx: number, currentDone: boolean) => {

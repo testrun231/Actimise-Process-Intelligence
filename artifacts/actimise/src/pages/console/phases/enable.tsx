@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useGeneration } from "@/context/generation";
 import { SmartNextStep } from "@/components/SmartNextStep";
 import { StalenessAlert } from "@/components/StalenessAlert";
 import { useGetEnable, useGetEngagement } from "@workspace/api-client-react";
@@ -314,6 +315,8 @@ export default function EnablePage({ params }: Props) {
   const { data, isLoading, refetch } = useGetEnable(engId);
   const { data: engagement } = useGetEngagement(engId);
   const [generating, setGenerating] = useState<string | null>(null);
+  const { start: genStart, finish: genFinish, isActive: genActive, subscribe: genSubscribe } = useGeneration();
+  const genKey = `console:${engId}:enable`;
   const [advancing, setAdvancing] = useState(false);
   const [selectedApproach, setSelectedApproach] = useState<ApproachType | null>(null);
   const [generatedWithApproach, setGeneratedWithApproach] = useState<ApproachType | null>(null);
@@ -327,6 +330,13 @@ export default function EnablePage({ params }: Props) {
       })
       .catch(() => {});
   }, [engId, token]);
+
+  useEffect(() => {
+    if (genActive(genKey)) {
+      setGenerating("active");
+      return genSubscribe(genKey, () => { setGenerating(null); refetch(); });
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const selectApproach = async (approach: ApproachType) => {
     setSavingApproach(true);
@@ -349,6 +359,7 @@ export default function EnablePage({ params }: Props) {
 
   const generate = async (type: string) => {
     setGenerating(type);
+    genStart(genKey, "enable", type.charAt(0).toUpperCase() + type.slice(1));
     try {
       const endpoints: Record<string, string> = {
         sops: `/enable/${engId}/sops/generate`,
@@ -363,6 +374,7 @@ export default function EnablePage({ params }: Props) {
       toast({ title: "Generation failed", description: err.message, variant: "destructive" });
     } finally {
       setGenerating(null);
+      genFinish(genKey);
     }
   };
 

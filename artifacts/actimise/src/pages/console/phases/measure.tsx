@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useGeneration } from "@/context/generation";
 import { SmartNextStep } from "@/components/SmartNextStep";
 import { StalenessAlert } from "@/components/StalenessAlert";
 import { useGetMeasure, useGetEngagement } from "@workspace/api-client-react";
@@ -26,6 +27,8 @@ export default function MeasurePage({ params }: Props) {
   const { toast } = useToast();
   const { data, isLoading, refetch } = useGetMeasure(engId);
   const [generating, setGenerating] = useState<string | null>(null);
+  const { start: genStart, finish: genFinish, isActive: genActive, subscribe: genSubscribe } = useGeneration();
+  const genKey = `console:${engId}:measure`;
   const [addingReview, setAddingReview] = useState(false);
   const [selectedApproach, setSelectedApproach] = useState<ApproachType | null>(null);
   const [generatedWithApproach, setGeneratedWithApproach] = useState<ApproachType | null>(null);
@@ -39,6 +42,13 @@ export default function MeasurePage({ params }: Props) {
       })
       .catch(() => {});
   }, [engId, token]);
+
+  useEffect(() => {
+    if (genActive(genKey)) {
+      setGenerating("active");
+      return genSubscribe(genKey, () => { setGenerating(null); refetch(); });
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const selectApproach = async (approach: ApproachType) => {
     setSavingApproach(true);
@@ -81,6 +91,7 @@ export default function MeasurePage({ params }: Props) {
 
   const calculateRoi = async () => {
     setGenerating("roi");
+    genStart(genKey, "measure", "ROI Calculation");
     try {
       await apiFetch(`/measure/${engId}/roi/calculate`, token, {
         method: "POST",
@@ -96,11 +107,13 @@ export default function MeasurePage({ params }: Props) {
       toast({ title: "Failed", description: err.message, variant: "destructive" });
     } finally {
       setGenerating(null);
+      genFinish(genKey);
     }
   };
 
   const generateReport = async () => {
     setGenerating("report");
+    genStart(genKey, "measure", "Outcomes Report");
     try {
       await apiFetch(`/measure/${engId}/report/generate`, token, { method: "POST" });
       toast({ title: "Report generated" });
@@ -110,6 +123,7 @@ export default function MeasurePage({ params }: Props) {
       toast({ title: "Failed", description: err.message, variant: "destructive" });
     } finally {
       setGenerating(null);
+      genFinish(genKey);
     }
   };
 

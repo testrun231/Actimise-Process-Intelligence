@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import { useGeneration } from "@/context/generation";
 import { PortalEngagementLayout } from "@/components/PortalEngagementLayout";
 import { PhaseGuide } from "@/components/PhaseGuide";
 import { StalenessAlert } from "@/components/StalenessAlert";
@@ -58,7 +59,9 @@ export default function PortalMeasurePage({ params }: Props) {
 
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [generating, setGenerating] = useState(false);
+  const { start: genStart, finish: genFinish, isActive: genActive, subscribe: genSubscribe } = useGeneration();
+  const genKey = `portal:${engId}:measure`;
+  const generating = genActive(genKey);
   const [showReview, setShowReview] = useState(false);
   const [reviewForm, setReviewForm] = useState({
     reviewPeriod: "30-day",
@@ -82,6 +85,10 @@ export default function PortalMeasurePage({ params }: Props) {
   };
 
   useEffect(() => { load(); }, [engId, token]);
+
+  useEffect(() => {
+    if (genActive(genKey)) return genSubscribe(genKey, load);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     apiFetch<any>(`/design/${engId}/selected-approach`, token)
       .then(r => {
@@ -105,7 +112,7 @@ export default function PortalMeasurePage({ params }: Props) {
   };
 
   const generateRoi = async () => {
-    setGenerating(true);
+    genStart(genKey, "measure", "ROI Analysis");
     try {
       await apiFetch(`/measure/${engId}/roi/calculate`, token, { method: "POST" });
       toast({ title: "ROI analysis complete" });
@@ -113,7 +120,7 @@ export default function PortalMeasurePage({ params }: Props) {
       await load();
     } catch (err: any) {
       toast({ title: "Failed", description: err.message, variant: "destructive" });
-    } finally { setGenerating(false); }
+    } finally { genFinish(genKey); }
   };
 
   const submitReview = async () => {

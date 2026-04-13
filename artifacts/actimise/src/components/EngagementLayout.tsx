@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useGetEngagement } from "@workspace/api-client-react";
 import { ConsoleLayout } from "@/components/ConsoleLayout";
 import { PhaseNav } from "@/components/PhaseNav";
@@ -13,6 +13,7 @@ import { apiFetch } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
 import { useAnalytics } from "@/hooks/use-analytics";
 import { ChevronLeft, Users, Clock, FileText, CheckCircle, Star, Loader2 } from "lucide-react";
+import { GenerationContext, type GenerationEntry } from "@/context/generation";
 
 interface EngagementLayoutProps {
   engagementId: number;
@@ -34,6 +35,39 @@ export function EngagementLayout({ engagementId, phaseName, phaseKey, children }
   const [feedbackSummary, setFeedbackSummary] = useState<FeedbackSummary | null>(null);
   const [showCompleteDialog, setShowCompleteDialog] = useState(false);
   const [completing, setCompleting] = useState(false);
+
+  // Generation persistence
+  const [activeGenerations, setActiveGenerations] = useState<GenerationEntry[]>([]);
+  const genSubscribersRef = useRef<Map<string, Set<() => void>>>(new Map());
+
+  const startGeneration = useCallback((key: string, phase: string, label: string) => {
+    setActiveGenerations(prev => prev.some(g => g.key === key) ? prev : [...prev, { key, phase, label }]);
+  }, []);
+
+  const finishGeneration = useCallback((key: string) => {
+    setActiveGenerations(prev => prev.filter(g => g.key !== key));
+    const subs = genSubscribersRef.current.get(key);
+    if (subs) { subs.forEach(cb => cb()); genSubscribersRef.current.delete(key); }
+  }, []);
+
+  const isGenerationActive = useCallback((key: string) => {
+    return activeGenerations.some(g => g.key === key);
+  }, [activeGenerations]);
+
+  const subscribeGeneration = useCallback((key: string, cb: () => void) => {
+    const m = genSubscribersRef.current;
+    if (!m.has(key)) m.set(key, new Set());
+    m.get(key)!.add(cb);
+    return () => { m.get(key)?.delete(cb); };
+  }, []);
+
+  const generationCtx = useMemo(() => ({
+    active: activeGenerations,
+    start: startGeneration,
+    finish: finishGeneration,
+    isActive: isGenerationActive,
+    subscribe: subscribeGeneration,
+  }), [activeGenerations, startGeneration, finishGeneration, isGenerationActive, subscribeGeneration]);
 
   useEffect(() => {
     apiFetch<FeedbackSummary>(`/engagements/${engagementId}/feedback-summary`, token)
@@ -68,6 +102,7 @@ export function EngagementLayout({ engagementId, phaseName, phaseKey, children }
   const isComplete = engagementData?.status === "complete";
 
   return (
+    <GenerationContext.Provider value={generationCtx}>
     <ConsoleLayout title={isLoading ? "Loading..." : engagementData?.title}>
       <div className="space-y-4">
         <div className="flex items-center gap-2 flex-wrap">
@@ -140,6 +175,19 @@ export function EngagementLayout({ engagementId, phaseName, phaseKey, children }
           </div>
         </div>
 
+        {activeGenerations.length > 0 && (
+          <div className="flex items-start gap-2 rounded-lg bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 px-3 py-2.5">
+            <Loader2 className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0 animate-spin" />
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-amber-800 dark:text-amber-300 leading-tight">AI Generating…</p>
+              {activeGenerations.map(g => (
+                <p key={g.key} className="text-[10px] text-amber-700 dark:text-amber-400 capitalize leading-tight mt-0.5">{g.label}</p>
+              ))}
+              <p className="text-[10px] text-amber-600/70 dark:text-amber-400/60 mt-0.5">Please wait — do not switch phases</p>
+            </div>
+          </div>
+        )}
+
         {!isLoading && engagement && (
           <PhaseNav
             engagementId={engagementId}
@@ -190,5 +238,6 @@ export function EngagementLayout({ engagementId, phaseName, phaseKey, children }
         </DialogContent>
       </Dialog>
     </ConsoleLayout>
+    </GenerationContext.Provider>
   );
 }

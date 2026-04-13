@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
@@ -23,6 +23,7 @@ import { Glossary, GlossarySidebarTrigger } from "@/components/Glossary";
 import { useToast } from "@/hooks/use-toast";
 import { useDarkMode } from "@/hooks/use-dark-mode";
 import { DisclaimerModal, DISCLAIMER_VERSION } from "@/components/DisclaimerModal";
+import { GenerationContext, type GenerationEntry } from "@/context/generation";
 
 const PHASES = [
   { key: "discovery",  label: "Discovery",  num: 1, desc: "Understand your process",  nextHint: "Make sure you've completed the discovery questionnaire and the AI has generated your problem statement." },
@@ -132,6 +133,39 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
 
   // Export state
   const [exporting, setExporting] = useState(false);
+
+  // Generation persistence — keeps track of in-flight AI generations across phase navigation
+  const [activeGenerations, setActiveGenerations] = useState<GenerationEntry[]>([]);
+  const genSubscribersRef = useRef<Map<string, Set<() => void>>>(new Map());
+
+  const startGeneration = useCallback((key: string, phase: string, label: string) => {
+    setActiveGenerations(prev => prev.some(g => g.key === key) ? prev : [...prev, { key, phase, label }]);
+  }, []);
+
+  const finishGeneration = useCallback((key: string) => {
+    setActiveGenerations(prev => prev.filter(g => g.key !== key));
+    const subs = genSubscribersRef.current.get(key);
+    if (subs) { subs.forEach(cb => cb()); genSubscribersRef.current.delete(key); }
+  }, []);
+
+  const isGenerationActive = useCallback((key: string) => {
+    return activeGenerations.some(g => g.key === key);
+  }, [activeGenerations]);
+
+  const subscribeGeneration = useCallback((key: string, cb: () => void) => {
+    const m = genSubscribersRef.current;
+    if (!m.has(key)) m.set(key, new Set());
+    m.get(key)!.add(cb);
+    return () => { m.get(key)?.delete(cb); };
+  }, []);
+
+  const generationCtx = useMemo(() => ({
+    active: activeGenerations,
+    start: startGeneration,
+    finish: finishGeneration,
+    isActive: isGenerationActive,
+    subscribe: subscribeGeneration,
+  }), [activeGenerations, startGeneration, finishGeneration, isGenerationActive, subscribeGeneration]);
 
   // Programme activity state (filtered events for portal)
   const [programmeActivity, setProgrammeActivity] = useState<ActivityEvent[]>([]);
@@ -383,6 +417,7 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
   };
 
   return (
+    <GenerationContext.Provider value={generationCtx}>
     <div className="min-h-screen bg-background flex flex-col">
       {/* Disclaimer gate — shown to every user (including invited collaborators) before they can access this engagement */}
       <DisclaimerModal
@@ -532,7 +567,19 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
         {/* Phase sidebar */}
         <aside className="hidden lg:flex w-56 flex-col border-r bg-muted/20 shrink-0 sticky top-14 h-[calc(100vh-3.5rem)] overflow-y-auto">
           <div className="p-4">
-            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Programme Phases</p>
+            {activeGenerations.length > 0 && (
+              <div className="flex items-start gap-2 rounded-lg bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 px-3 py-2.5 mb-3">
+                <Loader2 className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0 animate-spin" />
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-amber-800 dark:text-amber-300 leading-tight">AI Generating…</p>
+                  {activeGenerations.map(g => (
+                    <p key={g.key} className="text-[10px] text-amber-700 dark:text-amber-400 capitalize leading-tight mt-0.5">{g.label}</p>
+                  ))}
+                  <p className="text-[10px] text-amber-600/70 dark:text-amber-400/60 mt-1">Please wait before switching phase</p>
+                </div>
+              </div>
+            )}
+          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Programme Phases</p>
             <nav className="space-y-1">
               {PHASES.map((phase) => {
                 const isComplete = phase.num < currentPhase;
@@ -1051,5 +1098,6 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
         </DialogContent>
       </Dialog>
     </div>
+    </GenerationContext.Provider>
   );
 }

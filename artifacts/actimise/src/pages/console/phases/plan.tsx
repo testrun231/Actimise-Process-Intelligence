@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useGeneration } from "@/context/generation";
 import { useGetPlan, useGetEngagement } from "@workspace/api-client-react";
 import { EngagementLayout } from "@/components/EngagementLayout";
 import { SmartNextStep } from "@/components/SmartNextStep";
@@ -53,8 +54,11 @@ export default function PlanPage({ params }: Props) {
   const [, setLocation] = useLocation();
   const { data, isLoading, refetch } = useGetPlan(engId);
   const { data: engagement } = useGetEngagement(engId);
-  const [generating, setGenerating] = useState(false);
-  const [generatingRisks, setGeneratingRisks] = useState(false);
+  const { start: genStart, finish: genFinish, isActive: genActive, subscribe: genSubscribe } = useGeneration();
+  const roadmapKey = `console:${engId}:plan:roadmap`;
+  const risksKey = `console:${engId}:plan:risks`;
+  const generating = genActive(roadmapKey);
+  const generatingRisks = genActive(risksKey);
   const [advancing, setAdvancing] = useState(false);
   const [selectedApproach, setSelectedApproach] = useState<ApproachType | null>(null);
   const [generatedWithApproach, setGeneratedWithApproach] = useState<ApproachType | null>(null);
@@ -68,6 +72,13 @@ export default function PlanPage({ params }: Props) {
       })
       .catch(() => {});
   }, [engId, token]);
+
+  useEffect(() => {
+    const unsubs: Array<() => void> = [];
+    if (genActive(roadmapKey)) unsubs.push(genSubscribe(roadmapKey, refetch));
+    if (genActive(risksKey)) unsubs.push(genSubscribe(risksKey, refetch));
+    return () => unsubs.forEach(u => u());
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const selectApproach = async (approach: ApproachType) => {
     setSavingApproach(true);
@@ -97,7 +108,7 @@ export default function PlanPage({ params }: Props) {
   const decisions = (data as any)?.decisions ?? [];
 
   const generateRoadmap = async () => {
-    setGenerating(true);
+    genStart(roadmapKey, "plan", "Roadmap");
     try {
       await apiFetch(`/plan/${engId}/roadmap/generate`, token, { method: "POST" });
       toast({ title: "Roadmap generated" });
@@ -105,11 +116,11 @@ export default function PlanPage({ params }: Props) {
       await refetch();
     } catch (err: any) {
       toast({ title: "Failed", description: err.message, variant: "destructive" });
-    } finally { setGenerating(false); }
+    } finally { genFinish(roadmapKey); }
   };
 
   const generateRisks = async () => {
-    setGeneratingRisks(true);
+    genStart(risksKey, "plan", "Risk Register");
     try {
       await apiFetch(`/plan/${engId}/risks/generate`, token, { method: "POST" });
       toast({ title: "Risk register generated" });
@@ -117,7 +128,7 @@ export default function PlanPage({ params }: Props) {
       await refetch();
     } catch (err: any) {
       toast({ title: "Failed", description: err.message, variant: "destructive" });
-    } finally { setGeneratingRisks(false); }
+    } finally { genFinish(risksKey); }
   };
 
   const saveRisk = async () => {
