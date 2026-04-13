@@ -59,7 +59,7 @@ export default function NewEngagementPage() {
     organisationId: "",
     parentEngagementId: parentFromUrl ?? "none",
   });
-  const [clientCanAdvancePhase, setClientCanAdvancePhase] = useState(true);
+  const [clientCanAdvancePhase, setClientCanAdvancePhase] = useState(false);
 
   const [orgForm, setOrgForm] = useState({ name: "", sector: "", country: "" });
   const [assignedUsers, setAssignedUsers] = useState<{ userId: number; name: string; email: string; role: string; accessRole: string }[]>([]);

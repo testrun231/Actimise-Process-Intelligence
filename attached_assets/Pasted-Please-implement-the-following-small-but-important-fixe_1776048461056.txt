@@ -1,0 +1,96 @@
+Please implement the following small but important fixes. Do not change any AI prompts, methodology logic, or security logic unless explicitly instructed.
+
+---
+
+PRIORITY 1 — CRITICAL DEFAULT: Fix clientCanAdvancePhase default
+
+In artifacts/api-server/src/routes/engagements.ts, the engagement creation route sets:
+  clientCanAdvancePhase: data.clientCanAdvancePhase ?? true
+
+This means every new engagement defaults to allowing clients to advance phases — the opposite of what the field was introduced to prevent.
+
+Fix: change the default from true to false:
+  clientCanAdvancePhase: data.clientCanAdvancePhase ?? false
+
+Also check the PATCH /engagements/:id route and confirm it respects the clientCanAdvancePhase field when updating — if not, add it to the allowed update fields.
+
+---
+
+PRIORITY 2 — FEATURE: Programme Activity timeline in portal dashboard
+
+The GET /engagements/:engId/activity endpoint exists and filters to portal-appropriate actions but it is not displayed anywhere in the portal.
+
+In artifacts/actimise/src/pages/portal/dashboard.tsx, for each engagement card shown to the client, add a compact "Recent Activity" section below the phase indicator:
+
+A) After loading engagements, fetch GET /api/engagements/${engId}/activity for each engagement (limit to the first 3 most recent engagements to avoid too many requests)
+
+B) Show the last 5 activity entries per engagement as a compact timeline:
+- phase_advanced → "Programme advanced to [phase name]" with ArrowRight icon
+- engagement_completed → "Programme completed" with CheckCircle icon  
+- report_ready → "Report available" with FileText icon
+- issue_resolved → "Issue resolved" with Check icon
+- sop_generated → "Procedures published" with BookOpen icon
+
+C) Show timestamp as relative time: "2 days ago", "1 week ago" etc.
+
+D) If no activity yet, show nothing (don't show an empty state — just hide the section)
+
+E) Label the section "Recent Activity" in small muted text above the entries
+
+---
+
+PRIORITY 3 — QUALITY: Add clientCanAdvancePhase toggle to console engagement settings
+
+Now that clientCanAdvancePhase controls whether clients can advance their own phases, consultants need a way to toggle it per engagement from the console.
+
+In the console engagement header or settings area, add a toggle:
+- Label: "Allow client to advance phases"
+- Description: "When off, only consultants can advance the programme to the next phase"
+- Default: off (matches the new default above)
+- On toggle, call PATCH /engagements/:id with { clientCanAdvancePhase: boolean }
+- Show current state clearly — "Client phase advancement: On / Off"
+
+Place this in the console engagement header alongside the other engagement controls, or in a dedicated "Engagement Settings" panel if one exists.
+
+---
+
+PRIORITY 4 — QUALITY: Console engagement health indicator
+
+The console dashboard shows engagements but gives no quick signal about which ones need attention. Add a simple health indicator to each engagement card in the console.
+
+For each engagement in the console list, compute and show a status signal:
+
+- 🟢 On track — phase advanced in last 14 days, no open issues rated high/critical
+- 🟡 Needs attention — no phase advance in 14-21 days OR has open high priority issues
+- 🔴 At risk — no phase advance in 21+ days OR has open critical priority issues OR client satisfaction average below 3
+
+Use the existing freshness endpoint (GET /engagements/:engId/freshness) for the staleness data and the existing feedback summary endpoint for satisfaction data.
+
+Show the indicator as a small coloured dot with a tooltip explaining the status. Keep it subtle — it's a consultant tool, not a client-facing feature.
+
+---
+
+PRIORITY 5 — QUALITY: Improve empty state messaging
+
+Several pages in the portal show blank content when there's nothing to display yet. Replace any remaining blank states with helpful guidance.
+
+Check and fix these portal pages specifically:
+- Portal Implement page — if no roadmap items: "Your implementation roadmap will appear here once your consultant has built it in the Plan phase."
+- Portal Enable page — if no SOPs: "Your Standard Operating Procedures will appear here once they've been generated in the Enable phase."
+- Portal Measure page — if no reviews or ROI: "Your outcomes and ROI data will appear here as your consultant logs post-implementation results."
+- Portal Plan page — if no roadmap: "Your implementation roadmap will appear here once your consultant has generated it."
+
+Each empty state should:
+- Have a relevant icon (not just text)
+- Explain what the section is for in one sentence
+- Tell the client what happens next ("your consultant will..." not "click generate...")
+- Be warm and reassuring in tone — clients are sometimes nervous about this process
+
+---
+
+After completing all:
+1. pnpm run typecheck — must pass with zero errors
+2. Create a new test engagement and verify clientCanAdvancePhase defaults to false
+3. Verify the portal dashboard shows recent activity entries for engagements that have activity
+4. Verify the toggle in console correctly updates clientCanAdvancePhase and the client-advance-phase endpoint respects the new value
+5. Verify empty state messages appear on portal phase pages with no data

@@ -22,6 +22,14 @@ import { cn } from "@/lib/utils";
 const PHASE_NAMES = ["", "Discovery", "Capture", "Diagnose", "Design", "Plan", "Enable", "Implement", "Measure"];
 const PHASE_COLORS = ["", "bg-slate-100 dark:bg-muted/50", "bg-blue-100", "bg-amber-100", "bg-violet-100", "bg-green-100", "bg-orange-100", "bg-rose-100", "bg-emerald-100"];
 
+function engHealth(eng: { status: string; updatedAt: string }): { dot: string; label: string } | null {
+  if (eng.status !== "active") return null;
+  const days = (Date.now() - new Date(eng.updatedAt).getTime()) / 86400000;
+  if (days <= 14) return { dot: "bg-green-500", label: "On track — active within the last 14 days" };
+  if (days <= 21) return { dot: "bg-amber-400", label: `Needs attention — no activity for ${Math.round(days)} days` };
+  return { dot: "bg-red-500", label: `At risk — no activity for ${Math.round(days)} days` };
+}
+
 const STATUS_COLORS: Record<string, string> = {
   active: "bg-green-100 text-green-800 dark:text-green-300",
   complete: "bg-blue-100 text-blue-800 dark:text-blue-300",
@@ -320,6 +328,7 @@ export default function EngagementsPage() {
                               {eng.parentEngagementId && <Layers className="h-3.5 w-3.5 text-muted-foreground shrink-0" />}
                               <h3 className="font-semibold truncate">{eng.title}</h3>
                               <Badge className={cn("text-xs border-0 shrink-0", STATUS_COLORS[eng.status] ?? "bg-gray-100 text-gray-700")}>{eng.status}</Badge>
+                              {(() => { const h = engHealth(eng); return h ? <div title={h.label} className={cn("h-2 w-2 rounded-full shrink-0 cursor-help", h.dot)} /> : null; })()}
                             </div>
                             <div className="flex items-center gap-2 mt-0.5 text-sm text-muted-foreground flex-wrap">
                               <span className="flex items-center gap-1"><Building2 className="h-3 w-3" />{eng.organisationName ?? "No org"}</span>

@@ -799,13 +799,10 @@ export default function PortalEnablePage({ params }: Props) {
           <Card>
             <CardContent className="py-16 text-center text-muted-foreground">
               <BookOpen className="h-12 w-12 mx-auto mb-4 opacity-30" />
-              <p className="font-semibold text-lg mb-2">Enablement pack not yet created</p>
-              <p className="text-sm mb-6 max-w-md mx-auto">
-                Your consultant will generate your SOPs, training materials and governance framework after the Plan phase is complete.
+              <p className="font-semibold text-lg mb-2">Your enablement materials are being prepared</p>
+              <p className="text-sm max-w-md mx-auto">
+                Your Standard Operating Procedures, governance framework, and training materials will appear here once your consultant has generated them in the Enable phase. These give your team everything they need to work in the new way.
               </p>
-              <Button size="lg" onClick={generateContent} disabled={generating}>
-                {generating ? "Creating enablement pack…" : "Create Enablement Pack"}
-              </Button>
             </CardContent>
           </Card>
         ) : (

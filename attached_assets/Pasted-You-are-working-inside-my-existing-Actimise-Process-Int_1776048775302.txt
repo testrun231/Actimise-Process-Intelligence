@@ -1,0 +1,194 @@
+You are working inside my existing Actimise Process Intelligence codebase.
+
+I have ALREADY given another prompt that is handling:
+- clientCanAdvancePhase default and update logic
+- portal dashboard recent activity timeline
+- console engagement settings toggle for clientCanAdvancePhase
+- console engagement health indicator
+- portal empty state messaging
+
+Do NOT touch those areas in this prompt.
+
+==================================================
+STRICT NON-CLASH RULES
+==================================================
+
+Do NOT modify these files/routes/features unless absolutely required for compilation, and if so keep changes minimal:
+- artifacts/api-server/src/routes/engagements.ts
+- artifacts/actimise/src/pages/portal/dashboard.tsx
+- portal phase pages involved in empty-state work:
+  - portal/implement
+  - portal/enable
+  - portal/measure
+  - portal/plan
+- console engagement cards/list/header/settings related to the clientCanAdvancePhase toggle or health indicator
+- any AI prompts, methodology logic, or security logic unless explicitly required for a compile-safe fix
+
+This prompt is for separate improvements that do NOT overlap with the above.
+
+==================================================
+GOAL
+==================================================
+
+Strengthen the codebase in ways that improve auth reliability, type safety, route performance cleanliness, analytics wiring, and evaluation discipline without changing business methodology or clashing with the other active work.
+
+==================================================
+PRIORITY 1 — AUTH / SESSION CLEANUP
+==================================================
+
+Improve the frontend auth/session lifecycle without changing security model or backend auth rules.
+
+Tasks:
+1. Review the frontend auth flow and make sure logout correctly calls the backend logout endpoint if one exists, rather than only clearing local state.
+2. Ensure stale client state is cleared after logout, session expiry, or auth failure.
+3. Make refresh/reopen behavior robust:
+   - no fake logged-in state
+   - no redirect flicker where avoidable
+   - no protected page rendering before auth state is known
+4. Keep cookie-backed session truth authoritative.
+5. If local storage or cached auth state exists, make sure it is non-authoritative and cannot create a false logged-in view.
+
+Focus areas may include:
+- use-auth hook/provider
+- logout handler(s)
+- protected route handling
+- app bootstrap auth initialization
+
+Do not alter security policy or role logic beyond what is needed for correctness.
+
+==================================================
+PRIORITY 2 — ROUTE / BUNDLE CLEANUP
+==================================================
+
+Improve route-level code quality and loading cleanliness without changing app behavior.
+
+Tasks:
+1. Review current lazy-loaded routes and remove any weak typing or hacky route wiring where possible.
+2. Replace unnecessary `as any` route/component casting with proper typed wrappers or route-safe lazy loading patterns.
+3. Make loading fallbacks consistent, minimal, and polished across lazy-loaded pages.
+4. Keep auth guards and route behavior unchanged.
+
+Focus especially on:
+- artifacts/actimise/src/App.tsx
+- route wrappers
+- lazy-loaded console and portal route declarations
+- shared loading components if they exist
+
+This is a quality cleanup, not a redesign.
+
+==================================================
+PRIORITY 3 — ANALYTICS WIRING OUTSIDE THE AREAS ALREADY BEING CHANGED
+==================================================
+
+There is already an analytics foundation. Expand it carefully in places NOT covered by the other prompt.
+
+Add structured event tracking for meaningful actions outside portal dashboard / engagement settings / console engagement card health logic.
+
+Track examples like:
+- major console phase page views
+- report views
+- evidence review opens
+- process map interactions
+- SOP document views/downloads
+- roadmap exports/downloads
+- approval review actions where not already touched by other prompt
+- significant save/update actions in consultant workflows
+- key navigation milestones
+
+Requirements:
+- use a reusable analytics helper/hook
+- keep naming consistent and structured
+- include useful metadata only where appropriate
+- avoid double firing
+- analytics failure must never break the UI
+- do not over-instrument tiny interactions
+
+Do not touch the portal dashboard recent activity work from the other prompt.
+
+==================================================
+PRIORITY 4 — EVAL / REGRESSION DISCIPLINE
+==================================================
+
+Strengthen the evaluation and regression setup around process extraction / evidence handling / analysis reliability.
+
+Tasks:
+1. Review current eval/test setup.
+2. Add or expand realistic fixtures covering:
+   - messy CSV structures
+   - partial/manual process records
+   - ambiguous classifications
+   - conflicting evidence cases
+   - seeded engagement scenarios
+3. Add targeted tests around:
+   - evidence status handling
+   - observed vs inferred logic
+   - conflict cases
+   - pipeline consistency
+   - regression-oriented expected outputs
+4. Improve inspectability of eval results where there is already an eval UI/page.
+5. Keep fixtures maintainable and easy to rerun.
+
+Do not create bloated or theatrical tests. Make them genuinely useful for preventing regressions.
+
+Likely areas:
+- existing pipeline tests
+- eval page/runner
+- scripts/seed data
+- supporting fixtures and helper utilities
+
+==================================================
+PRIORITY 5 — SAFE ARCHITECTURE TIDY-UP
+==================================================
+
+Refactor overloaded frontend/backend areas incrementally where it improves maintainability without changing behavior and without touching the files already reserved by the other prompt.
+
+Tasks:
+1. Identify large files outside the protected non-clash list that are doing too many jobs.
+2. Extract:
+   - helper utilities
+   - formatting functions
+   - derived-state logic
+   - API transform helpers
+   - presentational subcomponents
+3. Prefer:
+   - smaller typed helpers
+   - dedicated hooks
+   - clearer separation of UI state vs server state
+   - reduced inline anonymous logic
+4. Avoid giant churn-heavy refactors.
+5. Preserve existing behavior.
+
+Good candidates:
+- large console phase files other than reserved ones if safe
+- shared logic modules
+- route handlers not covered by the other prompt
+- utility-heavy components that are currently hard to read
+
+==================================================
+GUARDRAILS
+==================================================
+
+- Do not change methodology logic
+- Do not change AI prompt content
+- Do not change security logic unless required for compile-safe correctness in auth lifecycle handling
+- Do not overlap with the existing prompt’s responsibilities
+- Prefer small, surgical, production-safe improvements
+- Keep UI style aligned with current product
+- Preserve existing user flows
+
+==================================================
+VALIDATION
+==================================================
+
+After completing the work:
+1. Run pnpm run typecheck and fix all type issues introduced by your changes
+2. Ensure auth still works correctly across login, refresh, logout, and expired session scenarios
+3. Verify lazy-loaded routes still navigate correctly with proper loading states
+4. Verify analytics calls do not break pages if the analytics request fails
+5. Verify new/updated evals run and are useful
+
+At the end, provide:
+- a summary of what changed
+- exact files touched
+- any assumptions made
+- any follow-up items worth doing later

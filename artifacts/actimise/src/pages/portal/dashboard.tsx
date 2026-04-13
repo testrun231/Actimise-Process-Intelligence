@@ -24,6 +24,29 @@ import { DisclaimerModal, DISCLAIMER_VERSION } from "@/components/DisclaimerModa
 const PHASE_KEYS = ["", "discovery", "capture", "analysis", "design", "plan", "enable", "implement", "measure"];
 const PHASE_NAMES = ["", "Discovery", "Capture", "Diagnose", "Design", "Plan", "Enable", "Implement", "Measure"];
 
+function relativeTime(dateStr: string): string {
+  const diff = Date.now() - new Date(dateStr).getTime();
+  const mins = Math.floor(diff / 60000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  if (days < 7) return `${days} day${days === 1 ? "" : "s"} ago`;
+  const weeks = Math.floor(days / 7);
+  if (weeks < 5) return `${weeks} week${weeks === 1 ? "" : "s"} ago`;
+  const months = Math.round(days / 30);
+  return `${months} month${months === 1 ? "" : "s"} ago`;
+}
+
+const ACTIVITY_ICON_MAP: Record<string, { fallbackLabel: string; color: string }> = {
+  phase_advanced:       { fallbackLabel: "Programme advanced",  color: "text-primary" },
+  engagement_completed: { fallbackLabel: "Programme completed", color: "text-green-600 dark:text-green-400" },
+  report_ready:         { fallbackLabel: "Report available",    color: "text-blue-600 dark:text-blue-400" },
+  issue_resolved:       { fallbackLabel: "Issue resolved",      color: "text-green-600 dark:text-green-400" },
+  sop_generated:        { fallbackLabel: "Procedures published",color: "text-amber-600 dark:text-amber-400" },
+};
+
 const STATUS_COLORS: Record<string, string> = {
   active: "bg-green-100 dark:bg-green-500/10 text-green-800 dark:text-green-300",
   complete: "bg-blue-100 dark:bg-blue-500/10 text-blue-800 dark:text-blue-300",
@@ -164,6 +187,7 @@ export default function PortalDashboard() {
   const [engagements, setEngagements] = useState<Engagement[]>([]);
   const [loading, setLoading] = useState(true);
   const [showHowItWorks, setShowHowItWorks] = useState(false);
+  const [activityMap, setActivityMap] = useState<Record<number, any[]>>({});
 
   // Disclaimer + create engagement dialog
   const [showDisclaimer, setShowDisclaimer] = useState(false);
@@ -178,7 +202,19 @@ export default function PortalDashboard() {
 
   const loadEngagements = () => {
     apiFetch<Engagement[]>("/engagements", token)
-      .then(setEngagements)
+      .then(engs => {
+        setEngagements(engs);
+        // Fetch activity for first 3 engagements to show compact timeline
+        const toFetch = engs.slice(0, 3);
+        toFetch.forEach(eng => {
+          apiFetch<any[]>(`/engagements/${eng.id}/activity`, token)
+            .then(entries => {
+              const filtered = (entries ?? []).filter(e => ACTIVITY_ICON_MAP[e.action]);
+              setActivityMap(prev => ({ ...prev, [eng.id]: filtered.slice(0, 5) }));
+            })
+            .catch(() => {});
+        });
+      })
       .catch(() => setEngagements([]))
       .finally(() => setLoading(false));
   };
@@ -539,6 +575,36 @@ export default function PortalDashboard() {
                           );
                         })}
                       </div>
+
+                      {/* Recent Activity (if loaded) */}
+                      {activityMap[eng.id] && activityMap[eng.id].length > 0 && (
+                        <div className="mt-4">
+                          <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-2">Recent Activity</p>
+                          <div className="space-y-1.5">
+                            {activityMap[eng.id].map((entry: any, idx: number) => {
+                              const cfg = ACTIVITY_ICON_MAP[entry.action];
+                              if (!cfg) return null;
+                              return (
+                                <div key={idx} className="flex items-center gap-2">
+                                  <div className={cn("shrink-0", cfg.color)}>
+                                    {entry.action === "phase_advanced" && <ArrowRight className="h-3 w-3" />}
+                                    {entry.action === "engagement_completed" && <CheckCircle2 className="h-3 w-3" />}
+                                    {entry.action === "report_ready" && <FileText className="h-3 w-3" />}
+                                    {entry.action === "issue_resolved" && <CheckCircle2 className="h-3 w-3" />}
+                                    {entry.action === "sop_generated" && <BookOpen className="h-3 w-3" />}
+                                  </div>
+                                  <p className="text-xs text-muted-foreground flex-1 min-w-0 truncate">
+                                    {entry.detail ?? cfg.fallbackLabel}
+                                  </p>
+                                  <span className="text-[10px] text-muted-foreground/60 shrink-0">
+                                    {relativeTime(entry.createdAt)}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
 
                       {eng.leadConsultantName && (
                         <p className="text-xs text-muted-foreground mt-3">Lead consultant: {eng.leadConsultantName}</p>

@@ -209,7 +209,7 @@ router.post("/engagements", requireConsultant, async (req, res): Promise<void> =
     organisationId: data.organisationId,
     parentEngagementId: data.parentEngagementId ?? null,
     leadConsultantId: req.user!.userId,
-    clientCanAdvancePhase: data.clientCanAdvancePhase ?? true,
+    clientCanAdvancePhase: data.clientCanAdvancePhase ?? false,
   }).returning();
 
   // Grant access to specified users

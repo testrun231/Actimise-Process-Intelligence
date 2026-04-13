@@ -212,13 +212,10 @@ export default function PortalPlanPage({ params }: Props) {
           <Card>
             <CardContent className="py-16 text-center text-muted-foreground">
               <ClipboardList className="h-12 w-12 mx-auto mb-4 opacity-30" />
-              <p className="font-semibold text-lg mb-2">No readiness assessment yet</p>
-              <p className="text-sm mb-6 max-w-md mx-auto">
-                Complete the Design phase first, then generate your change readiness plan. This gives you a frank assessment of whether you're ready to implement — and what to address first.
+              <p className="font-semibold text-lg mb-2">Your readiness plan is being prepared</p>
+              <p className="text-sm max-w-md mx-auto">
+                Your implementation roadmap and change readiness plan will appear here once your consultant has generated them. This gives you a clear view of what to address before go-live — and in what order.
               </p>
-              <Button size="lg" onClick={generate} disabled={generating}>
-                {generating ? "Generating your plan..." : "Generate Change Readiness Plan"}
-              </Button>
             </CardContent>
           </Card>
         ) : (

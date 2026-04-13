@@ -355,14 +355,22 @@ export default function PortalMeasurePage({ params }: Props) {
           <Card>
             <CardContent className="py-10 text-center text-muted-foreground">
               <TrendingUp className="h-10 w-10 mx-auto mb-3 opacity-30" />
-              <p className="font-medium">ROI not yet calculated</p>
-              <p className="text-sm mt-1">Once you have some check-in reviews, use the "Calculate ROI" button to generate your benefits analysis.</p>
+              <p className="font-medium">ROI analysis not yet available</p>
+              <p className="text-sm mt-1 max-w-sm mx-auto">Your outcomes and ROI data will appear here as your consultant logs post-implementation results.</p>
             </CardContent>
           </Card>
         )}
 
         {/* Post-implementation reviews */}
-        {reviews.length > 0 && (
+        {reviews.length === 0 ? (
+          <Card>
+            <CardContent className="py-10 text-center text-muted-foreground">
+              <Star className="h-10 w-10 mx-auto mb-3 opacity-30" />
+              <p className="font-medium">No check-in reviews yet</p>
+              <p className="text-sm mt-1 max-w-sm mx-auto">Your 30, 60, and 90-day post-implementation reviews will appear here as your consultant records progress against your original goals.</p>
+            </CardContent>
+          </Card>
+        ) : (
           <Card>
             <CardHeader className="flex flex-row items-center justify-between space-y-0">
               <div>
@@ -415,18 +423,6 @@ export default function PortalMeasurePage({ params }: Props) {
           </Card>
         )}
 
-        {reviews.length === 0 && !loading && (
-          <Card>
-            <CardContent className="py-10 text-center text-muted-foreground">
-              <Star className="h-10 w-10 mx-auto mb-3 opacity-30" />
-              <p className="font-medium">No check-in reviews yet</p>
-              <p className="text-sm mt-1 mb-4">Record a 30-day review to start measuring whether the changes have made a difference.</p>
-              <Button variant="outline" onClick={() => setShowReview(true)}>
-                <Plus className="h-4 w-4 mr-2" /> Add first check-in
-              </Button>
-            </CardContent>
-          </Card>
-        )}
 
         {/* Submit Review Dialog */}
         <Dialog open={showReview} onOpenChange={setShowReview}>

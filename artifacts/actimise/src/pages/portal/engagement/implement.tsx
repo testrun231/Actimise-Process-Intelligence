@@ -175,8 +175,10 @@ export default function PortalImplementPage({ params }: Props) {
           <Card>
             <CardContent className="py-16 text-center text-muted-foreground">
               <Rocket className="h-12 w-12 mx-auto mb-4 opacity-30" />
-              <p className="font-semibold text-lg mb-2">No implementation plan yet</p>
-              <p className="text-sm">Complete the Plan phase to generate your implementation roadmap.</p>
+              <p className="font-semibold text-lg mb-2">Your roadmap is on its way</p>
+              <p className="text-sm max-w-sm mx-auto">
+                Your implementation roadmap will appear here once your consultant has built it in the Plan phase. You'll be notified when it's ready.
+              </p>
             </CardContent>
           </Card>
         ) : (
