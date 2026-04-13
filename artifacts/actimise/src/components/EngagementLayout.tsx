@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { useState, useEffect } from "react";
 import { useGetEngagement } from "@workspace/api-client-react";
 import { ConsoleLayout } from "@/components/ConsoleLayout";
 import { PhaseNav } from "@/components/PhaseNav";
@@ -13,7 +13,7 @@ import { apiFetch } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
 import { useAnalytics } from "@/hooks/use-analytics";
 import { ChevronLeft, Users, Clock, FileText, CheckCircle, Star, Loader2 } from "lucide-react";
-import { GenerationContext, type GenerationEntry } from "@/context/generation";
+import { useGeneration } from "@/context/generation";
 
 interface EngagementLayoutProps {
   engagementId: number;
@@ -35,39 +35,7 @@ export function EngagementLayout({ engagementId, phaseName, phaseKey, children }
   const [feedbackSummary, setFeedbackSummary] = useState<FeedbackSummary | null>(null);
   const [showCompleteDialog, setShowCompleteDialog] = useState(false);
   const [completing, setCompleting] = useState(false);
-
-  // Generation persistence
-  const [activeGenerations, setActiveGenerations] = useState<GenerationEntry[]>([]);
-  const genSubscribersRef = useRef<Map<string, Set<() => void>>>(new Map());
-
-  const startGeneration = useCallback((key: string, phase: string, label: string) => {
-    setActiveGenerations(prev => prev.some(g => g.key === key) ? prev : [...prev, { key, phase, label }]);
-  }, []);
-
-  const finishGeneration = useCallback((key: string) => {
-    setActiveGenerations(prev => prev.filter(g => g.key !== key));
-    const subs = genSubscribersRef.current.get(key);
-    if (subs) { subs.forEach(cb => cb()); genSubscribersRef.current.delete(key); }
-  }, []);
-
-  const isGenerationActive = useCallback((key: string) => {
-    return activeGenerations.some(g => g.key === key);
-  }, [activeGenerations]);
-
-  const subscribeGeneration = useCallback((key: string, cb: () => void) => {
-    const m = genSubscribersRef.current;
-    if (!m.has(key)) m.set(key, new Set());
-    m.get(key)!.add(cb);
-    return () => { m.get(key)?.delete(cb); };
-  }, []);
-
-  const generationCtx = useMemo(() => ({
-    active: activeGenerations,
-    start: startGeneration,
-    finish: finishGeneration,
-    isActive: isGenerationActive,
-    subscribe: subscribeGeneration,
-  }), [activeGenerations, startGeneration, finishGeneration, isGenerationActive, subscribeGeneration]);
+  const { active: activeGenerations } = useGeneration();
 
   useEffect(() => {
     apiFetch<FeedbackSummary>(`/engagements/${engagementId}/feedback-summary`, token)
@@ -102,7 +70,6 @@ export function EngagementLayout({ engagementId, phaseName, phaseKey, children }
   const isComplete = engagementData?.status === "complete";
 
   return (
-    <GenerationContext.Provider value={generationCtx}>
     <ConsoleLayout title={isLoading ? "Loading..." : engagementData?.title}>
       <div className="space-y-4">
         <div className="flex items-center gap-2 flex-wrap">
@@ -238,6 +205,5 @@ export function EngagementLayout({ engagementId, phaseName, phaseKey, children }
         </DialogContent>
       </Dialog>
     </ConsoleLayout>
-    </GenerationContext.Provider>
   );
 }

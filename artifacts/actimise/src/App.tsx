@@ -7,6 +7,7 @@ import { AuthProvider } from "@/hooks/use-auth";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { SetupGuard } from "@/components/SetupGuard";
 import { BrandProvider } from "@/contexts/BrandContext";
+import { GenerationProvider } from "@/context/generation";
 
 // Auth pages loaded eagerly — shown before JS chunks can lazy-load
 import ConsoleLogin from "@/pages/console/login";
@@ -166,12 +167,14 @@ function App() {
       <BrandProvider>
         <QueryClientProvider client={queryClient}>
           <AuthProvider>
-            <TooltipProvider>
-              <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
-                <Router />
-              </WouterRouter>
-              <Toaster />
-            </TooltipProvider>
+            <GenerationProvider>
+              <TooltipProvider>
+                <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
+                  <Router />
+                </WouterRouter>
+                <Toaster />
+              </TooltipProvider>
+            </GenerationProvider>
           </AuthProvider>
         </QueryClientProvider>
       </BrandProvider>
