@@ -19,7 +19,7 @@ import {
   Play, ChevronRight, Lightbulb, Monitor, Users, AlertTriangle,
   GitMerge, Wand2, History, RotateCcw, Zap, TrendingUp, Clock,
   CheckCircle2, ArrowRight, Target, Cpu, AlertCircle, Globe,
-  Building2, BarChart3, Star, Search, ExternalLink, Layers
+  Building2, BarChart3, Star, Search, ExternalLink, Layers, Loader2
 } from "lucide-react";
 import { ProgrammeApproach, type ApproachType } from "@/components/ProgrammeApproach";
 import { AnnotationButton } from "@/components/AnnotationButton";
@@ -1026,17 +1026,27 @@ export default function DesignPage({ params }: Props) {
                   </CardHeader>
                   <CardContent>
                     <Tabs value={activeOption} onValueChange={v => { if (!generating) setActiveOption(v as any); }}>
-                      <TabsList className="w-full grid grid-cols-3 mb-4">
-                        <TabsTrigger value="lean" className="text-xs gap-1" disabled={!!generating}>
-                          <CheckCircle2 className="h-3 w-3" /> Lean
-                        </TabsTrigger>
-                        <TabsTrigger value="practical" className="text-xs gap-1" disabled={!!generating}>
-                          <Target className="h-3 w-3" /> Practical
-                        </TabsTrigger>
-                        <TabsTrigger value="optimal" className="text-xs gap-1" disabled={!!generating}>
-                          <TrendingUp className="h-3 w-3" /> Optimal
-                        </TabsTrigger>
-                      </TabsList>
+                      <div className="relative mb-4">
+                        <TabsList className="w-full grid grid-cols-3">
+                          <TabsTrigger value="lean" className="text-xs gap-1">
+                            <CheckCircle2 className="h-3 w-3" /> Lean
+                          </TabsTrigger>
+                          <TabsTrigger value="practical" className="text-xs gap-1">
+                            <Target className="h-3 w-3" /> Practical
+                          </TabsTrigger>
+                          <TabsTrigger value="optimal" className="text-xs gap-1">
+                            <TrendingUp className="h-3 w-3" /> Optimal
+                          </TabsTrigger>
+                        </TabsList>
+                        {!!generating && (
+                          <div className="absolute inset-0 rounded-md bg-background/60 backdrop-blur-[1px] flex items-center justify-center cursor-not-allowed z-10">
+                            <div className="flex items-center gap-1.5 text-xs text-muted-foreground font-medium">
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              Generating…
+                            </div>
+                          </div>
+                        )}
+                      </div>
 
                       {(["lean", "practical", "optimal"] as const).map(opt => {
                         const optionMeta = {
