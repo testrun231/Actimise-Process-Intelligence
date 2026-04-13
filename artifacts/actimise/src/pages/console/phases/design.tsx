@@ -1025,15 +1025,15 @@ export default function DesignPage({ params }: Props) {
                     </CardDescription>
                   </CardHeader>
                   <CardContent>
-                    <Tabs value={activeOption} onValueChange={v => setActiveOption(v as any)}>
+                    <Tabs value={activeOption} onValueChange={v => { if (!generating) setActiveOption(v as any); }}>
                       <TabsList className="w-full grid grid-cols-3 mb-4">
-                        <TabsTrigger value="lean" className="text-xs gap-1">
+                        <TabsTrigger value="lean" className="text-xs gap-1" disabled={!!generating}>
                           <CheckCircle2 className="h-3 w-3" /> Lean
                         </TabsTrigger>
-                        <TabsTrigger value="practical" className="text-xs gap-1">
+                        <TabsTrigger value="practical" className="text-xs gap-1" disabled={!!generating}>
                           <Target className="h-3 w-3" /> Practical
                         </TabsTrigger>
-                        <TabsTrigger value="optimal" className="text-xs gap-1">
+                        <TabsTrigger value="optimal" className="text-xs gap-1" disabled={!!generating}>
                           <TrendingUp className="h-3 w-3" /> Optimal
                         </TabsTrigger>
                       </TabsList>
