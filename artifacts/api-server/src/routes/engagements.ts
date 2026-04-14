@@ -37,6 +37,7 @@ function baseQuery() {
       leadConsultantName: usersTable.name,
       parentEngagementId: engagementsTable.parentEngagementId,
       clientCanAdvancePhase: engagementsTable.clientCanAdvancePhase,
+      clientVisiblePhase: engagementsTable.clientVisiblePhase,
       deliveryMode: engagementsTable.deliveryMode,
       autoReleaseEnabled: engagementsTable.autoReleaseEnabled,
       deliveryModeChangedAt: engagementsTable.deliveryModeChangedAt,
@@ -572,19 +573,49 @@ router.post("/engagements/:id/advance-phase", requireConsultant, async (req, res
 
   const result = await baseQuery().where(eq(engagementsTable.id, id));
   res.json(result[0]);
+});
 
-  // Fire-and-forget: notify all engagement users of phase advancement
+// Consultant releases the current phase to the client (sets clientVisiblePhase = currentPhase + 1)
+router.post("/engagements/:id/release-phase-to-client", requireConsultant, async (req, res): Promise<void> => {
+  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  const user = req.user!;
+
+  const [eng] = await db.select().from(engagementsTable).where(eq(engagementsTable.id, id));
+  if (!eng) { res.status(404).json({ error: "Not found" }); return; }
+
+  const targetPhase = eng.currentPhase;
+  if (eng.clientVisiblePhase >= targetPhase) {
+    res.status(400).json({ error: "Client can already see this phase or beyond." }); return;
+  }
+
+  await db.update(engagementsTable)
+    .set({ clientVisiblePhase: targetPhase })
+    .where(eq(engagementsTable.id, id));
+
+  const [userRow] = await db.select({ name: usersTable.name }).from(usersTable).where(eq(usersTable.id, user.userId));
+  await logActivity({
+    engagementId: id, userId: user.userId, userName: userRow?.name ?? user.email,
+    action: "phase_released",
+    detail: `Released Phase ${targetPhase}: ${PHASE_LABELS[targetPhase]} to client`,
+  });
+
+  const result = await baseQuery().where(eq(engagementsTable.id, id));
+  res.json(result[0]);
+
+  // Fire-and-forget: email client users that a new phase has been released
   const advancerName = userRow?.name ?? user.email;
   const portalBase = process.env.APP_URL ?? "https://actimise.replit.app";
+  const prevPhase = eng.clientVisiblePhase;
   getAccessUsers(id).then(accessUsers => {
-    for (const u of accessUsers) {
+    const clientUsers = accessUsers.filter(u => !["actimise_admin", "actimise_consultant"].includes(u.role));
+    for (const u of clientUsers) {
       if (u.email) {
         sendPhaseAdvancedNotification({
           toEmail: u.email,
           toName: u.name ?? undefined,
           engagementTitle: eng.title,
-          fromPhase: eng.currentPhase,
-          toPhase: newPhase,
+          fromPhase: prevPhase,
+          toPhase: targetPhase,
           advancedByName: advancerName,
           portalUrl: `${portalBase}/portal`,
         }).catch(() => {});
@@ -593,7 +624,7 @@ router.post("/engagements/:id/advance-phase", requireConsultant, async (req, res
   }).catch(() => {});
 });
 
-// Client-initiated phase advancement (no consultant required — any authenticated user with access)
+// Client-initiated phase advancement — blocked for consultant-led (reviewed) engagements
 router.post("/engagements/:id/client-advance-phase", requireAuth, async (req, res): Promise<void> => {
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
   const user = req.user!;
@@ -610,9 +641,9 @@ router.post("/engagements/:id/client-advance-phase", requireAuth, async (req, re
   if (!eng) { res.status(404).json({ error: "Not found" }); return; }
   if (eng.currentPhase >= 8) { res.status(400).json({ error: "Already at final phase" }); return; }
 
-  // If the engagement requires consultant sign-off, block client self-advancement
-  if (!isConsultant && !eng.clientCanAdvancePhase) {
-    res.status(403).json({ requiresSignOff: true, error: "Phase advancement requires consultant sign-off for this engagement." });
+  // Block client self-advancement for consultant-led (reviewed) engagements
+  if (!isConsultant && (eng.deliveryMode === "reviewed" || !eng.clientCanAdvancePhase)) {
+    res.status(403).json({ requiresSignOff: true, error: "This engagement uses consultant-led delivery. Phase advancement is controlled by your consultant." });
     return;
   }
 

@@ -74,9 +74,11 @@ interface Engagement {
   id: number;
   title: string;
   currentPhase: number;
+  clientVisiblePhase: number;
   status: string;
   organisationName: string | null;
   clientCanAdvancePhase: boolean;
+  deliveryMode: string | null;
 }
 
 interface PresenceUser {
@@ -364,14 +366,18 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
     }
   };
 
-  const currentPhase = engagement?.currentPhase ?? 1;
+  const consultantPhase = engagement?.currentPhase ?? 1;
+  const isClientRole = ["client_owner", "client_viewer", "client"].includes(user?.role ?? "");
+  const isReviewedMode = engagement?.deliveryMode === "reviewed" || engagement?.deliveryMode == null;
+  // In reviewed mode, clients see up to clientVisiblePhase; otherwise up to consultantPhase
+  const clientVisiblePhase = engagement?.clientVisiblePhase ?? 1;
+  const currentPhase = isClientRole ? clientVisiblePhase : consultantPhase;
   const activePhaseIdx = PHASES.findIndex(p => p.key === phaseKey);
   const activePhaseNum = activePhaseIdx + 1;
   const progressPct = Math.round(((currentPhase - 1) / 7) * 100);
 
   const isCurrentPhase = activePhaseNum === currentPhase;
-  const isClientRole = ["client_owner", "client_viewer", "client"].includes(user?.role ?? "");
-  const clientSignOffRequired = isClientRole && engagement?.clientCanAdvancePhase === false;
+  const clientSignOffRequired = isClientRole && (isReviewedMode || engagement?.clientCanAdvancePhase === false);
   const canAdvance = isCurrentPhase && currentPhase < 8;
   const currentPhaseData = PHASES.find(p => p.num === currentPhase);
   const nextPhaseData = PHASES.find(p => p.num === currentPhase + 1);

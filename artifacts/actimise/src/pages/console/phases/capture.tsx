@@ -90,6 +90,7 @@ export default function CapturePage({ params }: Props) {
   const [generatingResearch, setGeneratingResearch] = useState(false);
   const [generatingProcedures, setGeneratingProcedures] = useState(false);
   const [advancing, setAdvancing] = useState(false);
+  const [releasing, setReleasing] = useState(false);
 
   const [activeSessionId, setActiveSessionId] = useState<number | null>(null);
   const [newSessionName, setNewSessionName] = useState("");
@@ -859,6 +860,17 @@ export default function CapturePage({ params }: Props) {
       setLocation(`/console/engagement/${engId}/analysis`);
     } catch (err: any) { toast({ title: "Failed", description: err.message, variant: "destructive" }); }
     finally { setAdvancing(false); }
+  };
+
+  const releaseToClient = async () => {
+    setReleasing(true);
+    try {
+      await apiFetch(`/engagements/${engId}/release-phase-to-client`, token, { method: "POST" });
+      toast({ title: "Phase released", description: "Capture phase is now visible to the client." });
+      await refetch();
+    } catch (err: any) {
+      toast({ title: err.message || "Already released", variant: "destructive" });
+    } finally { setReleasing(false); }
   };
 
   if (isLoading) return (
@@ -4068,10 +4080,20 @@ export default function CapturePage({ params }: Props) {
           </DialogContent>
         </Dialog>
 
-        <div className="flex items-center justify-between pt-4 border-t">
-          <p className="text-xs text-muted-foreground">
-            {totalSteps} steps · {sessions.length} session{sessions.length !== 1 ? "s" : ""}
-          </p>
+        <div className="flex items-center justify-between pt-4 border-t gap-3">
+          <div className="flex items-center gap-2">
+            <Button variant="outline" onClick={releaseToClient}
+              disabled={releasing || eng?.clientVisiblePhase >= eng?.currentPhase}
+              className="gap-2">
+              <Users className="h-4 w-4" />
+              {releasing ? "Releasing…" : eng?.clientVisiblePhase >= eng?.currentPhase ? "Released to client" : "Release to Client"}
+            </Button>
+            {eng?.clientVisiblePhase >= eng?.currentPhase && (
+              <span className="text-xs text-muted-foreground flex items-center gap-1">
+                <CheckCircle2 className="h-3.5 w-3.5 text-green-500" />Client can see this phase
+              </span>
+            )}
+          </div>
           {eng?.currentPhase > 2 ? (
             <Badge variant="outline" className="text-xs">✓ Capture Complete</Badge>
           ) : (

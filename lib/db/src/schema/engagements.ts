@@ -15,6 +15,7 @@ export const engagementsTable = pgTable("engagements", {
   parentEngagementId: integer("parent_engagement_id"),
   completionSummary: text("completion_summary"),
   clientCanAdvancePhase: boolean("client_can_advance_phase").notNull().default(false),
+  clientVisiblePhase: integer("client_visible_phase").notNull().default(1),
   deliveryMode: text("delivery_mode").notNull().default("reviewed"),
   autoReleaseEnabled: boolean("auto_release_enabled").notNull().default(false),
   deliveryModeChangedAt: timestamp("delivery_mode_changed_at", { withTimezone: true }),

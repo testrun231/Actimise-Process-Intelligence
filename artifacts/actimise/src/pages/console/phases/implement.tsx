@@ -10,10 +10,11 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
-import { ChevronRight, CheckCircle2, Circle, Clock, AlertCircle, Plus, Zap, TrendingUp, Milestone, Layers } from "lucide-react";
+import { ChevronRight, CheckCircle2, Circle, Clock, AlertCircle, Plus, Zap, TrendingUp, Milestone, Layers, AlertTriangle, XCircle, Users } from "lucide-react";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
 import { ProgrammeApproach, type ApproachType } from "@/components/ProgrammeApproach";
@@ -37,6 +38,8 @@ export default function ImplementPage({ params }: Props) {
   const { data, isLoading, refetch } = useGetImplement(engId);
   const { data: engagement } = useGetEngagement(engId);
   const [advancing, setAdvancing] = useState(false);
+  const [gateError, setGateError] = useState<{ reasons: string[]; actions: string[] } | null>(null);
+  const [releasing, setReleasing] = useState(false);
   const [updatingId, setUpdatingId] = useState<number | null>(null);
   const [selectedApproach, setSelectedApproach] = useState<ApproachType | null>(null);
   const [savingApproach, setSavingApproach] = useState(false);
@@ -94,16 +97,32 @@ export default function ImplementPage({ params }: Props) {
     }
   };
 
-  const advancePhase = async () => {
+  const advancePhase = async (override = false) => {
     setAdvancing(true);
     try {
-      await apiFetch(`/engagements/${engId}/advance-phase`, token, { method: "POST" });
+      await apiFetch(`/engagements/${engId}/advance-phase`, token, {
+        method: "POST", body: JSON.stringify({ override }),
+      });
+      setGateError(null);
       setLocation(`/console/engagement/${engId}/measure`);
     } catch (err: any) {
-      toast({ title: "Failed", description: err.message, variant: "destructive" });
-    } finally {
-      setAdvancing(false);
-    }
+      if (err?.status === 422 && err?.data?.blocked) {
+        setGateError({ reasons: err.data.reasons ?? [], actions: err.data.actions ?? [] });
+      } else {
+        toast({ title: "Failed", description: err.message, variant: "destructive" });
+      }
+    } finally { setAdvancing(false); }
+  };
+
+  const releaseToClient = async () => {
+    setReleasing(true);
+    try {
+      await apiFetch(`/engagements/${engId}/release-phase-to-client`, token, { method: "POST" });
+      toast({ title: "Phase released", description: "Implement phase is now visible to the client." });
+      await refetch();
+    } catch (err: any) {
+      toast({ title: err.message || "Already released", variant: "destructive" });
+    } finally { setReleasing(false); }
   };
 
   if (isLoading) return (
@@ -318,10 +337,52 @@ export default function ImplementPage({ params }: Props) {
         </Tabs>
 
         <div className="flex justify-end pt-4 border-t">
-          <Button onClick={advancePhase} disabled={advancing || (engagement as any)?.currentPhase > 7}>
-            {(engagement as any)?.currentPhase > 7 ? "Already Advanced" : advancing ? "Advancing..." : "Complete Implement → Measure"}
-            {!advancing && (engagement as any)?.currentPhase === 7 && <ChevronRight className="h-4 w-4 ml-2" />}
-          </Button>
+          {/* Gate Error Dialog */}
+          <Dialog open={!!gateError} onOpenChange={() => setGateError(null)}>
+            <DialogContent className="sm:max-w-lg">
+              <DialogHeader>
+                <DialogTitle className="flex items-center gap-2">
+                  <AlertTriangle className="h-5 w-5 text-amber-500" />Implement phase requirements not met
+                </DialogTitle>
+              </DialogHeader>
+              <div className="space-y-3 py-2">
+                <ul className="space-y-2">
+                  {gateError?.reasons.map((r, i) => (
+                    <li key={i} className="flex items-start gap-2 text-sm"><XCircle className="h-4 w-4 text-red-500 shrink-0 mt-0.5" />{r}</li>
+                  ))}
+                </ul>
+                {gateError?.actions && gateError.actions.length > 0 && (
+                  <div className="rounded-lg bg-muted p-3 space-y-1">
+                    {gateError.actions.map((a, i) => <p key={i} className="text-xs text-muted-foreground">→ {a}</p>)}
+                  </div>
+                )}
+              </div>
+              <DialogFooter className="gap-2">
+                <Button variant="outline" onClick={() => setGateError(null)}>Go back</Button>
+                <Button variant="destructive" onClick={() => { setGateError(null); advancePhase(true); }} disabled={advancing}>Advance anyway</Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Button variant="outline" onClick={releaseToClient}
+                disabled={releasing || (engagement as any)?.clientVisiblePhase >= (engagement as any)?.currentPhase}
+                className="gap-2">
+                <Users className="h-4 w-4" />
+                {releasing ? "Releasing…" : (engagement as any)?.clientVisiblePhase >= (engagement as any)?.currentPhase ? "Released to client" : "Release to Client"}
+              </Button>
+              {(engagement as any)?.clientVisiblePhase >= (engagement as any)?.currentPhase && (
+                <span className="text-xs text-muted-foreground flex items-center gap-1">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-green-500" />Client can see this phase
+                </span>
+              )}
+            </div>
+            <Button onClick={() => advancePhase()} disabled={advancing || (engagement as any)?.currentPhase > 7}>
+              {(engagement as any)?.currentPhase > 7 ? "Already Advanced" : advancing ? "Advancing..." : "Complete Implement → Measure"}
+              {!advancing && (engagement as any)?.currentPhase === 7 && <ChevronRight className="h-4 w-4 ml-2" />}
+            </Button>
+          </div>
         </div>
       </div>
     </EngagementLayout>

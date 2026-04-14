@@ -19,7 +19,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import {
   MessageSquare, UserCheck, BarChart2, Globe, RefreshCw, Plus, Trash2,
   ChevronRight, Cpu, Flame, HelpCircle, Database, CheckCircle2, AlertCircle,
-  Building2, Bot, Info, AlertTriangle, XCircle
+  Building2, Bot, Info, AlertTriangle, XCircle, Send, Users
 } from "lucide-react";
 import { useLocation } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
@@ -72,6 +72,8 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
   const [extracting, setExtracting] = useState(false);
   const [researching, setResearching] = useState(false);
   const [advancing, setAdvancing] = useState(false);
+  const [gateError, setGateError] = useState<{ reasons: string[]; actions: string[] } | null>(null);
+  const [releasing, setReleasing] = useState(false);
   const [streamedResponse, setStreamedResponse] = useState("");
   const [chatMessages, setChatMessages] = useState<{ role: string; content: string }[]>([]);
   const chatEndRef = useRef<HTMLDivElement>(null);
@@ -170,15 +172,34 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
     } finally { setResearching(false); }
   };
 
-  const advancePhase = async () => {
+  const advancePhase = async (override = false) => {
     setAdvancing(true);
     try {
-      await apiFetch(`/engagements/${engId}/advance-phase`, token, { method: "POST" });
+      await apiFetch(`/engagements/${engId}/advance-phase`, token, {
+        method: "POST",
+        body: JSON.stringify({ override }),
+      });
+      setGateError(null);
       toast({ title: "Advanced to Capture phase" });
       setLocation(`/console/engagement/${engId}/capture`);
     } catch (err: any) {
-      toast({ title: "Failed", description: err.message, variant: "destructive" });
+      if (err?.status === 422 && err?.data?.blocked) {
+        setGateError({ reasons: err.data.reasons ?? [], actions: err.data.actions ?? [] });
+      } else {
+        toast({ title: "Failed", description: err.message, variant: "destructive" });
+      }
     } finally { setAdvancing(false); }
+  };
+
+  const releaseToClient = async () => {
+    setReleasing(true);
+    try {
+      await apiFetch(`/engagements/${engId}/release-phase-to-client`, token, { method: "POST" });
+      toast({ title: "Phase released", description: "Discovery is now visible to the client. They'll receive an email notification." });
+      await refetch();
+    } catch (err: any) {
+      toast({ title: err.message || "Already released", variant: "destructive" });
+    } finally { setReleasing(false); }
   };
 
   const saveStakeholder = async () => {
@@ -924,9 +945,65 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
           </CardContent>
         </Card>
 
-        {/* Advance Phase */}
-        <div className="flex justify-end pt-4 border-t">
-          <Button onClick={advancePhase} disabled={advancing || (engagement as any)?.currentPhase > 1}>
+        {/* Gate Error Dialog */}
+        <Dialog open={!!gateError} onOpenChange={() => setGateError(null)}>
+          <DialogContent className="sm:max-w-lg">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <AlertTriangle className="h-5 w-5 text-amber-500" />
+                Discovery is not yet complete
+              </DialogTitle>
+            </DialogHeader>
+            <div className="space-y-3 py-2">
+              <p className="text-sm text-muted-foreground">The following requirements are not met:</p>
+              <ul className="space-y-2">
+                {gateError?.reasons.map((r, i) => (
+                  <li key={i} className="flex items-start gap-2 text-sm">
+                    <XCircle className="h-4 w-4 text-red-500 shrink-0 mt-0.5" />
+                    {r}
+                  </li>
+                ))}
+              </ul>
+              {gateError?.actions && gateError.actions.length > 0 && (
+                <div className="rounded-lg bg-muted p-3 space-y-1">
+                  {gateError.actions.map((a, i) => (
+                    <p key={i} className="text-xs text-muted-foreground">→ {a}</p>
+                  ))}
+                </div>
+              )}
+            </div>
+            <DialogFooter className="gap-2">
+              <Button variant="outline" onClick={() => setGateError(null)}>Go back</Button>
+              <Button variant="destructive" onClick={() => { setGateError(null); advancePhase(true); }} disabled={advancing}>
+                Advance anyway (override)
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* Phase Actions */}
+        <div className="flex items-center justify-between pt-4 border-t gap-3">
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              onClick={releaseToClient}
+              disabled={releasing || (engagement as any)?.clientVisiblePhase >= (engagement as any)?.currentPhase}
+              className="gap-2"
+            >
+              <Users className="h-4 w-4" />
+              {releasing ? "Releasing…" : (engagement as any)?.clientVisiblePhase >= 1 && (engagement as any)?.clientVisiblePhase >= (engagement as any)?.currentPhase
+                ? "Released to client"
+                : "Release to Client"
+              }
+            </Button>
+            {(engagement as any)?.clientVisiblePhase >= (engagement as any)?.currentPhase && (
+              <span className="text-xs text-muted-foreground flex items-center gap-1">
+                <CheckCircle2 className="h-3.5 w-3.5 text-green-500" />
+                Client can see this phase
+              </span>
+            )}
+          </div>
+          <Button onClick={() => advancePhase()} disabled={advancing || (engagement as any)?.currentPhase > 1}>
             {(engagement as any)?.currentPhase > 1 ? "Already Advanced" : advancing ? "Advancing…" : "Complete Discovery → Capture"}
             {!advancing && (engagement as any)?.currentPhase === 1 && <ChevronRight className="h-4 w-4 ml-2" />}
           </Button>

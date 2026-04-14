@@ -90,6 +90,7 @@ export default function DesignPage({ params }: Props) {
   const { start: genStart, finish: genFinish, isActive: genActive, subscribe: genSubscribe } = useGeneration();
   const genKey = `console:${engId}:design`;
   const [advancing, setAdvancing] = useState(false);
+  const [releasing, setReleasing] = useState(false);
   const [gateBlocked, setGateBlocked] = useState<{ reasons: string[]; actions: string[] } | null>(null);
   const [overriding, setOverriding] = useState(false);
   const [asiSteps, setAsiSteps] = useState<any[]>([]);
@@ -249,6 +250,17 @@ export default function DesignPage({ params }: Props) {
   const overrideGate = async () => {
     setOverriding(true);
     await advancePhase(true);
+  };
+
+  const releaseToClient = async () => {
+    setReleasing(true);
+    try {
+      await apiFetch(`/engagements/${engId}/release-phase-to-client`, token, { method: "POST" });
+      toast({ title: "Phase released", description: "Design phase is now visible to the client." });
+      await refetch();
+    } catch (err: any) {
+      toast({ title: err.message || "Already released", variant: "destructive" });
+    } finally { setReleasing(false); }
   };
 
   const recommendations = data?.recommendations ?? [];
@@ -1174,7 +1186,20 @@ export default function DesignPage({ params }: Props) {
           </TabsContent>
         </Tabs>
 
-        <div className="flex justify-end pt-4 border-t">
+        <div className="flex items-center justify-between pt-4 border-t gap-3">
+          <div className="flex items-center gap-2">
+            <Button variant="outline" onClick={releaseToClient}
+              disabled={releasing || (engagement as any)?.clientVisiblePhase >= (engagement as any)?.currentPhase}
+              className="gap-2">
+              <Users className="h-4 w-4" />
+              {releasing ? "Releasing…" : (engagement as any)?.clientVisiblePhase >= (engagement as any)?.currentPhase ? "Released to client" : "Release to Client"}
+            </Button>
+            {(engagement as any)?.clientVisiblePhase >= (engagement as any)?.currentPhase && (
+              <span className="text-xs text-muted-foreground flex items-center gap-1 text-sm">
+                <CheckCircle2 className="h-3.5 w-3.5 text-green-500" />Client can see this phase
+              </span>
+            )}
+          </div>
           <Button onClick={() => advancePhase()} disabled={advancing || (currentPhase !== null && currentPhase > 4)}>
             {currentPhase !== null && currentPhase > 4 ? "Already Advanced" : advancing ? "Advancing..." : "Complete Design → Plan"}
             {!advancing && (currentPhase === null || currentPhase === 4) && <ChevronRight className="h-4 w-4 ml-2" />}
