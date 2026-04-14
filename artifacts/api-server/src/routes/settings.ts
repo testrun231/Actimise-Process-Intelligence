@@ -83,6 +83,13 @@ router.patch("/settings", requireConsultant, async (req, res): Promise<void> => 
     if (telegramBotToken !== undefined && telegramBotToken !== "••••••••") updates.telegramBotToken = telegramBotToken || null;
     if (telegramChatId !== undefined) updates.telegramChatId = telegramChatId || null;
     if (notifyOnNewIssue !== undefined) updates.notifyOnNewIssue = Boolean(notifyOnNewIssue);
+    if (req.body.notifyEmailNewIntake !== undefined) updates.notifyEmailNewIntake = Boolean(req.body.notifyEmailNewIntake);
+    if (req.body.notifyEmailEngagementRequest !== undefined) updates.notifyEmailEngagementRequest = Boolean(req.body.notifyEmailEngagementRequest);
+    if (req.body.notifyEmailPhaseAdvancement !== undefined) updates.notifyEmailPhaseAdvancement = Boolean(req.body.notifyEmailPhaseAdvancement);
+    if (req.body.notifySlackNewIntake !== undefined) updates.notifySlackNewIntake = Boolean(req.body.notifySlackNewIntake);
+    if (req.body.notifySlackEngagementRequest !== undefined) updates.notifySlackEngagementRequest = Boolean(req.body.notifySlackEngagementRequest);
+    if (req.body.notifySlackPhaseAdvancement !== undefined) updates.notifySlackPhaseAdvancement = Boolean(req.body.notifySlackPhaseAdvancement);
+    if (req.body.notifySlackNewIssue !== undefined) updates.notifySlackNewIssue = Boolean(req.body.notifySlackNewIssue);
     if (req.body.nudgesEnabled !== undefined) updates.nudgesEnabled = Boolean(req.body.nudgesEnabled);
     if (req.body.nudgeLoginEnabled !== undefined) updates.nudgeLoginEnabled = Boolean(req.body.nudgeLoginEnabled);
     if (req.body.nudgeAnalysisEnabled !== undefined) updates.nudgeAnalysisEnabled = Boolean(req.body.nudgeAnalysisEnabled);

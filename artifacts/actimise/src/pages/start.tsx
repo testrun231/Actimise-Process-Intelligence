@@ -106,10 +106,7 @@ export default function StartPage() {
     <div className="min-h-screen flex flex-col" style={{ background: BRAND_NAVY }}>
       {/* Header */}
       <div className="px-6 py-5 flex items-center gap-3">
-        <div className="h-8 w-8 rounded-md flex items-center justify-center font-bold text-sm" style={{ background: BRAND_YELLOW, color: BRAND_NAVY }}>
-          A
-        </div>
-        <span className="text-white font-semibold text-base">Actimise</span>
+        <img src="/actimise-logo.png" alt="Actimise" className="h-8 w-auto object-contain" />
       </div>
 
       {/* Form card */}
@@ -147,12 +144,12 @@ export default function StartPage() {
                 <div className="space-y-4">
                   <div>
                     <Label>Company name *</Label>
-                    <Input className="mt-1" placeholder="e.g. Meridian Financial" value={form.company} onChange={e => set("company", e.target.value)} />
+                    <Input className="mt-1 bg-white text-slate-900 border-slate-200 placeholder:text-slate-400" placeholder="e.g. Meridian Financial" value={form.company} onChange={e => set("company", e.target.value)} />
                   </div>
                   <div>
                     <Label>Sector *</Label>
                     <Select value={form.sector} onValueChange={v => set("sector", v)}>
-                      <SelectTrigger className="mt-1"><SelectValue placeholder="Select your sector..." /></SelectTrigger>
+                      <SelectTrigger className="mt-1 bg-white text-slate-900 border-slate-200"><SelectValue placeholder="Select your sector..." /></SelectTrigger>
                       <SelectContent>{SECTORS.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
                     </Select>
                   </div>
@@ -160,13 +157,13 @@ export default function StartPage() {
                     <div>
                       <Label>Company size *</Label>
                       <Select value={form.companySize} onValueChange={v => set("companySize", v)}>
-                        <SelectTrigger className="mt-1"><SelectValue placeholder="Size..." /></SelectTrigger>
+                        <SelectTrigger className="mt-1 bg-white text-slate-900 border-slate-200"><SelectValue placeholder="Size..." /></SelectTrigger>
                         <SelectContent>{ORG_SIZES.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
                       </Select>
                     </div>
                     <div>
                       <Label>Country</Label>
-                      <Input className="mt-1" placeholder="e.g. United Kingdom" value={form.country} onChange={e => set("country", e.target.value)} />
+                      <Input className="mt-1 bg-white text-slate-900 border-slate-200 placeholder:text-slate-400" placeholder="e.g. United Kingdom" value={form.country} onChange={e => set("country", e.target.value)} />
                     </div>
                   </div>
                 </div>
@@ -182,16 +179,16 @@ export default function StartPage() {
                 <div className="space-y-4">
                   <div>
                     <Label>What process do you want to improve? *</Label>
-                    <Input className="mt-1" placeholder="e.g. Client onboarding, invoice processing, customer complaint handling" value={form.targetProcess} onChange={e => set("targetProcess", e.target.value)} />
+                    <Input className="mt-1 bg-white text-slate-900 border-slate-200 placeholder:text-slate-400" placeholder="e.g. Client onboarding, invoice processing, customer complaint handling" value={form.targetProcess} onChange={e => set("targetProcess", e.target.value)} />
                   </div>
                   <div>
                     <Label>What's the main problem? *</Label>
-                    <Textarea className="mt-1" placeholder="Describe what's going wrong, what impact it's having, and what a good outcome would look like..." rows={4} value={form.problemStatement} onChange={e => set("problemStatement", e.target.value)} />
+                    <Textarea className="mt-1 bg-white text-slate-900 border-slate-200 placeholder:text-slate-400" placeholder="Describe what's going wrong, what impact it's having, and what a good outcome would look like..." rows={4} value={form.problemStatement} onChange={e => set("problemStatement", e.target.value)} />
                   </div>
                   <div>
                     <Label>How urgent is this? *</Label>
                     <Select value={form.urgency} onValueChange={v => set("urgency", v)}>
-                      <SelectTrigger className="mt-1"><SelectValue placeholder="Select urgency..." /></SelectTrigger>
+                      <SelectTrigger className="mt-1 bg-white text-slate-900 border-slate-200"><SelectValue placeholder="Select urgency..." /></SelectTrigger>
                       <SelectContent>{URGENCY_OPTIONS.map(o => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent>
                     </Select>
                   </div>
@@ -209,20 +206,20 @@ export default function StartPage() {
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <Label>Full name *</Label>
-                      <Input className="mt-1" placeholder="Your name" value={form.name} onChange={e => set("name", e.target.value)} />
+                      <Input className="mt-1 bg-white text-slate-900 border-slate-200 placeholder:text-slate-400" placeholder="Your name" value={form.name} onChange={e => set("name", e.target.value)} />
                     </div>
                     <div>
                       <Label>Job title *</Label>
-                      <Input className="mt-1" placeholder="e.g. Operations Director" value={form.jobTitle} onChange={e => set("jobTitle", e.target.value)} />
+                      <Input className="mt-1 bg-white text-slate-900 border-slate-200 placeholder:text-slate-400" placeholder="e.g. Operations Director" value={form.jobTitle} onChange={e => set("jobTitle", e.target.value)} />
                     </div>
                   </div>
                   <div>
                     <Label>Work email *</Label>
-                    <Input className="mt-1" type="email" placeholder="your@company.com" value={form.email} onChange={e => set("email", e.target.value)} />
+                    <Input className="mt-1 bg-white text-slate-900 border-slate-200 placeholder:text-slate-400" type="email" placeholder="your@company.com" value={form.email} onChange={e => set("email", e.target.value)} />
                   </div>
                   <div>
                     <Label>Phone number <span className="text-slate-400">(optional)</span></Label>
-                    <Input className="mt-1" type="tel" placeholder="+44 20 1234 5678" value={form.phone} onChange={e => set("phone", e.target.value)} />
+                    <Input className="mt-1 bg-white text-slate-900 border-slate-200 placeholder:text-slate-400" type="tel" placeholder="+44 20 1234 5678" value={form.phone} onChange={e => set("phone", e.target.value)} />
                   </div>
                 </div>
               </>

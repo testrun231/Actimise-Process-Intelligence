@@ -8,6 +8,7 @@ import { eq, desc, and, sql, inArray } from "drizzle-orm";
 import { requireAuth, requireConsultant } from "../lib/auth";
 import { z } from "zod";
 import { sendEngagementRequestNotification, sendEngagementRequestOutcome } from "../lib/email";
+import { getNotifySettings, postToSlack } from "../lib/slack";
 
 const router = Router();
 
@@ -108,19 +109,48 @@ router.post("/portal/engagement-requests", requireAuth, async (req, res): Promis
           .where(sql`${usersTable.role} IN ('actimise_admin', 'actimise_consultant')`);
       }
 
-      for (const consultant of consultantsToNotify) {
-        await sendEngagementRequestNotification({
-          toEmail: consultant.email,
-          toName: consultant.name,
-          clientName: clientUserRow?.name ?? "A client",
-          clientEmail: clientUserRow?.email ?? "",
-          companyName,
-          sector: sector ?? undefined,
-          size: size ?? undefined,
-          engagementTitle: engagementTitle ?? undefined,
-          message: message ?? undefined,
-          requestId: request.id,
-        });
+      const notify = await getNotifySettings();
+
+      if (notify.notifyEmailEngagementRequest) {
+        for (const consultant of consultantsToNotify) {
+          await sendEngagementRequestNotification({
+            toEmail: consultant.email,
+            toName: consultant.name,
+            clientName: clientUserRow?.name ?? "A client",
+            clientEmail: clientUserRow?.email ?? "",
+            companyName,
+            sector: sector ?? undefined,
+            size: size ?? undefined,
+            engagementTitle: engagementTitle ?? undefined,
+            message: message ?? undefined,
+            requestId: request.id,
+          });
+        }
+      }
+
+      if (notify.notifySlackEngagementRequest) {
+        const appUrl = process.env.APP_URL ?? "https://actimise.replit.app";
+        await postToSlack(
+          `📋 *New engagement request* — ${clientUserRow?.name ?? "A client"} (${companyName})`,
+          [
+            {
+              type: "section",
+              text: {
+                type: "mrkdwn",
+                text: `*New engagement request submitted via client portal*\n*Client:* ${clientUserRow?.name ?? "Unknown"} — ${clientUserRow?.email ?? ""}\n*Company:* ${companyName}${sector ? `\n*Sector:* ${sector}` : ""}${engagementTitle ? `\n*Engagement:* ${engagementTitle}` : ""}${message ? `\n*Message:* ${message}` : ""}`,
+              },
+            },
+            {
+              type: "actions",
+              elements: [{
+                type: "button",
+                text: { type: "plain_text", text: "Review Request" },
+                url: `${appUrl}/console/engagement-requests`,
+                style: "primary",
+              }],
+            },
+          ]
+        );
       }
     } catch (err) {
       console.error("[engagement-requests] notification error:", err);

@@ -9,6 +9,15 @@ export const settingsTable = pgTable("settings", {
   telegramBotToken: text("telegram_bot_token"),
   telegramChatId: text("telegram_chat_id"),
   notifyOnNewIssue: boolean("notify_on_new_issue").notNull().default(false),
+  // Granular notification controls — email
+  notifyEmailNewIntake: boolean("notify_email_new_intake").notNull().default(true),
+  notifyEmailEngagementRequest: boolean("notify_email_engagement_request").notNull().default(true),
+  notifyEmailPhaseAdvancement: boolean("notify_email_phase_advancement").notNull().default(false),
+  // Granular notification controls — Slack
+  notifySlackNewIntake: boolean("notify_slack_new_intake").notNull().default(false),
+  notifySlackEngagementRequest: boolean("notify_slack_engagement_request").notNull().default(false),
+  notifySlackPhaseAdvancement: boolean("notify_slack_phase_advancement").notNull().default(false),
+  notifySlackNewIssue: boolean("notify_slack_new_issue").notNull().default(false),
   hourlyRate: numeric("hourly_rate", { precision: 10, scale: 2 }),
   nudgesEnabled: boolean("nudges_enabled").notNull().default(true),
   nudgeLoginEnabled: boolean("nudge_login_enabled").notNull().default(true),

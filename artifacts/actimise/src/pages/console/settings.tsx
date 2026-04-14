@@ -13,7 +13,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
 import {
   Settings, Save, Loader2, Bot, Slack, Bell, ShieldCheck, AlertTriangle,
-  CheckCircle2, Info, Zap, Send, Palette, Copy
+  CheckCircle2, Info, Zap, Send, Palette, Copy, Mail
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -26,6 +26,13 @@ interface PlatformSettings {
   telegramBotToken: string | null;
   telegramChatId: string | null;
   notifyOnNewIssue: boolean;
+  notifyEmailNewIntake: boolean;
+  notifyEmailEngagementRequest: boolean;
+  notifyEmailPhaseAdvancement: boolean;
+  notifySlackNewIntake: boolean;
+  notifySlackEngagementRequest: boolean;
+  notifySlackPhaseAdvancement: boolean;
+  notifySlackNewIssue: boolean;
   nudgesEnabled: boolean;
   nudgeLoginEnabled: boolean;
   nudgeAnalysisEnabled: boolean;
@@ -60,6 +67,13 @@ export default function SettingsPage() {
   const [telegramBotToken, setTelegramBotToken] = useState("");
   const [telegramChatId, setTelegramChatId] = useState("");
   const [notifyOnNewIssue, setNotifyOnNewIssue] = useState(false);
+  const [notifyEmailNewIntake, setNotifyEmailNewIntake] = useState(true);
+  const [notifyEmailEngagementRequest, setNotifyEmailEngagementRequest] = useState(true);
+  const [notifyEmailPhaseAdvancement, setNotifyEmailPhaseAdvancement] = useState(false);
+  const [notifySlackNewIntake, setNotifySlackNewIntake] = useState(false);
+  const [notifySlackEngagementRequest, setNotifySlackEngagementRequest] = useState(false);
+  const [notifySlackPhaseAdvancement, setNotifySlackPhaseAdvancement] = useState(false);
+  const [notifySlackNewIssue, setNotifySlackNewIssue] = useState(false);
   const [nudgesEnabled, setNudgesEnabled] = useState(true);
   const [nudgeLoginEnabled, setNudgeLoginEnabled] = useState(true);
   const [nudgeAnalysisEnabled, setNudgeAnalysisEnabled] = useState(true);
@@ -84,6 +98,13 @@ export default function SettingsPage() {
       setTelegramBotToken(data.telegramBotToken ?? "");
       setTelegramChatId(data.telegramChatId ?? "");
       setNotifyOnNewIssue(data.notifyOnNewIssue);
+      setNotifyEmailNewIntake(data.notifyEmailNewIntake ?? true);
+      setNotifyEmailEngagementRequest(data.notifyEmailEngagementRequest ?? true);
+      setNotifyEmailPhaseAdvancement(data.notifyEmailPhaseAdvancement ?? false);
+      setNotifySlackNewIntake(data.notifySlackNewIntake ?? false);
+      setNotifySlackEngagementRequest(data.notifySlackEngagementRequest ?? false);
+      setNotifySlackPhaseAdvancement(data.notifySlackPhaseAdvancement ?? false);
+      setNotifySlackNewIssue(data.notifySlackNewIssue ?? false);
       setNudgesEnabled(data.nudgesEnabled ?? true);
       setNudgeLoginEnabled(data.nudgeLoginEnabled ?? true);
       setNudgeAnalysisEnabled(data.nudgeAnalysisEnabled ?? true);
@@ -114,6 +135,13 @@ export default function SettingsPage() {
           telegramBotToken: telegramBotToken.trim() || null,
           telegramChatId: telegramChatId.trim() || null,
           notifyOnNewIssue,
+          notifyEmailNewIntake,
+          notifyEmailEngagementRequest,
+          notifyEmailPhaseAdvancement,
+          notifySlackNewIntake,
+          notifySlackEngagementRequest,
+          notifySlackPhaseAdvancement,
+          notifySlackNewIssue,
           nudgesEnabled,
           nudgeLoginEnabled,
           nudgeAnalysisEnabled,
@@ -330,30 +358,20 @@ export default function SettingsPage() {
             <CardTitle className="flex items-center gap-2 text-base">
               <Bell className="h-4 w-4 text-primary" />Notifications
             </CardTitle>
-            <CardDescription>Configure Slack notifications when clients raise issues.</CardDescription>
+            <CardDescription>
+              Choose which events trigger email and Slack alerts. Configure your Slack webhook below to enable Slack notifications.
+            </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-5">
-            {/* Notify toggle */}
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium">Notify on new issues</p>
-                <p className="text-xs text-muted-foreground">Send a Slack message whenever a client raises a new issue.</p>
-              </div>
-              <Switch
-                checked={notifyOnNewIssue}
-                onCheckedChange={setNotifyOnNewIssue}
-                disabled={!isAdmin}
-              />
-            </div>
-            <Separator />
-            {/* Slack */}
-            <div>
-              <div className="flex items-center gap-2 mb-2">
+          <CardContent className="space-y-6">
+
+            {/* Slack webhook config */}
+            <div className="rounded-xl border bg-muted/30 p-4 space-y-3">
+              <div className="flex items-center gap-2">
                 <Slack className="h-4 w-4 text-[#4A154B]" />
-                <Label className="text-sm font-medium">Slack Webhook URL</Label>
+                <Label className="text-sm font-semibold">Slack Webhook URL</Label>
                 {settings?.slackWebhookUrl && (
-                  <Badge className="text-xs bg-green-100 text-green-700 dark:text-green-400 border-0 gap-1">
-                    <CheckCircle2 className="h-3 w-3" />Configured
+                  <Badge className="text-xs bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 border-0 gap-1">
+                    <CheckCircle2 className="h-3 w-3" />Connected
                   </Badge>
                 )}
               </div>
@@ -379,48 +397,86 @@ export default function SettingsPage() {
                   </Button>
                 )}
               </div>
-              <p className="text-xs text-muted-foreground mt-1">
-                Create an incoming webhook in your Slack workspace and paste the URL here.
+              <p className="text-xs text-muted-foreground">
+                Create an incoming webhook in your Slack workspace. Go to <strong>api.slack.com/apps</strong> → Your App → Incoming Webhooks.
               </p>
             </div>
+
             <Separator />
-            {/* Telegram */}
+
+            {/* Per-event notification matrix */}
             <div>
-              <div className="flex items-center gap-2 mb-2">
-                <Zap className="h-4 w-4 text-[#2AABEE]" />
-                <Label className="text-sm font-medium">Telegram (optional)</Label>
-                {settings?.telegramBotToken && (
-                  <Badge className="text-xs bg-green-100 text-green-700 dark:text-green-400 border-0 gap-1">
-                    <CheckCircle2 className="h-3 w-3" />Configured
-                  </Badge>
-                )}
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <Label className="text-xs text-muted-foreground">Bot Token</Label>
-                  <Input
-                    value={telegramBotToken}
-                    onChange={e => setTelegramBotToken(e.target.value)}
-                    placeholder="123456789:ABC..."
-                    className="mt-1 font-mono text-xs"
-                    type="password"
-                    disabled={!isAdmin}
-                  />
+              <div className="grid grid-cols-[1fr_auto_auto] gap-x-6 gap-y-3 items-center">
+                {/* Header row */}
+                <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Event</div>
+                <div className="flex items-center gap-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider w-14 justify-center">
+                  <Mail className="h-3.5 w-3.5" />Email
                 </div>
+                <div className="flex items-center gap-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider w-14 justify-center">
+                  <Slack className="h-3 w-3" />Slack
+                </div>
+
+                {/* Intake form submission */}
                 <div>
-                  <Label className="text-xs text-muted-foreground">Chat ID</Label>
-                  <Input
-                    value={telegramChatId}
-                    onChange={e => setTelegramChatId(e.target.value)}
-                    placeholder="-100123456789"
-                    className="mt-1 font-mono text-xs"
-                    disabled={!isAdmin}
-                  />
+                  <p className="text-sm font-medium">New intake request</p>
+                  <p className="text-xs text-muted-foreground">Someone submits the public "Start your journey" form</p>
+                </div>
+                <div className="flex justify-center">
+                  <Switch checked={notifyEmailNewIntake} onCheckedChange={setNotifyEmailNewIntake} disabled={!isAdmin} />
+                </div>
+                <div className="flex justify-center">
+                  <Switch checked={notifySlackNewIntake} onCheckedChange={setNotifySlackNewIntake} disabled={!isAdmin || !settings?.slackWebhookUrl} />
+                </div>
+
+                <div className="col-span-3 border-t" />
+
+                {/* Engagement request */}
+                <div>
+                  <p className="text-sm font-medium">Engagement request from client portal</p>
+                  <p className="text-xs text-muted-foreground">An existing client requests a new engagement</p>
+                </div>
+                <div className="flex justify-center">
+                  <Switch checked={notifyEmailEngagementRequest} onCheckedChange={setNotifyEmailEngagementRequest} disabled={!isAdmin} />
+                </div>
+                <div className="flex justify-center">
+                  <Switch checked={notifySlackEngagementRequest} onCheckedChange={setNotifySlackEngagementRequest} disabled={!isAdmin || !settings?.slackWebhookUrl} />
+                </div>
+
+                <div className="col-span-3 border-t" />
+
+                {/* Phase advancement */}
+                <div>
+                  <p className="text-sm font-medium">Phase approved by client</p>
+                  <p className="text-xs text-muted-foreground">Client signs off a phase — engagement advances to the next stage</p>
+                </div>
+                <div className="flex justify-center">
+                  <Switch checked={notifyEmailPhaseAdvancement} onCheckedChange={setNotifyEmailPhaseAdvancement} disabled={!isAdmin} />
+                </div>
+                <div className="flex justify-center">
+                  <Switch checked={notifySlackPhaseAdvancement} onCheckedChange={setNotifySlackPhaseAdvancement} disabled={!isAdmin || !settings?.slackWebhookUrl} />
+                </div>
+
+                <div className="col-span-3 border-t" />
+
+                {/* New issue */}
+                <div>
+                  <p className="text-sm font-medium">New issue raised by client</p>
+                  <p className="text-xs text-muted-foreground">Client logs an issue or escalation</p>
+                </div>
+                <div className="flex justify-center">
+                  <Switch checked={notifyOnNewIssue} onCheckedChange={setNotifyOnNewIssue} disabled={!isAdmin} />
+                </div>
+                <div className="flex justify-center">
+                  <Switch checked={notifySlackNewIssue} onCheckedChange={setNotifySlackNewIssue} disabled={!isAdmin || !settings?.slackWebhookUrl} />
                 </div>
               </div>
-              <p className="text-xs text-muted-foreground mt-1">
-                Create a bot via @BotFather and add it to your group or channel to receive notifications.
-              </p>
+
+              {!settings?.slackWebhookUrl && (
+                <p className="text-xs text-muted-foreground mt-4 flex items-center gap-1.5">
+                  <Info className="h-3.5 w-3.5 shrink-0" />
+                  Slack columns are disabled until you configure a webhook URL above and save.
+                </p>
+              )}
             </div>
           </CardContent>
         </Card>

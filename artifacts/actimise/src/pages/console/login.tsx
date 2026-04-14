@@ -201,7 +201,7 @@ export default function ConsoleLogin() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
-                className="h-10"
+                className="h-10 bg-white text-slate-900 border-slate-200 placeholder:text-slate-400"
               />
             </div>
             <div className="space-y-1.5">
@@ -214,7 +214,7 @@ export default function ConsoleLogin() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
-                className="h-10"
+                className="h-10 bg-white text-slate-900 border-slate-200 placeholder:text-slate-400"
               />
             </div>
 

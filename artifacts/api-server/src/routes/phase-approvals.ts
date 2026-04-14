@@ -1,9 +1,10 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
-import { phaseApprovalsTable, engagementAccessTable, usersTable } from "@workspace/db";
+import { phaseApprovalsTable, engagementAccessTable, usersTable, engagementsTable } from "@workspace/db";
 import { eq, and } from "drizzle-orm";
 import { requireAuth, requireEngagementAccess } from "../lib/auth";
 import { logActivity } from "../lib/activity";
+import { getNotifySettings, postToSlack } from "../lib/slack";
 
 const PHASE_NAMES: Record<number, string> = {
   1: "Discovery", 2: "Capture", 3: "Diagnose", 4: "Design",
@@ -89,6 +90,38 @@ router.post("/engagements/:engId/approve-phase", async (req, res): Promise<void>
       action: "phase_approved",
       detail: `${phaseName} findings approved`,
     }).catch(() => {});
+
+    // Async notifications (fire-and-forget)
+    (async () => {
+      try {
+        const notify = await getNotifySettings();
+        if (!notify.notifySlackPhaseAdvancement) return;
+
+        const [eng] = await db.select({ title: engagementsTable.title })
+          .from(engagementsTable).where(eq(engagementsTable.id, engId));
+        const [approver] = await db.select({ name: usersTable.name })
+          .from(usersTable).where(eq(usersTable.id, user.userId));
+
+        const appUrl = process.env.APP_URL ?? "https://actimise.replit.app";
+        await postToSlack(
+          `✅ *Phase approved* — ${phaseName} for ${eng?.title ?? `Engagement #${engId}`}`,
+          [{
+            type: "section",
+            text: {
+              type: "mrkdwn",
+              text: `*Phase approved by client*\n*Engagement:* ${eng?.title ?? `#${engId}`}\n*Phase:* ${phaseName}\n*Approved by:* ${approver?.name ?? user.email}${approvalNote ? `\n*Note:* ${approvalNote}` : ""}`,
+            },
+          }, {
+            type: "actions",
+            elements: [{
+              type: "button",
+              text: { type: "plain_text", text: "Open Engagement" },
+              url: `${appUrl}/console/engagements/${engId}`,
+            }],
+          }]
+        );
+      } catch { /* never block */ }
+    })();
 
     res.status(201).json(approval);
   } catch (err: any) {

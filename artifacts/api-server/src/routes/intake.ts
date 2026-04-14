@@ -4,6 +4,7 @@ import { db } from "@workspace/db";
 import { accessRequestsTable } from "@workspace/db";
 import { sendAccessRequestNotification, sendIntakeConfirmation } from "../lib/email";
 import { requireAuth } from "../lib/auth";
+import { getNotifySettings, postToSlack } from "../lib/slack";
 
 const router = Router();
 
@@ -51,27 +52,58 @@ router.post("/intake", intakeLimiter, async (req, res): Promise<void> => {
       status: "pending",
     }).returning();
 
-    const notifyEmail = process.env.ZOHO_SMTP_USER ?? "info@actimise.co.uk";
-    const reviewUrl = `${process.env.APP_URL ?? "https://actimise.replit.app"}/console/users?tab=intake`;
+    const appUrl = process.env.APP_URL ?? "https://actimise.replit.app";
+    const reviewUrl = `${appUrl}/console/users?tab=intake`;
 
-    await sendAccessRequestNotification({
-      toEmail: notifyEmail,
-      requesterName: name.trim(),
-      requesterEmail: email.trim().toLowerCase(),
-      company: company.trim(),
-      jobTitle: jobTitle.trim(),
-      message: [
-        targetProcess ? `Process: ${targetProcess}` : null,
-        problemStatement ? `Problem: ${problemStatement}` : null,
-        urgency ? `Urgency: ${urgency}` : null,
-      ].filter(Boolean).join(" | ") || undefined,
-      reviewUrl,
-    });
+    // Fire email and Slack based on configured notification settings
+    const notify = await getNotifySettings();
 
-    await sendIntakeConfirmation({
+    if (notify.notifyEmailNewIntake) {
+      const notifyEmail = process.env.ZOHO_SMTP_USER ?? "info@actimise.co.uk";
+      sendAccessRequestNotification({
+        toEmail: notifyEmail,
+        requesterName: name.trim(),
+        requesterEmail: email.trim().toLowerCase(),
+        company: company.trim(),
+        jobTitle: jobTitle.trim(),
+        message: [
+          targetProcess ? `Process: ${targetProcess}` : null,
+          problemStatement ? `Problem: ${problemStatement}` : null,
+          urgency ? `Urgency: ${urgency}` : null,
+        ].filter(Boolean).join(" | ") || undefined,
+        reviewUrl,
+      }).catch(err => console.error("[intake] email error:", err));
+    }
+
+    if (notify.notifySlackNewIntake) {
+      postToSlack(
+        `🆕 *New intake request* — ${name.trim()} (${company.trim()})`,
+        [
+          {
+            type: "section",
+            text: {
+              type: "mrkdwn",
+              text: `*New process improvement request received*\n*Company:* ${company.trim()}\n*Contact:* ${name.trim()} — ${jobTitle.trim()}\n*Email:* ${email.trim().toLowerCase()}${sector ? `\n*Sector:* ${sector}` : ""}${targetProcess ? `\n*Process:* ${targetProcess}` : ""}${urgency ? `\n*Urgency:* ${urgency}` : ""}`,
+            },
+          },
+          {
+            type: "actions",
+            elements: [{
+              type: "button",
+              text: { type: "plain_text", text: "Review in Console" },
+              url: reviewUrl,
+              style: "primary",
+            }],
+          },
+        ]
+      );
+    }
+
+    // Always send confirmation to the submitter
+    sendIntakeConfirmation({
       toEmail: email.trim().toLowerCase(),
       toName: name.trim(),
-    });
+    }).catch(err => console.error("[intake] confirmation email error:", err));
 
     res.status(201).json({ ok: true, id: request.id });
   } catch (err: any) {
