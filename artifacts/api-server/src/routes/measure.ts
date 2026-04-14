@@ -154,22 +154,22 @@ COSTS PROVIDED:
 
 Calculate ROI. Return valid JSON:
 {
-  "actualImprovementAchieved": "<specific improvements achieved with evidence>",
-  "costAvoided": <number or null>,
-  "timeSaved": <hours per year number or null>,
-  "roiPercentage": <number or null>,
-  "roiNarrative": "<executive narrative of the ROI and value delivered>",
+  "actualImprovementAchieved": "<specific improvements achieved — use only figures from the post-implementation reviews and baseline metrics above>",
+  "costAvoided": <derive from review data only — if not quantified in reviews, return null>,
+  "timeSaved": <hours per year — derive from review data only — if not stated in reviews, return null>,
+  "roiPercentage": <calculate using: ((costAvoided - totalInvestment) / totalInvestment) × 100, where totalInvestment = implementationCost + engagementCost. If costs or benefit figures are missing, return null. Do NOT invent figures.>,
+  "roiNarrative": "<executive narrative — cite only figures that appear in the data above. State clearly which figures are measured actuals vs extrapolated from actuals. Never invent numbers not supported by the provided data.>",
   "rootCauseResolutionSummary": [
     {
       "rootCause": "<root cause title — exactly as listed above>",
       "resolved": "<fully | partially | not_yet — based on review evidence>",
-      "evidence": "<1-2 sentences: what evidence from the reviews shows this root cause has/has not been resolved>",
-      "kpiDelta": "<the improvement in the impacted KPI, quantified where evidence allows, otherwise qualified>"
+      "evidence": "<1-2 sentences: quote specific figures from the reviews that evidence resolution>",
+      "kpiDelta": "<the improvement in the impacted KPI — use only measured figures from the reviews; if not measured, say so explicitly>"
     }
   ]
 }
 
-Show your working. If costs are not provided, make reasonable assumptions and state them.`;
+IMPORTANT: Every number in your response must be traceable to the data provided above. If a figure is not in the data, return null for that field rather than estimating. Do not state assumptions as facts.`;
 
   const raw = await generateText("You are a management consultant calculating ROI.", prompt);
 

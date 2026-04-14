@@ -8,6 +8,7 @@
     "seed-demo": "tsx ./src/seed-demo.ts",
     "setup": "tsx ./src/setup.ts",
     "backfill-traceability": "tsx ./src/backfill-traceability.ts",
+    "fix-roi": "tsx ./src/fix-roi.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
