@@ -1032,7 +1032,7 @@ export default function PortalCapturePage({ params }: Props) {
                   <div className="space-y-2">
                     {recorder.mode !== "audio" && (
                       <div className="flex items-center gap-2 text-sm text-green-600 font-medium">
-                        <div className="h-2 w-2 rounded-full bg-green-50 dark:bg-green-500/100 animate-pulse" />
+                        <div className="h-2 w-2 rounded-full bg-green-500 animate-pulse" />
                         {recorder.screenshots.length} screenshots captured — Actimise will analyse all of them
                       </div>
                     )}
@@ -1446,7 +1446,7 @@ export default function PortalCapturePage({ params }: Props) {
                                 return (
                                   <div key={step.id} className={cn(
                                     "rounded-lg border p-4 space-y-3",
-                                    isBottleneck ? "border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10/30" : isRework ? "border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10/20" : "bg-muted/20"
+                                    isBottleneck ? "border-red-200 dark:border-red-500/30 bg-red-500/10" : isRework ? "border-amber-200 dark:border-amber-500/30 bg-amber-500/10" : "bg-muted/20"
                                   )}>
                                     {/* Header */}
                                     <div className="flex items-start gap-3">

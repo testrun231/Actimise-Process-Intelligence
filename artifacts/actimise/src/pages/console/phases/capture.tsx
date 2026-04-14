@@ -1005,7 +1005,7 @@ export default function CapturePage({ params }: Props) {
                     <p className="text-xs text-muted-foreground">These steps were already in your model. New frequency counts, pain points, and confidence scores from this import will be merged in without creating duplicates.</p>
                     <div className="divide-y rounded-lg border text-xs overflow-hidden max-h-48 overflow-y-auto">
                       {importPreview.matches.map((m, i) => (
-                        <div key={i} className="flex items-start gap-2 px-3 py-2 bg-amber-50 dark:bg-amber-500/10/50">
+                        <div key={i} className="flex items-start gap-2 px-3 py-2 bg-amber-50 dark:bg-amber-500/10">
                           <div className="flex-1 min-w-0">
                             <span className="font-medium text-foreground">{m.existingName}</span>
                             {m.incomingName !== m.existingName && (
@@ -1239,7 +1239,7 @@ export default function CapturePage({ params }: Props) {
               <TabsTrigger value="context" className="gap-1.5">
                 <BookMarked className="h-3.5 w-3.5" />Context
                 {!processContext?.processName && (
-                  <span className="text-xs bg-amber-50 dark:bg-amber-500/100 text-white rounded-full px-1.5 ml-0.5">!</span>
+                  <span className="text-xs bg-amber-500 text-white rounded-full px-1.5 ml-0.5">!</span>
                 )}
               </TabsTrigger>
               <TabsTrigger value="sessions" className="gap-1.5"><FolderOpen className="h-3.5 w-3.5" />Sessions</TabsTrigger>
@@ -1261,7 +1261,7 @@ export default function CapturePage({ params }: Props) {
               <TabsTrigger value="sources" className="gap-1.5">
                 <Layers className="h-3.5 w-3.5" />Sources
                 {evidenceSources.filter(s => s.reviewRequired).length > 0 && (
-                  <span className="text-xs bg-amber-50 dark:bg-amber-500/100 text-white rounded-full px-1.5 ml-0.5">{evidenceSources.filter(s => s.reviewRequired).length}</span>
+                  <span className="text-xs bg-amber-500 text-white rounded-full px-1.5 ml-0.5">{evidenceSources.filter(s => s.reviewRequired).length}</span>
                 )}
               </TabsTrigger>
               <TabsTrigger value="guided" className="gap-1.5">
@@ -1270,7 +1270,7 @@ export default function CapturePage({ params }: Props) {
               <TabsTrigger value="gaps" className="gap-1.5">
                 <ShieldAlert className="h-3.5 w-3.5" />Gaps
                 {conflicts.filter(c => c.status === "open").length > 0 && (
-                  <span className="text-xs bg-red-50 dark:bg-red-500/100 text-white rounded-full px-1.5 ml-0.5">{conflicts.filter(c => c.status === "open").length}</span>
+                  <span className="text-xs bg-red-600 text-white rounded-full px-1.5 ml-0.5">{conflicts.filter(c => c.status === "open").length}</span>
                 )}
               </TabsTrigger>
               <TabsTrigger value="events" className="gap-1.5">
@@ -1517,7 +1517,7 @@ export default function CapturePage({ params }: Props) {
                                   <div key={s.id} className="flex items-center gap-2 text-xs p-2 bg-muted/30 rounded">
                                     <span className={cn(
                                       "shrink-0 w-1.5 h-1.5 rounded-full mt-0.5",
-                                      s.isBottleneck ? "bg-red-50 dark:bg-red-500/100" : s.isRework ? "bg-amber-50 dark:bg-amber-500/100" : "bg-green-50 dark:bg-green-500/100"
+                                      s.isBottleneck ? "bg-red-500" : s.isRework ? "bg-amber-500" : "bg-green-500"
                                     )} />
                                     <span className="font-medium">{s.stepName}</span>
                                     {s.ownerRole && <span className="text-muted-foreground">· {s.ownerRole}</span>}
@@ -2066,7 +2066,7 @@ export default function CapturePage({ params }: Props) {
               const score = readinessItems.filter(i => i.done).length;
               const pct = Math.round((score / readinessItems.length) * 100);
               const colour = pct >= 78 ? "text-green-600" : pct >= 44 ? "text-amber-600" : "text-red-600";
-              const barColour = pct >= 78 ? "bg-green-50 dark:bg-green-500/100" : pct >= 44 ? "bg-amber-50 dark:bg-amber-500/100" : "bg-red-50 dark:bg-red-500/100";
+              const barColour = pct >= 78 ? "bg-green-500" : pct >= 44 ? "bg-amber-500" : "bg-red-500";
               return (
                 <Card className={cn("border-2", pct >= 78 ? "border-green-200 dark:border-green-500/30" : pct >= 44 ? "border-amber-200 dark:border-amber-500/30" : "border-red-200 dark:border-red-500/30")}>
                   <CardHeader className="pb-2">
@@ -2228,7 +2228,7 @@ export default function CapturePage({ params }: Props) {
                   {/* Recording controls */}
                   <div className="flex items-center gap-3 p-3 bg-muted/50 rounded-xl border">
                     {!recorder.recording ? (
-                      <Button type="button" onClick={startRecording} className="gap-2 bg-red-50 dark:bg-red-500/100 hover:bg-red-600 text-white">
+                      <Button type="button" onClick={startRecording} className="gap-2 bg-red-600 hover:bg-red-700 text-white">
                         {recorder.mode.startsWith("screen") ? <Monitor className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
                         Start Recording
                       </Button>
@@ -2240,7 +2240,7 @@ export default function CapturePage({ params }: Props) {
                     {recorder.recording && (
                       <div className="flex items-center gap-3">
                         <div className="flex items-center gap-1.5">
-                          <div className="h-2 w-2 rounded-full bg-red-50 dark:bg-red-500/100 animate-pulse" />
+                          <div className="h-2 w-2 rounded-full bg-red-600 animate-pulse" />
                           <span className="text-sm font-mono text-red-600 tabular-nums">{recorder.fmt(recorder.duration)}</span>
                         </div>
                         {recorder.mode !== "audio" && recorder.screenshots.length > 0 && (
@@ -2269,7 +2269,7 @@ export default function CapturePage({ params }: Props) {
                         onChange={e => recorder.setTranscript(e.target.value)}
                         placeholder="Live transcript appears here as you speak, or type manually..."
                         rows={5}
-                        className={cn("font-mono text-xs", recorder.recording && "border-red-300 bg-red-50 dark:bg-red-500/10/30")}
+                        className={cn("font-mono text-xs", recorder.recording && "border-red-300 bg-red-500/10 dark:bg-red-500/10")}
                       />
                     </div>
                   )}
@@ -2378,7 +2378,7 @@ export default function CapturePage({ params }: Props) {
                             <button
                               type="button"
                               onClick={() => setUploadedImages(prev => prev.filter((_, j) => j !== i))}
-                              className="absolute -top-1.5 -right-1.5 h-5 w-5 bg-red-50 dark:bg-red-500/100 text-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                              className="absolute -top-1.5 -right-1.5 h-5 w-5 bg-red-600 text-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
                             >
                               <X className="h-3 w-3" />
                             </button>
@@ -3356,14 +3356,14 @@ export default function CapturePage({ params }: Props) {
                           const unlinkedSteps = steps.filter(s => !s.linkedSourceIds || s.linkedSourceIds.length === 0);
                           const coveragePct = steps.length > 0 ? Math.round((linkedSteps.length / steps.length) * 100) : 0;
                           const ES_DOT: Record<string, string> = {
-                            observed: "bg-green-50 dark:bg-green-500/100", transcript_supported: "bg-blue-50 dark:bg-blue-500/100", confirmed: "bg-green-600",
+                            observed: "bg-green-500", transcript_supported: "bg-blue-500", confirmed: "bg-green-600",
                             inferred: "bg-violet-400", missing: "bg-slate-300", contradicted: "bg-red-400",
                           };
                           return (
                             <div className="space-y-3">
                               <div className="flex items-center gap-3">
                                 <div className="flex-1 bg-slate-100 dark:bg-muted/50 rounded-full h-2">
-                                  <div className={cn("h-2 rounded-full transition-all", coveragePct >= 70 ? "bg-green-50 dark:bg-green-500/100" : coveragePct >= 40 ? "bg-amber-50 dark:bg-amber-500/100" : "bg-red-50 dark:bg-red-500/100")} style={{ width: `${coveragePct}%` }} />
+                                  <div className={cn("h-2 rounded-full transition-all", coveragePct >= 70 ? "bg-green-500" : coveragePct >= 40 ? "bg-amber-500" : "bg-red-500")} style={{ width: `${coveragePct}%` }} />
                                 </div>
                                 <span className={cn("text-sm font-semibold tabular-nums", coveragePct >= 70 ? "text-green-600" : coveragePct >= 40 ? "text-amber-600" : "text-red-600")}>{coveragePct}% covered</span>
                               </div>
@@ -3746,7 +3746,7 @@ export default function CapturePage({ params }: Props) {
                       const confPct = Math.round((ev.confidence ?? 0) * 100);
                       const confColour = confPct >= 80 ? "text-green-600" : confPct >= 60 ? "text-amber-600" : "text-red-600";
                       return (
-                        <Card key={ev.id} className={cn("border", ev.isException && "border-orange-200 dark:border-orange-500/30 bg-orange-50 dark:bg-orange-500/10/20", ev.isRework && "border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10/20")}>
+                        <Card key={ev.id} className={cn("border", ev.isException && "border-orange-200 dark:border-orange-500/30 bg-orange-500/10", ev.isRework && "border-red-200 dark:border-red-500/30 bg-red-500/10")}>
                           <CardContent className="p-3">
                             <div className="flex items-start gap-3">
                               <span className="text-xs font-mono text-muted-foreground w-5 shrink-0 mt-0.5">{ev.sequenceHint ?? idx + 1}</span>

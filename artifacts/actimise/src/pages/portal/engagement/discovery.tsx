@@ -248,7 +248,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
       const res = await fetch(apiUrl(`/discovery/${engId}/tts`), {
         method: "POST",
         headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
-        body: JSON.stringify({ text: text.slice(0, 600), voice: "fable" }),
+        body: JSON.stringify({ text: text.slice(0, 600), voice: "nova" }),
       });
       if (!res.ok) { setIsSpeaking(false); return; }
       const blob = await res.blob();

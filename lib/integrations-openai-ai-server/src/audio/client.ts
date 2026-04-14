@@ -173,7 +173,7 @@ export async function voiceChatStream(
 /** Text-to-Speech using gpt-audio. */
 export async function textToSpeech(
   text: string,
-  voice: "alloy" | "echo" | "fable" | "onyx" | "nova" | "shimmer" = "alloy",
+  voice: "alloy" | "echo" | "fable" | "onyx" | "nova" | "shimmer" = "nova",
   format: "wav" | "mp3" | "flac" | "opus" | "pcm16" = "wav"
 ): Promise<Buffer> {
   const response = await openai.chat.completions.create({
@@ -181,8 +181,14 @@ export async function textToSpeech(
     modalities: ["text", "audio"],
     audio: { voice, format },
     messages: [
-      { role: "system", content: "You are an assistant that performs text-to-speech." },
-      { role: "user", content: `Repeat the following text verbatim: ${text}` },
+      {
+        role: "system",
+        content:
+          "You are a professional voice assistant with a warm, clear, natural speaking style. " +
+          "Speak with natural pacing, appropriate emphasis, and a conversational tone — as if speaking directly to a person. " +
+          "Do not add any commentary, greetings, or extra words. Deliver only the provided text, naturally voiced.",
+      },
+      { role: "user", content: text },
     ],
   });
   const audioData = (response.choices[0]?.message as any)?.audio?.data ?? "";
