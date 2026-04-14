@@ -150,6 +150,132 @@ function RootCauseCategoryBadge({ category }: { category?: string | null }) {
   );
 }
 
+function OpportunityEstimateTypeBadge({ type }: { type?: string | null }) {
+  if (!type) return null;
+  const config: Record<string, { label: string; color: string; icon: any }> = {
+    directional_estimate: { label: "Directional estimate", color: "bg-sky-50 dark:bg-sky-500/10 border-sky-200 dark:border-sky-500/30 text-sky-700 dark:text-sky-400", icon: TrendingDown },
+    assumption_based:     { label: "Assumption-based",    color: "bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30 text-amber-700 dark:text-amber-400", icon: HelpCircle },
+    not_available:        { label: "Not yet sized",       color: "bg-slate-100 dark:bg-muted/40 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-400", icon: AlertCircle },
+  };
+  const c = config[type] ?? config.directional_estimate;
+  const Icon = c.icon;
+  return (
+    <span className={cn("inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border uppercase tracking-wide", c.color)}>
+      <Icon className="h-3 w-3" />
+      {c.label}
+    </span>
+  );
+}
+
+function BusinessCaseCard({ raw }: { raw: string | null }) {
+  if (!raw) return null;
+  let parsed: Record<string, any> | null = null;
+  try { parsed = JSON.parse(raw); } catch {}
+
+  if (!parsed || typeof parsed !== "object") {
+    return (
+      <Card>
+        <CardHeader className="pb-3">
+          <div className="flex items-center gap-2">
+            <Target className="h-4 w-4 text-primary" />
+            <CardTitle className="text-base">Business Case Estimate</CardTitle>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <p className="text-sm whitespace-pre-line leading-relaxed">{raw}</p>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  const typeConfig: Record<string, { label: string; color: string; icon: any }> = {
+    quantified:        { label: "Quantified estimate", color: "bg-green-50 dark:bg-green-500/10 border-green-200 dark:border-green-500/30 text-green-700 dark:text-green-400", icon: CheckCircle2 },
+    scenario:          { label: "Scenario estimate",   color: "bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30 text-amber-700 dark:text-amber-400", icon: HelpCircle },
+    insufficient_data: { label: "Insufficient data",  color: "bg-slate-100 dark:bg-muted/40 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-400", icon: AlertCircle },
+  };
+  const confidenceConfig: Record<string, { label: string; color: string }> = {
+    high:   { label: "High confidence",   color: "text-green-700 dark:text-green-400" },
+    medium: { label: "Medium confidence", color: "text-amber-700 dark:text-amber-400" },
+    low:    { label: "Low confidence",    color: "text-red-600 dark:text-red-400" },
+  };
+  const estimateType = parsed.estimateType ?? "insufficient_data";
+  const tc = typeConfig[estimateType] ?? typeConfig.insufficient_data;
+  const TypeIcon = tc.icon;
+  const cc = confidenceConfig[parsed.confidence ?? "low"];
+
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2">
+            <Target className="h-4 w-4 text-primary" />
+            <CardTitle className="text-base">Business Case Estimate</CardTitle>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className={cn("inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full border", tc.color)}>
+              <TypeIcon className="h-3 w-3" />
+              {tc.label}
+            </span>
+            {parsed.confidence && <span className={cn("text-xs font-medium", cc.color)}>{cc.label}</span>}
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {parsed.estimateSummary && (
+          <div className="rounded-lg border bg-muted/30 p-3.5">
+            <p className="text-sm leading-relaxed whitespace-pre-line">{parsed.estimateSummary}</p>
+          </div>
+        )}
+        {Array.isArray(parsed.missingInputs) && parsed.missingInputs.length > 0 && (
+          <div className="rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 p-3">
+            <p className="text-xs font-semibold text-amber-800 dark:text-amber-300 mb-1.5 flex items-center gap-1.5">
+              <AlertTriangle className="h-3.5 w-3.5" /> Missing inputs — needed to quantify this estimate
+            </p>
+            <ul className="space-y-0.5">
+              {(parsed.missingInputs as string[]).map((inp: string, i: number) => (
+                <li key={i} className="text-xs text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
+                  <span className="w-1 h-1 rounded-full bg-amber-400 shrink-0" />{inp}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {Array.isArray(parsed.observedInputs) && parsed.observedInputs.length > 0 && (
+            <div className="rounded-lg border p-3 space-y-1">
+              <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground flex items-center gap-1"><CheckCircle2 className="h-3 w-3 text-green-600" /> Observed inputs</p>
+              {(parsed.observedInputs as string[]).map((inp: string, i: number) => (
+                <p key={i} className="text-xs text-muted-foreground">{inp}</p>
+              ))}
+            </div>
+          )}
+          {Array.isArray(parsed.assumedInputs) && parsed.assumedInputs.length > 0 && (
+            <div className="rounded-lg border p-3 space-y-1">
+              <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground flex items-center gap-1"><HelpCircle className="h-3 w-3 text-amber-600" /> Assumed inputs</p>
+              {(parsed.assumedInputs as string[]).map((inp: string, i: number) => (
+                <p key={i} className="text-xs text-muted-foreground">{inp}</p>
+              ))}
+            </div>
+          )}
+        </div>
+        {parsed.workings && (
+          <details className="group">
+            <summary className="cursor-pointer text-xs text-muted-foreground hover:text-foreground flex items-center gap-1">
+              <ChevronDown className="h-3 w-3 group-open:rotate-180 transition-transform" /> Show workings / formula
+            </summary>
+            <div className="mt-2 rounded-lg border bg-slate-50 dark:bg-muted/30 p-3">
+              <p className="text-xs text-muted-foreground whitespace-pre-line leading-relaxed">{parsed.workings}</p>
+            </div>
+          </details>
+        )}
+        {parsed.validationNote && (
+          <p className="text-xs text-muted-foreground border-t pt-3 italic">{parsed.validationNote}</p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 function EvidenceBasisBanner({ result }: { result: any }) {
   const inputs: string[] = [];
   if (result.bottleneckCount > 0) inputs.push(`${result.bottleneckCount} bottleneck step${result.bottleneckCount !== 1 ? "s" : ""} identified`);
@@ -537,31 +663,20 @@ export default function AnalysisPage({ params }: Props) {
             )}
 
             {/* Business case */}
-            {result.businessCaseEstimate && (
-              <Card>
-                <CardHeader className="pb-3">
-                  <div className="flex items-center gap-2">
-                    <Target className="h-4 w-4 text-primary" />
-                    <CardTitle className="text-base">Business Case Estimate</CardTitle>
-                  </div>
-                  <CardDescription>Indicative — based on your process data, sector benchmarks, and typical improvement rates from comparable engagements. These represent potential value over 12 months once improvements are fully embedded — treat them as a direction of travel, not a guarantee.</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <div className="rounded-lg border bg-muted/30 p-3.5">
-                    <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-2">How to read these figures</p>
-                    <p className="text-xs text-muted-foreground leading-relaxed">Your consultant will refine them as the Design and Plan phases progress — treat them as a direction of travel, not a guarantee.</p>
-                  </div>
-                  <p className="text-sm whitespace-pre-line leading-relaxed">{result.businessCaseEstimate}</p>
-                </CardContent>
-              </Card>
-            )}
+            <BusinessCaseCard raw={result.businessCaseEstimate ?? null} />
 
             {/* Benchmark comparison */}
             {result.benchmarkComparison && (
               <Card>
                 <CardHeader className="pb-2">
-                  <CardTitle className="text-base">Benchmark Comparison</CardTitle>
-                  <CardDescription>Sector benchmarks are AI-generated approximations — not verified data</CardDescription>
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <CardTitle className="text-base">Benchmark Comparison</CardTitle>
+                    </div>
+                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border bg-slate-100 dark:bg-muted/40 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-400 whitespace-nowrap shrink-0">
+                      <AlertCircle className="h-3 w-3" /> Process metrics only — no external data
+                    </span>
+                  </div>
                 </CardHeader>
                 <CardContent>
                   <p className="text-sm whitespace-pre-line leading-relaxed">{result.benchmarkComparison}</p>
@@ -1044,8 +1159,11 @@ export default function AnalysisPage({ params }: Props) {
                               {rc.opportunitySize && (
                                 <div className="flex items-start gap-2.5 p-3 bg-blue-50 dark:bg-blue-500/10 border border-blue-200 dark:border-blue-500/30 rounded-lg">
                                   <TrendingDown className="h-4 w-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
-                                  <div>
-                                    <p className="text-xs font-semibold text-blue-800 dark:text-blue-300 mb-0.5">Opportunity</p>
+                                  <div className="flex-1 space-y-1">
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                      <p className="text-xs font-semibold text-blue-800 dark:text-blue-300">Opportunity</p>
+                                      <OpportunityEstimateTypeBadge type={rc.opportunityEstimateType} />
+                                    </div>
                                     <p className="text-xs text-blue-700 dark:text-blue-400 leading-relaxed">{rc.opportunitySize}</p>
                                   </div>
                                 </div>

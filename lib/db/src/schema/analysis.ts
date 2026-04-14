@@ -39,6 +39,7 @@ export const rootCausesTable = pgTable("root_causes", {
   confidenceLevel: text("confidence_level"), // proven | likely | hypothesis
   impactedKpi: text("impacted_kpi"),    // e.g. "Cycle time", "Error rate", "Cost per case"
   opportunitySize: text("opportunity_size"), // e.g. "High — estimated 40% cycle time reduction"
+  opportunityEstimateType: text("opportunity_estimate_type"), // directional_estimate | assumption_based | not_available
   // Evidence chain (Symptom → Evidence → Root Cause chain)
   symptomDescription: text("symptom_description"),   // What observable symptom led to this root cause
   linkedEvidenceIds: jsonb("linked_evidence_ids"),   // integer[] of evidenceItemsTable IDs that support this

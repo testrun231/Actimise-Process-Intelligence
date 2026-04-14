@@ -1,0 +1,222 @@
+You are working inside my existing Actimise Process Intelligence codebase.
+
+This prompt is focused ONLY on trust-critical product controls:
+- permissions
+- client safety
+- delivery/release control
+- engagement defaults
+- auth/session correctness
+- portal visibility rules
+- admin/consultant control over what clients can see
+
+Do NOT work on:
+- prompt wording for business cases / market benchmarks
+- deep traceability / root-cause methodology changes
+- large architectural refactors unrelated to the above
+- broad styling redesigns
+- generic cleanup work not needed for this scope
+
+==================================================
+GOAL
+==================================================
+
+Make the platform safe, consultant-led, and client-safe.
+
+The system must support:
+1. safe engagement defaults
+2. correct auth/session truth
+3. consultant/admin-controlled release of outputs
+4. separation between internal draft outputs and client-visible outputs
+5. support for two delivery modes:
+   - reviewed
+   - live
+6. fully controllable behavior from the admin / consultant console
+
+This work must improve:
+- Permissions / client controls
+- Auth / session truth
+- Release / admin control model
+- Portal / client UX safety
+- Consultant-led delivery behavior
+
+==================================================
+PRIORITY 1 — FIX ENGAGEMENT DEFAULTS AND CLIENT PHASE CONTROL
+==================================================
+
+Audit all engagement creation flows, including:
+- consultant-created engagements
+- admin-created engagements
+- client-created / portal-created engagements
+
+Fix the following:
+
+1. clientCanAdvancePhase must default to false everywhere unless explicitly and safely set otherwise
+2. any schema default currently set to true must be corrected
+3. any frontend forms currently defaulting to true must be corrected
+4. portal-created engagements must inherit safe defaults
+5. PATCH /engagements/:id must correctly allow controlled updates to clientCanAdvancePhase
+6. creator identity must never bypass release/visibility logic
+
+Verify:
+- client-created engagements do not accidentally allow self-advancement
+- older engagements without explicit values fall back safely
+
+==================================================
+PRIORITY 2 — AUTH / SESSION TRUTH
+==================================================
+
+Strengthen the frontend auth/session lifecycle.
+
+Requirements:
+- backend session/cookie remains the source of truth
+- app hydration should continue to use /auth/me or equivalent
+- protected routes must wait for auth resolution before redirecting
+- logout must call the backend logout endpoint if one exists
+- stale client-side auth state must be cleared safely after logout or auth failure
+- avoid false logged-in states caused by local storage
+- preserve role/permission behavior
+
+Do not change the security model conceptually.
+Do make the implementation correct and robust.
+
+==================================================
+PRIORITY 3 — IMPLEMENT REVIEWED VS LIVE DELIVERY MODE
+==================================================
+
+Implement one shared programme model with two delivery modes:
+- reviewed
+- live
+
+Do NOT duplicate the methodology or phase structure.
+
+Delivery mode must affect:
+- how outputs are released
+- whether review is required before client visibility
+- what the client sees
+- portal messaging
+- phase completion visibility logic where appropriate
+
+Rules:
+
+A) REVIEWED MODE
+- outputs default to internal draft
+- consultant/admin review required before client visibility
+- client sees only released outputs
+- this is the safe default for new engagements
+
+B) LIVE MODE
+- eligible outputs can auto-release
+- high-risk outputs still require review
+- clients still must not see unsafe/internal artefacts
+
+Keep:
+- deliveryMode separate from clientCanAdvancePhase
+- release logic separate from auth logic
+
+==================================================
+PRIORITY 4 — ARTEFACT LIFECYCLE AND RELEASE CONTROL
+==================================================
+
+Implement or strengthen a shared artefact lifecycle model.
+
+Support concepts like:
+- draft
+- reviewed
+- released
+- internal only
+- client visible
+- requires review
+- auto-release eligible
+- reviewedAt / reviewedBy
+- releasedAt / releasedBy
+
+This must be practical and typed.
+Do not overengineer.
+
+Rules:
+- in reviewed mode, generated outputs should remain internal until released
+- in live mode, only eligible artefacts may auto-release
+- artefacts requiring review must not bypass review even in live mode
+- legacy data must remain safe and render correctly
+
+==================================================
+PRIORITY 5 — ADMIN / CONSULTANT CONSOLE CONTROL IS MANDATORY
+==================================================
+
+All of this must be controllable from the admin / consultant console.
+
+At minimum I must be able to:
+- set delivery mode
+- see current delivery mode clearly
+- see clientCanAdvancePhase clearly
+- toggle clientCanAdvancePhase
+- see artefact status
+- mark reviewed
+- release to client
+- pull back from client visibility if safe/allowed
+- toggle requiresReview
+- toggle autoReleaseEligible where appropriate
+- see audit metadata for review/release actions
+- see summary counts for:
+  - draft/internal items
+  - reviewed not released
+  - client-visible released
+  - blocked pending review
+
+Do NOT leave this logic hidden in the backend.
+
+==================================================
+PRIORITY 6 — PORTAL VISIBILITY FILTERING
+==================================================
+
+The client portal must only show artefacts the client should see.
+
+Rules:
+- client being engagement creator does not grant access to draft/internal content
+- portal lists/details must filter on release/visibility rules, not creator identity
+- reviewed mode must not leak internal AI/system output
+- live mode must still respect safe eligibility/review rules
+- released content should remain visible unless explicitly revoked according to safe rules
+
+Update portal labels so client-facing language feels consultant-led in reviewed mode and appropriately live/collaborative in live mode.
+
+==================================================
+PRIORITY 7 — MODE SWITCHING SAFETY
+==================================================
+
+Changing between reviewed and live mode must be safe.
+
+Rules:
+- reviewed → live should not automatically expose all existing drafts
+- live → reviewed should stop future auto-release
+- existing released items should remain visible unless explicitly pulled back
+- store who changed the mode and when
+- prevent cross-behavior bugs where reviewed acts like live or vice versa
+
+==================================================
+VALIDATION
+==================================================
+
+After implementation:
+1. pnpm run typecheck must pass with zero errors
+2. Create consultant-created and client-created engagements and verify safe defaults
+3. Verify clientCanAdvancePhase defaults to false
+4. Verify client phase advancement respects the setting
+5. Verify reviewed mode keeps outputs internal until release
+6. Verify live mode only auto-releases eligible outputs
+7. Verify portal only shows client-visible outputs
+8. Verify logout calls backend logout and clears frontend state correctly
+9. Verify all relevant controls are usable from the admin / consultant console
+
+==================================================
+DELIVERABLES
+==================================================
+
+After implementation provide:
+1. summary of what changed
+2. exact files touched
+3. schema/default changes made
+4. delivery mode behavior implemented
+5. what is controllable from admin/consultant UI
+6. any safe fallbacks for legacy data
+7. any follow-up items still worth doing later

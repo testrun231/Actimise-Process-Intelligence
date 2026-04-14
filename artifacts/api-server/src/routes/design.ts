@@ -10,6 +10,7 @@ import {
   clientContextTable,
   processStepsTable,
   marketIntelligenceTable,
+  marketResearchTable,
   sopDocumentsTable,
   sopEntriesTable,
   engagementsTable,
@@ -276,7 +277,7 @@ Generate 6-9 specific, actionable recommendations. Return ONLY a valid JSON arra
     "priority": "high|medium|low",
     "effort": "high|medium|low",
     "impact": "high|medium|low",
-    "expectedBenefit": "Quantified expected outcome — reference the opportunitySize or expectedKpiEffect from the root cause data where available",
+    "expectedBenefit": "Expected benefit — use the opportunitySize or expectedKpiEffect from the root cause data above. If those use directional language ('Likely material reduction…'), mirror that directional language here. Only use quantified figures if they appear in the root cause data. Do not invent percentages.",
     "affectedSteps": "Comma-separated names of specific process steps this addresses — use names from linkedStepNames in root cause data"
   }
 ]
@@ -622,8 +623,34 @@ router.post("/design/:engId/market-intelligence/generate", requireAuth, async (r
   const selectedApproach = await fetchSelectedApproach(engId);
   const miApproachBlock = selectedApproach ? buildTechApproachBlock(selectedApproach) : "";
 
-  const prompt = `You are a senior management consultant producing a market intelligence and competitor benchmarking report. Use British English throughout. Calibrate technology benchmarks and best practices to the technology stance defined by the programme approach.
+  // Check whether verified market research data exists for this engagement
+  const RESEARCH_FIELDS_MI = ["sectorBenchmarks","bestPractices","regulatoryContext","technologyLandscape"] as const;
+  const rawMIResearch = await db.select().from(marketResearchTable).where(eq(marketResearchTable.engagementId, engId));
+  const miResearch = rawMIResearch[0] ? decryptFields(rawMIResearch[0], RESEARCH_FIELDS_MI) : null;
+  const hasMIResearchData = !!(miResearch && (
+    miResearch.sectorBenchmarks ||
+    miResearch.bestPractices ||
+    miResearch.regulatoryContext ||
+    miResearch.technologyLandscape
+  ));
+
+  const researchDataBlock = hasMIResearchData
+    ? `VERIFIED EXTERNAL RESEARCH DATA (use this as the ONLY source for benchmarks and competitor references):\n${JSON.stringify(miResearch, null, 2)}`
+    : `VERIFIED EXTERNAL RESEARCH DATA: NONE SUPPLIED.\nNo external benchmark data, competitor intelligence, or market research has been provided for this engagement.\nDo NOT invent statistics, benchmark figures, competitor names or programmes, or improvement percentages.\nDo NOT substitute your general knowledge as if it were verified research.\nAll sections requiring external data must produce qualitative context only.`;
+
+  const prompt = `You are a senior management consultant producing a market context and best-practice report. Use British English throughout. Calibrate technology best practices to the technology stance defined by the programme approach.
 ${miApproachBlock}
+
+EVIDENCE INTEGRITY RULES — STRICTLY ENFORCED:
+- NEVER invent market statistics, sector averages, or specific performance figures
+- NEVER fabricate competitor names, programme names, or quoted improvement results
+- NEVER present model knowledge as if it were researched or verified data
+- If no verified research data is supplied: produce QUALITATIVE context only — no numbers, no named competitors, no benchmark tables
+- "Include statistics where plausible" is FORBIDDEN — only include statistics from the supplied research data above
+- Every external figure or competitor reference must come from the VERIFIED EXTERNAL RESEARCH DATA section above
+- If that section says "NONE SUPPLIED" — sections requiring external data must say so explicitly
+
+${researchDataBlock}
 
 CLIENT CONTEXT:
 ${JSON.stringify(context ?? "Not available")}
@@ -634,20 +661,30 @@ ${rootCauses.map(rc => `${rc.title}: ${rc.description}`).join("\n")}
 IMPROVEMENT RECOMMENDATIONS:
 ${recommendations.map(r => `${r.title}: ${r.description}`).join("\n")}
 
-Produce a market intelligence report with FIVE sections. Be specific, data-informed, and consulting-grade. Use bullet points and numbered lists within each section.
+Produce a market context report with FIVE sections. Use bullet points and numbered lists within each section.
+
+${hasMIResearchData
+  ? "Verified external research data HAS been supplied. You may produce benchmark tables, reference sector data, and cite practices — but only from the VERIFIED EXTERNAL RESEARCH DATA above. Attribute each figure to the supplied research."
+  : "No verified external research data has been supplied. Sections requiring external data (benchmarks, competitor practices) must clearly state this and provide qualitative placeholders only — not invented data."}
 
 Return a JSON object with these exact keys:
 
 {
-  "industryContext": "<2-3 paragraphs on the current state of this industry/sector: market trends, regulatory pressures, digital transformation drivers, and macro forces shaping process management in this space. Include statistics where plausible.>",
+  "industryContext": "${hasMIResearchData
+    ? "2-3 paragraphs on the current state of this industry/sector based on the supplied research data above. Cite patterns and pressures drawn from the research. Do not add statistics not in the research data."
+    : "2-3 paragraphs providing qualitative context on the sector — regulatory environment, macro pressures, digital transformation themes, and operational challenges relevant to this client's process. Do NOT include statistics, percentages, or market share figures. Write in terms of trends, pressures, and strategic themes only."}",
 
-  "benchmarks": "<Industry performance benchmarks relevant to this client's processes. Cover KPIs such as cycle times, error rates, cost-per-transaction, staff-to-throughput ratios, and automation adoption rates. Format as a structured list: KPI name | Industry Average | Best-in-Class | Context>",
+  "benchmarks": "${hasMIResearchData
+    ? "Industry performance benchmarks from the supplied research data. Format as: KPI name | Benchmark value/range | Source | Context. Only include KPIs present in the supplied research."
+    : "External benchmark data has not been provided for this engagement. To complete this section, please supply a benchmark research document or dataset. Relevant benchmark categories to collect for this process include: [list 4-6 KPI categories relevant to the client's process and sector — e.g. end-to-end cycle time, manual step ratio, rework rate, cost-per-transaction, SLA adherence rate, automation adoption rate]."}",
 
-  "competitorPractices": "<How leading organisations in this sector handle similar processes. Name 3-5 specific approaches or programmes that competitors or market leaders are known for, and what advantage they deliver. Be concrete — e.g. 'Major UK insurers have deployed RPA for claims triaging, achieving 40% faster first-response times.'>",
+  "competitorPractices": "${hasMIResearchData
+    ? "Competitor and peer practices cited in the supplied research data. Reference specific approaches mentioned in the research. Do not add examples not present in the research."
+    : "Competitor intelligence has not been supplied for this engagement. This section should be populated once peer benchmarking research or industry reports are provided. Relevant areas to investigate for this client include: [list 3-5 qualitative areas of competitor practice relevant to the client's sector and process — e.g. digital self-service adoption, straight-through processing rates, AI-assisted decision support]."}",
 
-  "bestPractices": "<Industry best practices and standards for the processes in scope. Reference frameworks, methodologies, or certified standards where relevant (e.g. ISO, Lean, Six Sigma, ITIL, BPM standards). List 5-8 actionable best practices this client should adopt.>",
+  "bestPractices": "Industry best practices and frameworks relevant to the processes in scope. Reference established methodologies (e.g. Lean, Six Sigma, ITIL, ISO standards, BPM frameworks) and their applicability to this client's specific root causes and recommendations. List 5-8 actionable practices — these may draw on established frameworks without requiring verified research data.",
 
-  "gaps": "<Specific gaps identified between this client's current state (based on root causes and context) and industry best practice / competitor standards. Frame each gap as an opportunity with estimated business impact. List 4-6 gaps.>"
+  "gaps": "Specific gaps identified between this client's current state (based on root causes and context above) and recognised best practice standards. Frame each gap in terms of the root cause it reflects and the improvement it would enable. ${hasMIResearchData ? "Where benchmark data supports the gap, reference the benchmark figure." : "Express gaps qualitatively — do not invent improvement percentages or comparison figures."} List 4-6 gaps."
 }`;
 
   const raw = await generateText("You are a senior management consultant with deep sector expertise.", prompt);

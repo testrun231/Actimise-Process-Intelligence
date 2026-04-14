@@ -1,0 +1,224 @@
+You are working inside my existing Actimise Process Intelligence codebase.
+
+This prompt is focused ONLY on engineering quality and product hardening:
+- maintainability
+- architecture
+- testing
+- analytics coverage
+- route/component quality
+- giant-file decomposition
+- console usability polish
+- performance cleanup
+- lint/type/quality discipline
+
+Do NOT work on:
+- delivery mode / release control rules
+- benchmark/business-case factuality guardrails
+- traceability methodology redesign beyond what is needed for compile-safe refactors
+- security model changes unrelated to implementation correctness
+
+==================================================
+GOAL
+==================================================
+
+Improve the engineering quality of the product without changing the methodology or business behavior.
+
+The system should become:
+- easier to maintain
+- safer to change
+- better instrumented
+- more testable
+- less monolithic
+- more polished for consultant use
+
+This prompt should directly improve:
+- Testing / QA discipline
+- Maintainability
+- Frontend architecture
+- Backend/API structure
+- Analytics / instrumentation
+- Consultant console usability
+- general quality gates
+
+==================================================
+PRIORITY 1 — GIANT FILE DECOMPOSITION
+==================================================
+
+Identify the heaviest frontend and backend files that are doing too many jobs.
+
+Refactor them incrementally into:
+- smaller presentational components
+- dedicated hooks
+- helper modules
+- service/transform utilities
+- reducer-based state management where complexity justifies it
+
+Targets likely include:
+- very large phase pages
+- large route handlers
+- overloaded engagement logic
+- large console pages
+- large portal pages where safe
+
+Requirements:
+- preserve behavior
+- avoid giant churn-heavy rewrites
+- keep typing clean
+- reduce inline anonymous logic
+- move business logic out of UI files where practical
+- move API formatting/transform logic out of route handlers where practical
+
+==================================================
+PRIORITY 2 — BACKEND / API QUALITY HARDENING
+==================================================
+
+Refactor oversized route files and repeated business logic into cleaner modules.
+
+Goals:
+- reduce duplication
+- improve readability
+- separate route wiring from business logic
+- centralize repeated validation / transform helpers
+- preserve existing API behavior
+
+Do not do speculative rewrites.
+Only refactor where it improves clarity and safety.
+
+==================================================
+PRIORITY 3 — FRONTEND ROUTE / COMPONENT QUALITY
+==================================================
+
+Clean up route-level code quality and UI composition.
+
+Tasks:
+- remove weak typing / hacky route wiring where possible
+- replace unnecessary casts like as any with better typing
+- ensure lazy-loaded routes use proper fallbacks consistently
+- improve shared loading states
+- keep navigation behavior unchanged
+- make consultant-facing pages calmer and easier to work with where small UX improvements help
+
+==================================================
+PRIORITY 4 — TESTING / QA DISCIPLINE
+==================================================
+
+Add a meaningful first-pass testing layer for business-critical rules.
+
+Prioritize automated coverage for:
+- safe engagement defaults
+- client phase advance gating
+- portal visibility rules
+- reviewed/live mode rules if already implemented by prior prompt
+- business case / benchmark guardrails if already implemented by prior prompt
+- traceability persistence if already implemented by prior prompt
+- auth/session lifecycle basics
+- API response safety for core routes
+
+Add the tests that protect business-critical logic first.
+Do not create test theater.
+
+Use appropriate test types:
+- backend logic tests
+- API tests
+- a few focused component/render tests where useful
+
+==================================================
+PRIORITY 5 — QUALITY GATES
+==================================================
+
+Add or strengthen quality gates in the repo.
+
+Implement:
+- linting setup if missing
+- useful lint rules for unused imports, obvious any abuse, React hooks, etc.
+- clean typecheck scripts
+- a single quality script such as:
+  - typecheck
+  - lint
+  - tests
+
+Keep this practical and not overbearing.
+
+==================================================
+PRIORITY 6 — ANALYTICS / INSTRUMENTATION EXPANSION
+==================================================
+
+You already have a real analytics hook foundation.
+
+Expand it carefully and consistently across meaningful actions not already covered elsewhere.
+
+Track examples like:
+- major phase page views
+- report views
+- evidence review opens
+- process map interactions
+- SOP views/downloads
+- roadmap views/downloads
+- major save/update actions
+- consultant review actions
+- significant navigation milestones
+
+Requirements:
+- use shared analytics helpers
+- keep event naming consistent
+- avoid duplicate/noisy firing
+- analytics failures must never break the UI
+- do not instrument every tiny click
+
+==================================================
+PRIORITY 7 — CONSULTANT CONSOLE USABILITY POLISH
+==================================================
+
+Improve consultant-facing usability without redesigning the whole product.
+
+Focus on:
+- clearer summary cards where the console feels too dense
+- surfacing high-value status information earlier
+- reducing friction in large console pages
+- improving empty/loading states where they are weak
+- making controls easier to understand without changing the product model
+
+This is polish, not a redesign.
+
+==================================================
+PRIORITY 8 — DEV EXPERIENCE / WORKFLOW CLEANUP
+==================================================
+
+Improve developer ergonomics where practical.
+
+Examples:
+- cleaner dev scripts
+- watched backend/frontend behavior if currently awkward
+- safer utilities
+- cleaner imports
+- reduction of dead code where clearly safe
+- making the project easier to iterate on inside Replit
+
+Do not drift into migration/export work.
+Keep it focused on the actual project.
+
+==================================================
+VALIDATION
+==================================================
+
+After implementation:
+1. pnpm run typecheck must pass with zero errors
+2. lint must run cleanly or with only justified exceptions
+3. added tests must run and pass
+4. core consultant and client flows must still work
+5. lazy-loaded routes must still navigate correctly
+6. analytics must not break pages when tracking fails
+7. refactored files must preserve existing behavior
+
+==================================================
+DELIVERABLES
+==================================================
+
+After implementation provide:
+1. summary of what changed
+2. exact files touched
+3. major refactors completed
+4. tests added
+5. lint/quality gates added
+6. analytics improvements added
+7. any remaining heavy files still worth refactoring later

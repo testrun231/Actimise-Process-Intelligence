@@ -513,35 +513,46 @@ export default function DesignPage({ params }: Props) {
 
           {/* ── MARKET INTELLIGENCE ─────────────────────────────────────────── */}
           <TabsContent value="market" className="mt-4 space-y-4">
-            <div className="flex justify-between items-center">
+            <div className="flex justify-between items-center gap-4">
               <div>
-                <p className="text-sm text-muted-foreground">Competitor benchmarking, industry best practices, and market gaps</p>
+                <p className="text-sm text-muted-foreground">Industry context, best practices, and gap analysis. External benchmarks and competitor data require verified research to be supplied first.</p>
               </div>
-              <Button size="sm" onClick={() => generate("marketIntelligence")} disabled={!!generating}>
+              <Button size="sm" onClick={() => generate("marketIntelligence")} disabled={!!generating} className="shrink-0">
                 <Play className={cn("h-4 w-4 mr-2", generating === "marketIntelligence" && "animate-pulse")} />
-                {generating === "marketIntelligence" ? "Generating..." : marketIntelligence ? "Regenerate" : "Generate Market Intelligence"}
+                {generating === "marketIntelligence" ? "Generating..." : marketIntelligence ? "Regenerate" : "Generate"}
               </Button>
             </div>
             {!marketIntelligence ? (
               <div className="text-center py-16 border-2 border-dashed rounded-lg text-muted-foreground">
                 <Globe className="h-10 w-10 mx-auto mb-3 opacity-40" />
-                <p className="font-medium">No market intelligence yet</p>
-                <p className="text-sm mt-1">Generate competitor benchmarking and industry best practice analysis</p>
+                <p className="font-medium">No market context yet</p>
+                <p className="text-sm mt-1 max-w-sm mx-auto">Generates industry context and best practices. External benchmark data and competitor intelligence require verified research to be attached to this engagement first.</p>
                 <Button variant="outline" className="mt-4" onClick={() => generate("marketIntelligence")} disabled={!!generating}>
-                  Generate Market Intelligence
+                  Generate Market Context
                 </Button>
               </div>
             ) : (
               <div className="space-y-4">
-                <AiDraftBanner message="AI Draft — Market intelligence is AI-generated. Validate statistics and competitor data independently before client presentation." />
+                <div className="flex items-start gap-3 p-3 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-lg">
+                  <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-xs font-semibold text-amber-800 dark:text-amber-300">Evidence status</p>
+                    <p className="text-xs text-amber-700 dark:text-amber-400 mt-0.5">Industry context and best practices are based on established frameworks and process logic. Sections marked <strong>Benchmark data not supplied</strong> or <strong>Competitor intelligence not supplied</strong> indicate that external research data has not been provided — do not present these sections as verified market data to clients.</p>
+                  </div>
+                </div>
 
                 {/* Industry Context */}
                 {marketIntelligence.industryContext && (
                   <Card>
                     <CardHeader className="pb-2">
-                      <CardTitle className="text-base flex items-center gap-2">
-                        <Building2 className="h-4 w-4 text-blue-600" /> Industry Context & Market Trends
-                      </CardTitle>
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <CardTitle className="text-base flex items-center gap-2">
+                          <Building2 className="h-4 w-4 text-blue-600" /> Industry Context
+                        </CardTitle>
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border bg-blue-50 dark:bg-blue-500/10 border-blue-200 dark:border-blue-500/30 text-blue-700 dark:text-blue-400">
+                          Qualitative context
+                        </span>
+                      </div>
                     </CardHeader>
                     <CardContent>
                       <div className="text-sm leading-relaxed whitespace-pre-line text-foreground">
@@ -555,12 +566,17 @@ export default function DesignPage({ params }: Props) {
                 {marketIntelligence.benchmarks && (
                   <Card>
                     <CardHeader className="pb-2">
-                      <CardTitle className="text-base flex items-center gap-2">
-                        <BarChart3 className="h-4 w-4 text-emerald-600" /> Industry Performance Benchmarks
-                      </CardTitle>
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <CardTitle className="text-base flex items-center gap-2">
+                          <BarChart3 className="h-4 w-4 text-emerald-600" /> Performance Benchmarks
+                        </CardTitle>
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border bg-slate-100 dark:bg-muted/40 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-400">
+                          <AlertCircle className="h-3 w-3" /> See content for data status
+                        </span>
+                      </div>
                     </CardHeader>
                     <CardContent>
-                      <div className="text-sm leading-relaxed whitespace-pre-line font-mono text-foreground bg-slate-50 dark:bg-muted/30 rounded-lg p-3 border">
+                      <div className="text-sm leading-relaxed whitespace-pre-line text-foreground bg-slate-50 dark:bg-muted/30 rounded-lg p-3 border">
                         {marketIntelligence.benchmarks}
                       </div>
                     </CardContent>
@@ -571,9 +587,14 @@ export default function DesignPage({ params }: Props) {
                 {marketIntelligence.competitorPractices && (
                   <Card>
                     <CardHeader className="pb-2">
-                      <CardTitle className="text-base flex items-center gap-2">
-                        <Search className="h-4 w-4 text-amber-600" /> Competitor & Peer Practices
-                      </CardTitle>
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <CardTitle className="text-base flex items-center gap-2">
+                          <Search className="h-4 w-4 text-amber-600" /> Competitor & Peer Practices
+                        </CardTitle>
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border bg-slate-100 dark:bg-muted/40 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-400">
+                          <AlertCircle className="h-3 w-3" /> See content for data status
+                        </span>
+                      </div>
                     </CardHeader>
                     <CardContent>
                       <div className="text-sm leading-relaxed whitespace-pre-line text-foreground">
@@ -601,15 +622,15 @@ export default function DesignPage({ params }: Props) {
 
                 {/* Gaps */}
                 {marketIntelligence.gaps && (
-                  <Card className="border-red-200 dark:border-red-500/30">
+                  <Card className="border-amber-200 dark:border-amber-500/30">
                     <CardHeader className="pb-2">
                       <CardTitle className="text-base flex items-center gap-2">
-                        <AlertCircle className="h-4 w-4 text-red-600" /> Client Gaps vs. Market Standard
+                        <AlertCircle className="h-4 w-4 text-amber-600" /> Identified Gaps vs. Best Practice
                       </CardTitle>
-                      <CardDescription>Opportunities where this client is behind industry expectations</CardDescription>
+                      <CardDescription>Based on root causes and client context — gap sizing is qualitative unless verified benchmark data was supplied</CardDescription>
                     </CardHeader>
                     <CardContent>
-                      <div className="text-sm leading-relaxed whitespace-pre-line text-foreground bg-red-50 dark:bg-red-500/10 rounded-lg p-3 border border-red-100 dark:border-red-500/20">
+                      <div className="text-sm leading-relaxed whitespace-pre-line text-foreground bg-amber-50 dark:bg-amber-500/10 rounded-lg p-3 border border-amber-100 dark:border-amber-500/20">
                         {marketIntelligence.gaps}
                       </div>
                     </CardContent>

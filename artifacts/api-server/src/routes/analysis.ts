@@ -174,7 +174,39 @@ router.post("/analysis/:engId/run", requireAuth, async (req, res): Promise<void>
     stepCount: asisSteps.length,
   };
 
+  // Determine whether verified benchmark research data is available
+  const hasResearchData = !!(research && (research.sectorBenchmarks || research.bestPractices || research.regulatoryContext || research.technologyLandscape));
+
+  // Determine what cost/volume inputs are available for business case calculation
+  const availableInputs: string[] = [];
+  const missingInputs: string[] = [];
+  asisSteps.forEach(s => { if ((s.handleTimeMinutes ?? 0) > 0) availableInputs.push("step handle-time data"); });
+  asisSteps.forEach(s => { if ((s.waitTimeMinutes ?? 0) > 0) availableInputs.push("step wait-time data"); });
+  if (totalCycleTime > 0) availableInputs.push(`total cycle time (${totalCycleTime} minutes)`);
+  if (bottleneckCount > 0) availableInputs.push(`${bottleneckCount} bottleneck steps identified`);
+  if (reworkCount > 0) availableInputs.push(`${reworkCount} rework loops identified`);
+  metrics.forEach(m => availableInputs.push(`baseline metric: ${m.metricName} = ${m.currentValue}`));
+  // Deduplicate
+  const uniqueInputs = [...new Set(availableInputs)];
+  // What's typically needed for quantified business case
+  const hasVolumeData = metrics.some((m: any) => /volume|count|case|transaction|per.*(month|week|year)/i.test(m.metricName ?? ""));
+  const hasCostData = metrics.some((m: any) => /cost|rate|hourly|salary|spend/i.test(m.metricName ?? ""));
+  if (!hasVolumeData) missingInputs.push("annual/monthly transaction or case volume");
+  if (!hasCostData) missingInputs.push("loaded hourly cost or FTE cost rate");
+  if (!hasCostData && !hasVolumeData) missingInputs.push("error or rework frequency with associated cost");
+  const canQuantify = hasVolumeData && hasCostData && totalCycleTime > 0;
+
   const prompt = `You are a senior management consultant writing a formal process diagnostic report for a client. You must produce TWO views of the analysis simultaneously: a plain-English executive summary, and a detailed technical breakdown for process analysts and IT stakeholders.
+
+EVIDENCE INTEGRITY RULES — STRICTLY ENFORCED — violation of these rules is a critical error:
+- NEVER invent market statistics, sector averages, benchmark figures, or competitor examples
+- NEVER fabricate quantified business case figures unless the required cost/volume inputs are present in the data below
+- NEVER present directional estimates as measured outcomes
+- NEVER invent improvement percentages or ROI figures without a clear calculation basis from the provided data
+- If market research data is NOT provided, state "External benchmark data has not been provided for this engagement" — do not substitute model knowledge
+- If cost or volume inputs are missing, state what is missing — do not estimate around the gap
+- Label all estimates clearly: use the estimateType field (quantified | scenario | insufficient_data)
+- Business case figures must be traceable to inputs listed in AVAILABLE INPUTS below
 
 LANGUAGE RULES — strictly enforced for all text fields:
 - Write in British English throughout (use "analyse" not "analyze", "optimise" not "optimize", "organisation" not "organization", "recognise" not "recognize", "prioritise" not "prioritize")
@@ -229,8 +261,16 @@ ${transcript || "No transcript available"}
 AS-IS PROCESS STEPS (${asisSteps.length} steps):
 ${stepsJson}
 
-MARKET RESEARCH:
-${JSON.stringify(research ?? "Not available")}
+MARKET RESEARCH (VERIFIED EXTERNAL DATA):
+${hasResearchData ? JSON.stringify(research, null, 2) : "NOT PROVIDED — no external benchmark data has been supplied for this engagement. Do NOT invent sector statistics, benchmark figures, or competitor examples. Benchmark fields must reflect this absence."}
+
+AVAILABLE INPUTS FOR BUSINESS CASE (what has been captured and can be used in calculations):
+${uniqueInputs.length > 0 ? uniqueInputs.join("\n- ") : "None — no timing or metric data has been captured yet"}
+
+MISSING INPUTS FOR BUSINESS CASE (what is needed but not yet available):
+${missingInputs.length > 0 ? missingInputs.join("\n- ") : "All core inputs present"}
+
+QUANTIFICATION FEASIBILITY: ${canQuantify ? "Core inputs present — a scenario estimate is possible, but show all assumptions explicitly" : "Insufficient inputs — return estimateType: 'insufficient_data' and list what is needed"}
 
 EVIDENCE GAPS — interviews, systems, and documents still outstanding (USE THESE to calibrate confidence levels and flag hypothesis-grade findings):
 ${procCtx ? (
@@ -261,15 +301,25 @@ Return valid JSON with this exact structure. All text must be clean British busi
       "opportunity": "<one concise sentence describing what to automate and the expected benefit>"
     }
   ],
-  "businessCaseEstimate": "<2-3 sentences giving an indicative value and rationale with stated assumptions>",
-  "benchmarkComparison": "<1-2 sentences comparing to sector norms, or stating benchmarks are unavailable>",
+  "businessCaseEstimate": {
+    "estimateType": "<one of: quantified | scenario | insufficient_data — use 'quantified' only if volume AND cost inputs are present; 'scenario' if timing data exists but volume/cost are missing; 'insufficient_data' if no meaningful inputs exist>",
+    "confidence": "<one of: high | medium | low>",
+    "observedInputs": ["<list inputs taken directly from the captured process data above — e.g. 'total cycle time: 85 minutes', 'bottleneck count: 3'>"],
+    "assumedInputs": ["<list any inputs you are assuming because they were not supplied — each must be clearly flagged as assumed, with the value used — e.g. 'Assumed average handling time saving of 20% if bottleneck resolved (not measured)'>"],
+    "missingInputs": ["<list inputs that are absent and preventing a reliable quantified estimate — from the MISSING INPUTS section above>"],
+    "estimateSummary": "<the estimate narrative, OR if estimateType is 'insufficient_data': a plain statement of what cannot yet be estimated and what inputs would unlock it>",
+    "workings": "<show the calculation logic or, if 'insufficient_data', show the formula that would apply once inputs are available>",
+    "validationNote": "<what additional data collection would improve confidence — be specific>"
+  },
+  "benchmarkComparison": "${hasResearchData ? "1-2 sentences citing specific findings from the MARKET RESEARCH data provided above" : "State: 'External benchmark data has not been provided for this engagement. The comparison below uses computed process metrics only — no external benchmarks have been verified.'"}",
   "clientVsBenchmark": [
     {
-      "kpi": "<KPI name — e.g. Cycle time, Error rate, Manual step ratio, Handoffs per case, Cost per transaction>",
-      "clientValue": "<client's actual or estimated value — compute from the metrics and step data above; state clearly if estimated>",
-      "benchmark": "<industry benchmark for this KPI — use the MARKET RESEARCH data above where available, otherwise state typical range for this sector>",
-      "gap": "<the gap — how far client is from benchmark, expressed in same unit as the KPI, with sign: '+' means worse than benchmark, '-' means better>",
-      "interpretation": "<1 sentence: what this gap means for the business and which root cause it reflects>"
+      "kpi": "<KPI name — derive from what has actually been measured in the steps and metrics above>",
+      "clientValue": "<compute from captured steps and baseline metrics only — state clearly how derived>",
+      "benchmark": "${hasResearchData ? "benchmark figure from the supplied MARKET RESEARCH data only" : "'Not available — no external benchmark data has been supplied for this engagement'"}",
+      "benchmarkSource": "${hasResearchData ? "'Supplied market research'" : "'Unverified — no benchmark data supplied'"}",
+      "gap": "${hasResearchData ? "the gap, expressed in same unit as the KPI" : "'Cannot calculate — no verified benchmark'"}",
+      "interpretation": "<1 sentence: what the client value tells us about their process — if no benchmark, interpret the client figure against its own context, not an invented norm>"
     }
   ],
   "rootCauses": [
@@ -284,8 +334,9 @@ Return valid JSON with this exact structure. All text must be clean British busi
       "severity": "<one of: critical / high / medium / low — how severely this root cause degrades performance>",
       "confidenceLevel": "<one of: proven / likely / hypothesis — how well-evidenced this root cause is>",
       "impactedKpi": "<the primary KPI this root cause degrades, e.g. Cycle time / Error rate / Cost per case / Customer wait time>",
-      "opportunitySize": "<a concise, specific statement of what fixing this root cause could deliver, e.g. 'Estimated 35–50% reduction in approval wait time affecting all cases'>",
-      "expectedKpiEffect": "<a specific, quantified or qualified statement of the expected improvement to the impacted KPI if this root cause is resolved — e.g. 'Resolving duplicate data entry could reduce cycle time by 20–30% and eliminate rework on an estimated 40% of cases' — include a confidence qualifier if speculative>",
+      "opportunityEstimateType": "<one of: directional_estimate | assumption_based | not_available — use 'directional_estimate' when process logic strongly implies improvement but no measured basis exists; 'assumption_based' only if step timing data directly supports a calculation (show the working in opportunitySize); 'not_available' if insufficient data to even estimate direction>",
+      "opportunitySize": "<Directional language is required unless step timing data supports a specific calculation. For directional_estimate: write 'Likely material reduction in [KPI] if [root cause action] — magnitude not yet quantified'. For assumption_based: show the calculation basis explicitly ('If the [X]-minute wait at [step] is eliminated across all cases, cycle time reduces by [X] minutes per case'). For not_available: write 'Insufficient process data to size this opportunity at this stage'. NEVER invent percentage ranges.>",
+      "expectedKpiEffect": "<Use directional language only unless step timing data directly supports a specific figure. Acceptable: 'Expected to reduce cycle time materially once duplicate data entry is eliminated', 'Likely improvement in throughput if approval bottleneck is removed — exact magnitude depends on volume data not yet captured'. NOT acceptable: 'could reduce cycle time by 20–30%' (invented range). If timing data supports a real calculation, show it explicitly.>",
       "linkedCanonicalStepKeys": [<array of step name strings from the AS-IS process steps list above that are directly implicated in this root cause — copy names exactly as given>],
       "sortOrder": <integer, 0 = highest severity, order by severity then opportunity>
     }
@@ -354,7 +405,11 @@ Return valid JSON with this exact structure. All text must be clean British busi
     inefficiencyExplanation: (analysisData.inefficiencyExplanation as string) ?? null,
     keyObservations: keyObservationsStr,
     automationOpportunities: automationOpportunitiesStr,
-    businessCaseEstimate: (analysisData.businessCaseEstimate as string) ?? null,
+    businessCaseEstimate: analysisData.businessCaseEstimate
+      ? (typeof analysisData.businessCaseEstimate === "object"
+          ? JSON.stringify(analysisData.businessCaseEstimate)
+          : (analysisData.businessCaseEstimate as string))
+      : null,
     benchmarkComparison: (analysisData.benchmarkComparison as string) ?? null,
     clientVsBenchmark: Array.isArray(analysisData.clientVsBenchmark) ? JSON.stringify(analysisData.clientVsBenchmark) : (typeof analysisData.clientVsBenchmark === "string" ? analysisData.clientVsBenchmark : null),
     totalCycleTimeMinutes: totalCycleTime || null,
@@ -402,6 +457,7 @@ Return valid JSON with this exact structure. All text must be clean British busi
       confidenceLevel: rc.confidenceLevel ?? null,
       impactedKpi: rc.impactedKpi ?? null,
       opportunitySize: rc.opportunitySize ?? null,
+      opportunityEstimateType: (["directional_estimate","assumption_based","not_available"].includes(rc.opportunityEstimateType ?? "") ? rc.opportunityEstimateType : "directional_estimate") as any,
       symptomDescription: rc.symptomDescription ?? null,
       rootCauseCategory: rc.rootCauseCategory ?? null,
       expectedKpiEffect: rc.expectedKpiEffect ?? null,

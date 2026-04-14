@@ -1,0 +1,254 @@
+You are working inside my existing Actimise Process Intelligence codebase.
+
+This prompt is focused ONLY on methodology hardening and truth/traceability controls:
+- factuality
+- benchmark safety
+- business case honesty
+- opportunity sizing honesty
+- end-to-end traceability
+- measured vs assumed vs directional labeling
+- safer Diagnose / Design / Measure outputs
+
+Do NOT work on:
+- auth/session lifecycle
+- delivery mode / release mode / portal visibility controls
+- large architectural refactors unrelated to this scope
+- generic UI redesigns
+- unrelated performance work
+
+==================================================
+GOAL
+==================================================
+
+Strengthen the methodology so the product remains commercially useful but does not fabricate evidence, benchmarks, business cases, or overly confident outcome claims.
+
+The system must clearly distinguish:
+1. observed client data
+2. provided input
+3. assumption-based inputs
+4. directional heuristic estimates
+5. verified external research
+
+And must support a real traceability chain across:
+Evidence
+→ Root Cause
+→ Recommendation / TO-BE Change
+→ SOP / Procedure
+→ Expected KPI Effect
+→ Measured Outcome / ROI
+
+==================================================
+PRIORITY 1 — REMOVE FABRICATED MARKET INTELLIGENCE / BENCHMARK RISK
+==================================================
+
+Audit the Diagnose / Design prompt logic, output schemas, backend shaping, and frontend rendering responsible for:
+- industry context
+- benchmark tables
+- best-in-class / industry average outputs
+- competitor programme references
+- quoted improvement statistics
+- market intelligence copy
+- any text like “include statistics where plausible”
+
+Fix the behavior so:
+- no fabricated external stats are generated
+- no invented competitor examples are generated
+- no benchmark table appears unless verified external benchmark data exists in engagement context
+- no external claim is presented without source/provenance
+
+If verified external data is missing:
+- show qualitative context only
+- show benchmark-data-needed messaging
+- suggest relevant benchmark categories to gather
+- do not leave broken/blank sections
+
+==================================================
+PRIORITY 2 — FIX BUSINESS CASE ESTIMATE HONESTY
+==================================================
+
+Keep businessCaseEstimate and businessCaseWorkings, but make them evidence-safe.
+
+Implement guarded behavior:
+
+A) When required inputs are missing:
+- do not fabricate pound values or precise uplift percentages
+- return an insufficient-data state
+- list missing inputs
+- optionally show formula structure or scenario framework
+
+B) When partial inputs exist:
+- allow scenario estimates only if clearly labeled
+- separate observed inputs from assumed inputs
+- reduce confidence appropriately
+- label as scenario / assumption-based / directional
+
+C) When sufficient inputs exist:
+- allow quantified estimate
+- show workings clearly
+- avoid false precision
+- show confidence and input completeness
+
+Support structured output states such as:
+- quantified
+- scenario
+- insufficient_data
+
+==================================================
+PRIORITY 3 — FIX ROOT CAUSE OPPORTUNITY SIZING
+==================================================
+
+Opportunity sizing must remain useful but honest.
+
+Current quantified-sounding claims should not appear unless grounded.
+
+Support structured estimate types like:
+- quantified_observed
+- directional_estimate
+- assumption_based
+- not_available
+
+If no measured basis exists:
+- use directional language
+- avoid fake numeric ranges
+- surface validation-needed notes
+- show supporting evidence and missing inputs where relevant
+
+If a measured or provided basis exists:
+- quantified estimates may be allowed
+- confidence must match evidence quality
+
+==================================================
+PRIORITY 4 — GLOBAL EVIDENCE / CONFIDENCE LABEL SYSTEM
+==================================================
+
+Add or strengthen a reusable labeling system across relevant outputs.
+
+Labels should clearly show whether content is:
+- Observed
+- Provided
+- Assumption-based
+- Directional
+- Verified external research
+- Validation needed
+
+Use these labels in:
+- Diagnose
+- Design
+- Plan where relevant
+- Enable where relevant
+- Measure / ROI
+- any benchmark/business-case/opportunity UI
+
+Keep the UI calm and professional.
+
+==================================================
+PRIORITY 5 — END-TO-END TRACEABILITY
+==================================================
+
+Strengthen traceability so the system can structurally show:
+
+Evidence
+→ Root Cause
+→ Recommendation and/or TO-BE Change
+→ SOP / Procedure / Implementation Asset
+→ Expected KPI Effect
+→ Measured Outcome / ROI
+
+Target gaps:
+- TO-BE steps need stronger traceability fields
+- SOPs need stronger traceability to to-be/recommendations/root causes
+- ROI/Measure needs cleaner linkage and honest attribution typing
+- frontend needs usable traceability UI
+
+Implement partial-traceability handling:
+- do not assume every item has a root cause yet
+- do not hide useful context if linkage is incomplete
+- do not fabricate missing links
+- support states like full / partial / none
+
+==================================================
+PRIORITY 6 — MEASURE / ROI ATTRIBUTION SAFETY
+==================================================
+
+Strengthen Measure so it does not overclaim.
+
+Support attribution states such as:
+- direct
+- contributory
+- inferred
+
+Where attribution is weak or partial:
+- say so clearly
+- avoid sounding like results are proven if they are only estimated
+- preserve useful interpretation without fake certainty
+
+The Measure layer should show:
+- what was targeted
+- what changed
+- what evidence exists
+- what is still assumption-based
+- what KPI movement is observed vs inferred
+
+==================================================
+PRIORITY 7 — UI / READ MODEL HARDENING
+==================================================
+
+Update API contracts and frontend read models so they can safely represent:
+- full traceability
+- partial traceability
+- no traceability
+- quantified estimate
+- scenario estimate
+- insufficient data
+- observed/provided/directional/verified labels
+
+Avoid dumping raw DB internals directly into the UI.
+Use structured read models / traceability objects where helpful.
+
+==================================================
+PRIORITY 8 — TESTS / EVALS FOR TRUTH CONTROLS
+==================================================
+
+Add or strengthen tests/evals covering:
+- no benchmark numbers without verified market data
+- no competitor examples without verified external data
+- business case returns insufficient_data when inputs are missing
+- partial inputs produce scenario outputs with clear assumption labels
+- root cause opportunity sizing uses directional wording when unvalidated
+- TO-BE traceability persists correctly
+- SOP traceability persists correctly
+- measure/ROI traceability and attribution types persist correctly
+- UI renders partial and missing traceability safely
+
+Use realistic fixtures:
+- sparse client data
+- messy process evidence
+- no external research
+- partial cost inputs
+- verified research attached
+
+==================================================
+VALIDATION
+==================================================
+
+After implementation:
+1. pnpm run typecheck must pass with zero errors
+2. Diagnose / Design must not fabricate external benchmarks or competitor examples
+3. Business case output must degrade safely when inputs are incomplete
+4. Opportunity sizing must not present invented quantified effects as measured facts
+5. Traceability must work for full, partial, and missing-link cases
+6. Measure / ROI must use honest attribution language
+7. UI labels for observed/provided/assumption-based/directional/verified must render correctly
+
+==================================================
+DELIVERABLES
+==================================================
+
+After implementation provide:
+1. summary of what changed
+2. exact files touched
+3. prompt/generation guardrails added
+4. output-shape / schema changes made
+5. traceability changes added
+6. tests/evals added
+7. follow-up improvements still worth doing later
