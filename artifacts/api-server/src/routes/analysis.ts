@@ -768,7 +768,9 @@ Then for the top 2 root causes, write one sentence each connecting it to somethi
 
 End with: 'The [recommendation count] recommendations in your Design phase directly address these root causes.'
 
-Use the client's exact language from their problem statement wherever possible. Never use consulting jargon.`;
+Use the client's exact language from their problem statement wherever possible. Never use consulting jargon.
+
+CRITICAL — natural number handling: Never repeat precise decimal figures verbatim (e.g. "7.4 working days", "3.2 days", "61%"). Instead, translate them into how a human consultant would say them in conversation. Examples: "7.4 working days" → "over a week", "3.2 days" → "three days or more", "61%" → "fewer than two thirds", "38%" → "more than a third". Round and approximate — be descriptive, not statistical.`;
 
   const userPrompt = `Process name: ${eng?.title ?? "this process"}
 Step count: ${asisSteps.length}
