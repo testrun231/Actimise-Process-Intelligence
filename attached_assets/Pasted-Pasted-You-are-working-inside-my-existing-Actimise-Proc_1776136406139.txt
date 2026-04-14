@@ -1,0 +1,130 @@
+Pasted-You-are-working-inside-my-existing-Actimise-Process-Int_1776135524167.txt
+You are working inside my existing Actimise Process Intelligence codebase.
+
+I need you to fix a trust and methodology problem in the Diagnose / Design flow.
+
+Current issue:
+The system is allowing AI-generated market intelligence, benchmarks, opportunity sizing, and business case estimates to look too factual when the underlying data has not actually been collected or verified.
+
+This creates a major risk:
+- fabricated market statistics
+- invented benchmark tables
+- fake competitor programme references
+- business case numbers based on guessed inputs
+- root cause opportunity sizing that looks measured when it is only directional
+
+I want this fixed properly.
+
+IMPORTANT:
+- Do NOT change the core methodology or phase structure
+- Do NOT remove useful advisory output entirely
+- Do NOT weaken the product by making everything blank
+- Do NOT fabricate external facts, benchmarks, competitor names, or statistics
+- Do NOT present invented figures as if they are measured or researched
+- Preserve useful consultant-facing insight, but make it honest, controlled, and evidence-safe
+- Keep the output commercially useful while clearly separating:
+  1. observed client data
+  2. stated assumptions
+  3. heuristic directional estimates
+  4. externally verified research (only if actually provided/ingested)
+
+==================================================
+GOAL
+==================================================
+
+Refactor the Diagnose / Design outputs so the product remains useful but no longer invents factual-looking market intelligence or fake quantified benefits.
+
+After this change, the system must:
+- never generate fabricated industry statistics
+- never invent competitor programme examples
+- never produce "industry average" or "best-in-class" benchmark values unless real benchmark data exists in the engagement context
+- never generate business case figures unless the required inputs exist or are explicitly marked as assumptions
+- clearly label directional estimates as directional
+- clearly label missing evidence
+- degrade gracefully when market data is unavailable
+
+==================================================
+CORE PRINCIPLE
+==================================================
+
+The system must distinguish between four evidence levels:
+
+1. OBSERVED
+Data directly captured from the client engagement
+Examples:
+- measured process step times
+- captured wait times
+- known FTE effort
+- known volumes
+- actual error rates
+- actual backlog figures
+
+2. PROVIDED INPUT
+Data explicitly provided by a user/consultant/client but not independently measured by the system
+Examples:
+- hourly rates entered manually
+- annual case volumes entered by consultant
+- cost assumptions supplied in scoping
+
+3. DIRECTIONAL HEURISTIC
+A reasoned directional estimate or qualitative judgement derived from process logic, but not measured or externally verified
+Examples:
+- likely reduction in handoff friction
+- probable decrease in duplicate entry
+- moderate improvement expected if approval bottleneck removed
+
+4. VERIFIED EXTERNAL RESEARCH
+Real external data only if it has actually been ingested, attached, or explicitly supplied in the engagement context
+Examples:
+- uploaded benchmark reports
+- attached market research
+- consultant-entered verified references
+
+The UI, prompts, and outputs must respect these evidence levels.
+
+==================================================
+PRIORITY 1 — FIX MARKET INTELLIGENCE / BENCHMARK FABRICATION
+==================================================
+
+Find the Diagnose / Design prompt logic and output shaping responsible for:
+- industry context
+- benchmark tables
+- competitor examples
+- KPI benchmark fields
+- any prompt text like "include statistics where plausible"
+- any similar language that encourages fabricated external facts
+
+Replace that behavior with safe logic:
+
+A) IF NO VERIFIED MARKET DATA EXISTS
+Do NOT generate:
+- benchmark numbers
+- market statistics
+- named competitor programmes
+- quoted improvement percentages
+- "industry average" figures
+- "best-in-class" figures
+
+Instead produce one of the following:
+- a qualitative market context summary with no invented numbers
+- a note that external benchmark data has not yet been supplied
+- a "benchmark data needed" placeholder state
+- recommended benchmark categories to collect
+
+Example safe behavior:
+- "External benchmark data has not been provided for this engagement. Benchmark comparisons should be treated as pending validation."
+- "Relevant external benchmark categories may include cycle time, rework rate, handoff count, cost-to-serve, and SLA adherence."
+
+B) IF VERIFIED MARKET DATA DOES EXIST
+Only then allow:
+- benchmark tables
+- external statistics
+- competitor/programme references
+- market comparisons
+
+But require:
+- source references
+- provenance
+- explicit indication that the benchmark came from supplied research, not model memory
+
+C) REMOVE ...

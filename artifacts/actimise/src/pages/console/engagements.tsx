@@ -609,7 +609,7 @@ export default function EngagementsPage() {
                 </div>
               </div>
               <Switch
-                checked={managingEng?.clientCanAdvancePhase ?? true}
+                checked={managingEng?.clientCanAdvancePhase ?? false}
                 onCheckedChange={handleTogglePhaseControl}
                 disabled={updatingPhaseControl}
                 className="shrink-0 mt-0.5"
@@ -743,7 +743,7 @@ export default function EngagementsPage() {
                     </div>
                   </div>
                   <Switch
-                    checked={deliveryEng?.clientCanAdvancePhase ?? true}
+                    checked={deliveryEng?.clientCanAdvancePhase ?? false}
                     onCheckedChange={async v => {
                       if (!deliveryEng) return;
                       setUpdatingDelivery(true);

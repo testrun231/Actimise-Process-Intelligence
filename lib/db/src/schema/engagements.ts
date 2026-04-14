@@ -14,7 +14,7 @@ export const engagementsTable = pgTable("engagements", {
   leadConsultantId: integer("lead_consultant_id").references(() => usersTable.id),
   parentEngagementId: integer("parent_engagement_id"),
   completionSummary: text("completion_summary"),
-  clientCanAdvancePhase: boolean("client_can_advance_phase").notNull().default(true),
+  clientCanAdvancePhase: boolean("client_can_advance_phase").notNull().default(false),
   deliveryMode: text("delivery_mode").notNull().default("reviewed"),
   autoReleaseEnabled: boolean("auto_release_enabled").notNull().default(false),
   deliveryModeChangedAt: timestamp("delivery_mode_changed_at", { withTimezone: true }),

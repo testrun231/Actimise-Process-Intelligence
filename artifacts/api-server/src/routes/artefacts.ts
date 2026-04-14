@@ -10,6 +10,7 @@ import {
   sopDocumentsTable,
   trainingMaterialsTable,
   governanceModelTable,
+  marketIntelligenceTable,
   usersTable,
 } from "@workspace/db";
 import { eq, and } from "drizzle-orm";
@@ -85,7 +86,7 @@ router.get("/engagements/:engId/artefacts", requireConsultant, async (req, res):
 
   if (!eng) { res.status(404).json({ error: "Engagement not found" }); return; }
 
-  const [releases, recs, techRecs, [analysis], rootCauses, sopDocs, trainingMats, [governance]] = await Promise.all([
+  const [releases, recs, techRecs, [analysis], rootCauses, sopDocs, trainingMats, [governance], [mi]] = await Promise.all([
     db.select().from(artefactReleasesTable).where(eq(artefactReleasesTable.engagementId, engId)),
     db.select({ id: recommendationsTable.id, title: recommendationsTable.title, isDraft: recommendationsTable.isDraft })
       .from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId)),
@@ -101,6 +102,8 @@ router.get("/engagements/:engId/artefacts", requireConsultant, async (req, res):
       .from(trainingMaterialsTable).where(eq(trainingMaterialsTable.engagementId, engId)),
     db.select({ id: governanceModelTable.id, isDraft: governanceModelTable.isDraft })
       .from(governanceModelTable).where(eq(governanceModelTable.engagementId, engId)),
+    db.select({ id: marketIntelligenceTable.id, isDraft: marketIntelligenceTable.isDraft })
+      .from(marketIntelligenceTable).where(eq(marketIntelligenceTable.engagementId, engId)),
   ]);
 
   // Fetch changed-by user name if present
@@ -135,6 +138,7 @@ router.get("/engagements/:engId/artefacts", requireConsultant, async (req, res):
     ...rootCauses.map(rc => buildItem("root_cause", rc.id, `Root Cause: ${rc.title}`, null)),
     ...recs.map(r => buildItem("recommendation", r.id, `Recommendation: ${r.title}`, r.isDraft)),
     ...techRecs.map(r => buildItem("tech_recommendation", r.id, `Tech: ${r.productName}`, r.isDraft)),
+    ...(mi ? [buildItem("market_intelligence", mi.id, "Market Intelligence", mi.isDraft)] : []),
     ...sopDocs.map(d => buildItem("sop_document", d.id, `SOP: ${d.processName}`, d.isDraft)),
     ...trainingMats.map(t => buildItem("training_material", t.id, "Training Material", t.isDraft)),
     ...(governance ? [buildItem("governance", governance.id, "Governance Model", governance.isDraft)] : []),
