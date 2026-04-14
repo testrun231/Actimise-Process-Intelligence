@@ -388,10 +388,7 @@ export default function PortalLogin() {
                   Already have an account?{" "}
                   <button
                     onClick={() => setLocation("/request-access")}
-                    className="font-semibold transition-colors"
-                    style={{ color: BRAND_YELLOW + "bb" }}
-                    onMouseOver={e => (e.currentTarget.style.color = BRAND_YELLOW)}
-                    onMouseOut={e => (e.currentTarget.style.color = BRAND_YELLOW + "bb")}
+                    className="text-white/50 hover:text-white/75 underline underline-offset-2 transition-colors"
                   >
                     Request access
                   </button>
