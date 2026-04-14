@@ -717,6 +717,7 @@ export default function PortalEnablePage({ params }: Props) {
 
   useEffect(() => {
     if (genActive(genKey)) return genSubscribe(genKey, load);
+    return undefined;
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     apiFetch<any>(`/design/${engId}/selected-approach`, token)

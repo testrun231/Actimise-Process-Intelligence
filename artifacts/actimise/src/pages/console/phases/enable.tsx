@@ -336,6 +336,7 @@ export default function EnablePage({ params }: Props) {
       setGenerating("active");
       return genSubscribe(genKey, () => { setGenerating(null); refetch(); });
     }
+    return undefined;
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const selectApproach = async (approach: ApproachType) => {

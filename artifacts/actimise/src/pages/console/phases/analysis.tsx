@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
+import { useAnalytics } from "@/hooks/use-analytics";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -308,6 +309,7 @@ export default function AnalysisPage({ params }: Props) {
   const engId = parseInt(params.engId, 10);
   const { token } = useAuth();
   const { toast } = useToast();
+  const { track } = useAnalytics();
   const [, setLocation] = useLocation();
   const { data, isLoading, refetch } = useGetAnalysis(engId);
   const { data: engagement } = useGetEngagement(engId);
@@ -338,7 +340,9 @@ export default function AnalysisPage({ params }: Props) {
   const toggleExpand = (id: number) => {
     setExpandedIds(prev => {
       const next = new Set(prev);
+      const opening = !prev.has(id);
       next.has(id) ? next.delete(id) : next.add(id);
+      if (opening) track({ type: "root_cause_viewed", engagementId: engId, rootCauseId: id });
       return next;
     });
   };
@@ -705,7 +709,7 @@ export default function AnalysisPage({ params }: Props) {
                     ] as const).map(layer => (
                       <button
                         key={layer.id}
-                        onClick={() => setAsIsLayer(layer.id)}
+                        onClick={() => { setAsIsLayer(layer.id); track({ type: "analysis_tab_switched", engagementId: engId, tab: layer.id }); }}
                         className={cn(
                           "inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-full border transition-colors",
                           asIsLayer === layer.id

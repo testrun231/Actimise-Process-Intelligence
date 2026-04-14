@@ -332,4 +332,40 @@ All 15 security priorities verified working (as of April 2026):
 - Sentry is initialised in `app.ts` and is disabled when `SENTRY_DSN` is not set.
 - All 5xx errors are captured via `Sentry.captureException(err)` in the global error handler.
 
+## Engineering Quality Hardening (Session 9)
+
+### capture.tsx Decomposition
+- `capture.tsx` reduced from 4747 → ~4089 lines by extracting:
+  - `src/types/capture.ts` — all shared interfaces + constants (128 lines)
+  - `src/components/capture/SortableStepRow.tsx` — drag-drop step row (490 lines)
+  - `src/components/capture/SessionCard.tsx` — session summary card (67 lines)
+- `SOURCE_TYPE_META` (has JSX) kept inline in `capture.tsx` by design
+
+### TypeScript: Zero Errors
+- All pre-existing TypeScript errors cleared across the entire `actimise` package
+- Key fixes: useEffect return paths in 6 phase files, TYPE_PATH type mismatch in search.tsx, `g.config.label` fix in implement.tsx, `apiFetch` null token args in accept-invite.tsx, `splitSentences` helper restored in portal analysis.tsx
+
+### ESLint Gates
+- `.eslintrc.cjs` added to both `artifacts/actimise` and `artifacts/api-server`
+- `lint` scripts added to both package.json files: `eslint src --ext .ts,.tsx --max-warnings 0`
+- Rules: `react-hooks/rules-of-hooks` (error), `eqeqeq` (error), `no-explicit-any` (warn), `no-unused-vars` (warn)
+
+### Business Logic Tests (Vitest)
+- `artifacts/api-server/src/lib/__tests__/engagement-defaults.test.ts` — new test file
+- Tests cover: phase gate logic (phases 2 & 3), portal visibility rules (MI isDraft check), estimate/attribution/confidence type safety
+- Test suite now: **3 files, 73 tests, all passing**
+
+### Analytics Expansion
+- `use-analytics.ts` `TrackableEvent` union extended with 13 new event types:
+  - `root_cause_viewed`, `traceability_chain_viewed`, `analysis_tab_switched`, `market_intelligence_viewed`
+  - `process_map_viewed`, `data_source_uploaded`, `capture_session_created`, `capture_session_deleted`
+  - `recommendation_viewed`, `sop_viewed`, `roadmap_item_status_changed`
+  - `portal_section_viewed`, `portal_report_downloaded`, `portal_comment_posted`
+- Track calls added: root cause expansion, analysis layer switching, session create/delete, evidence source upload
+
+### Console Usability: Engagement Status Visibility
+- `engHealth()` return type extended with `chip` and `showChip` fields
+- Stale engagements (>14 days) now show a visible `"Nd stale"` chip (amber/red bordered badge) on the engagement card, replacing the invisible hover-only dot
+- On-track engagements still show the subtle dot (no visual noise)
+
 See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and package details.

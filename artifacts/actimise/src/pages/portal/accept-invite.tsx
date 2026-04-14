@@ -26,7 +26,7 @@ export default function AcceptInvitePage() {
 
   useEffect(() => {
     if (!token) { setError("No invitation token found in the link."); setLoading(false); return; }
-    apiFetch<any>(`/invitations/${token}`)
+    apiFetch<any>(`/invitations/${token}`, null)
       .then(setInvite)
       .catch(() => setError("This invitation link is invalid or has expired. Please ask your consultant to resend it."))
       .finally(() => setLoading(false));
@@ -40,7 +40,7 @@ export default function AcceptInvitePage() {
     setError(null);
     setSubmitting(true);
     try {
-      const result = await apiFetch<any>(`/invitations/${token}/accept`, undefined, {
+      const result = await apiFetch<any>(`/invitations/${token}/accept`, null, {
         method: "POST",
         body: JSON.stringify({ name: name.trim(), password }),
       });

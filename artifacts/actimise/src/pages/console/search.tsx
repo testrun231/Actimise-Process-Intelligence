@@ -25,7 +25,7 @@ const TYPE_ICON: Record<string, React.ReactNode> = {
   step: <List className="h-4 w-4 text-green-500" />,
 };
 
-const TYPE_PATH: Record<string, string> = {
+const TYPE_PATH: Record<string, (r: SearchResult) => string> = {
   engagement: (r: SearchResult) => `/console/engagement/${r.engagementId}/discovery`,
   "root-cause": (r: SearchResult) => `/console/engagement/${r.engagementId}/analysis`,
   recommendation: (r: SearchResult) => `/console/engagement/${r.engagementId}/design`,

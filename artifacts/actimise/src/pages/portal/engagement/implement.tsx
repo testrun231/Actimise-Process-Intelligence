@@ -202,7 +202,7 @@ export default function PortalImplementPage({ params }: Props) {
                 <div className="flex gap-4 mt-3 text-xs text-muted-foreground">
                   {byPhase.filter(g => g.items.length > 0).map(g => (
                     <span key={g.phase}>
-                      <span className="font-medium">{g.label}:</span> {g.complete}/{g.items.length}
+                      <span className="font-medium">{g.config?.label}:</span> {g.complete}/{g.items.length}
                     </span>
                   ))}
                 </div>

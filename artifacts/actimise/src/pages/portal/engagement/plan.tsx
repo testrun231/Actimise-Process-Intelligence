@@ -132,6 +132,7 @@ export default function PortalPlanPage({ params }: Props) {
 
   useEffect(() => {
     if (genActive(genKey)) return genSubscribe(genKey, load);
+    return undefined;
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const generate = async () => {

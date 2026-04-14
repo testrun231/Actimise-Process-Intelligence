@@ -15,7 +15,25 @@ export type TrackableEvent =
   | { type: "review_saved"; engagementId: number; phase?: string }
   | { type: "phase_advanced"; engagementId: number; fromPhase: number; toPhase: number }
   | { type: "import_applied"; engagementId: number; itemCount?: number }
-  | { type: "evidence_trust_viewed"; engagementId: number; stepId?: number };
+  | { type: "evidence_trust_viewed"; engagementId: number; stepId?: number }
+  // Analysis & intelligence
+  | { type: "root_cause_viewed"; engagementId: number; rootCauseId?: number }
+  | { type: "traceability_chain_viewed"; engagementId: number; rootCauseId?: number }
+  | { type: "analysis_tab_switched"; engagementId: number; tab: string }
+  | { type: "market_intelligence_viewed"; engagementId: number; recordId?: number }
+  // Process capture & mapping
+  | { type: "process_map_viewed"; engagementId: number; stepCount?: number }
+  | { type: "data_source_uploaded"; engagementId: number; sourceType?: string }
+  | { type: "capture_session_created"; engagementId: number }
+  | { type: "capture_session_deleted"; engagementId: number }
+  // Design & roadmap
+  | { type: "recommendation_viewed"; engagementId: number; recommendationId?: number }
+  | { type: "sop_viewed"; engagementId: number; sopId?: number }
+  | { type: "roadmap_item_status_changed"; engagementId: number; status?: string }
+  // Portal interactions
+  | { type: "portal_section_viewed"; engagementId: number; section: string }
+  | { type: "portal_report_downloaded"; engagementId: number }
+  | { type: "portal_comment_posted"; engagementId: number; phase?: string };
 
 /**
  * Lightweight analytics hook. Fires events to /analytics/event.

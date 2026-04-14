@@ -132,6 +132,7 @@ export default function DesignPage({ params }: Props) {
       setGenerating("active");
       return genSubscribe(genKey, () => { setGenerating(null); loadAll(); });
     }
+    return undefined;
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const generate = async (type: string) => {

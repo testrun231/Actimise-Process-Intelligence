@@ -216,6 +216,10 @@ function BusinessCaseCard({ raw }: { raw: string | null }) {
   );
 }
 
+function splitSentences(text: string): string[] {
+  return text.split(/(?<=[.!?])\s+(?=[A-Z])/).map(s => s.trim()).filter(Boolean);
+}
+
 function IndustryContextCard({ text }: { text: string }) {
   const sentences = splitSentences(text);
   const bullets = sentences.filter(s => s.length > 20);
