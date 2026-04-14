@@ -158,7 +158,7 @@ Calculate ROI. Return valid JSON:
   "costAvoided": <derive from review data only — if not quantified in reviews, return null>,
   "timeSaved": <hours per year — derive from review data only — if not stated in reviews, return null>,
   "roiPercentage": <calculate using: ((costAvoided - totalInvestment) / totalInvestment) × 100, where totalInvestment = implementationCost + engagementCost. If costs or benefit figures are missing, return null. Do NOT invent figures.>,
-  "roiNarrative": "<executive narrative — cite only figures that appear in the data above. State clearly which figures are measured actuals vs extrapolated from actuals. Never invent numbers not supported by the provided data.>",
+  "roiNarrative": "<executive narrative — cite only figures that appear in the data above. State clearly which figures are measured actuals vs extrapolated from actuals. Explicitly state the attribution type (direct / contributory / inferred) and what it means: 'direct' = figure comes directly from measured post-implementation reviews; 'contributory' = improvement is partially attributable to this programme; 'inferred' = no post-implementation reviews yet, estimate is projection only. Never invent numbers not supported by the provided data.>",
   "rootCauseResolutionSummary": [
     {
       "rootCause": "<root cause title — exactly as listed above>",
@@ -240,6 +240,16 @@ router.post("/measure/:engId/report/generate", requireAuth, async (req, res): Pr
   const prompt = `You are a senior management consultant with 50 years of experience writing executive-level reports for process improvement programmes. Use British English throughout.
 ${measureApproachBlock}
 
+EVIDENCE INTEGRITY RULES — STRICTLY ENFORCED:
+- NEVER invent figures, percentages, or statistics not present in the data below
+- NEVER claim a result as "measured" if it only appears in the ROI summary as null or estimated
+- NEVER fabricate improvement percentages or cost savings not stated in the post-implementation reviews or ROI summary
+- Every quantified claim must be traceable to a specific figure in the data below
+- If the ROI summary shows null for costAvoided or roiPercentage, do NOT invent substitute figures — describe the improvement qualitatively
+- Distinguish clearly between: (a) measured outcomes (from reviews), (b) calculated estimates (from ROI summary), and (c) anticipated future benefits
+- The attribution type (${roiSummary?.attributionType ?? "inferred"}) must inform your language: use "directly measured" for direct, "contributing to" for contributory, "estimated based on" for inferred
+- Write in plain British English — no jargon, no invented precision
+
 Generate an executive-level implementation outcomes report, written in the style and scope appropriate for the programme approach above.
 
 CLIENT CONTEXT:
@@ -260,12 +270,12 @@ ${JSON.stringify(roiSummary ?? "Not available")}
 Write a professional executive report (800-1200 words) covering:
 1. Executive Summary
 2. Process Changes Implemented
-3. Business Outcomes Achieved
-4. Return on Investment
+3. Business Outcomes Achieved — use only figures from the post-implementation reviews and ROI summary; where figures are null, describe qualitatively
+4. Return on Investment — state the attribution type (${roiSummary?.attributionType ?? "not yet calculated"}) and what it means for the confidence in the figures
 5. Lessons Learned
 6. Ongoing Recommendations
 
-Format as clear prose with section headings. Be specific about results achieved.`;
+Format as clear prose with section headings. Be specific about results achieved but honest about what is measured versus estimated.`;
 
   const content = await generateText("You are a senior management consultant writing a client-facing report.", prompt);
 

@@ -20,7 +20,7 @@ import {
   Loader2, Tag, GitMerge, LayoutList, Clock, Activity, Route, ArrowUpDown,
   Repeat, Settings, ShieldCheck, XCircle, BarChart3
 } from "lucide-react";
-import { EvidenceChain } from "@/components/EvidenceChain";
+import { TraceabilityChainPanel } from "@/components/TraceabilityChainPanel";
 import { AnnotationButton } from "@/components/AnnotationButton";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
@@ -1017,7 +1017,7 @@ export default function AnalysisPage({ params }: Props) {
                     <Layers className="h-4 w-4 text-muted-foreground" />
                     <CardTitle className="text-base">Root Causes ({rootCauses.length})</CardTitle>
                   </div>
-                  <CardDescription>Ranked by evidence strength — confidence level shown on each finding</CardDescription>
+                  <CardDescription>Ranked by evidence strength — confidence level and opportunity sizing shown on each finding</CardDescription>
                 </CardHeader>
                 <CardContent>
                   {/* Legend */}
@@ -1346,6 +1346,22 @@ export default function AnalysisPage({ params }: Props) {
             )}
           </div>
         )}
+
+        {/* Traceability Chain — shown once recommendations exist in Design */}
+        <Card>
+          <CardHeader className="pb-2">
+            <div className="flex items-center gap-2">
+              <GitMerge className="h-4 w-4 text-muted-foreground" />
+              <CardTitle className="text-base">Traceability Chain</CardTitle>
+            </div>
+            <CardDescription>
+              Evidence → Root Cause → Recommendation → SOP → Expected KPI Effect. Chains are built as Design progresses.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <TraceabilityChainPanel engId={engId} />
+          </CardContent>
+        </Card>
 
         <div className="flex justify-end pt-4 border-t">
           <Button onClick={() => advancePhase()} disabled={advancing || (engagement as any)?.currentPhase > 3}>

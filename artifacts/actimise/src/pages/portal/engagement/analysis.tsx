@@ -15,6 +15,7 @@ import {
   RefreshCw, BarChart2, AlertCircle, CheckCircle2,
   Zap, TrendingDown, DollarSign, BarChart, FlaskConical,
   FileText, Search, Layers, ChevronDown, ChevronUp,
+  HelpCircle, AlertTriangle, Target, Info,
 } from "lucide-react";
 import { PageSectionNav } from "@/components/PageSectionNav";
 import { MarkdownContent } from "@/components/MarkdownContent";
@@ -102,59 +103,115 @@ function Expandable({ label, children }: { label: string; children: React.ReactN
   );
 }
 
-// ─── Business case visual card ────────────────────────────────────────────────
+// ─── Business case visual card (handles both structured JSON and legacy text) ──
 
-function extractFigures(text: string) {
-  const figures: Array<{ label: string; value: string; colour: string }> = [];
-  // £X to £Y range
-  const rangeMatch = text.match(/£([\d,]+(?:\.\d+)?)\s*(?:to|–|-)\s*£([\d,]+(?:\.\d+)?)\s*(per\s+\w+(?:\s+\w+)?)?/i);
-  if (rangeMatch) figures.push({ label: rangeMatch[3] ? `Value ${rangeMatch[3]}` : "Estimated value range", value: `£${rangeMatch[1]} – £${rangeMatch[2]}`, colour: "text-emerald-700 dark:text-emerald-400" });
+const BC_TYPE_CONFIG: Record<string, { label: string; colour: string; icon: typeof CheckCircle2 }> = {
+  quantified:        { label: "Quantified estimate", colour: "bg-green-50 dark:bg-green-500/10 border-green-200 dark:border-green-500/30 text-green-700 dark:text-green-400", icon: CheckCircle2 },
+  scenario:          { label: "Scenario estimate",   colour: "bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30 text-amber-700 dark:text-amber-400", icon: HelpCircle },
+  insufficient_data: { label: "Insufficient data",  colour: "bg-slate-100 dark:bg-muted/40 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-400", icon: AlertCircle },
+};
 
-  // X to Y hours range
-  const hoursMatch = text.match(/(\d+)\s*(?:to|–|-)\s*(\d+)\s*hours?\s*(per\s+\w+(?:\s+\w+)?)?/i);
-  if (hoursMatch) figures.push({ label: hoursMatch[3] ? `Hours saved ${hoursMatch[3]}` : "Hours freed", value: `${hoursMatch[1]}–${hoursMatch[2]} hrs`, colour: "text-blue-700 dark:text-blue-400" });
+function BusinessCaseCard({ raw }: { raw: string | null }) {
+  if (!raw) return null;
 
-  // X to Y minutes
-  const minsMatch = text.match(/(\d+)\s*(?:to|–|-)\s*(\d+)\s*min(?:utes?)?\s*(per\s+\w+(?:\s+\w+)?)?/i);
-  if (minsMatch) figures.push({ label: minsMatch[3] ? `Time saved ${minsMatch[3]}` : "Minutes saved", value: `${minsMatch[1]}–${minsMatch[2]} min`, colour: "text-amber-700 dark:text-amber-400" });
+  let parsed: Record<string, any> | null = null;
+  try { parsed = JSON.parse(raw); } catch {}
 
-  // X per month onboardings / volume
-  const volMatch = text.match(/(\d+)\s*(onboarding|client|transaction|case|claim|deal)s?\s+per\s+month/i);
-  if (volMatch) figures.push({ label: `Monthly ${volMatch[2]}s`, value: volMatch[1], colour: "text-slate-700 dark:text-slate-300" });
-
-  return figures;
-}
-
-function splitSentences(text: string): string[] {
-  return text.split(/(?<=[.!?])\s+(?=[A-Z])/).map(s => s.trim()).filter(Boolean);
-}
-
-function BusinessCaseCard({ text }: { text: string }) {
-  const figures = extractFigures(text);
-  const sentences = splitSentences(text);
-  // Group into 2-3 sentence paragraphs
-  const paragraphs: string[][] = [];
-  for (let i = 0; i < sentences.length; i += 2) paragraphs.push(sentences.slice(i, i + 2));
-
-  return (
-    <div className="space-y-4">
-      {figures.length > 0 && (
-        <div className={`grid gap-3 ${figures.length >= 3 ? "grid-cols-3" : figures.length === 2 ? "grid-cols-2" : "grid-cols-1"}`}>
-          {figures.map((f, i) => (
-            <div key={i} className="rounded-xl border bg-slate-50 dark:bg-muted/30 p-4 text-center shadow-sm">
-              <p className={`text-2xl font-bold ${f.colour}`}>{f.value}</p>
-              <p className="text-xs text-muted-foreground mt-1 leading-tight">{f.label}</p>
-            </div>
-          ))}
-        </div>
-      )}
+  if (!parsed || typeof parsed !== "object") {
+    return (
       <Card>
-        <CardContent className="pt-5 space-y-3">
-          {paragraphs.map((para, i) => (
-            <p key={i} className="text-sm leading-relaxed text-foreground/90">{para.join(" ")}</p>
-          ))}
+        <CardContent className="pt-5">
+          <p className="text-sm leading-relaxed whitespace-pre-line">{raw}</p>
         </CardContent>
       </Card>
+    );
+  }
+
+  const estimateType: string = parsed.estimateType ?? "insufficient_data";
+  const tc = BC_TYPE_CONFIG[estimateType] ?? BC_TYPE_CONFIG.insufficient_data;
+  const TypeIcon = tc.icon;
+  const isInsufficient = estimateType === "insufficient_data";
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center gap-2">
+        <span className={cn("inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full border", tc.colour)}>
+          <TypeIcon className="h-3 w-3" />
+          {tc.label}
+        </span>
+        {parsed.confidence && (
+          <span className={cn("text-xs font-medium", {
+            "text-green-700 dark:text-green-400": parsed.confidence === "high",
+            "text-amber-700 dark:text-amber-400": parsed.confidence === "medium",
+            "text-red-600 dark:text-red-400": parsed.confidence === "low",
+          })}>
+            {parsed.confidence === "high" ? "High confidence" : parsed.confidence === "medium" ? "Medium confidence" : "Low confidence"}
+          </span>
+        )}
+      </div>
+
+      {parsed.estimateSummary && (
+        <Card>
+          <CardContent className="pt-4 pb-4">
+            <p className="text-sm leading-relaxed whitespace-pre-line">{parsed.estimateSummary}</p>
+          </CardContent>
+        </Card>
+      )}
+
+      {isInsufficient && Array.isArray(parsed.missingInputs) && parsed.missingInputs.length > 0 && (
+        <div className="rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 p-3.5">
+          <p className="text-xs font-semibold text-amber-800 dark:text-amber-300 mb-2 flex items-center gap-1.5">
+            <AlertTriangle className="h-3.5 w-3.5" /> Additional data needed to quantify this estimate
+          </p>
+          <ul className="space-y-0.5">
+            {(parsed.missingInputs as string[]).map((inp: string, i: number) => (
+              <li key={i} className="text-xs text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
+                <span className="w-1 h-1 rounded-full bg-amber-400 shrink-0" />{inp}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {!isInsufficient && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {Array.isArray(parsed.observedInputs) && parsed.observedInputs.length > 0 && (
+            <div className="rounded-lg border p-3 space-y-1">
+              <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground flex items-center gap-1">
+                <CheckCircle2 className="h-3 w-3 text-green-600" /> Observed inputs
+              </p>
+              {(parsed.observedInputs as string[]).map((inp: string, i: number) => (
+                <p key={i} className="text-xs text-muted-foreground">{inp}</p>
+              ))}
+            </div>
+          )}
+          {Array.isArray(parsed.assumedInputs) && parsed.assumedInputs.length > 0 && (
+            <div className="rounded-lg border p-3 space-y-1">
+              <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground flex items-center gap-1">
+                <HelpCircle className="h-3 w-3 text-amber-600" /> Assumed inputs
+              </p>
+              {(parsed.assumedInputs as string[]).map((inp: string, i: number) => (
+                <p key={i} className="text-xs text-muted-foreground">{inp}</p>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {parsed.workings && !isInsufficient && (
+        <details className="group">
+          <summary className="cursor-pointer text-xs text-muted-foreground hover:text-foreground flex items-center gap-1">
+            <ChevronDown className="h-3 w-3 group-open:rotate-180 transition-transform" /> Show workings
+          </summary>
+          <div className="mt-2 rounded-lg border bg-slate-50 dark:bg-muted/30 p-3">
+            <p className="text-xs text-muted-foreground whitespace-pre-line leading-relaxed">{parsed.workings}</p>
+          </div>
+        </details>
+      )}
+
+      {parsed.validationNote && (
+        <p className="text-xs text-muted-foreground border-t pt-3 italic">{parsed.validationNote}</p>
+      )}
     </div>
   );
 }
@@ -282,18 +339,34 @@ function OverviewView({ result, rootCauses, clientSummary }: { result: any; root
             </div>
             {rootCauses.map((rc: any, i: number) => {
               const cat = CATEGORY_META[rc.category?.toLowerCase()] ?? null;
+              const oppTypeConfig: Record<string, { label: string; colour: string }> = {
+                directional_estimate: { label: "Directional estimate", colour: "bg-sky-50 dark:bg-sky-500/10 border-sky-200 dark:border-sky-500/30 text-sky-700 dark:text-sky-400" },
+                assumption_based:     { label: "Assumption-based",    colour: "bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30 text-amber-700 dark:text-amber-400" },
+                not_available:        { label: "Not yet sized",       colour: "bg-slate-100 dark:bg-muted/40 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-400" },
+              };
+              const oppType = rc.opportunityEstimateType ? (oppTypeConfig[rc.opportunityEstimateType] ?? null) : null;
               return (
                 <Card key={rc.id ?? i}>
-                  <CardContent className="pt-5 space-y-1.5">
+                  <CardContent className="pt-5 space-y-2">
                     <div className="flex items-center gap-2 flex-wrap">
                       <h3 className="font-semibold text-sm">{rc.title}</h3>
                       {cat && (
                         <Badge className={cn("text-xs border", cat.colour)} variant="outline">{cat.label}</Badge>
                       )}
+                      {oppType && (
+                        <span className={cn("inline-flex items-center text-[10px] font-semibold px-2 py-0.5 rounded-full border uppercase tracking-wide", oppType.colour)}>
+                          {oppType.label}
+                        </span>
+                      )}
                     </div>
                     {rc.description && <p className="text-sm text-muted-foreground leading-relaxed">{rc.description}</p>}
+                    {rc.opportunitySize && (
+                      <p className="text-xs text-slate-600 dark:text-slate-400 bg-slate-50 dark:bg-muted/30 border rounded-md px-2.5 py-1.5 leading-relaxed">
+                        <span className="font-semibold">Opportunity: </span>{rc.opportunitySize}
+                      </p>
+                    )}
                     {rc.linkedSteps && (
-                      <p className="text-xs text-slate-500 dark:text-slate-400 pt-0.5">
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
                         <span className="font-medium text-slate-600 dark:text-slate-400">Affected steps: </span>{rc.linkedSteps}
                       </p>
                     )}
@@ -335,15 +408,32 @@ function OverviewView({ result, rootCauses, clientSummary }: { result: any; root
       {/* Business case */}
       {result.businessCaseEstimate && (
         <ReportSection id="analysis-bizcase" number={n()} icon={<DollarSign className="h-4 w-4 text-slate-500 dark:text-slate-400" />} title="Business Case">
-          <div className="space-y-3">
-            <div className="rounded-xl border bg-emerald-50 dark:bg-emerald-500/10 border-emerald-100 dark:border-emerald-500/20 px-4 py-3">
-              <p className="text-xs font-bold uppercase tracking-widest text-emerald-700 dark:text-emerald-400 mb-1">How to read these figures</p>
-              <p className="text-sm text-emerald-900 dark:text-emerald-200 leading-relaxed">
-                These are estimates based on your process data, sector benchmarks, and typical improvement rates from comparable engagements. They represent potential value over 12 months once improvements are fully embedded. Your consultant will refine them as the Design and Plan phases progress — treat them as a direction of travel, not a guarantee.
-              </p>
-            </div>
-            <BusinessCaseCard text={result.businessCaseEstimate} />
-          </div>
+          {(() => {
+            let bcParsed: Record<string, any> | null = null;
+            try { bcParsed = JSON.parse(result.businessCaseEstimate); } catch {}
+            const isInsufficient = !bcParsed || bcParsed.estimateType === "insufficient_data";
+            return (
+              <div className="space-y-3">
+                {!isInsufficient && (
+                  <div className="rounded-xl border bg-emerald-50 dark:bg-emerald-500/10 border-emerald-100 dark:border-emerald-500/20 px-4 py-3">
+                    <p className="text-xs font-bold uppercase tracking-widest text-emerald-700 dark:text-emerald-400 mb-1">How to read these figures</p>
+                    <p className="text-sm text-emerald-900 dark:text-emerald-200 leading-relaxed">
+                      These estimates are built from your captured process data — step timings, baseline metrics, and any assumptions your consultant has documented. The inputs used and any assumptions are listed below each estimate. Your consultant will refine these as the engagement progresses.
+                    </p>
+                  </div>
+                )}
+                {isInsufficient && (
+                  <div className="rounded-xl border bg-slate-50 dark:bg-muted/30 border-slate-200 dark:border-slate-700 px-4 py-3 flex items-start gap-3">
+                    <Info className="h-4 w-4 text-slate-500 shrink-0 mt-0.5" />
+                    <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                      The business case will be quantified once additional process data — such as transaction volumes and cost rates — is captured. The information below shows what is currently available and what is still needed.
+                    </p>
+                  </div>
+                )}
+                <BusinessCaseCard raw={result.businessCaseEstimate ?? null} />
+              </div>
+            );
+          })()}
         </ReportSection>
       )}
 

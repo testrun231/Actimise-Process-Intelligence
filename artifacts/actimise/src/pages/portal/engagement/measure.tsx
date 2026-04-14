@@ -313,14 +313,34 @@ export default function PortalMeasurePage({ params }: Props) {
         {roiSummary ? (
           <Card>
             <CardHeader>
-              <CardTitle className="flex items-center gap-2"><TrendingUp className="h-5 w-5 text-green-500" /> Return on Investment</CardTitle>
+              <div className="flex items-start justify-between gap-3">
+                <CardTitle className="flex items-center gap-2"><TrendingUp className="h-5 w-5 text-green-500" /> Return on Investment</CardTitle>
+                {roiSummary.attributionType && (
+                  <span className={cn("inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border shrink-0 mt-0.5 uppercase tracking-wide", {
+                    "bg-green-50 dark:bg-green-500/10 border-green-200 dark:border-green-500/30 text-green-700 dark:text-green-400": roiSummary.attributionType === "direct",
+                    "bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30 text-amber-700 dark:text-amber-400": roiSummary.attributionType === "contributory",
+                    "bg-slate-100 dark:bg-muted/40 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-400": roiSummary.attributionType === "inferred",
+                  })}>
+                    {roiSummary.attributionType === "direct" ? "Directly measured" : roiSummary.attributionType === "contributory" ? "Contributory" : "Estimated / Inferred"}
+                  </span>
+                )}
+              </div>
+              {roiSummary.attributionType && (
+                <p className="text-xs text-muted-foreground mt-1.5">
+                  {roiSummary.attributionType === "direct"
+                    ? "These figures are derived directly from post-implementation reviews with actual measured data."
+                    : roiSummary.attributionType === "contributory"
+                    ? "This programme contributed to these outcomes alongside other factors — figures are partially attributed to this engagement."
+                    : "Post-implementation reviews are not yet complete. These figures are projections based on planned changes."}
+                </p>
+              )}
             </CardHeader>
             <CardContent className="space-y-4">
               <AiDraftBanner clientFacing />
               <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
                 {roiSummary.roiPercentage != null && (
                   <div className="p-3 bg-green-50 dark:bg-green-500/10 dark:bg-green-950/30 rounded-lg text-center">
-                    <p className="text-2xl font-bold ">{roiSummary.roiPercentage}%</p>
+                    <p className="text-2xl font-bold">{roiSummary.roiPercentage}%</p>
                     <p className="text-xs text-green-600 dark:text-green-500 mt-1">ROI</p>
                   </div>
                 )}
@@ -332,7 +352,7 @@ export default function PortalMeasurePage({ params }: Props) {
                 )}
                 {roiSummary.timeSaved != null && (
                   <div className="p-3 bg-amber-50 dark:bg-amber-500/10 dark:bg-amber-950/30 rounded-lg text-center">
-                    <p className="text-2xl font-bold ">{Number(roiSummary.timeSaved).toLocaleString()}</p>
+                    <p className="text-2xl font-bold">{Number(roiSummary.timeSaved).toLocaleString()}</p>
                     <p className="text-xs text-amber-600 dark:text-amber-500 mt-1">Hours/year saved</p>
                   </div>
                 )}
@@ -349,6 +369,42 @@ export default function PortalMeasurePage({ params }: Props) {
                   <MarkdownContent content={roiSummary.actualImprovementAchieved} />
                 </div>
               )}
+              {(() => {
+                let resolution: Array<{ rootCause: string; resolved: string; evidence: string; kpiDelta: string }> | null = null;
+                if (roiSummary.rootCauseResolutionSummary) {
+                  try { resolution = JSON.parse(roiSummary.rootCauseResolutionSummary); } catch {}
+                }
+                if (!resolution || resolution.length === 0) return null;
+                const statusConfig: Record<string, { label: string; colour: string }> = {
+                  fully:    { label: "Resolved",     colour: "bg-green-50 dark:bg-green-500/10 border-green-200 dark:border-green-500/30 text-green-700 dark:text-green-400" },
+                  partially: { label: "Partially",   colour: "bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30 text-amber-700 dark:text-amber-400" },
+                  not_yet:  { label: "Not yet",      colour: "bg-slate-100 dark:bg-muted/40 border-slate-200 dark:border-slate-600 text-slate-500 dark:text-slate-400" },
+                };
+                return (
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">Root Cause Resolution</p>
+                    <div className="space-y-2">
+                      {resolution.map((item, i) => {
+                        const sc = statusConfig[item.resolved] ?? statusConfig.not_yet;
+                        return (
+                          <div key={i} className="border rounded-lg p-3 space-y-1">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="text-xs font-medium">{item.rootCause}</span>
+                              <span className={cn("inline-flex items-center text-[10px] font-semibold px-1.5 py-0.5 rounded-full border", sc.colour)}>
+                                {sc.label}
+                              </span>
+                            </div>
+                            {item.evidence && <p className="text-xs text-muted-foreground">{item.evidence}</p>}
+                            {item.kpiDelta && item.kpiDelta !== "Not yet measured" && (
+                              <p className="text-xs text-slate-600 dark:text-slate-400 font-medium">{item.kpiDelta}</p>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
             </CardContent>
           </Card>
         ) : (

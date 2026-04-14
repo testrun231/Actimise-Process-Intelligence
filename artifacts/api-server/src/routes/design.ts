@@ -709,7 +709,7 @@ Return a JSON object with these exact keys:
     competitorPractices: parsed.competitorPractices ?? null,
     bestPractices: parsed.bestPractices ?? null,
     gaps: parsed.gaps ?? null,
-    isDraft: false,
+    isDraft: true,
   };
 
   const existing = await db.select().from(marketIntelligenceTable).where(eq(marketIntelligenceTable.engagementId, engId));
