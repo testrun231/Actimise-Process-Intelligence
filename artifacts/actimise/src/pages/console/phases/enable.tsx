@@ -163,7 +163,7 @@ function GovernanceView({ governance }: { governance: any }) {
             });
             const freqColors: Record<string, string> = {
               Daily: "bg-blue-100 text-blue-800 dark:text-blue-300",
-              Weekly: "bg-purple-100 text-purple-800 dark:text-purple-300",
+              Weekly: "bg-purple-100 dark:bg-purple-900/30 text-purple-800 dark:text-purple-300",
               Monthly: "bg-amber-100 text-amber-800 dark:text-amber-300",
               Quarterly: "bg-green-100 text-green-800 dark:text-green-300",
             };
@@ -264,7 +264,7 @@ function TrainingCard({ material }: { material: any }) {
     e_learning: "E-Learning",
     "e-learning": "E-Learning",
   };
-  const audienceColor = material.audience === "consultant" ? "bg-purple-100 text-purple-800 dark:text-purple-300 border-purple-200 dark:border-purple-500/30" : "bg-blue-100 text-blue-800 dark:text-blue-300 border-blue-200 dark:border-blue-500/30";
+  const audienceColor = material.audience === "consultant" ? "bg-purple-100 dark:bg-purple-900/30 text-purple-800 dark:text-purple-300 border-purple-200 dark:border-purple-500/30" : "bg-blue-100 dark:bg-blue-900/30 text-blue-800 dark:text-blue-300 border-blue-200 dark:border-blue-500/30";
 
   return (
     <Card>
@@ -747,7 +747,7 @@ export default function EnablePage({ params }: Props) {
                                   <span className="font-medium text-blue-900 dark:text-blue-200">{m.title}</span>
                                   <span className="text-blue-600 capitalize">{m.type}</span>
                                   {m.audience === "consultant" && (
-                                    <span className="ml-auto text-[10px] bg-purple-100 text-purple-700 dark:text-purple-400 px-1.5 py-0.5 rounded-full">Consultant</span>
+                                    <span className="ml-auto text-[10px] bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-400 px-1.5 py-0.5 rounded-full">Consultant</span>
                                   )}
                                 </div>
                               ))}

@@ -74,7 +74,7 @@ function ChainCard({ chain, defaultOpen = false }: { chain: TraceabilityChain; d
               {chain.linkedSops.length > 0 && (
                 <>
                   <ArrowRight className="h-3 w-3 text-slate-400" />
-                  <span className="px-2 py-1 rounded bg-purple-100 text-purple-700">{chain.linkedSops.length} SOP{chain.linkedSops.length > 1 ? "s" : ""}</span>
+                  <span className="px-2 py-1 rounded bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300">{chain.linkedSops.length} SOP{chain.linkedSops.length > 1 ? "s" : ""}</span>
                 </>
               )}
               {chain.kpiEffect && (

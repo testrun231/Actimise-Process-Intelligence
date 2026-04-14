@@ -40,7 +40,7 @@ const PRIORITY_CONFIG: Record<string, { label: string; color: string; dot: strin
 
 const STATUS_CONFIG: Record<string, { label: string; color: string; icon: any }> = {
   open: { label: "Open", color: "bg-blue-100 text-blue-700 dark:text-blue-400", icon: Clock },
-  in_progress: { label: "In Progress", color: "bg-violet-100 text-violet-700", icon: RefreshCw },
+  in_progress: { label: "In Progress", color: "bg-violet-100 dark:bg-violet-900/30 text-violet-700 dark:text-violet-300", icon: RefreshCw },
   resolved: { label: "Resolved", color: "bg-green-100 text-green-700 dark:text-green-400", icon: CheckCircle2 },
 };
 

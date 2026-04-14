@@ -52,11 +52,25 @@ async function buildEngagementContext(engId: number): Promise<string> {
   return parts.join("\n\n");
 }
 
+const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
+const MAX_IMAGE_BYTES = 4 * 1024 * 1024; // 4 MB
+const MAX_IMAGES = 3;
+
+function validateImageDataUrl(dataUrl: string): boolean {
+  const match = dataUrl.match(/^data:(image\/\w+);base64,(.+)$/);
+  if (!match) return false;
+  const [, mimeType, base64] = match;
+  if (!ALLOWED_IMAGE_TYPES.includes(mimeType)) return false;
+  const byteLength = Math.ceil(base64.length * 0.75);
+  return byteLength <= MAX_IMAGE_BYTES;
+}
+
 router.post("/chat/:engId/message", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
-  const { messages, currentPage } = req.body as {
+  const { messages, currentPage, images } = req.body as {
     messages: { role: "user" | "assistant"; content: string }[];
     currentPage?: string;
+    images?: unknown[];
   };
 
   if (!messages?.length) { res.status(400).json({ error: "Messages required" }); return; }
@@ -65,6 +79,16 @@ router.post("/chat/:engId/message", requireAuth, async (req, res): Promise<void>
   if (lastMessage?.content && lastMessage.content.length > 4000) {
     res.status(400).json({ error: "Message too long. Please keep messages under 4000 characters." });
     return;
+  }
+
+  // Validate and sanitise image attachments
+  const safeImages: string[] = [];
+  if (Array.isArray(images)) {
+    for (const img of images.slice(0, MAX_IMAGES)) {
+      if (typeof img === "string" && validateImageDataUrl(img)) {
+        safeImages.push(img);
+      }
+    }
   }
 
   const cappedMessages = messages.slice(-20);
@@ -115,7 +139,7 @@ Tone: Professional, knowledgeable, and direct. Use British English. When speakin
 
   await streamText(systemPrompt, cappedMessages, (chunk) => {
     res.write(`data: ${JSON.stringify({ content: chunk })}\n\n`);
-  });
+  }, safeImages.length > 0 ? safeImages : undefined);
 
   res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
   res.end();

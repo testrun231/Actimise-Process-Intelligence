@@ -59,7 +59,7 @@ export function SortableStepRow({
                     observed: "bg-green-100 text-green-700 dark:text-green-400 border border-green-200 dark:border-green-500/30",
                     transcript_supported: "bg-blue-100 text-blue-700 dark:text-blue-400 border border-blue-200 dark:border-blue-500/30",
                     confirmed: "bg-green-100 text-green-800 dark:text-green-300 border border-green-300 font-semibold",
-                    inferred: "bg-violet-100 text-violet-700 border border-violet-200",
+                    inferred: "bg-violet-100 dark:bg-violet-900/30 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-500/30",
                     mentioned_not_shown: "bg-amber-100 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-500/30",
                     contradicted: "bg-red-100 text-red-700 dark:text-red-400 border border-red-200 dark:border-red-500/30",
                     missing: "bg-slate-100 dark:bg-muted/50 text-slate-600 border border-slate-300 dark:border-slate-600",
@@ -83,7 +83,7 @@ export function SortableStepRow({
                   </span>
                 )}
                 {step.bpmnElementType && (
-                  <span className="text-xs px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 font-mono">
+                  <span className="text-xs px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 font-mono">
                     {BPMN_LABELS[step.bpmnElementType] ?? step.bpmnElementType}
                   </span>
                 )}
@@ -105,7 +105,7 @@ export function SortableStepRow({
                 {step.isBottleneck && <span className="text-xs px-1.5 py-0.5 rounded bg-red-100 text-red-700 dark:text-red-400">⚠ Bottleneck</span>}
                 {step.isRework && <span className="text-xs px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 dark:text-amber-400">↩ Rework</span>}
                 {step.isAutomationCandidate && <span className="text-xs px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 dark:text-blue-400">⚡ Automate</span>}
-                {step.aiGenerated && <span className="text-xs px-1.5 py-0.5 rounded bg-violet-100 text-violet-700">✦ AI</span>}
+                {step.aiGenerated && <span className="text-xs px-1.5 py-0.5 rounded bg-violet-100 dark:bg-violet-900/30 text-violet-700 dark:text-violet-300">✦ AI</span>}
                 {session && <span className="text-xs px-1.5 py-0.5 rounded bg-green-100 text-green-700 dark:text-green-400">📁 {session.name}</span>}
                 {step.teamName && <span className="text-xs px-1.5 py-0.5 rounded bg-teal-100 text-teal-700 dark:text-teal-400">{step.teamName}</span>}
                 {step.assignedUserName && <span className="text-xs px-1.5 py-0.5 rounded bg-cyan-100 text-cyan-700">👤 {step.assignedUserName}</span>}
@@ -156,7 +156,7 @@ export function SortableStepRow({
           : "text-slate-600 bg-slate-50 dark:bg-muted/30 border-slate-200 dark:border-slate-700";
         const statusColor: Record<string, string> = {
           confirmed: "bg-green-100 text-green-800 dark:text-green-300 border-green-200 dark:border-green-500/30",
-          inferred: "bg-violet-100 text-violet-800 border-violet-200",
+          inferred: "bg-violet-100 dark:bg-violet-900/30 text-violet-800 dark:text-violet-300 border-violet-200 dark:border-violet-500/30",
           needs_review: "bg-amber-100 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-500/30",
           missing: "bg-red-100 text-red-800 dark:text-red-300 border-red-200 dark:border-red-500/30",
         };

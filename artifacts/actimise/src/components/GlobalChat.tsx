@@ -4,17 +4,28 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import {
   MessageSquare, X, Send, Loader2, Maximize2, Minimize2,
-  Sparkles, RotateCcw, ShieldCheck
+  Sparkles, RotateCcw, ShieldCheck, Paperclip, ImageIcon, XCircle
 } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { apiUrl } from "@/lib/api";
 import { useLocation } from "wouter";
 import { MarkdownContent } from "./MarkdownContent";
 
+const MAX_IMAGE_BYTES = 4 * 1024 * 1024; // 4 MB per image
+const MAX_IMAGES = 3;
+const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
+
+interface AttachedImage {
+  dataUrl: string;
+  name: string;
+  previewUrl: string;
+}
+
 interface Message {
   role: "user" | "assistant";
   content: string;
   timestamp: Date;
+  images?: string[]; // data URLs shown in the bubble
 }
 
 interface GlobalChatProps {
@@ -34,8 +45,15 @@ function formatTime(date: Date): string {
   return date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 }
 
+/**
+ * While streaming we render plain text to avoid markdown flicker (partial
+ * `**bold**` patterns jumping around). Once the message is complete we
+ * switch to the full MarkdownContent renderer.
+ */
 function AssistantBubble({ content, streaming, isLast }: { content: string; streaming: boolean; isLast: boolean }) {
-  const showTyping = streaming && isLast && !content;
+  const isStreaming = streaming && isLast;
+  const showTyping = isStreaming && !content;
+
   return (
     <div className="flex items-start gap-2.5">
       <div className="w-7 h-7 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center shrink-0 mt-0.5">
@@ -50,7 +68,15 @@ function AssistantBubble({ content, streaming, isLast }: { content: string; stre
           </div>
         ) : (
           <div className="bg-slate-50 dark:bg-muted/30 border border-slate-200 dark:border-slate-700 rounded-2xl rounded-tl-sm px-4 py-3 text-sm text-foreground leading-relaxed">
-            <MarkdownContent content={content} />
+            {isStreaming ? (
+              // Plain pre-wrap text while streaming to avoid markdown structure flickering
+              <p className="text-sm text-foreground leading-relaxed whitespace-pre-wrap">
+                {content}
+                <span className="inline-block w-1.5 h-3.5 bg-primary/60 ml-0.5 animate-pulse rounded-sm align-middle" />
+              </p>
+            ) : (
+              <MarkdownContent content={content} />
+            )}
           </div>
         )}
       </div>
@@ -58,12 +84,60 @@ function AssistantBubble({ content, streaming, isLast }: { content: string; stre
   );
 }
 
-function UserBubble({ content }: { content: string }) {
+function UserBubble({ content, images }: { content: string; images?: string[] }) {
   return (
     <div className="flex justify-end">
-      <div className="max-w-[82%] bg-primary text-primary-foreground rounded-2xl rounded-br-sm px-4 py-2.5 text-sm leading-relaxed">
-        {content}
+      <div className="max-w-[85%] space-y-1.5">
+        {images && images.length > 0 && (
+          <div className={cn("flex gap-1.5 justify-end flex-wrap")}>
+            {images.map((src, i) => (
+              <img
+                key={i}
+                src={src}
+                alt={`Attachment ${i + 1}`}
+                className="max-h-32 max-w-[140px] rounded-xl object-cover border border-border shadow-sm"
+              />
+            ))}
+          </div>
+        )}
+        {content && (
+          <div className="bg-primary text-primary-foreground rounded-2xl rounded-br-sm px-4 py-2.5 text-sm leading-relaxed">
+            {content}
+          </div>
+        )}
       </div>
+    </div>
+  );
+}
+
+function ImagePreviewBar({
+  images,
+  onRemove,
+}: {
+  images: AttachedImage[];
+  onRemove: (i: number) => void;
+}) {
+  if (images.length === 0) return null;
+  return (
+    <div className="flex items-center gap-2 px-3 pt-2 pb-0 flex-wrap">
+      {images.map((img, i) => (
+        <div key={i} className="relative group shrink-0">
+          <img
+            src={img.previewUrl}
+            alt={img.name}
+            className="h-12 w-12 rounded-lg object-cover border border-border shadow-sm"
+          />
+          <button
+            type="button"
+            onClick={() => onRemove(i)}
+            className="absolute -top-1.5 -right-1.5 h-4 w-4 rounded-full bg-background border border-border text-muted-foreground hover:text-destructive transition-colors flex items-center justify-center opacity-0 group-hover:opacity-100"
+            title="Remove image"
+          >
+            <XCircle className="h-3.5 w-3.5" />
+          </button>
+          <div className="absolute inset-0 rounded-lg bg-black/0 group-hover:bg-black/10 transition-colors" />
+        </div>
+      ))}
     </div>
   );
 }
@@ -74,12 +148,14 @@ export function GlobalChat({ engagementId }: GlobalChatProps) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [streaming, setStreaming] = useState(false);
+  const [attachedImages, setAttachedImages] = useState<AttachedImage[]>([]);
+  const [imageError, setImageError] = useState<string | null>(null);
   const [location] = useLocation();
   const { token } = useAuth();
   const bottomRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
-  // Used to schedule a message send after opening
   const pendingMessageRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -90,7 +166,6 @@ export function GlobalChat({ engagementId }: GlobalChatProps) {
     if (open && textareaRef.current) {
       setTimeout(() => {
         textareaRef.current?.focus();
-        // If a message was queued by the open-chat event, send it now
         if (pendingMessageRef.current) {
           const msg = pendingMessageRef.current;
           pendingMessageRef.current = null;
@@ -100,7 +175,6 @@ export function GlobalChat({ engagementId }: GlobalChatProps) {
     }
   }, [open]);
 
-  // Listen for "actimise:open-chat" events dispatched by other components
   useEffect(() => {
     const handler = (e: CustomEvent<{ message?: string }>) => {
       const msg = e.detail?.message ?? "";
@@ -114,15 +188,67 @@ export function GlobalChat({ engagementId }: GlobalChatProps) {
     return () => window.removeEventListener("actimise:open-chat", handler as EventListener);
   }, []);
 
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setImageError(null);
+    const files = Array.from(e.target.files ?? []);
+    if (!files.length) return;
+
+    const remaining = MAX_IMAGES - attachedImages.length;
+    if (remaining <= 0) {
+      setImageError(`Maximum ${MAX_IMAGES} images per message`);
+      return;
+    }
+
+    const toAdd: AttachedImage[] = [];
+    for (const file of files.slice(0, remaining)) {
+      if (!ALLOWED_TYPES.includes(file.type)) {
+        setImageError("Only JPEG, PNG, GIF, and WebP images are supported");
+        continue;
+      }
+      if (file.size > MAX_IMAGE_BYTES) {
+        setImageError(`${file.name} is too large — maximum 4 MB per image`);
+        continue;
+      }
+      const previewUrl = URL.createObjectURL(file);
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = reader.result as string;
+        setAttachedImages(prev => [...prev, { dataUrl, name: file.name, previewUrl }]);
+      };
+      reader.readAsDataURL(file);
+    }
+
+    // Reset file input so the same file can be re-selected
+    e.target.value = "";
+  };
+
+  const removeImage = (index: number) => {
+    setAttachedImages(prev => {
+      const next = [...prev];
+      URL.revokeObjectURL(next[index].previewUrl);
+      next.splice(index, 1);
+      return next;
+    });
+  };
+
   const sendMessage = async (overrideText?: string) => {
     const text = (overrideText ?? input).trim();
-    if (!text || streaming || !engagementId) return;
-    setInput("");
+    const hasImages = attachedImages.length > 0;
+    if ((!text && !hasImages) || streaming || !engagementId) return;
 
-    const newMessages: Message[] = [
-      ...messages,
-      { role: "user", content: text, timestamp: new Date() },
-    ];
+    setInput("");
+    setImageError(null);
+    const imageDataUrls = attachedImages.map(i => i.dataUrl);
+    setAttachedImages([]);
+
+    const userMsg: Message = {
+      role: "user",
+      content: text,
+      timestamp: new Date(),
+      images: imageDataUrls.length > 0 ? imageDataUrls : undefined,
+    };
+
+    const newMessages: Message[] = [...messages, userMsg];
     setMessages(newMessages);
     setStreaming(true);
 
@@ -141,6 +267,7 @@ export function GlobalChat({ engagementId }: GlobalChatProps) {
         body: JSON.stringify({
           messages: newMessages.map(m => ({ role: m.role, content: m.content })),
           currentPage: location,
+          images: imageDataUrls,
         }),
         signal: abortRef.current.signal,
       });
@@ -208,6 +335,8 @@ export function GlobalChat({ engagementId }: GlobalChatProps) {
     abortRef.current?.abort();
     setMessages([]);
     setStreaming(false);
+    attachedImages.forEach(i => URL.revokeObjectURL(i.previewUrl));
+    setAttachedImages([]);
   };
 
   const toggleSize = () => {
@@ -222,10 +351,11 @@ export function GlobalChat({ engagementId }: GlobalChatProps) {
   );
 
   const unreadCount = messages.filter(m => m.role === "assistant" && m.content).length;
+  const canSend = (input.trim().length > 0 || attachedImages.length > 0) && !streaming;
 
   return (
     <>
-      {/* Floating trigger button — pill with label */}
+      {/* Floating trigger button */}
       {!open && (
         <button
           onClick={() => setOpen(true)}
@@ -265,7 +395,7 @@ export function GlobalChat({ engagementId }: GlobalChatProps) {
               {messages.length > 0 && (
                 <button
                   onClick={clearChat}
-                  className="p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-white dark:bg-card/10 transition-colors"
+                  className="p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
                   title="Clear conversation"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
@@ -273,14 +403,14 @@ export function GlobalChat({ engagementId }: GlobalChatProps) {
               )}
               <button
                 onClick={toggleSize}
-                className="p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-white dark:bg-card/10 transition-colors"
+                className="p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
                 title={size === "default" ? "Expand" : "Restore"}
               >
                 {size === "large" ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
               </button>
               <button
                 onClick={() => setOpen(false)}
-                className="p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-white dark:bg-card/10 transition-colors"
+                className="p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
                 title="Close"
               >
                 <X className="h-3.5 w-3.5" />
@@ -291,7 +421,7 @@ export function GlobalChat({ engagementId }: GlobalChatProps) {
           {/* Security banner */}
           <div className="flex items-center justify-center gap-1.5 py-1.5 bg-emerald-950/20 border-b border-emerald-900/20 text-emerald-700 shrink-0">
             <ShieldCheck className="h-3 w-3" />
-            <span className="text-[10px] font-medium tracking-wide uppercase">End-to-end encrypted · Data never stored</span>
+            <span className="text-[10px] font-medium tracking-wide uppercase">End-to-end encrypted · Images processed in memory only</span>
           </div>
 
           {/* Messages area */}
@@ -304,7 +434,7 @@ export function GlobalChat({ engagementId }: GlobalChatProps) {
                 <div>
                   <p className="font-semibold text-sm">Ask me about this engagement</p>
                   <p className="text-xs text-muted-foreground mt-1">
-                    I have full context across all phases — discovery, capture, analysis, design, and plan.
+                    I have full context across all phases — discovery, capture, analysis, design, and plan. You can also attach screenshots.
                   </p>
                 </div>
                 <div className="w-full space-y-1.5">
@@ -331,7 +461,7 @@ export function GlobalChat({ engagementId }: GlobalChatProps) {
                     isLast={i === messages.length - 1}
                   />
                 ) : (
-                  <UserBubble content={msg.content} />
+                  <UserBubble content={msg.content} images={msg.images} />
                 )}
                 {msg.content && (
                   <p className={cn(
@@ -347,15 +477,53 @@ export function GlobalChat({ engagementId }: GlobalChatProps) {
           </div>
 
           {/* Input area */}
-          <div className="border-t bg-background px-3 py-3 shrink-0">
-            <div className="flex items-end gap-2">
+          <div className="border-t bg-background shrink-0">
+            {/* Image previews above input */}
+            <ImagePreviewBar images={attachedImages} onRemove={removeImage} />
+
+            {imageError && (
+              <p className="text-[10px] text-destructive px-3 pt-1.5">{imageError}</p>
+            )}
+
+            <div className="flex items-end gap-2 px-3 py-3">
+              {/* Hidden file input */}
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept={ALLOWED_TYPES.join(",")}
+                multiple
+                className="hidden"
+                onChange={handleFileSelect}
+              />
+
+              {/* Attach button */}
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={streaming || attachedImages.length >= MAX_IMAGES}
+                title="Attach screenshot or image"
+                className={cn(
+                  "h-10 w-10 rounded-xl border border-border flex items-center justify-center shrink-0 transition-colors mb-0.5",
+                  attachedImages.length > 0
+                    ? "border-primary/50 bg-primary/5 text-primary"
+                    : "text-muted-foreground hover:text-foreground hover:bg-muted/50",
+                  (streaming || attachedImages.length >= MAX_IMAGES) && "opacity-40 cursor-not-allowed"
+                )}
+              >
+                {attachedImages.length > 0 ? (
+                  <span className="text-[11px] font-bold">{attachedImages.length}</span>
+                ) : (
+                  <Paperclip className="h-4 w-4" />
+                )}
+              </button>
+
               <div className="flex-1 relative">
                 <Textarea
                   ref={textareaRef}
                   value={input}
                   onChange={e => setInput(e.target.value)}
                   onKeyDown={handleKey}
-                  placeholder="Ask about this engagement… (Enter to send, Shift+Enter for new line)"
+                  placeholder={attachedImages.length > 0 ? "Describe what you're sharing… (Enter to send)" : "Ask about this engagement… (Enter to send, Shift+Enter for new line)"}
                   disabled={streaming}
                   rows={1}
                   className="text-sm resize-none min-h-[40px] max-h-[120px] pr-2 py-2.5 leading-snug rounded-xl border-slate-200 dark:border-slate-700 focus:border-primary/50 transition-colors"
@@ -370,7 +538,7 @@ export function GlobalChat({ engagementId }: GlobalChatProps) {
               <Button
                 size="icon"
                 onClick={() => sendMessage()}
-                disabled={streaming || !input.trim()}
+                disabled={!canSend}
                 className="h-10 w-10 rounded-xl shrink-0 mb-0.5"
               >
                 {streaming
@@ -378,7 +546,7 @@ export function GlobalChat({ engagementId }: GlobalChatProps) {
                   : <Send className="h-4 w-4" />}
               </Button>
             </div>
-            <p className="text-[10px] text-muted-foreground text-center mt-1.5">
+            <p className="text-[10px] text-muted-foreground text-center pb-2 -mt-1">
               AI-generated · verify critical information independently
             </p>
           </div>

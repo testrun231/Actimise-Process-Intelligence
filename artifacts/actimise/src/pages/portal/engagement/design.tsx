@@ -50,7 +50,7 @@ const IMPACT_COLORS: Record<string, string> = {
 };
 
 const CATEGORY_CONFIG: Record<string, { label: string; color: string; icon: React.ReactNode }> = {
-  automation:     { label: "Automation",    color: "bg-purple-100 text-purple-800 dark:text-purple-300", icon: <Zap className="h-3 w-3" /> },
+  automation:     { label: "Automation",    color: "bg-purple-100 dark:bg-purple-900/30 text-purple-800 dark:text-purple-300", icon: <Zap className="h-3 w-3" /> },
   elimination:    { label: "Elimination",   color: "bg-red-100 text-red-700 dark:text-red-400",       icon: <AlertCircle className="h-3 w-3" /> },
   consolidation:  { label: "Consolidation", color: "bg-orange-100 text-orange-800 dark:text-orange-300", icon: <GitMerge className="h-3 w-3" /> },
   resequence:     { label: "Resequence",    color: "bg-cyan-100 text-cyan-800",     icon: <ArrowRight className="h-3 w-3" /> },

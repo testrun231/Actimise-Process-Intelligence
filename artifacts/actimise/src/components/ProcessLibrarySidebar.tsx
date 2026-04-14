@@ -34,7 +34,7 @@ const SECTOR_COLORS: Record<string, string> = {
   finance: "bg-blue-100 text-blue-700 dark:text-blue-300",
   healthcare: "bg-green-100 text-green-700 dark:text-green-300",
   manufacturing: "bg-amber-100 text-amber-700 dark:text-amber-300",
-  hr: "bg-purple-100 text-purple-700 dark:text-purple-300",
+  hr: "bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300",
   logistics: "bg-orange-100 text-orange-700 dark:text-orange-300",
   "cross-sector": "bg-slate-100 text-slate-700 dark:text-slate-300",
 };

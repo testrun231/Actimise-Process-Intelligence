@@ -710,7 +710,7 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                         blocker: "bg-red-100 text-red-800 dark:text-red-300",
                       };
                       const influenceColors: Record<string, string> = {
-                        high: "bg-purple-100 text-purple-800 dark:text-purple-300",
+                        high: "bg-purple-100 dark:bg-purple-900/30 text-purple-800 dark:text-purple-300",
                         medium: "bg-blue-100 text-blue-800 dark:text-blue-300",
                         low: "bg-slate-100 dark:bg-muted/50 text-slate-600",
                       };

@@ -3165,8 +3165,8 @@ export default function CapturePage({ params }: Props) {
                 manual_structured: { label: "Structured Form", color: "bg-green-100 text-green-800 dark:text-green-300 border-green-200 dark:border-green-500/30", icon: <List className="h-3 w-3" /> },
                 manual_interview: { label: "Guided Interview", color: "bg-cyan-100 text-cyan-800 border-cyan-200", icon: <MessageSquare className="h-3 w-3" /> },
                 manual_exception: { label: "Exception Capture", color: "bg-red-100 text-red-800 dark:text-red-300 border-red-200 dark:border-red-500/30", icon: <ShieldAlert className="h-3 w-3" /> },
-                event_log_csv: { label: "Event Log (CSV)", color: "bg-indigo-100 text-indigo-800 border-indigo-200", icon: <Database className="h-3 w-3" /> },
-                case_list_csv: { label: "Case List (CSV)", color: "bg-violet-100 text-violet-800 border-violet-200", icon: <ClipboardList className="h-3 w-3" /> },
+                event_log_csv: { label: "Event Log (CSV)", color: "bg-indigo-100 dark:bg-indigo-900/30 text-indigo-800 dark:text-indigo-300 border-indigo-200 dark:border-indigo-500/30", icon: <Database className="h-3 w-3" /> },
+                case_list_csv: { label: "Case List (CSV)", color: "bg-violet-100 dark:bg-violet-900/30 text-violet-800 dark:text-violet-300 border-violet-200 dark:border-violet-500/30", icon: <ClipboardList className="h-3 w-3" /> },
                 status_history_csv: { label: "Status History", color: "bg-teal-100 text-teal-800 dark:text-teal-300 border-teal-200", icon: <TrendingUp className="h-3 w-3" /> },
                 ticket_export: { label: "Ticket Export", color: "bg-orange-100 text-orange-800 dark:text-orange-300 border-orange-200 dark:border-orange-500/30", icon: <ClipboardList className="h-3 w-3" /> },
                 approval_log: { label: "Approval Log", color: "bg-amber-100 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-500/30", icon: <CheckCircle2 className="h-3 w-3" /> },
@@ -3750,7 +3750,7 @@ export default function CapturePage({ params }: Props) {
                                   {ev.isRework && <span className="text-xs bg-red-100 text-red-700 dark:text-red-400 px-1.5 py-0.5 rounded font-medium">↺ rework</span>}
                                   {ev.isException && <span className="text-xs bg-orange-100 text-orange-700 dark:text-orange-400 px-1.5 py-0.5 rounded font-medium">⚠ exception</span>}
                                   {ev.isWaitState && <span className="text-xs bg-amber-100 text-amber-700 dark:text-amber-400 px-1.5 py-0.5 rounded font-medium">⏳ wait</span>}
-                                  {ev.isDecision && <span className="text-xs bg-violet-100 text-violet-700 px-1.5 py-0.5 rounded font-medium">⬦ decision</span>}
+                                  {ev.isDecision && <span className="text-xs bg-violet-100 dark:bg-violet-900/30 text-violet-700 dark:text-violet-300 px-1.5 py-0.5 rounded font-medium">⬦ decision</span>}
                                 </div>
                                 <div className="flex items-center gap-3 mt-1.5 flex-wrap text-xs text-muted-foreground">
                                   {ev.actorRole && (
