@@ -378,21 +378,12 @@ export default function PortalLogin() {
                   <div className="flex-1 h-px bg-white/8" />
                 </div>
                 <button
-                  onClick={() => setLocation("/start")}
+                  onClick={() => setLocation("/request-access")}
                   className="w-full h-11 rounded-xl font-semibold text-sm border transition-all hover:bg-white/10"
                   style={{ borderColor: BRAND_YELLOW + "40", color: BRAND_YELLOW }}
                 >
-                  Start Your Process Review →
+                  Request Access →
                 </button>
-                <p className="text-white/30 text-xs">
-                  Already have an account?{" "}
-                  <button
-                    onClick={() => setLocation("/request-access")}
-                    className="text-white/50 hover:text-white/75 underline underline-offset-2 transition-colors"
-                  >
-                    Request access
-                  </button>
-                </p>
                 <p className="text-white/20 text-xs">
                   Consultant?{" "}
                   <button
