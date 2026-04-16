@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { usersTable, engagementsTable, engagementAccessTable, invitationsTable } from "@workspace/db";
-import { eq, inArray, sql } from "drizzle-orm";
+import { eq, inArray, sql, and } from "drizzle-orm";
 import { requireConsultant, requireAuth, hashPassword } from "../lib/auth";
 import { z } from "zod";
 
@@ -159,15 +159,39 @@ router.patch("/users/:id", requireConsultant, async (req, res): Promise<void> =>
 
   const { name, email, role, organisationId, password, flowMode } = parsed.data;
 
-  // Consultants cannot edit admin/consultant accounts or escalate roles
-  if (req.user!.role !== "actimise_admin") {
-    const [target] = await db.select({ role: usersTable.role }).from(usersTable).where(eq(usersTable.id, id));
-    if (!target) { res.status(404).json({ error: "User not found" }); return; }
+  // Re-fetch the requesting user's role from DB to avoid stale JWT role issues
+  const [requestingUser] = await db.select({ role: usersTable.role }).from(usersTable).where(eq(usersTable.id, req.user!.userId));
+  const requestingRole = requestingUser?.role ?? req.user!.role;
+
+  const [target] = await db.select({ role: usersTable.role }).from(usersTable).where(eq(usersTable.id, id));
+  if (!target) { res.status(404).json({ error: "User not found" }); return; }
+
+  if (requestingRole !== "actimise_admin") {
+    // Consultants cannot edit other admin/consultant accounts
     if (ADMIN_ROLES.includes(target.role)) {
       res.status(403).json({ error: "Consultants cannot edit admin or consultant accounts" }); return;
     }
+    // Consultants cannot escalate a user to admin/consultant role
     if (role && ADMIN_ROLES.includes(role)) {
       res.status(403).json({ error: "Consultants cannot assign admin or consultant roles" }); return;
+    }
+    // Consultants can only edit clients from their own engagements or invitations
+    const engagements = await db.select({ id: engagementsTable.id }).from(engagementsTable).where(eq(engagementsTable.leadConsultantId, req.user!.userId));
+    const engIds = engagements.map(e => e.id);
+    let hasAccess = false;
+    if (engIds.length > 0) {
+      const [accessRow] = await db.select({ userId: engagementAccessTable.userId }).from(engagementAccessTable).where(and(inArray(engagementAccessTable.engagementId, engIds), eq(engagementAccessTable.userId, id)));
+      if (accessRow) hasAccess = true;
+    }
+    if (!hasAccess) {
+      const [targetUser] = await db.select({ email: usersTable.email }).from(usersTable).where(eq(usersTable.id, id));
+      if (targetUser) {
+        const [inviteMatch] = await db.select({ id: invitationsTable.id }).from(invitationsTable).where(and(eq(invitationsTable.invitedByUserId, req.user!.userId), eq(invitationsTable.email, targetUser.email)));
+        if (inviteMatch) hasAccess = true;
+      }
+    }
+    if (!hasAccess) {
+      res.status(403).json({ error: "You can only edit clients assigned to your engagements" }); return;
     }
   }
 

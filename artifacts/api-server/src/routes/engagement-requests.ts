@@ -2,7 +2,7 @@ import { Router } from "express";
 import { db } from "@workspace/db";
 import {
   engagementRequestsTable, usersTable, engagementsTable,
-  engagementAccessTable, organisationsTable,
+  engagementAccessTable, organisationsTable, invitationsTable,
 } from "@workspace/db";
 import { eq, desc, and, sql, inArray } from "drizzle-orm";
 import { requireAuth, requireConsultant } from "../lib/auth";
@@ -11,6 +11,29 @@ import { sendEngagementRequestNotification, sendEngagementRequestOutcome } from 
 import { getNotifySettings, postToSlack } from "../lib/slack";
 
 const router = Router();
+
+/** Returns true if the consultant leads an engagement with this client, or invited them. */
+async function consultantOwnsClient(consultantId: number, clientUserId: number): Promise<boolean> {
+  const engagements = await db.select({ id: engagementsTable.id })
+    .from(engagementsTable)
+    .where(eq(engagementsTable.leadConsultantId, consultantId));
+  const engIds = engagements.map(e => e.id);
+  if (engIds.length > 0) {
+    const [accessRow] = await db.select({ userId: engagementAccessTable.userId })
+      .from(engagementAccessTable)
+      .where(and(inArray(engagementAccessTable.engagementId, engIds), eq(engagementAccessTable.userId, clientUserId)));
+    if (accessRow) return true;
+  }
+  // Also check invitations
+  const [clientUser] = await db.select({ email: usersTable.email }).from(usersTable).where(eq(usersTable.id, clientUserId));
+  if (clientUser) {
+    const [invite] = await db.select({ id: invitationsTable.id })
+      .from(invitationsTable)
+      .where(and(eq(invitationsTable.invitedByUserId, consultantId), eq(invitationsTable.email, clientUser.email)));
+    if (invite) return true;
+  }
+  return false;
+}
 
 const CreateRequestBody = z.object({
   companyName: z.string().min(1).max(200),
@@ -169,10 +192,43 @@ router.get("/portal/engagement-requests", requireAuth, async (req, res): Promise
   res.json(requests);
 });
 
-// Consultant/Admin: view all requests
+// Consultant/Admin: view requests
 router.get("/engagement-requests", requireAuth, requireConsultant, async (req, res): Promise<void> => {
-  const requests = await baseRequestQuery()
-    .orderBy(desc(engagementRequestsTable.createdAt));
+  const user = req.user!;
+  let query = baseRequestQuery();
+
+  if (user.role !== "actimise_admin") {
+    // Consultants see only requests from clients in their engagements or sent by clients they invited
+    const engagements = await db.select({ id: engagementsTable.id })
+      .from(engagementsTable)
+      .where(eq(engagementsTable.leadConsultantId, user.userId));
+    const engIds = engagements.map(e => e.id);
+
+    const clientIds = new Set<number>();
+    if (engIds.length > 0) {
+      const accessRows = await db.select({ userId: engagementAccessTable.userId })
+        .from(engagementAccessTable)
+        .where(inArray(engagementAccessTable.engagementId, engIds));
+      for (const row of accessRows) clientIds.add(row.userId);
+    }
+
+    // Also include clients invited by this consultant
+    const invitedRows = await db.select({ email: invitationsTable.email })
+      .from(invitationsTable)
+      .where(eq(invitationsTable.invitedByUserId, user.userId));
+    if (invitedRows.length > 0) {
+      const emails = invitedRows.map(r => r.email);
+      const matchedUsers = await db.select({ id: usersTable.id })
+        .from(usersTable)
+        .where(inArray(usersTable.email, emails));
+      for (const row of matchedUsers) clientIds.add(row.id);
+    }
+
+    if (clientIds.size === 0) { res.json([]); return; }
+    query = query.where(inArray(engagementRequestsTable.clientUserId, [...clientIds])) as typeof query;
+  }
+
+  const requests = await query.orderBy(desc(engagementRequestsTable.createdAt));
   res.json(requests);
 });
 
@@ -193,6 +249,12 @@ router.patch("/engagement-requests/:id/approve", requireAuth, requireConsultant,
   if (request.status !== "pending") {
     res.status(400).json({ error: "Request has already been reviewed." });
     return;
+  }
+
+  // Consultants can only approve requests from their own clients
+  if (user.role !== "actimise_admin") {
+    const isOwnClient = await consultantOwnsClient(user.userId, request.clientUserId);
+    if (!isOwnClient) { res.status(403).json({ error: "You can only act on requests from your own clients" }); return; }
   }
 
   const leadConsultantId = body.data.leadConsultantId ?? user.userId;
@@ -275,6 +337,12 @@ router.patch("/engagement-requests/:id/reject", requireAuth, requireConsultant, 
   if (request.status !== "pending") {
     res.status(400).json({ error: "Request has already been reviewed." });
     return;
+  }
+
+  // Consultants can only reject requests from their own clients
+  if (user.role !== "actimise_admin") {
+    const isOwnClient = await consultantOwnsClient(user.userId, request.clientUserId);
+    if (!isOwnClient) { res.status(403).json({ error: "You can only act on requests from your own clients" }); return; }
   }
 
   await db.update(engagementRequestsTable).set({

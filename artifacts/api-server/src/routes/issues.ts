@@ -111,13 +111,25 @@ router.post("/engagements/:engId/issues", requireAuth, async (req, res): Promise
   }
 });
 
-// Update issue status/resolution (consultant)
+// Update issue status/resolution (consultant — scoped to their own engagements)
 router.patch("/issues/:issueId", requireConsultant, async (req, res): Promise<void> => {
   const issueId = parseInt(Array.isArray(req.params.issueId) ? req.params.issueId[0] : req.params.issueId, 10);
   const authUser = (req as any).user;
   const { status, resolution, priority } = req.body as { status?: string; resolution?: string; priority?: string };
 
   try {
+    // Consultants can only update issues from their own engagements
+    if (authUser.role !== "actimise_admin") {
+      const { inArray } = await import("drizzle-orm");
+      const [issue] = await db.select({ engagementId: clientIssuesTable.engagementId }).from(clientIssuesTable).where(eq(clientIssuesTable.id, issueId));
+      if (!issue) { res.status(404).json({ error: "Issue not found" }); return; }
+      const ownedEngs = await db.select({ id: engagementsTable.id }).from(engagementsTable).where(eq(engagementsTable.leadConsultantId, authUser.userId));
+      const ownedEngIds = ownedEngs.map((e: { id: number }) => e.id);
+      if (!ownedEngIds.includes(issue.engagementId)) {
+        res.status(403).json({ error: "You can only manage issues from your own engagements" }); return;
+      }
+    }
+
     const updates: Record<string, unknown> = {};
     if (status) updates.status = status;
     if (priority) updates.priority = priority;
