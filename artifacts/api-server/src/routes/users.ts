@@ -97,8 +97,10 @@ router.get("/users", requireConsultant, async (req, res): Promise<void> => {
 });
 
 router.post("/users", requireConsultant, async (req, res): Promise<void> => {
+  console.log("[POST /users] user:", req.user?.userId, req.user?.role, "| body:", JSON.stringify({ ...req.body, password: req.body.password ? "[REDACTED]" : undefined }));
   const parsed = CreateUserBody.safeParse(req.body);
   if (!parsed.success) {
+    console.log("[POST /users] Zod validation failed:", parsed.error.issues);
     res.status(400).json({ error: parsed.error.issues.map(i => i.message).join(", ") }); return;
   }
 
@@ -124,12 +126,18 @@ router.post("/users", requireConsultant, async (req, res): Promise<void> => {
       flowMode: flowMode ?? "self_directed",
     }).returning(USER_SELECT);
 
+    if (!user) {
+      console.error("[POST /users] INSERT returned no rows — possible DB issue");
+      res.status(500).json({ error: "User creation failed — no row returned" }); return;
+    }
+
     res.status(201).json({
       ...user,
       // Only returned once — admin must share this with the user
       ...(tempPassword ? { tempPassword } : {}),
     });
   } catch (err: any) {
+    console.error("[POST /users] DB error:", err?.code, err?.message, err?.detail ?? "");
     if (err.code === "23505") {
       res.status(409).json({ error: "A user with this email already exists" }); return;
     }

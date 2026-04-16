@@ -98,7 +98,10 @@ app.use(Sentry.Handlers.errorHandler());
 // Must be defined last, after all routes.
 app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   const status: number = err.status ?? 500;
-  if (status >= 500) Sentry.captureException(err);
+  if (status >= 500) {
+    console.error("[ERROR]", err?.message ?? err, err?.stack ?? "");
+    Sentry.captureException(err);
+  }
   const message: string = status < 500 ? (err.message ?? "Bad request") : "Internal server error";
   res.status(status).json({ error: message });
 });
