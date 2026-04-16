@@ -97,10 +97,8 @@ router.get("/users", requireConsultant, async (req, res): Promise<void> => {
 });
 
 router.post("/users", requireConsultant, async (req, res): Promise<void> => {
-  console.log("[POST /users] user:", req.user?.userId, req.user?.role, "| body:", JSON.stringify({ ...req.body, password: req.body.password ? "[REDACTED]" : undefined }));
   const parsed = CreateUserBody.safeParse(req.body);
   if (!parsed.success) {
-    console.log("[POST /users] Zod validation failed:", parsed.error.issues);
     res.status(400).json({ error: parsed.error.issues.map(i => i.message).join(", ") }); return;
   }
 
@@ -137,8 +135,9 @@ router.post("/users", requireConsultant, async (req, res): Promise<void> => {
       ...(tempPassword ? { tempPassword } : {}),
     });
   } catch (err: any) {
-    console.error("[POST /users] DB error:", err?.code, err?.message, err?.detail ?? "");
-    if (err.code === "23505") {
+    // Drizzle wraps the underlying pg error — check both err.code and err.cause?.code
+    const pgCode = err.code ?? err.cause?.code;
+    if (pgCode === "23505") {
       res.status(409).json({ error: "A user with this email already exists" }); return;
     }
     throw err;
@@ -216,15 +215,22 @@ router.patch("/users/:id", requireConsultant, async (req, res): Promise<void> =>
     );
   }
 
-  if (Object.keys(setClauses).length > 0 || flowMode !== undefined) {
-    // Build SET clause from explicit column names
-    const fieldUpdates: Record<string, any> = {};
-    if (name !== undefined) fieldUpdates.name = name.trim();
-    if (email !== undefined) fieldUpdates.email = email.trim().toLowerCase();
-    if (role !== undefined) fieldUpdates.role = role;
-    if (organisationId !== undefined) fieldUpdates.organisationId = organisationId;
-    if (flowMode !== undefined) fieldUpdates.flowMode = flowMode;
-    await db.update(usersTable).set(fieldUpdates).where(eq(usersTable.id, id));
+  try {
+    if (Object.keys(setClauses).length > 0 || flowMode !== undefined) {
+      const fieldUpdates: Record<string, any> = {};
+      if (name !== undefined) fieldUpdates.name = name.trim();
+      if (email !== undefined) fieldUpdates.email = email.trim().toLowerCase();
+      if (role !== undefined) fieldUpdates.role = role;
+      if (organisationId !== undefined) fieldUpdates.organisationId = organisationId;
+      if (flowMode !== undefined) fieldUpdates.flowMode = flowMode;
+      await db.update(usersTable).set(fieldUpdates).where(eq(usersTable.id, id));
+    }
+  } catch (err: any) {
+    const pgCode = err.code ?? err.cause?.code;
+    if (pgCode === "23505") {
+      res.status(409).json({ error: "A user with this email already exists" }); return;
+    }
+    throw err;
   }
 
   const [user] = await db.select(USER_SELECT).from(usersTable).where(eq(usersTable.id, id));
