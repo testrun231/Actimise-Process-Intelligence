@@ -58,6 +58,7 @@ function newPage(title) {
   doc.rect(0, 5, PW, 24).fill(C.navy);
   doc.font("Helvetica").fontSize(8).fillColor(C.accent)
     .text("ACTIMISE — SYSTEM ARCHITECTURE REFERENCE", M, 13, { width: CW - 80 });
+
   doc.font("Helvetica").fontSize(8).fillColor(C.gray)
     .text(`Page ${_pageNum}`, PW - M - 30, 13, { width: 40, align: "right" });
   if (title) {
@@ -65,6 +66,18 @@ function newPage(title) {
       .text(`  ·  ${title}`, M + 220, 13);
   }
   return 40;
+}
+
+// Only break to a new page if we've used at least 18% of the current page (~150px).
+// Prevents blank pages when a within-loop conditional break already moved us
+// to a fresh page just before an explicit section call.
+function maybeNewPage(title, minY = 150) {
+  if (y > minY) {
+    y = newPage(title);
+  } else {
+    y += 8; // small breathing room — already near top of fresh page
+  }
+  return y;
 }
 
 function sectionBanner(label, y, color = C.navy) {
@@ -277,7 +290,7 @@ packages.forEach((pkg, i) => {
 
 
 // ── PAGE 2: REQUEST LIFECYCLE & MIDDLEWARE ────────────────────────────────────
-y = newPage("Request Lifecycle & Middleware");
+y = maybeNewPage("Request Lifecycle & Middleware");
 
 y = sectionBanner("HOW A REQUEST FLOWS THROUGH THE SYSTEM", y);
 y += 8;
@@ -366,7 +379,7 @@ envVars.forEach(([name, req, purpose], i) => {
 
 
 // ── PAGE 3: AUTHENTICATION DEEP DIVE ──────────────────────────────────────────
-y = newPage("Authentication System");
+y = maybeNewPage("Authentication System");
 
 y = sectionBanner("AUTHENTICATION SYSTEM — FULL DEEP DIVE", y);
 y += 6;
@@ -456,7 +469,7 @@ y = prose(
 
 
 // ── PAGE 4: DATABASE SCHEMA — CORE TABLES ────────────────────────────────────
-y = newPage("Database Schema — Core Tables");
+y = maybeNewPage("Database Schema — Core Tables");
 
 y = sectionBanner("DATABASE SCHEMA — ALL TABLES BY DOMAIN", y);
 y += 4;
@@ -515,7 +528,7 @@ const coreTableDefs = [
 ];
 
 coreTableDefs.forEach((tbl) => {
-  if (y > PH - 120) { y = newPage("Database Schema — Core Tables (cont.)"); }
+  if (y > PH - 200) { y = newPage("Database Schema — Core Tables (cont.)"); }
   doc.roundedRect(M, y, CW, 16, 2).fill(C.navy);
   doc.font("Helvetica-Bold").fontSize(9).fillColor(C.white).text(`TABLE: ${tbl.name}`, M + 6, y + 4);
   doc.font("Helvetica").fontSize(7.5).fillColor(C.accent).text(tbl.desc, M + 130, y + 5, { width: CW - 140 });
@@ -591,7 +604,7 @@ const engTableDefs = [
 ];
 
 engTableDefs.forEach((tbl) => {
-  if (y > PH - 100) { y = newPage("Database Schema — Engagements (cont.)"); }
+  if (y > PH - 180) { y = newPage("Database Schema — Engagements (cont.)"); }
   doc.roundedRect(M, y, CW, 16, 2).fill(C.navy);
   doc.font("Helvetica-Bold").fontSize(9).fillColor(C.white).text(`TABLE: ${tbl.name}`, M + 6, y + 4);
   doc.font("Helvetica").fontSize(7.5).fillColor(C.accent).text(tbl.desc, M + 170, y + 5, { width: CW - 180 });
@@ -606,7 +619,7 @@ engTableDefs.forEach((tbl) => {
 
 
 // ── PAGE 5: DB SCHEMA — DISCOVERY & CAPTURE ───────────────────────────────────
-y = newPage("Database Schema — Phases 1–2");
+y = maybeNewPage("Database Schema — Phases 1–2");
 
 y = sectionBanner("PHASE 1: DISCOVERY — DATABASE TABLES", y);
 y += 6;
@@ -664,7 +677,7 @@ const discoveryTables = [
 ];
 
 discoveryTables.forEach((tbl) => {
-  if (y > PH - 80) { y = newPage("Database Schema — Discovery (cont.)"); }
+  if (y > PH - 160) { y = newPage("Database Schema — Discovery (cont.)"); }
   doc.font("Helvetica-Bold").fontSize(9).fillColor(C.navy).text(`  ${tbl.name}`, M, y);
   y += 12;
   const colW = [160, CW - 160];
@@ -744,7 +757,7 @@ const captureTables = [
 ];
 
 captureTables.forEach((tbl) => {
-  if (y > PH - 80) { y = newPage("Database Schema — Capture (cont.)"); }
+  if (y > PH - 160) { y = newPage("Database Schema — Capture (cont.)"); }
   doc.font("Helvetica-Bold").fontSize(9).fillColor(C.navy).text(`  ${tbl.name}`, M, y);
   y += 12;
   const colW = [200, CW - 200];
@@ -760,7 +773,7 @@ captureTables.forEach((tbl) => {
 
 
 // ── PAGE 6: DB SCHEMA — ANALYSIS, DESIGN, PLAN ───────────────────────────────
-y = newPage("Database Schema — Phases 3–5");
+y = maybeNewPage("Database Schema — Phases 3–5");
 
 y = sectionBanner("PHASE 3: ANALYSIS — DATABASE TABLES", y);
 y += 4;
@@ -807,7 +820,7 @@ const analysisTables = [
 ];
 
 analysisTables.forEach((tbl) => {
-  if (y > PH - 80) { y = newPage("Database Schema — Analysis (cont.)"); }
+  if (y > PH - 160) { y = newPage("Database Schema — Analysis (cont.)"); }
   doc.font("Helvetica-Bold").fontSize(9).fillColor(C.navy).text(`  ${tbl.name}`, M, y);
   y += 12;
   const colW = [200, CW - 200];
@@ -864,7 +877,7 @@ planTables.forEach(([name, desc], i) => {
 
 
 // ── PAGE 7: DB SCHEMA — ENABLE, IMPLEMENT, MEASURE, EVENT MINING ──────────────
-y = newPage("Database Schema — Phases 6–8 & Event Mining");
+y = maybeNewPage("Database Schema — Phases 6–8 & Event Mining");
 
 y = sectionBanner("PHASE 6: ENABLE — DATABASE TABLES", y);
 y += 4;
@@ -969,12 +982,12 @@ crossTables.forEach(([name, desc], i) => {
   doc.font("Helvetica-Bold").fontSize(8).fillColor(C.navy).text(name, M + 4, y + 4, { width: 130 });
   doc.font("Helvetica").fontSize(7.5).fillColor(C.muted).text(desc, M + 138, y + 4, { width: CW - 144 });
   y += h;
-  if (y > PH - 60) { y = newPage("Database Schema — Cross-cutting tables (cont.)"); }
+  if (y > PH - 140) { y = newPage("Database Schema — Cross-cutting tables (cont.)"); }
 });
 
 
 // ── PAGE 8: API ARCHITECTURE ───────────────────────────────────────────────────
-y = newPage("API Server Architecture");
+y = maybeNewPage("API Server Architecture");
 
 y = sectionBanner("API SERVER — FULL ROUTE INVENTORY", y);
 y += 4;
@@ -1068,13 +1081,13 @@ const routeGroups = [
 ];
 
 routeGroups.forEach((group) => {
-  if (y > PH - 80) { y = newPage("API Routes (cont.)"); }
+  if (y > PH - 160) { y = newPage("API Routes (cont.)"); }
   doc.rect(M, y, CW, 18).fill(group.color);
   doc.font("Helvetica-Bold").fontSize(9).fillColor(C.white).text(group.group, M + 6, y + 5);
   y += 20;
   const rW = [190, CW - 260, 62];
   group.routes.forEach(([route, desc, guard], i) => {
-    if (y > PH - 40) { y = newPage("API Routes (cont.)"); }
+    if (y > PH - 120) { y = newPage("API Routes (cont.)"); }
     const lineCount = Math.ceil(desc.length / 60);
     const rowH = lineCount * 10 + 10;
     const bg = i % 2 === 0 ? C.white : C.ltGray;
@@ -1091,7 +1104,7 @@ routeGroups.forEach((group) => {
 
 
 // ── PAGE 9: FRONTEND ARCHITECTURE ─────────────────────────────────────────────
-y = newPage("Frontend Architecture");
+y = maybeNewPage("Frontend Architecture");
 
 y = sectionBanner("REACT APPLICATION — HOW IT'S STRUCTURED", y);
 y += 6;
@@ -1203,7 +1216,7 @@ y = tableHeader(["Path", "Component", "Description", "Guard"], crW, y, C.navy);
 doc.font("Helvetica-Bold").fontSize(8).fillColor(C.teal).text("  CONSOLE", M, y + 3);
 y += 14;
 consoleRoutes.forEach(([path, comp, desc, guard], i) => {
-  if (y > PH - 40) { y = newPage("Frontend Routes (cont.)"); }
+  if (y > PH - 120) { y = newPage("Frontend Routes (cont.)"); }
   const guardColor = guard === "Public" ? C.green : guard === "Admin" ? C.red : guard.includes("Admin") ? C.orange : C.teal;
   const rowH = Math.ceil(desc.length / 50) * 10 + 8;
   const bg = i % 2 === 0 ? C.white : C.ltGray;
@@ -1216,11 +1229,11 @@ consoleRoutes.forEach(([path, comp, desc, guard], i) => {
   y += rowH;
 });
 
-if (y > PH - 80) { y = newPage("Frontend Routes — Portal"); }
+if (y > PH - 160) { y = newPage("Frontend Routes — Portal"); }
 doc.font("Helvetica-Bold").fontSize(8).fillColor(C.teal).text("  PORTAL", M, y + 3);
 y += 14;
 portalRoutes.forEach(([path, comp, desc, guard], i) => {
-  if (y > PH - 40) { y = newPage("Frontend Routes — Portal (cont.)"); }
+  if (y > PH - 120) { y = newPage("Frontend Routes — Portal (cont.)"); }
   const guardColor = guard === "Public" ? C.green : C.blue;
   const rowH = Math.ceil(desc.length / 50) * 10 + 8;
   const bg = i % 2 === 0 ? C.white : C.ltGray;
@@ -1235,7 +1248,7 @@ portalRoutes.forEach(([path, comp, desc, guard], i) => {
 
 
 // ── PAGE 10: AI, EMAIL & ARTEFACT RELEASE ─────────────────────────────────────
-y = newPage("AI Integration, Email & Artefact Release System");
+y = maybeNewPage("AI Integration, Email & Artefact Release System");
 
 y = sectionBanner("AI INTEGRATION PIPELINE", y);
 y += 6;
@@ -1280,7 +1293,7 @@ const auW = [55, 145, CW - 200];
 y = tableHeader(["Phase", "Route", "AI logic"], auW, y, C.navy);
 aiUsage.forEach(([phase, route, desc], i) => {
   y = tableRow([phase, route, desc], auW, y, i);
-  if (y > PH - 40) { y = newPage("AI Integration (cont.)"); }
+  if (y > PH - 120) { y = newPage("AI Integration (cont.)"); }
 });
 
 y += 8;
@@ -1366,7 +1379,7 @@ y = codeBlock([
 
 
 // ── PAGE 11: CROSS-CUTTING & ENGINEERING DECISIONS ────────────────────────────
-y = newPage("Cross-Cutting Concerns & Engineering Decisions");
+y = maybeNewPage("Cross-Cutting Concerns & Engineering Decisions");
 
 y = sectionBanner("DATA SCOPING — PREVENTING CROSS-TENANT LEAKS", y);
 y += 6;
@@ -1487,7 +1500,7 @@ const decisions = [
 ];
 
 decisions.forEach((d) => {
-  if (y > PH - 100) { y = newPage("Engineering Decisions (cont.)"); }
+  if (y > PH - 180) { y = newPage("Engineering Decisions (cont.)"); }
   const h = 80;
   doc.roundedRect(M, y, CW, h, 4).fill(C.ltGray).stroke(C.midGray);
   doc.rect(M, y, 4, h).fill(C.teal);
@@ -1514,7 +1527,7 @@ decisions.forEach((d) => {
 
 
 // ── PAGE 12: ENGAGEMENT LIFECYCLE & COMPLETE SCHEMA MAP ───────────────────────
-y = newPage("Engagement Lifecycle & Schema Relationship Map");
+y = maybeNewPage("Engagement Lifecycle & Schema Relationship Map");
 
 y = sectionBanner("THE 8-PHASE ENGAGEMENT LIFECYCLE — END TO END", y);
 y += 8;
