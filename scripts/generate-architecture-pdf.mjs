@@ -50,6 +50,7 @@ const CW = PW - M * 2;
 let _pageNum = 1;
 
 function newPage(title) {
+  console.log(`  → newPage #${_pageNum + 1} "${title}"  (prev page ended at y=${Math.round(y)})`);
   doc.addPage({ size: "A4", margin: 0 });
   _pageNum++;
   // Top accent bar
@@ -71,11 +72,12 @@ function newPage(title) {
 // Only break to a new page if we've used at least 18% of the current page (~150px).
 // Prevents blank pages when a within-loop conditional break already moved us
 // to a fresh page just before an explicit section call.
-function maybeNewPage(title, minY = 150) {
+function maybeNewPage(title, minY = 280) {
   if (y > minY) {
     y = newPage(title);
   } else {
-    y += 8; // small breathing room — already near top of fresh page
+    console.log(`  ↷ maybeNewPage SKIPPED "${title}" (y=${Math.round(y)} ≤ ${minY})`);
+    y += 8;
   }
   return y;
 }
@@ -140,6 +142,11 @@ function tableRow(cols, widths, y, rowIndex = 0, heights = null) {
     x += widths[i];
   });
   return y + rowH;
+}
+
+function estimateRowH(cols, widths) {
+  const lineCount = cols.map((c, i) => Math.ceil(String(c).length / Math.max(1, widths[i] / 5.8)));
+  return Math.max(Math.max(...lineCount, 1) * 10 + 8, 16);
 }
 
 function codeLine(text, y) {
@@ -369,6 +376,8 @@ const envVars = [
 const evW = [160, 80, CW - 240];
 y = tableHeader(["Variable", "Required?", "Purpose"], evW, y);
 envVars.forEach(([name, req, purpose], i) => {
+  const rowH = estimateRowH([name, req, purpose], evW);
+  if (y + rowH > PH - 30) { y = newPage("Request Lifecycle & Middleware (cont.)"); }
   const color = req === "REQUIRED" ? C.red : req === "PRODUCTION" ? C.amber : C.gray;
   const prevY = y;
   y = tableRow([name, req, purpose], evW, y, i);
@@ -436,6 +445,7 @@ y = tableHeader(["Role value (JWT)", "Guard", "Capabilities"], roleW, y);
 roles.forEach((roleObj, i) => {
   const { role, label, color, detail } = roleObj;
   const rowH = Math.ceil(detail.length / 65) * 10 + 12;
+  if (y + rowH > PH - 30) { y = newPage("Authentication System (cont.)"); }
   const bg = i % 2 === 0 ? C.white : C.ltGray;
   doc.rect(M, y, CW, rowH).fill(bg).stroke(C.midGray);
   doc.font("Helvetica-Bold").fontSize(7.5).fillColor(color).text(role, M + 4, y + 4, { width: 136 });
@@ -446,6 +456,7 @@ roles.forEach((roleObj, i) => {
 });
 
 y += 8;
+if (y > PH - 140) { y = newPage("Authentication System (cont.)"); }
 y = subHeading("requireEngagementAccess — IDOR Guard", y);
 y = prose(
   "Any route that includes :engId in its path is protected by requireEngagementAccess after requireAuth.\n" +
@@ -456,6 +467,7 @@ y = prose(
 );
 y += 8;
 
+if (y > PH - 160) { y = newPage("Authentication System (cont.)"); }
 y = subHeading("Password Reset Flow (portal clients only)", y);
 y = prose(
   "① Client submits POST /api/auth/forgot-password. Rate limited: 3 req/hour/IP.\n" +
@@ -536,6 +548,7 @@ coreTableDefs.forEach((tbl) => {
   const colW = [130, 160, CW - 290];
   y = tableHeader(["Column", "Type / Constraint", "Notes"], colW, y, C.teal);
   tbl.cols.forEach(([col, type, notes], i) => {
+    if (y > PH - 40) { y = newPage("Database Schema — Core Tables (cont.)"); }
     y = tableRow([col, type, notes], colW, y, i);
   });
   y += 6;
@@ -612,6 +625,7 @@ engTableDefs.forEach((tbl) => {
   const colW = [130, 160, CW - 290];
   y = tableHeader(["Column / Group", "Type / Constraint", "Notes"], colW, y, C.teal);
   tbl.cols.forEach(([col, type, notes], i) => {
+    if (y > PH - 40) { y = newPage("Database Schema — Engagements (cont.)"); }
     y = tableRow([col, type, notes], colW, y, i);
   });
   y += 6;
@@ -682,6 +696,7 @@ discoveryTables.forEach((tbl) => {
   y += 12;
   const colW = [160, CW - 160];
   tbl.cols.forEach(([col, desc], i) => {
+    if (y > PH - 30) { y = newPage("Database Schema — Discovery (cont.)"); }
     const bg = i % 2 === 0 ? C.white : C.ltGray;
     doc.rect(M + 10, y, CW - 10, 14).fill(bg).stroke(C.midGray);
     doc.font("Helvetica-Bold").fontSize(7.5).fillColor(C.teal).text(col, M + 14, y + 3, { width: 156, lineBreak: false });
@@ -762,6 +777,7 @@ captureTables.forEach((tbl) => {
   y += 12;
   const colW = [200, CW - 200];
   tbl.cols.forEach(([col, desc], i) => {
+    if (y > PH - 30) { y = newPage("Database Schema — Capture (cont.)"); }
     const bg = i % 2 === 0 ? C.white : C.ltGray;
     doc.rect(M + 10, y, CW - 10, 14).fill(bg).stroke(C.midGray);
     doc.font("Helvetica-Bold").fontSize(7.5).fillColor(C.teal).text(col, M + 14, y + 3, { width: 196, lineBreak: false });
@@ -825,6 +841,7 @@ analysisTables.forEach((tbl) => {
   y += 12;
   const colW = [200, CW - 200];
   tbl.cols.forEach(([col, desc], i) => {
+    if (y > PH - 30) { y = newPage("Database Schema — Analysis (cont.)"); }
     const bg = i % 2 === 0 ? C.white : C.ltGray;
     doc.rect(M + 10, y, CW - 10, 14).fill(bg).stroke(C.midGray);
     doc.font("Helvetica-Bold").fontSize(7.5).fillColor(C.teal).text(col, M + 14, y + 3, { width: 196, lineBreak: false });
@@ -848,6 +865,7 @@ const designTables = [
 ];
 designTables.forEach(([name, desc], i) => {
   const h = Math.ceil(desc.length / 95) * 10 + 12;
+  if (y + h > PH - 30) { y = newPage("Database Schema — Design tables (cont.)"); }
   const bg = i % 2 === 0 ? C.white : C.ltGray;
   doc.rect(M, y, CW, h).fill(bg).stroke(C.midGray);
   doc.font("Helvetica-Bold").fontSize(8).fillColor(C.navy).text(name, M + 4, y + 4, { width: 130 });
@@ -868,6 +886,7 @@ const planTables = [
 ];
 planTables.forEach(([name, desc], i) => {
   const h = Math.ceil(desc.length / 95) * 10 + 12;
+  if (y + h > PH - 30) { y = newPage("Database Schema — Plan tables (cont.)"); }
   const bg = i % 2 === 0 ? C.white : C.ltGray;
   doc.rect(M, y, CW, h).fill(bg).stroke(C.midGray);
   doc.font("Helvetica-Bold").fontSize(8).fillColor(C.navy).text(name, M + 4, y + 4, { width: 130 });
@@ -889,6 +908,7 @@ const enableTables = [
 ];
 enableTables.forEach(([name, desc], i) => {
   const h = Math.ceil(desc.length / 95) * 10 + 12;
+  if (y + h > PH - 30) { y = newPage("Database Schema — Phases 6–8 (cont.)"); }
   const bg = i % 2 === 0 ? C.white : C.ltGray;
   doc.rect(M, y, CW, h).fill(bg).stroke(C.midGray);
   doc.font("Helvetica-Bold").fontSize(8).fillColor(C.navy).text(name, M + 4, y + 4, { width: 130 });
@@ -906,6 +926,7 @@ const implementTables = [
 ];
 implementTables.forEach(([name, desc], i) => {
   const h = Math.ceil(desc.length / 95) * 10 + 12;
+  if (y + h > PH - 30) { y = newPage("Database Schema — Phases 6–8 (cont.)"); }
   const bg = i % 2 === 0 ? C.white : C.ltGray;
   doc.rect(M, y, CW, h).fill(bg).stroke(C.midGray);
   doc.font("Helvetica-Bold").fontSize(8).fillColor(C.navy).text(name, M + 4, y + 4, { width: 130 });
@@ -924,6 +945,7 @@ const measureTables = [
 ];
 measureTables.forEach(([name, desc], i) => {
   const h = Math.ceil(desc.length / 95) * 10 + 12;
+  if (y + h > PH - 30) { y = newPage("Database Schema — Phases 6–8 (cont.)"); }
   const bg = i % 2 === 0 ? C.white : C.ltGray;
   doc.rect(M, y, CW, h).fill(bg).stroke(C.midGray);
   doc.font("Helvetica-Bold").fontSize(8).fillColor(C.navy).text(name, M + 4, y + 4, { width: 130 });
@@ -950,6 +972,7 @@ const eventTables = [
 ];
 eventTables.forEach(([name, desc], i) => {
   const h = Math.ceil(desc.length / 95) * 10 + 12;
+  if (y + h > PH - 30) { y = newPage("Database Schema — Event Mining (cont.)"); }
   const bg = i % 2 === 0 ? C.white : C.ltGray;
   doc.rect(M, y, CW, h).fill(bg).stroke(C.midGray);
   doc.font("Helvetica-Bold").fontSize(8).fillColor(C.navy).text(name, M + 4, y + 4, { width: 130 });
@@ -977,12 +1000,12 @@ const crossTables = [
 ];
 crossTables.forEach(([name, desc], i) => {
   const h = Math.ceil(desc.length / 95) * 10 + 12;
+  if (y + h > PH - 30) { y = newPage("Database Schema — Cross-cutting tables (cont.)"); }
   const bg = i % 2 === 0 ? C.white : C.ltGray;
   doc.rect(M, y, CW, h).fill(bg).stroke(C.midGray);
   doc.font("Helvetica-Bold").fontSize(8).fillColor(C.navy).text(name, M + 4, y + 4, { width: 130 });
   doc.font("Helvetica").fontSize(7.5).fillColor(C.muted).text(desc, M + 138, y + 4, { width: CW - 144 });
   y += h;
-  if (y > PH - 140) { y = newPage("Database Schema — Cross-cutting tables (cont.)"); }
 });
 
 
@@ -1130,6 +1153,8 @@ const providers = [
 const pvW = [120, CW - 120];
 y = tableHeader(["Provider", "Purpose"], pvW, y, C.teal);
 providers.forEach(([p, d], i) => {
+  const rowH = estimateRowH([p, d], pvW);
+  if (y + rowH > PH - 30) { y = newPage("Frontend Architecture (cont.)"); }
   y = tableRow([p, d], pvW, y, i);
 });
 
@@ -1145,8 +1170,7 @@ y = prose(
 );
 y += 8;
 
-y = subHeading("ProtectedRoute Logic", y);
-y = codeBlock([
+const prCodeLines = [
   "// Simplified from src/components/ProtectedRoute.tsx",
   "function ProtectedRoute({ path, component: Comp, allowedRoles }) {",
   "  const { user, hydrating } = useAuth();",
@@ -1159,9 +1183,14 @@ y = codeBlock([
   "    }}</Route>",
   "  );",
   "}",
-], y);
+];
+if (y + prCodeLines.length * 13 + 24 > PH - 30) { y = newPage("Frontend Architecture (cont.)"); }
+y = subHeading("ProtectedRoute Logic", y);
+y = codeBlock(prCodeLines, y);
 
 y += 6;
+// Ensure we have room for the table header + first several rows
+if (y > PH - 140) { y = newPage("Frontend Architecture (cont.)"); }
 y = subHeading("Full Route Map", y);
 
 const consoleRoutes = [
@@ -1216,9 +1245,9 @@ y = tableHeader(["Path", "Component", "Description", "Guard"], crW, y, C.navy);
 doc.font("Helvetica-Bold").fontSize(8).fillColor(C.teal).text("  CONSOLE", M, y + 3);
 y += 14;
 consoleRoutes.forEach(([path, comp, desc, guard], i) => {
-  if (y > PH - 120) { y = newPage("Frontend Routes (cont.)"); }
-  const guardColor = guard === "Public" ? C.green : guard === "Admin" ? C.red : guard.includes("Admin") ? C.orange : C.teal;
   const rowH = Math.ceil(desc.length / 50) * 10 + 8;
+  if (y + rowH > PH - 30) { y = newPage("Frontend Routes (cont.)"); }
+  const guardColor = guard === "Public" ? C.green : guard === "Admin" ? C.red : guard.includes("Admin") ? C.orange : C.teal;
   const bg = i % 2 === 0 ? C.white : C.ltGray;
   doc.rect(M, y, CW, rowH).fill(bg).stroke(C.midGray);
   doc.font("Courier").fontSize(6.5).fillColor(C.navy).text(path, M + 4, y + 4, { width: 156, lineBreak: false });
@@ -1233,9 +1262,9 @@ if (y > PH - 160) { y = newPage("Frontend Routes — Portal"); }
 doc.font("Helvetica-Bold").fontSize(8).fillColor(C.teal).text("  PORTAL", M, y + 3);
 y += 14;
 portalRoutes.forEach(([path, comp, desc, guard], i) => {
-  if (y > PH - 120) { y = newPage("Frontend Routes — Portal (cont.)"); }
-  const guardColor = guard === "Public" ? C.green : C.blue;
   const rowH = Math.ceil(desc.length / 50) * 10 + 8;
+  if (y + rowH > PH - 30) { y = newPage("Frontend Routes — Portal (cont.)"); }
+  const guardColor = guard === "Public" ? C.green : C.blue;
   const bg = i % 2 === 0 ? C.white : C.ltGray;
   doc.rect(M, y, CW, rowH).fill(bg).stroke(C.midGray);
   doc.font("Courier").fontSize(6.5).fillColor(C.navy).text(path, M + 4, y + 4, { width: 156, lineBreak: false });
@@ -1272,6 +1301,8 @@ const aiFunctions = [
 const aiW = [200, CW - 200];
 y = tableHeader(["Function signature", "What it does"], aiW, y, C.teal);
 aiFunctions.forEach(([fn, desc], i) => {
+  const rowH = estimateRowH([fn, desc], aiW);
+  if (y + rowH > PH - 30) { y = newPage("AI Integration (cont.)"); }
   y = tableRow([fn, desc], aiW, y, i);
 });
 
@@ -1292,8 +1323,9 @@ const aiUsage = [
 const auW = [55, 145, CW - 200];
 y = tableHeader(["Phase", "Route", "AI logic"], auW, y, C.navy);
 aiUsage.forEach(([phase, route, desc], i) => {
+  const rowH = estimateRowH([phase, route, desc], auW);
+  if (y + rowH > PH - 30) { y = newPage("AI Integration (cont.)"); }
   y = tableRow([phase, route, desc], auW, y, i);
-  if (y > PH - 120) { y = newPage("AI Integration (cont.)"); }
 });
 
 y += 8;
@@ -1305,6 +1337,7 @@ y = prose(
 );
 
 y += 10;
+if (y > PH - 200) { y = newPage("Email & Artefact System"); }
 y = sectionBanner("EMAIL SYSTEM (Zoho SMTP via nodemailer)", y);
 y += 6;
 
@@ -1321,6 +1354,8 @@ const emailTypes = [
 const emW = [160, CW - 160];
 y = tableHeader(["Email type", "When sent & what it contains"], emW, y, C.teal);
 emailTypes.forEach(([type, desc], i) => {
+  const rowH = estimateRowH([type, desc], emW);
+  if (y + rowH > PH - 30) { y = newPage("Email System (cont.)"); }
   y = tableRow([type, desc], emW, y, i);
 });
 
@@ -1351,6 +1386,7 @@ const artTypes = [
 ];
 artTypes.forEach(([label, types], i) => {
   const h = 36;
+  if (y + h > PH - 30) { y = newPage("Artefact Release Gating (cont.)"); }
   const bg = i === 0 ? C.ltRed : C.ltGreen;
   const border = i === 0 ? C.red : C.green;
   doc.roundedRect(M, y, CW, h, 4).fill(bg).stroke(border);
@@ -1360,7 +1396,7 @@ artTypes.forEach(([label, types], i) => {
 });
 
 y += 4;
-y = codeBlock([
+const artCodeLines = [
   "// isClientVisible() — called on every portal data fetch",
   "function isClientVisible(legacyIsDraft, release) {",
   "  if (release) {",
@@ -1375,7 +1411,9 @@ y = codeBlock([
   "  if (release?.overrideAutoRelease) return false;",
   "  return AUTO_RELEASE_ELIGIBLE_TYPES.has(artefactType);",
   "}",
-], y);
+];
+if (y + artCodeLines.length * 13 + 6 > PH - 30) { y = newPage("Artefact Release Gating (cont.)"); }
+y = codeBlock(artCodeLines, y);
 
 
 // ── PAGE 11: CROSS-CUTTING & ENGINEERING DECISIONS ────────────────────────────
@@ -1602,6 +1640,7 @@ y = prose(
 doc.font("Courier").fontSize(7);
 y = doc.y + 10;
 
+if (y > PH - 220) { y = newPage("Quick Reference"); }
 y = sectionBanner("QUICK REFERENCE — ADMIN CREDENTIALS (development)", y, C.red);
 y += 6;
 y = kv("Admin email", "admin@actimise.co.uk", y);
@@ -1615,13 +1654,13 @@ y = kv("Auth pattern", "httpOnly cookie actimise_token — token: null in useAut
 
 // ── FINAL FOOTER ON ALL PAGES ─────────────────────────────────────────────────
 const totalPages = doc.bufferedPageRange().count;
+doc.font("Helvetica").fontSize(7.5).fillColor(C.gray);
 for (let i = 0; i < totalPages; i++) {
   doc.switchToPage(i);
-  doc.font("Helvetica").fontSize(7.5).fillColor(C.gray)
-    .text(
-      `Actimise System Architecture Reference  ·  Confidential  ·  Page ${i + 1} of ${totalPages}`,
-      M, PH - 20, { align: "center", width: CW }
-    );
+  const footerStr = `Actimise System Architecture Reference  ·  Confidential  ·  Page ${i + 1} of ${totalPages}`;
+  const fw = doc.widthOfString(footerStr);
+  const fx = (PW - fw) / 2;
+  doc.text(footerStr, fx, PH - 20, { lineBreak: false });
 }
 
 doc.end();
