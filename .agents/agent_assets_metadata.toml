@@ -1,0 +1,8 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "V7sguQh_fuKWUsIlrKkA-"
+uri = "file://actimise-architecture.pdf"
+type = "pdf"
+title = "Actimise — Developer Architecture Reference"
