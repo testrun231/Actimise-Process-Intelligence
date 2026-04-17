@@ -213,18 +213,20 @@ doc.font("Helvetica").fontSize(9).fillColor(C.gray)
 
 let y = 224;
 
-// Purpose box
-doc.roundedRect(M, y, CW, 52, 4).fill(C.ltTeal).stroke(C.teal);
+// Purpose box — height is calculated from content
+const coverDesc =
+  "This reference covers every layer of the Actimise platform: the PostgreSQL schema (all 50+ tables with " +
+  "column-level detail), the Express API server (middleware stack, route logic, error handling), the React " +
+  "frontend (routing, auth state, data fetching), the 8-phase engagement lifecycle from Discovery to Measure, " +
+  "the AI integration pipeline, the email and notification system, the artefact release gating model, and " +
+  "every key cross-cutting engineering decision with rationale.";
+const coverDescLines = Math.ceil(coverDesc.length / Math.max(1, (CW - 28) / 5.2));
+const coverBoxH = 22 + coverDescLines * 12 + 10;
+doc.roundedRect(M, y, CW, coverBoxH, 4).fill(C.ltTeal).stroke(C.teal);
 doc.font("Helvetica-Bold").fontSize(9).fillColor(C.navy).text("WHAT THIS DOCUMENT COVERS", M + 10, y + 8);
 doc.font("Helvetica").fontSize(8.5).fillColor(C.muted)
-  .text(
-    "This reference covers every layer of the Actimise platform: the PostgreSQL schema (all 50+ tables with column-level detail), " +
-    "the Express API server (middleware stack, route logic, error handling), the React frontend (routing, auth state, data fetching), " +
-    "the 8-phase engagement lifecycle from Discovery to Measure, the AI integration pipeline, the email and notification system, " +
-    "the artefact release gating model, and every key cross-cutting engineering decision with rationale.",
-    M + 10, y + 22, { width: CW - 20, lineGap: 1.5 }
-  );
-y += 62;
+  .text(coverDesc, M + 10, y + 22, { width: CW - 20, lineGap: 2 });
+y += coverBoxH + 10;
 
 y = sectionBanner("PLATFORM OVERVIEW", y);
 y += 4;
