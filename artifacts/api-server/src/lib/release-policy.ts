@@ -15,6 +15,7 @@ const REVIEW_REQUIRED_TYPES = new Set([
   "change_impact",
   "governance",
   "market_intelligence",
+  "report",
 ]);
 
 // Artefact types that are low-risk and may auto-release in live mode

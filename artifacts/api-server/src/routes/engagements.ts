@@ -17,6 +17,7 @@ import { requireAuth, requireConsultant, incrementTokenVersion } from "../lib/au
 import { checkAiRateLimit } from "../lib/ai-rate-limit";
 import { logActivity } from "../lib/activity";
 import { sendPhaseAdvancedNotification, sendEngagementCompleteNotification } from "../lib/email";
+import { postToSlack, getNotifySettings } from "../lib/slack";
 import { CreateEngagementBody, UpdateEngagementBody, SetEngagementPhaseBody, AddEngagementAccessBody } from "@workspace/api-zod";
 import { generateText } from "../lib/ai";
 import { z } from "zod";
@@ -572,6 +573,17 @@ router.post("/engagements/:id/advance-phase", requireConsultant, async (req, res
   });
 
   const result = await baseQuery().where(eq(engagementsTable.id, id));
+
+  // Fire-and-forget Slack notification for phase advancement
+  getNotifySettings().then(settings => {
+    if (settings.notifySlackPhaseAdvancement) {
+      const engTitle = (result[0] as any)?.title ?? `Engagement #${id}`;
+      postToSlack(
+        `📈 *Phase advanced* — "${engTitle}" moved to Phase ${newPhase}: ${PHASE_LABELS[newPhase]}${override ? " _(override)_" : ""}`
+      ).catch(() => {});
+    }
+  }).catch(() => {});
+
   res.json(result[0]);
 });
 

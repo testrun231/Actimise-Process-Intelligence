@@ -6,9 +6,9 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/hooks/use-auth";
 import { useAnalytics } from "@/hooks/use-analytics";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, ApiError } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
-import { Printer, ArrowLeft, TrendingUp, Clock, AlertTriangle, Zap, CheckCircle2, Target, RefreshCw, Loader2, BarChart2, Globe } from "lucide-react";
+import { Printer, ArrowLeft, TrendingUp, Clock, AlertTriangle, Zap, CheckCircle2, Target, RefreshCw, Loader2, BarChart2, Globe, Lock } from "lucide-react";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
 
@@ -138,18 +138,24 @@ export default function EngagementReportPage({ params }: Props) {
   const [, setLocation] = useLocation();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [locked, setLocked] = useState(false);
   const [regenerating, setRegenerating] = useState<string | null>(null);
 
   const isConsultant = user?.role === "actimise_admin" || user?.role === "actimise_consultant";
 
   const loadReport = useCallback(() => {
     setLoading(true);
+    setLocked(false);
     apiFetch<any>(`/report/${engId}`, token)
       .then((d) => {
         setData(d);
         track({ type: "report_viewed", engagementId: engId });
       })
-      .catch(() => {})
+      .catch((err) => {
+        if (err instanceof ApiError && err.status === 423) {
+          setLocked(true);
+        }
+      })
       .finally(() => setLoading(false));
   }, [engId, token]);
 
@@ -177,6 +183,23 @@ export default function EngagementReportPage({ params }: Props) {
   if (loading) return (
     <div className="max-w-4xl mx-auto p-8 space-y-6">
       {[1, 2, 3, 4].map(i => <Skeleton key={i} className="h-40 w-full" />)}
+    </div>
+  );
+
+  if (locked) return (
+    <div className="flex flex-col items-center justify-center min-h-screen gap-6 px-4 text-center">
+      <div className="rounded-full bg-muted p-6">
+        <Lock className="h-12 w-12 text-muted-foreground" />
+      </div>
+      <div className="space-y-2">
+        <h2 className="text-2xl font-semibold">Report Not Yet Available</h2>
+        <p className="text-muted-foreground max-w-md">
+          Your final process improvement report is being prepared. Your consultant will publish it to your portal and notify you as soon as it is ready.
+        </p>
+      </div>
+      <Button variant="outline" onClick={() => setLocation("/portal")}>
+        <ArrowLeft className="h-4 w-4 mr-2" /> Back to Portal
+      </Button>
     </div>
   );
 

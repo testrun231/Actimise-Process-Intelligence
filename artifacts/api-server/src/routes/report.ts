@@ -12,15 +12,25 @@ import {
   changeImpactsTable,
   tobeIterationsTable,
   processContextTable,
+  artefactReleasesTable,
+  engagementAccessTable,
+  usersTable,
 } from "@workspace/db";
 import { eq, and, asc } from "drizzle-orm";
-import { requireAuth, requireEngagementAccess } from "../lib/auth";
+import { requireAuth, requireConsultant, requireEngagementAccess } from "../lib/auth";
 import { decryptFields, decryptMany } from "../lib/crypto";
 import { asyncRoute } from "../lib/router";
+import { isClientVisible, getDefaultArtefactPolicy } from "../lib/release-policy";
+import { logActivity } from "../lib/activity";
+import { sendReportReadyNotification } from "../lib/email";
+import { postToSlack, getNotifySettings } from "../lib/slack";
 
 const router = Router();
 
-// Apply auth to all routes; check per-engagement access for any :engId param.
+const APP_URL = process.env.APP_URL ?? (process.env.REPLIT_DEV_DOMAIN
+  ? `https://${process.env.REPLIT_DEV_DOMAIN}`
+  : "https://actimise.replit.app");
+
 router.use(requireAuth);
 router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next));
 
@@ -33,8 +43,165 @@ const TECH_FIELDS = ["productName","problemSolved","integrationConsiderations","
 const RC_FIELDS = ["title","description","whyChain","linkedSteps"] as const;
 const CI_FIELDS = ["area","description","affectedRoles","mitigationActions"] as const;
 
+async function getReportRelease(engId: number) {
+  const [release] = await db
+    .select()
+    .from(artefactReleasesTable)
+    .where(and(
+      eq(artefactReleasesTable.engagementId, engId),
+      eq(artefactReleasesTable.artefactType, "report"),
+      eq(artefactReleasesTable.artefactId, engId),
+    ));
+  return release ?? null;
+}
+
+// ── GET /report/:engId/status ─────────────────────────────────────────────────
+// Returns whether the report has been released to the client.
+router.get("/report/:engId/status", asyncRoute(async (req, res) => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const user = req.user!;
+  const isConsultant = user.role === "actimise_admin" || user.role === "actimise_consultant";
+  if (isConsultant) {
+    const release = await getReportRelease(engId);
+    res.json({ released: release ? isClientVisible(null, release) : false, release: release ?? null });
+    return;
+  }
+  const release = await getReportRelease(engId);
+  res.json({ released: release ? isClientVisible(null, release) : false });
+}));
+
+// ── POST /report/:engId/deliver ───────────────────────────────────────────────
+// Consultant: releases the final report to the client portal and emails them.
+router.post("/report/:engId/deliver", requireConsultant, asyncRoute(async (req, res) => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const user = req.user!;
+
+  const [eng] = await db.select({ id: engagementsTable.id, title: engagementsTable.title })
+    .from(engagementsTable).where(eq(engagementsTable.id, engId));
+  if (!eng) { res.status(404).json({ error: "Engagement not found" }); return; }
+
+  await db
+    .insert(artefactReleasesTable)
+    .values({
+      engagementId: engId,
+      artefactType: "report",
+      artefactId: engId,
+      status: "released",
+      visibility: "client",
+      ...getDefaultArtefactPolicy("report"),
+      releasedAt: new Date(),
+      releasedBy: user.userId,
+      revokedAt: null,
+      revokedBy: null,
+    })
+    .onConflictDoUpdate({
+      target: [artefactReleasesTable.engagementId, artefactReleasesTable.artefactType, artefactReleasesTable.artefactId],
+      set: {
+        status: "released",
+        visibility: "client",
+        releasedAt: new Date(),
+        releasedBy: user.userId,
+        revokedAt: null,
+        revokedBy: null,
+        updatedAt: new Date(),
+      },
+    });
+
+  const [userRow] = await db.select({ name: usersTable.name }).from(usersTable).where(eq(usersTable.id, user.userId));
+  await logActivity({
+    engagementId: engId,
+    userId: user.userId,
+    userName: userRow?.name ?? user.email,
+    action: "artefact_released",
+    detail: `Final report delivered to client portal for "${eng.title}"`,
+  });
+
+  // Notify all client-role users on this engagement by email
+  const accessRows = await db
+    .select({ userId: engagementAccessTable.userId })
+    .from(engagementAccessTable)
+    .where(eq(engagementAccessTable.engagementId, engId));
+
+  for (const row of accessRows) {
+    const [clientUser] = await db
+      .select({ email: usersTable.email, name: usersTable.name, role: usersTable.role })
+      .from(usersTable).where(eq(usersTable.id, row.userId));
+    if (clientUser && (clientUser.role === "client" || clientUser.role === "client_viewer")) {
+      sendReportReadyNotification({
+        toEmail: clientUser.email,
+        toName: clientUser.name ?? clientUser.email,
+        engagementTitle: eng.title,
+        reportType: "Final Process Improvement Report",
+        portalUrl: `${APP_URL}/portal/engagement/${engId}/report`,
+      }).catch(() => {});
+    }
+  }
+
+  // Slack notification
+  const settings = await getNotifySettings();
+  if (settings.notifySlackPhaseAdvancement) {
+    postToSlack(`📄 *Final report delivered* — "${eng.title}" is now visible to the client portal.`).catch(() => {});
+  }
+
+  const release = await getReportRelease(engId);
+  res.json({ success: true, release });
+}));
+
+// ── POST /report/:engId/revoke ────────────────────────────────────────────────
+// Consultant: pulls the report back from the client portal.
+router.post("/report/:engId/revoke", requireConsultant, asyncRoute(async (req, res) => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const user = req.user!;
+
+  await db
+    .insert(artefactReleasesTable)
+    .values({
+      engagementId: engId,
+      artefactType: "report",
+      artefactId: engId,
+      status: "reviewed",
+      visibility: "internal",
+      ...getDefaultArtefactPolicy("report"),
+      revokedAt: new Date(),
+      revokedBy: user.userId,
+    })
+    .onConflictDoUpdate({
+      target: [artefactReleasesTable.engagementId, artefactReleasesTable.artefactType, artefactReleasesTable.artefactId],
+      set: {
+        status: "reviewed",
+        visibility: "internal",
+        revokedAt: new Date(),
+        revokedBy: user.userId,
+        updatedAt: new Date(),
+      },
+    });
+
+  const [userRow] = await db.select({ name: usersTable.name }).from(usersTable).where(eq(usersTable.id, user.userId));
+  await logActivity({
+    engagementId: engId,
+    userId: user.userId,
+    userName: userRow?.name ?? user.email,
+    action: "artefact_revoked",
+    detail: `Final report withdrawn from client portal`,
+  });
+
+  res.json({ success: true });
+}));
+
+// ── GET /report/:engId ────────────────────────────────────────────────────────
 router.get("/report/:engId", requireAuth, asyncRoute(async (req, res) => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const user = req.user!;
+  const isConsultant = user.role === "actimise_admin" || user.role === "actimise_consultant";
+
+  // If the requester is a client, check the report release gate
+  if (!isConsultant) {
+    const release = await getReportRelease(engId);
+    if (!isClientVisible(null, release)) {
+      res.status(423).json({ locked: true, message: "The final report has not yet been published. Your consultant will notify you when it is ready." });
+      return;
+    }
+  }
 
   const [
     [engagement],

@@ -15,7 +15,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
-import { Play, TrendingUp, FileBarChart, Plus, Layers, AlertTriangle } from "lucide-react";
+import { Play, TrendingUp, FileBarChart, Plus, Layers, AlertTriangle, Send, RotateCcw, CheckCircle2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ProgrammeApproach, type ApproachType } from "@/components/ProgrammeApproach";
 
@@ -33,6 +33,8 @@ export default function MeasurePage({ params }: Props) {
   const [selectedApproach, setSelectedApproach] = useState<ApproachType | null>(null);
   const [generatedWithApproach, setGeneratedWithApproach] = useState<ApproachType | null>(null);
   const [savingApproach, setSavingApproach] = useState(false);
+  const [reportDelivered, setReportDelivered] = useState(false);
+  const [deliveringReport, setDeliveringReport] = useState(false);
 
   useEffect(() => {
     apiFetch<any>(`/design/${engId}/selected-approach`, token)
@@ -42,6 +44,38 @@ export default function MeasurePage({ params }: Props) {
       })
       .catch(() => {});
   }, [engId, token]);
+
+  useEffect(() => {
+    apiFetch<any>(`/report/${engId}/status`, token)
+      .then(r => { if (typeof r?.released === "boolean") setReportDelivered(r.released); })
+      .catch(() => {});
+  }, [engId, token]);
+
+  const deliverReport = async () => {
+    setDeliveringReport(true);
+    try {
+      await apiFetch(`/report/${engId}/deliver`, token, { method: "POST" });
+      setReportDelivered(true);
+      toast({ title: "Report delivered", description: "The final report is now visible in the client portal. They have been notified by email." });
+    } catch (err: any) {
+      toast({ title: "Failed to deliver report", description: err.message, variant: "destructive" });
+    } finally {
+      setDeliveringReport(false);
+    }
+  };
+
+  const revokeReport = async () => {
+    setDeliveringReport(true);
+    try {
+      await apiFetch(`/report/${engId}/revoke`, token, { method: "POST" });
+      setReportDelivered(false);
+      toast({ title: "Report withdrawn", description: "The report has been removed from the client portal." });
+    } catch (err: any) {
+      toast({ title: "Failed to withdraw report", description: err.message, variant: "destructive" });
+    } finally {
+      setDeliveringReport(false);
+    }
+  };
 
   useEffect(() => {
     if (genActive(genKey)) {
@@ -362,6 +396,46 @@ export default function MeasurePage({ params }: Props) {
             ) : (
               <div className="space-y-3">
                 <AiDraftBanner message="AI Draft Report — For Consultant Review before client delivery." />
+
+                {/* Delivery control */}
+                <Card className={cn("border", reportDelivered ? "border-green-500/40 bg-green-500/5" : "border-amber-500/30 bg-amber-500/5")}>
+                  <CardContent className="pt-4 pb-4">
+                    <div className="flex items-center justify-between gap-4 flex-wrap">
+                      <div className="flex items-start gap-3">
+                        {reportDelivered
+                          ? <CheckCircle2 className="h-5 w-5 text-green-600 dark:text-green-400 mt-0.5 shrink-0" />
+                          : <Send className="h-5 w-5 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" />}
+                        <div>
+                          {reportDelivered ? (
+                            <>
+                              <p className="text-sm font-semibold text-green-700 dark:text-green-400">Report published to client portal</p>
+                              <p className="text-xs text-muted-foreground mt-0.5">The client can now view the full report in their portal. They were notified by email.</p>
+                            </>
+                          ) : (
+                            <>
+                              <p className="text-sm font-semibold text-amber-700 dark:text-amber-400">Report not yet delivered to client</p>
+                              <p className="text-xs text-muted-foreground mt-0.5">Review the report above, then click "Deliver to Client" when you are ready to publish it. The client will be notified by email.</p>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex gap-2 shrink-0">
+                        {reportDelivered ? (
+                          <Button size="sm" variant="outline" onClick={revokeReport} disabled={deliveringReport}>
+                            <RotateCcw className="h-4 w-4 mr-2" />
+                            {deliveringReport ? "Withdrawing..." : "Withdraw Report"}
+                          </Button>
+                        ) : (
+                          <Button size="sm" onClick={deliverReport} disabled={deliveringReport}>
+                            <Send className="h-4 w-4 mr-2" />
+                            {deliveringReport ? "Delivering..." : "Deliver to Client"}
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+
                 <Card>
                   <CardContent className="pt-4">
                     <div className="prose prose-sm max-w-none">
