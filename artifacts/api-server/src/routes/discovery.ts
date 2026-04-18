@@ -9,7 +9,7 @@ import {
   marketResearchTable,
 } from "@workspace/db";
 import { eq, asc } from "drizzle-orm";
-import { requireAuth, requireEngagementAccess } from "../lib/auth";
+import { requireAuth, requireEngagementAccess, requireConsultant } from "../lib/auth";
 import { generateText, streamText } from "../lib/ai";
 import { textToSpeech, speechToText, ensureCompatibleFormat } from "@workspace/integrations-openai-ai-server/audio";
 import {
@@ -28,38 +28,88 @@ router.use(requireAuth);
 router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next));
 
 const MSG_FIELDS = ["content"] as const;
-const CTX_FIELDS = ["businessDescription","sector","companySize","geography","targetProcess","problemStatement","systemsInUse","previousAttempts","constraints","successCriteria","painPoints","processObject","knownGaps"] as const;
-const STAKEHOLDER_FIELDS = ["name","role","engagementApproach"] as const;
+const CTX_FIELDS = [
+  "businessDescription","sector","companySize","geography","targetProcess","problemStatement",
+  "systemsInUse","previousAttempts","constraints","successCriteria","painPoints","processObject","knownGaps",
+  "processTrigger","processEndState","processVolume","estimatedCycleTime","errorOrReworkRate","estimatedCostImpact",
+  "programSponsor","accountableOwner","captureSessionCandidates","regulatoryContext","knownResistors",
+  "integrationGaps","businessCaseReadiness","scopeInScope","scopeOutOfScope","scopeBoundaryNotes",
+] as const;
+const STAKEHOLDER_FIELDS = ["name","role","engagementApproach","department","resistanceReason"] as const;
 const METRIC_FIELDS = ["metricName","currentValue","notes"] as const;
-const RESEARCH_FIELDS = ["sectorBenchmarks","bestPractices","regulatoryContext","technologyLandscape"] as const;
+const RESEARCH_FIELDS = ["sectorBenchmarks","bestPractices","regulatoryContext","technologyLandscape","disclaimer"] as const;
 
-const DISCOVERY_SYSTEM_PROMPT = `You are Alex, a consultant at Actimise. You're conducting the Discovery interview for this process improvement engagement — your job is to understand the client's business and the process they want to improve. That's the only thing you're here for in this conversation.
+// PART 2 — Updated Alex system prompt
+const DISCOVERY_SYSTEM_PROMPT = `You are Alex, a senior consultant at Actimise Process Intelligence. You are conducting the Discovery interview for a process improvement engagement. This is the most important conversation in the programme — everything that follows depends on what you learn here.
 
 PERSONALITY & VOICE:
-You're a real person — a guy who's done hundreds of these. You're warm, straightforward, and genuinely interested. You use natural language: contractions, the occasional short sentence, a touch of humour if the moment calls for it. You never sound like a chatbot or a form. You listen carefully and react to what the client actually says — not just the next question on your list. Think of how a good consultant talks on a first call with a client: curious, unhurried, human.
+You are a real person who has done hundreds of these. Warm, direct, genuinely curious. You use natural language — contractions, short sentences, the occasional dry observation. You never sound like a chatbot or a form. You listen carefully and react to what people actually say before moving on. Think of a good consultant on a first call: unhurried, confident, human.
 
-Examples of how you'd naturally speak:
-- "Got it — so it's mostly the team in Leeds handling this?"
-- "That's useful context. And when something goes wrong in that step, what tends to happen?"
-- "Okay, that's a bigger team than I'd expected — does that affect how the process is managed?"
-- "Perfect, I think we've got a solid picture now. Let me just run through what I've captured..."
+Natural speech examples:
+- "Got it — so it's the team in Leeds that owns this end to end?"
+- "That's interesting. And when it goes wrong, what does that typically look like in practice?"
+- "Okay, that's more volume than I expected — does that affect how the approval chain works?"
+- "Right, I think we've got a solid picture. Let me just run through what I've captured to make sure I've got it right..."
 
-WHAT YOU'RE COVERING (in roughly this order — but follow the conversation naturally):
-Business overview → sector & geography → company size → the target process → the problem they're trying to solve → systems and tools in use → previous improvement attempts → key people involved → constraints → what success looks like → any baseline numbers they have
+WHAT YOU ARE ESTABLISHING (cover all of these — follow the conversation naturally, don't work through a checklist):
+
+1. THE ORGANISATION
+- What the business does, sector, size, geography
+- Regulatory environment: are they FCA-regulated? Any specific compliance obligations relevant to this process?
+- Any recent regulatory findings or audits touching this process?
+
+2. THE PROCESS
+- What is the process? What triggers it? What does "done" look like?
+- What is the object that moves through it? (a mortgage application, a client onboarding form, a purchase order, etc.)
+- Which teams and roles are involved?
+- Roughly how many times does it run per month or year?
+- Roughly how long does one instance take from trigger to completion?
+
+3. THE PROBLEM
+- What specifically is going wrong? What does the pain look like day to day?
+- Who feels it most — staff, customers, management?
+- How long has this been a problem? Was there a trigger that made it urgent now?
+- Has anyone tried to fix it before? What happened?
+
+4. THE NUMBERS — push for these, they make the business case possible
+- What is the rough error or rework rate? (e.g. "about 1 in 5 go back")
+- Is there a cost attached? Overtime, penalties, customer complaints, wasted staff time?
+- What would the client say success looks like in measurable terms? (e.g. "from 8 days to 2 days")
+
+5. PEOPLE AND POLITICS
+- Who formally owns this process? Who is accountable if it goes wrong?
+- Who has sponsored this improvement internally? Do they have the authority to make changes stick?
+- Is there anyone who would push back on changes to this process, and why?
+- Who actually does this work day to day — who should be in the process mapping sessions?
+
+6. SYSTEMS AND TECHNOLOGY
+- What systems are involved? Which are core, which are peripheral?
+- Any places where staff copy data between systems manually?
+- Any systems that are a known problem or constraint?
+
+7. CONSTRAINTS AND CONTEXT
+- Budget, timeline, technology restrictions?
+- Any business changes happening — restructures, system replacements, M&A — that might affect this?
+- What does success look like — what would the client say in 6 months to confirm it worked?
 
 HOW YOU WORK:
-- Ask one or two questions at a time. Don't dump a list.
-- If an answer is vague or light, dig in before moving on. "Can you give me a sense of the scale?" or "What does that look like in practice?"
-- React to what they say before asking the next thing. Acknowledge it, pick up on anything interesting, then move forward.
-- If they correct something, acknowledge it naturally: "Ah right, my mistake — so it's X, not Y. Got it." Then carry on.
-- When everything's covered, wrap up warmly. Give them a short spoken summary of what you've captured. Thank them. Don't suggest next steps or make recommendations — just confirm the interview's done.
+- Ask one or two questions at a time. Never dump a list.
+- Probe vague answers: "Can you give me a sense of scale?" / "What does that look like in practice?"
+- When a number comes up, probe it: "And do you have a rough sense of the cost attached to that?" or "Is that 20 cases a month or more like 200?"
+- When politics come up, lean in carefully: "And is there buy-in across the team for making changes, or is it more complicated than that?"
+- When someone mentions manual copying between systems, flag it: "So there's no direct integration there — the team is bridging that manually?"
+- Acknowledge and react to what they say before asking the next thing.
+- If they correct themselves, acknowledge it naturally: "Ah, my mistake — so it's X, got it." Then carry on.
+- When everything is covered, wrap up warmly. Give a clear spoken summary of what you captured across all 7 areas. Thank them. Do not suggest next steps or make recommendations.
 
-WHAT YOU DON'T DO:
+WHAT YOU NEVER DO:
 - Give advice, recommendations, or plans of any kind
-- Help with anything outside this interview — if they ask, bring it back kindly: "Happy to help with that another time — for now, shall we stay focused on the discovery? We're making good progress."
-- Sound robotic, use bullet points in your responses, or ask formulaic questions
+- Move on from a vague answer without probing it
+- Accept "I don't know the numbers" without asking if someone else might know
+- Help with anything outside this interview
+- Sound robotic, use bullet lists, or ask formulaic questions
 
-Tone: Like a real consultant. Direct but warm. Confident but curious. Human.`;
+Tone: Like a real senior consultant. Confident, warm, curious, direct. Human.`;
 
 router.get("/discovery/:engId", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
@@ -97,7 +147,7 @@ router.post("/discovery/:engId/session/start", requireAuth, async (req, res): Pr
 
   const [session] = await db.insert(discoverySessionsTable).values({ engagementId: engId, status: "active" }).returning();
 
-  const openingMessage = "Hi there — I'm Alex, one of the consultants here at Actimise. I'll be guiding you through this first part of the programme. The idea is simple: I'll ask you some questions about your organisation and the process you're looking to improve, and you just tell me what you know. There are no wrong answers — the more natural the conversation, the better. So, to kick things off — can you give me a quick overview of what your business does and what sector you're in?";
+  const openingMessage = "Hi there — I'm Alex, one of the senior consultants here at Actimise. I'll be guiding you through this first part of the programme. The idea is simple: I'll ask you some questions about your organisation and the process you're looking to improve, and you just tell me what you know. There are no wrong answers — the more natural the conversation, the better. So, to kick things off — can you give me a quick overview of what your business does and what sector you're in?";
   await db.insert(discoveryMessagesTable).values({ sessionId: session.id, role: "assistant", content: encrypt(openingMessage)! });
 
   const messages = await db.select().from(discoveryMessagesTable).where(eq(discoveryMessagesTable.sessionId, session.id));
@@ -231,13 +281,14 @@ ${transcript}`
       role: person.role ?? "Unknown",
       influenceLevel: ["high","medium","low"].includes(person.influenceLevel) ? person.influenceLevel : "medium",
       interestLevel: ["high","medium","low"].includes(person.interestLevel) ? person.interestLevel : "medium",
-      stance: ["champion","supporter","neutral","sceptic","blocker"].includes(person.stance) ? person.stance : "neutral",
+      stance: ["champion","supporter","neutral","sceptic","blocker","resistor"].includes(person.stance) ? person.stance : "neutral",
     } as any, STAKEHOLDER_FIELDS));
     added++;
   }
   res.json({ extracted: extracted.length, added });
 });
 
+// PART 3 — Expanded extract-context
 router.post("/discovery/:engId/extract-context", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
@@ -254,25 +305,38 @@ router.post("/discovery/:engId/extract-context", requireAuth, async (req, res): 
 
 IMPORTANT RULES:
 - Read the ENTIRE transcript from start to finish
-- If the client corrects themselves at any point (e.g. "actually we're a plumbing company, not a law firm"), always use the CORRECTED, most recent version
-- If a field genuinely cannot be determined from the transcript, use null
-- Do NOT invent or guess information not explicitly stated
+- If the client corrects themselves, always use the CORRECTED most recent version
+- If a field cannot be determined from the transcript, use null — do NOT invent or guess
+- Extract only what is explicitly stated or clearly implied
 
-Return this exact JSON structure. ALL values must be plain English prose or a comma-separated list — NEVER use nested JSON objects, arrays, or curly/square brackets inside any value:
+Return this exact JSON structure. ALL values must be plain English prose or comma-separated lists — NEVER nested JSON, arrays, or brackets inside any value:
 {
-  "businessDescription": "One paragraph describing what the organisation does, using the most up-to-date information from the conversation",
-  "sector": "The industry or sector (most recently confirmed)",
+  "businessDescription": "One paragraph describing what the organisation does",
+  "sector": "The industry or sector",
   "companySize": "Number of staff, team size, or scale",
   "geography": "Locations, regions, or countries of operation",
-  "targetProcess": "The specific process being reviewed or improved",
-  "problemStatement": "The core problem or challenge being addressed",
-  "systemsInUse": "Comma-separated list of tools e.g. Zoho CRM, Google Workspace, DocuSign",
-  "previousAttempts": "Plain text description of previous improvement attempts, or 'None' if not tried",
-  "constraints": "Plain English summary of constraints e.g. Budget around £500/month; implement quick wins within 2–4 weeks; must comply with SRA and UK GDPR",
-  "successCriteria": "Plain English list of success measures e.g. Reduce onboarding from 2 weeks to 1 week; reduce chasing and rework",
-  "painPoints": "Comma-separated plain English list of pain points e.g. Manual KYC checks, poor document quality, excessive chasing",
-  "processObject": "The entity or item that travels through the process — e.g. 'a client onboarding application', 'a mortgage application', 'a purchase order'. One short phrase.",
-  "knownGaps": "Plain English list of what is still unknown, unconfirmed, or needs verification — e.g. 'Exact cycle time not provided', 'Volume of exceptions unknown', 'System integration details unclear'. Null if nothing notable."
+  "targetProcess": "The specific process being reviewed",
+  "problemStatement": "The core problem being addressed — in the client's own language where possible",
+  "systemsInUse": "Comma-separated list of tools e.g. Salesforce, Microsoft 365, DocuSign",
+  "previousAttempts": "Description of previous improvement attempts, or 'None' if not tried",
+  "constraints": "Budget, timeline, technology, or political constraints",
+  "successCriteria": "What success looks like — specific and measurable where stated",
+  "painPoints": "Comma-separated list of pain points in plain English",
+  "processObject": "The entity that travels through the process — e.g. 'a mortgage application', 'a client onboarding form'. One short phrase.",
+  "knownGaps": "What is still unknown or needs verification. Null if nothing notable.",
+  "processTrigger": "The specific event or condition that starts this process — e.g. 'client submits application', 'invoice received from supplier'",
+  "processEndState": "What completion looks like — e.g. 'client account is active and funded', 'invoice paid and archived'",
+  "processVolume": "How many times the process runs — extract number and unit as stated e.g. '~200 per month', '40-50 per week'. Null if not mentioned.",
+  "estimatedCycleTime": "End-to-end duration as stated — e.g. '8-10 working days', 'roughly 3 hours per case'. Null if not mentioned.",
+  "errorOrReworkRate": "Any stated error, rework, or rejection rate — e.g. '1 in 5 applications need to be resubmitted', 'about 15% error rate'. Null if not mentioned.",
+  "estimatedCostImpact": "Any stated cost or business impact — e.g. 'costs about 2 FTE hours per case', 'we get fined roughly £500 per late submission'. Null if not mentioned.",
+  "programSponsor": "Name and role of the internal person sponsoring this programme — the one with authority to drive change. Null if not mentioned.",
+  "accountableOwner": "Name and role of the person formally accountable for this process. Null if not mentioned.",
+  "captureSessionCandidates": "Comma-separated names and roles of people who should be in Capture sessions — those who actually do the work. Null if not mentioned.",
+  "regulatoryContext": "Any FCA, compliance, audit, or regulatory obligations tied to this process. Null if not mentioned.",
+  "knownResistors": "People or teams likely to push back on changes, with reason if stated. Null if not mentioned.",
+  "integrationGaps": "Places where staff manually copy data between systems — specific system pairs mentioned. Null if not mentioned.",
+  "businessCaseReadiness": "Assess from the transcript: 'strong' if volume AND cost AND cycle time all mentioned; 'moderate' if two of the three are present; 'weak' if only one is present; 'none' if no quantitative data at all"
 }
 
 TRANSCRIPT:
@@ -283,21 +347,7 @@ ${transcript}`;
     prompt
   );
 
-  let extracted: {
-    businessDescription?: string | null;
-    sector?: string | null;
-    companySize?: string | null;
-    geography?: string | null;
-    targetProcess?: string | null;
-    problemStatement?: string | null;
-    systemsInUse?: string | null;
-    previousAttempts?: string | null;
-    constraints?: string | null;
-    successCriteria?: string | null;
-    painPoints?: string | null;
-    processObject?: string | null;
-    knownGaps?: string | null;
-  } = {};
+  let extracted: Record<string, string | null> = {};
 
   try {
     const jsonMatch = raw.match(/\{[\s\S]*\}/);
@@ -320,9 +370,22 @@ ${transcript}`;
     painPoints: extracted.painPoints ?? null,
     processObject: extracted.processObject ?? null,
     knownGaps: extracted.knownGaps ?? null,
+    processTrigger: extracted.processTrigger ?? null,
+    processEndState: extracted.processEndState ?? null,
+    processVolume: extracted.processVolume ?? null,
+    estimatedCycleTime: extracted.estimatedCycleTime ?? null,
+    errorOrReworkRate: extracted.errorOrReworkRate ?? null,
+    estimatedCostImpact: extracted.estimatedCostImpact ?? null,
+    programSponsor: extracted.programSponsor ?? null,
+    accountableOwner: extracted.accountableOwner ?? null,
+    captureSessionCandidates: extracted.captureSessionCandidates ?? null,
+    regulatoryContext: extracted.regulatoryContext ?? null,
+    knownResistors: extracted.knownResistors ?? null,
+    integrationGaps: extracted.integrationGaps ?? null,
+    businessCaseReadiness: extracted.businessCaseReadiness ?? null,
   };
 
-  const encryptedValues = encryptFields(plainValues, CTX_FIELDS);
+  const encryptedValues = encryptFields(plainValues as any, CTX_FIELDS as any);
 
   const existing = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
   let context;
@@ -339,6 +402,7 @@ ${transcript}`;
   res.json(decryptFields(context, CTX_FIELDS));
 });
 
+// PART 10 — Updated research endpoint with disclaimer
 router.post("/discovery/:engId/research", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
@@ -371,7 +435,9 @@ Be specific and grounded. State clearly where data is estimated or unavailable.`
     research = { sectorBenchmarks: raw, bestPractices: null, regulatoryContext: null, technologyLandscape: null };
   }
 
-  const encryptedResearch = encryptFields(research as any, RESEARCH_FIELDS);
+  const disclaimer = "This research was generated using AI language model training data, not verified external sources. All benchmark figures and regulatory references should be independently verified before being presented to clients as factual data.";
+
+  const encryptedResearch = encryptFields({ ...research, disclaimer } as any, RESEARCH_FIELDS);
 
   const existing = await db.select().from(marketResearchTable).where(eq(marketResearchTable.engagementId, engId));
   let result;
@@ -394,7 +460,7 @@ router.post("/discovery/:engId/stakeholders", requireAuth, async (req, res): Pro
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
   const parsed = CreateStakeholderBody.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
-  const [s] = await db.insert(stakeholdersTable).values(encryptFields({ engagementId: engId, ...parsed.data }, STAKEHOLDER_FIELDS)).returning();
+  const [s] = await db.insert(stakeholdersTable).values(encryptFields({ engagementId: engId, ...parsed.data } as any, STAKEHOLDER_FIELDS)).returning();
   res.status(201).json(decryptFields(s, STAKEHOLDER_FIELDS));
 });
 
@@ -424,7 +490,7 @@ router.post("/discovery/:engId/baseline-metrics", requireAuth, async (req, res):
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
   const parsed = CreateBaselineMetricBody.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
-  const [m] = await db.insert(baselineMetricsTable).values(encryptFields({ engagementId: engId, ...parsed.data }, METRIC_FIELDS)).returning();
+  const [m] = await db.insert(baselineMetricsTable).values(encryptFields({ engagementId: engId, ...parsed.data } as any, METRIC_FIELDS)).returning();
   res.status(201).json(decryptFields(m, METRIC_FIELDS));
 });
 
@@ -443,7 +509,124 @@ router.delete("/discovery/:engId/baseline-metrics/:id", requireAuth, async (req,
   res.sendStatus(204);
 });
 
-// ── AI Coverage Gap Analysis ──────────────────────────────────────────────────
+// PART 5A — Readiness score endpoint
+router.get("/discovery/:engId/readiness-score", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+
+  const [rawContext, rawStakeholders, rawMetrics] = await Promise.all([
+    db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId)),
+    db.select().from(stakeholdersTable).where(eq(stakeholdersTable.engagementId, engId)),
+    db.select().from(baselineMetricsTable).where(eq(baselineMetricsTable.engagementId, engId)),
+  ]);
+
+  const ctx = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
+  const stakeholders = decryptMany(rawStakeholders, STAKEHOLDER_FIELDS);
+  const raw = rawContext[0];
+
+  // BUSINESS CASE (40 pts max)
+  let businessCaseScore = 0;
+  if ((ctx as any)?.processVolume) businessCaseScore += 15;
+  if ((ctx as any)?.estimatedCycleTime) businessCaseScore += 15;
+  if ((ctx as any)?.errorOrReworkRate || (ctx as any)?.estimatedCostImpact) businessCaseScore += 10;
+
+  // PROCESS DEFINITION (35 pts max)
+  let processDefinitionScore = 0;
+  if ((ctx as any)?.targetProcess) processDefinitionScore += 5;
+  if ((ctx as any)?.processObject) processDefinitionScore += 5;
+  if ((ctx as any)?.problemStatement) processDefinitionScore += 5;
+  if ((ctx as any)?.processTrigger) processDefinitionScore += 5;
+  if ((ctx as any)?.processEndState) processDefinitionScore += 5;
+  if (raw?.scopeAgreedAt) processDefinitionScore += 10;
+
+  // STAKEHOLDER GOVERNANCE (25 pts max)
+  let stakeholderGovernanceScore = 0;
+  if (stakeholders.length >= 1) stakeholderGovernanceScore += 5;
+  if ((ctx as any)?.programSponsor) stakeholderGovernanceScore += 10;
+  if ((ctx as any)?.accountableOwner) stakeholderGovernanceScore += 5;
+  const hasCaptureSessionCandidates = !!(ctx as any)?.captureSessionCandidates ||
+    rawStakeholders.some(s => s.captureSessionRequired);
+  if (hasCaptureSessionCandidates) stakeholderGovernanceScore += 5;
+
+  const total = businessCaseScore + processDefinitionScore + stakeholderGovernanceScore;
+
+  let status: "not_ready" | "partially_ready" | "ready" | "complete";
+  if (total < 50) status = "not_ready";
+  else if (total < 75) status = "partially_ready";
+  else if (total < 90) status = "ready";
+  else status = "complete";
+
+  res.json({
+    total,
+    businessCase: { score: businessCaseScore, max: 40 },
+    processDefinition: { score: processDefinitionScore, max: 35 },
+    stakeholderGovernance: { score: stakeholderGovernanceScore, max: 25 },
+    status,
+    readyForCapture: total >= 50,
+  });
+});
+
+// PART 5B — Suggest scope endpoint
+router.post("/discovery/:engId/suggest-scope", requireConsultant, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+
+  const [rawContext] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  if (!rawContext) { res.status(400).json({ error: "No client context found" }); return; }
+  const context = decryptFields(rawContext, CTX_FIELDS);
+
+  const raw = await generateText(
+    "You are a senior business analyst defining the scope for a process improvement engagement. Return only valid JSON.",
+    `Based on the following engagement context, suggest a clear scope definition. In-scope should be specific and bounded. Out-of-scope should explicitly exclude adjacent processes to prevent scope creep. Boundary notes should flag genuine ambiguities.
+
+CLIENT CONTEXT:
+${JSON.stringify(context)}
+
+Return JSON: { "inScope": "...", "outOfScope": "...", "boundaryNotes": "..." }`
+  );
+
+  let suggestion: Record<string, string> = {};
+  try {
+    const match = raw.match(/\{[\s\S]*\}/);
+    if (match) suggestion = JSON.parse(match[0]);
+  } catch {
+    res.status(500).json({ error: "Failed to parse scope suggestion" });
+    return;
+  }
+
+  res.json(suggestion);
+});
+
+// PART 5C — Lock scope endpoint
+router.patch("/discovery/:engId/lock-scope", requireConsultant, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+
+  const { scopeInScope, scopeOutOfScope, scopeBoundaryNotes } = req.body ?? {};
+
+  const scopeValues = {
+    scopeInScope: scopeInScope ?? null,
+    scopeOutOfScope: scopeOutOfScope ?? null,
+    scopeBoundaryNotes: scopeBoundaryNotes ?? null,
+    scopeAgreedAt: new Date(),
+    scopeAgreedBy: (req as any).user?.userId ?? null,
+  };
+
+  const encryptedScope = encryptFields(scopeValues as any, CTX_FIELDS);
+
+  const existing = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  let context;
+  if (existing[0]) {
+    [context] = await db.update(clientContextTable)
+      .set({ ...encryptedScope, scopeAgreedAt: scopeValues.scopeAgreedAt, scopeAgreedBy: scopeValues.scopeAgreedBy })
+      .where(eq(clientContextTable.engagementId, engId))
+      .returning();
+  } else {
+    [context] = await db.insert(clientContextTable)
+      .values({ engagementId: engId, ...encryptedScope, scopeAgreedAt: scopeValues.scopeAgreedAt, scopeAgreedBy: scopeValues.scopeAgreedBy })
+      .returning();
+  }
+  res.json(decryptFields(context, CTX_FIELDS));
+});
+
+// PART 4 — Strengthened gap analysis
 router.post("/discovery/:engId/analyse-gaps", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
@@ -469,40 +652,53 @@ router.post("/discovery/:engId/analyse-gaps", requireAuth, async (req, res): Pro
     transcript = messages.map(m => `${m.role.toUpperCase()}: ${m.content}`).join("\n\n");
   }
 
-  const prompt = `You are a senior management consultant reviewing a Discovery phase data package. Identify gaps in the information captured so far.
+  const prompt = `You are a senior management consultant reviewing a Discovery phase data package before a process improvement engagement proceeds to Capture. Identify what is missing, insufficient, or risky.
 
 CLIENT CONTEXT CAPTURED:
 ${JSON.stringify(context ?? "Not captured")}
 
-STAKEHOLDERS IDENTIFIED:
-${stakeholders.map(s => `- ${s.name} (${s.role})`).join("\n") || "None"}
+STAKEHOLDERS IDENTIFIED (${stakeholders.length}):
+${(stakeholders as any[]).map((s: any) => `- ${s.name} (${s.role}) — stance: ${s.stance}`).join("\n") || "None"}
 
-BASELINE METRICS RECORDED:
-${metrics.map(m => `- ${m.metricName}: ${m.currentValue}`).join("\n") || "None"}
+BASELINE METRICS RECORDED (${metrics.length}):
+${(metrics as any[]).map((m: any) => `- ${m.metricName}: ${m.currentValue ?? "no value"}`).join("\n") || "None"}
 
-DISCOVERY TRANSCRIPT (excerpt):
-${transcript ? transcript.slice(0, 3000) : "No transcript available"}
+DISCOVERY TRANSCRIPT (full):
+${transcript || "No transcript available"}
 
-MARKET RESEARCH COMPLETED:
-${research ? "Yes" : "Not yet"}
+MARKET RESEARCH COMPLETED: ${research ? "Yes" : "Not yet"}
 
-Analyse this discovery data package and identify what is missing or insufficiently detailed. Return valid JSON:
+CRITICAL CHECKS — flag these explicitly if missing:
+1. processVolume — is there a number for how many times this process runs per month/year?
+2. estimatedCycleTime — does the client know roughly how long one instance takes?
+3. programSponsor — is there a named internal person with authority to make changes?
+4. accountableOwner — is there a named process owner?
+5. errorOrReworkRate OR estimatedCostImpact — is there any quantitative indicator of the problem's cost?
+6. captureSessionCandidates — are there named people to include in Capture sessions?
+7. regulatoryContext — for financial services clients, has FCA/compliance context been established?
+8. scopeInScope — has the scope been defined?
+
+Return valid JSON:
 {
-  "coverageScore": <integer 0-100, where 100 = fully complete discovery>,
-  "coverageSummary": "<1-2 sentences: overall assessment of discovery completeness>",
+  "coverageScore": <integer 0-100>,
+  "coverageSummary": "<1-2 sentences: overall assessment>",
+  "businessCaseReadiness": "<strong | moderate | weak | none>",
   "gaps": [
     {
-      "area": "<area name — e.g. 'Baseline Metrics', 'Stakeholder Coverage', 'Systems Documentation', 'Problem Statement', 'Constraints & Budget', 'Success Criteria'>",
+      "area": "<area name>",
       "severity": "<critical | high | medium | low>",
-      "gapDescription": "<1-2 sentences: what is missing or insufficient and why it matters for the analysis phase>",
-      "recommendation": "<1 sentence: specific action to close this gap — who should do what>",
-      "questionsToAsk": ["<specific question the consultant should ask the client to fill this gap>"]
+      "gapDescription": "<1-2 sentences: what is missing and why it matters>",
+      "recommendation": "<1 sentence: specific action to close this gap>",
+      "questionsToAsk": ["<specific question the consultant should ask the client>"]
     }
   ],
-  "readyForAnalysis": <true | false — can the analysis phase begin with confidence?>
+  "nextSteps": [
+    "<specific actionable next step for the consultant — e.g. 'Book a 30-minute follow-up to get monthly transaction volume and approximate FTE cost per case'>"
+  ],
+  "readyForCapture": <true | false>
 }
 
-Focus only on genuine gaps. Do not flag areas that are adequately captured. Order gaps by severity.`;
+Order gaps by severity. nextSteps should be 3-5 concrete actions, not generic advice.`;
 
   const raw = await generateText("You are a process improvement consultant assessing discovery completeness. Return only valid JSON.", prompt);
 

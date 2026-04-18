@@ -547,8 +547,13 @@ export const CreateStakeholderBody = zod.object({
   role: zod.string(),
   influenceLevel: zod.enum(["low", "medium", "high"]),
   interestLevel: zod.enum(["low", "medium", "high"]),
-  stance: zod.enum(["champion", "supporter", "neutral", "resistor", "blocker"]),
+  stance: zod.enum(["champion", "supporter", "neutral", "resistor", "blocker", "sceptic"]),
   engagementApproach: zod.string().optional(),
+  department: zod.string().max(200).optional(),
+  captureSessionRequired: zod.boolean().optional().default(false),
+  decisionAuthority: zod.enum(["sponsor","process_owner","approver","contributor","informed"]).optional(),
+  resistanceReason: zod.string().max(500).optional(),
+  interviewedInDiscovery: zod.boolean().optional().default(false),
 });
 
 /**
@@ -564,8 +569,13 @@ export const UpdateStakeholderBody = zod.object({
   role: zod.string(),
   influenceLevel: zod.enum(["low", "medium", "high"]),
   interestLevel: zod.enum(["low", "medium", "high"]),
-  stance: zod.enum(["champion", "supporter", "neutral", "resistor", "blocker"]),
+  stance: zod.enum(["champion", "supporter", "neutral", "resistor", "blocker", "sceptic"]),
   engagementApproach: zod.string().optional(),
+  department: zod.string().max(200).optional(),
+  captureSessionRequired: zod.boolean().optional().default(false),
+  decisionAuthority: zod.enum(["sponsor","process_owner","approver","contributor","informed"]).optional(),
+  resistanceReason: zod.string().max(500).optional(),
+  interviewedInDiscovery: zod.boolean().optional().default(false),
 });
 
 export const UpdateStakeholderResponse = zod.object({
@@ -620,6 +630,10 @@ export const CreateBaselineMetricBody = zod.object({
   currentValue: zod.string().optional(),
   unit: zod.string().optional(),
   notes: zod.string().optional(),
+  targetValue: zod.string().max(200).optional(),
+  metricCategory: zod.enum(["speed","quality","cost","volume","compliance","customer"]).optional(),
+  dataSource: zod.string().max(300).optional(),
+  isEstimate: zod.boolean().optional().default(false),
 });
 
 /**
@@ -635,6 +649,10 @@ export const UpdateBaselineMetricBody = zod.object({
   currentValue: zod.string().optional(),
   unit: zod.string().optional(),
   notes: zod.string().optional(),
+  targetValue: zod.string().max(200).optional(),
+  metricCategory: zod.enum(["speed","quality","cost","volume","compliance","customer"]).optional(),
+  dataSource: zod.string().max(300).optional(),
+  isEstimate: zod.boolean().optional().default(false),
 });
 
 export const UpdateBaselineMetricResponse = zod.object({

@@ -16,10 +16,12 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import {
   MessageSquare, UserCheck, BarChart2, Globe, RefreshCw, Plus, Trash2,
   ChevronRight, Cpu, Flame, HelpCircle, Database, CheckCircle2, AlertCircle,
-  Building2, Bot, Info, AlertTriangle, XCircle, Send, Users
+  Building2, Bot, Info, AlertTriangle, XCircle, Send, Users, Target,
+  Crown, BookOpen, Lock, Unlock, Crosshair, TrendingUp, ArrowRight
 } from "lucide-react";
 import { useLocation } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
@@ -46,19 +48,14 @@ function SourceBadge({ source }: { source: "interview" | "confirmed" | "inferred
   );
 }
 
-function CoverageBar({ label, done, detail }: { label: string; done: boolean; detail: string }) {
-  return (
-    <div className="flex items-start gap-2.5 py-1.5">
-      {done
-        ? <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
-        : <XCircle className="h-4 w-4 text-slate-300 shrink-0 mt-0.5" />}
-      <div className="flex-1 min-w-0">
-        <span className={cn("text-sm font-medium", done ? "text-foreground" : "text-muted-foreground")}>{label}</span>
-        <p className="text-xs text-muted-foreground">{detail}</p>
-      </div>
-    </div>
-  );
-}
+const METRIC_CATEGORY_COLORS: Record<string, string> = {
+  speed: "bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300",
+  quality: "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300",
+  cost: "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300",
+  volume: "bg-violet-100 text-violet-800 dark:bg-violet-900/30 dark:text-violet-300",
+  compliance: "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300",
+  customer: "bg-pink-100 text-pink-800 dark:bg-pink-900/30 dark:text-pink-300",
+};
 
 export default function DiscoveryPage({ params }: DiscoveryPageProps) {
   const engId = parseInt(params.engId, 10);
@@ -81,17 +78,38 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
 
   // Stakeholder dialog
   const [showStakeholderDialog, setShowStakeholderDialog] = useState(false);
-  const [stakeholderForm, setStakeholderForm] = useState({ name: "", role: "", influenceLevel: "medium", interestLevel: "medium", stance: "neutral" });
+  const [stakeholderForm, setStakeholderForm] = useState({
+    name: "", role: "", influenceLevel: "medium", interestLevel: "medium", stance: "neutral",
+    department: "", captureSessionRequired: false,
+    decisionAuthority: "" as string, resistanceReason: "", interviewedInDiscovery: false,
+  });
   const [savingStakeholder, setSavingStakeholder] = useState(false);
 
   // Metric dialog
   const [showMetricDialog, setShowMetricDialog] = useState(false);
-  const [metricForm, setMetricForm] = useState({ metricName: "", currentValue: "", unit: "", notes: "" });
+  const [metricForm, setMetricForm] = useState({
+    metricName: "", currentValue: "", unit: "", notes: "",
+    targetValue: "", metricCategory: "" as string, dataSource: "", isEstimate: false,
+  });
   const [savingMetric, setSavingMetric] = useState(false);
 
   // Coverage gap analysis
   const [analysingGaps, setAnalysingGaps] = useState(false);
   const [gapAnalysis, setGapAnalysis] = useState<any>(null);
+  const [expandedGaps, setExpandedGaps] = useState<Set<number>>(new Set());
+
+  // Readiness score
+  const [readinessScore, setReadinessScore] = useState<any>(null);
+  const [loadingReadiness, setLoadingReadiness] = useState(false);
+
+  // Scope tab
+  const [scopeForm, setScopeForm] = useState({ scopeInScope: "", scopeOutOfScope: "", scopeBoundaryNotes: "" });
+  const [scopeUnlocked, setScopeUnlocked] = useState(false);
+  const [suggestingScope, setSuggestingScope] = useState(false);
+  const [lockingScope, setLockingScope] = useState(false);
+
+  // NextSteps checklist
+  const [nextStepsChecked, setNextStepsChecked] = useState<Record<number, boolean>>({});
 
   const session = (data as any)?.session;
   const context = (data as any)?.clientContext;
@@ -106,6 +124,30 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [chatMessages, streamedResponse]);
+
+  // Load readiness score on mount and when data changes
+  useEffect(() => {
+    if (context) loadReadinessScore();
+  }, [context, stakeholders.length, metrics.length]);
+
+  // Sync scope form with context
+  useEffect(() => {
+    if (context) {
+      setScopeForm({
+        scopeInScope: (context as any).scopeInScope ?? "",
+        scopeOutOfScope: (context as any).scopeOutOfScope ?? "",
+        scopeBoundaryNotes: (context as any).scopeBoundaryNotes ?? "",
+      });
+    }
+  }, [context]);
+
+  const loadReadinessScore = async () => {
+    setLoadingReadiness(true);
+    try {
+      const score = await apiFetch<any>(`/discovery/${engId}/readiness-score`, token);
+      setReadinessScore(score);
+    } catch { } finally { setLoadingReadiness(false); }
+  };
 
   const startSession = async () => {
     try {
@@ -157,6 +199,7 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
       await apiFetch(`/discovery/${engId}/extract-context`, token, { method: "POST" });
       toast({ title: "Context extracted" });
       await refetch();
+      loadReadinessScore();
     } catch (err: any) {
       toast({ title: "Extraction failed", description: err.message, variant: "destructive" });
     } finally { setExtracting(false); }
@@ -196,7 +239,7 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
     setReleasing(true);
     try {
       await apiFetch(`/engagements/${engId}/release-phase-to-client`, token, { method: "POST" });
-      toast({ title: "Phase released", description: "Discovery is now visible to the client. They'll receive an email notification." });
+      toast({ title: "Phase released", description: "Discovery is now visible to the client." });
       await refetch();
     } catch (err: any) {
       toast({ title: err.message || "Already released", variant: "destructive" });
@@ -207,13 +250,16 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
     if (!stakeholderForm.name.trim() || !stakeholderForm.role.trim()) return;
     setSavingStakeholder(true);
     try {
+      const body: any = { ...stakeholderForm };
+      if (!body.decisionAuthority) delete body.decisionAuthority;
       await apiFetch(`/discovery/${engId}/stakeholders`, token, {
         method: "POST",
-        body: JSON.stringify(stakeholderForm),
+        body: JSON.stringify(body),
       });
       setShowStakeholderDialog(false);
-      setStakeholderForm({ name: "", role: "", influenceLevel: "medium", interestLevel: "medium", stance: "neutral" });
+      setStakeholderForm({ name: "", role: "", influenceLevel: "medium", interestLevel: "medium", stance: "neutral", department: "", captureSessionRequired: false, decisionAuthority: "", resistanceReason: "", interviewedInDiscovery: false });
       await refetch();
+      loadReadinessScore();
     } catch (err: any) {
       toast({ title: "Failed", description: err.message, variant: "destructive" });
     } finally { setSavingStakeholder(false); }
@@ -223,13 +269,16 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
     if (!metricForm.metricName.trim()) return;
     setSavingMetric(true);
     try {
+      const body: any = { ...metricForm };
+      if (!body.metricCategory) delete body.metricCategory;
       await apiFetch(`/discovery/${engId}/baseline-metrics`, token, {
         method: "POST",
-        body: JSON.stringify(metricForm),
+        body: JSON.stringify(body),
       });
       setShowMetricDialog(false);
-      setMetricForm({ metricName: "", currentValue: "", unit: "", notes: "" });
+      setMetricForm({ metricName: "", currentValue: "", unit: "", notes: "", targetValue: "", metricCategory: "", dataSource: "", isEstimate: false });
       await refetch();
+      loadReadinessScore();
     } catch (err: any) {
       toast({ title: "Failed", description: err.message, variant: "destructive" });
     } finally { setSavingMetric(false); }
@@ -239,6 +288,7 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
     try {
       await apiFetch(`/discovery/${engId}/stakeholders/${id}`, token, { method: "DELETE" });
       await refetch();
+      loadReadinessScore();
     } catch (err: any) {
       toast({ title: "Failed", description: err.message, variant: "destructive" });
     }
@@ -248,6 +298,7 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
     try {
       await apiFetch(`/discovery/${engId}/baseline-metrics/${id}`, token, { method: "DELETE" });
       await refetch();
+      loadReadinessScore();
     } catch (err: any) {
       toast({ title: "Failed", description: err.message, variant: "destructive" });
     }
@@ -258,10 +309,42 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
     try {
       const result = await apiFetch<any>(`/discovery/${engId}/analyse-gaps`, token, { method: "POST" });
       setGapAnalysis(result);
-      toast({ title: "Coverage analysis complete", description: "Gaps have been identified and saved." });
+      setNextStepsChecked({});
+      toast({ title: "Coverage analysis complete" });
     } catch (err: any) {
       toast({ title: "Gap analysis failed", description: err.message, variant: "destructive" });
     } finally { setAnalysingGaps(false); }
+  };
+
+  const suggestScope = async () => {
+    setSuggestingScope(true);
+    try {
+      const result = await apiFetch<any>(`/discovery/${engId}/suggest-scope`, token, { method: "POST" });
+      setScopeForm({
+        scopeInScope: result.inScope ?? "",
+        scopeOutOfScope: result.outOfScope ?? "",
+        scopeBoundaryNotes: result.boundaryNotes ?? "",
+      });
+      toast({ title: "Scope suggested", description: "Review and adjust before locking." });
+    } catch (err: any) {
+      toast({ title: "Failed to suggest scope", description: err.message, variant: "destructive" });
+    } finally { setSuggestingScope(false); }
+  };
+
+  const lockScope = async () => {
+    setLockingScope(true);
+    try {
+      await apiFetch(`/discovery/${engId}/lock-scope`, token, {
+        method: "PATCH",
+        body: JSON.stringify(scopeForm),
+      });
+      toast({ title: "Scope locked", description: "The process scope has been agreed and locked." });
+      setScopeUnlocked(false);
+      await refetch();
+      loadReadinessScore();
+    } catch (err: any) {
+      toast({ title: "Failed to lock scope", description: err.message, variant: "destructive" });
+    } finally { setLockingScope(false); }
   };
 
   if (isLoading) return (
@@ -270,18 +353,22 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
     </EngagementLayout>
   );
 
-  // Discovery coverage dimensions
-  const coverageDimensions = context ? [
-    { label: "Target process identified", done: !!context.targetProcess, detail: context.targetProcess || "Not captured" },
-    { label: "Organisation understood", done: !!(context.sector || context.companySize), detail: context.sector ? `${context.sector}${context.companySize ? `, ${context.companySize}` : ""}` : "Not captured" },
-    { label: "Stakeholders mapped", done: stakeholders.length > 0, detail: stakeholders.length > 0 ? `${stakeholders.length} stakeholder${stakeholders.length !== 1 ? "s" : ""} identified` : "No stakeholders added" },
-    { label: "Systems in use", done: !!(context.systemsInUse), detail: context.systemsInUse || "Not captured" },
-    { label: "Pain points captured", done: !!(context.painPoints), detail: context.painPoints ? "Pain points recorded" : "Not captured" },
-    { label: "Baseline metrics available", done: metrics.length > 0, detail: metrics.length > 0 ? `${metrics.length} metric${metrics.length !== 1 ? "s" : ""} recorded` : "No metrics added" },
-    { label: "Gaps & unknowns noted", done: !!(context as any).knownGaps, detail: (context as any).knownGaps ? "Gaps identified" : "Not captured" },
-  ] : [];
-  const coverageScore = coverageDimensions.filter(d => d.done).length;
-  const coveragePct = context ? Math.round((coverageScore / coverageDimensions.length) * 100) : 0;
+  const scopeAgreedAt = (context as any)?.scopeAgreedAt;
+  const scopeIsLocked = !!scopeAgreedAt && !scopeUnlocked;
+
+  // Readiness banner colours
+  const readinessTotal = readinessScore?.total ?? 0;
+  const readinessStatus = readinessScore?.status ?? "not_ready";
+  const readinessBadge = readinessStatus === "complete"
+    ? { label: "Discovery complete", cls: "bg-emerald-700 text-white" }
+    : readinessStatus === "ready"
+    ? { label: "Ready for Capture", cls: "bg-emerald-600 text-white" }
+    : readinessStatus === "partially_ready"
+    ? { label: "Partially ready", cls: "bg-amber-500 text-white" }
+    : { label: "Not ready for Capture", cls: "bg-red-600 text-white" };
+
+  const captureSessionStakeholders = stakeholders.filter((s: any) => s.captureSessionRequired);
+  const hasSponsor = stakeholders.some((s: any) => s.decisionAuthority === "sponsor") || !!(context as any)?.programSponsor;
 
   return (
     <EngagementLayout engagementId={engId} phaseName="Phase 1: Discovery" phaseKey="discovery">
@@ -295,8 +382,8 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
               emoji: "💬",
               priority: "urgent",
               title: "Start your discovery interview",
-              description: "The first step is a structured AI-guided interview. Answer questions about your organisation and the process you want to improve. Be as specific as possible — the quality of everything downstream depends on this.",
-              tip: "The interview typically takes 15–20 minutes. The AI will lead the conversation — you just answer honestly.",
+              description: "The first step is a structured AI-guided interview. Answer questions about your organisation and the process you want to improve.",
+              tip: "The interview typically takes 15–20 minutes.",
             },
             {
               id: "few-messages",
@@ -304,38 +391,93 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
               emoji: "🗣️",
               priority: "urgent",
               title: "Keep the conversation going",
-              description: "Your interview has started. Keep answering the AI's questions with full sentences. Think of it as briefing a consultant on day one.",
+              description: "Your interview has started. Keep answering Alex's questions with full sentences.",
             },
             {
               id: "extract-context",
               condition: !!session && chatMessages.length >= 6 && !context,
               emoji: "📋",
               title: "Extract the key facts from your interview",
-              description: "You've had a substantive conversation. Click 'Extract Context' below to pull out the structured facts — this feeds every downstream phase.",
+              description: "Click 'Re-extract' to pull out structured facts from the conversation.",
             },
             {
               id: "add-stakeholders",
               condition: !!context && stakeholders.length === 0,
               emoji: "👥",
               title: "Add your key stakeholders",
-              description: "Context saved. Now add the people involved in this process — anyone who does a step, approves something, or is affected by the outcome.",
+              description: "Context saved. Now add the people involved in this process.",
             },
             {
               id: "all-done",
               condition: !!context && stakeholders.length > 0,
               emoji: "✅",
               title: "Discovery is looking great!",
-              description: `You have context captured and ${stakeholders.length} stakeholder${stakeholders.length === 1 ? "" : "s"} added. Review the Coverage card below, then advance to Capture when ready.`,
+              description: `You have context captured and ${stakeholders.length} stakeholder${stakeholders.length === 1 ? "" : "s"} added. Check your readiness score and advance when ready.`,
             },
           ]}
         />
+
+        {/* PART 7A — READINESS SCORE BANNER */}
+        {context && (
+          <Card className="border-2">
+            <CardContent className="pt-4 pb-4">
+              <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
+                <div className="flex items-center gap-3">
+                  <div>
+                    <p className="text-sm font-semibold">Discovery Readiness Score</p>
+                    <p className="text-xs text-muted-foreground">How ready is this engagement to move to Capture</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-3">
+                  <span className={cn("px-3 py-1 rounded-full text-xs font-semibold", readinessBadge.cls)}>
+                    {readinessBadge.label}
+                  </span>
+                  <div className="text-right">
+                    <p className={cn("text-3xl font-bold leading-none", readinessTotal >= 75 ? "text-emerald-600 dark:text-emerald-400" : readinessTotal >= 50 ? "text-amber-600 dark:text-amber-400" : "text-red-600 dark:text-red-400")}>
+                      {readinessTotal}
+                    </p>
+                    <p className="text-xs text-muted-foreground">/ 100</p>
+                  </div>
+                  <Button size="sm" variant="outline" onClick={loadReadinessScore} disabled={loadingReadiness} className="gap-1.5">
+                    <RefreshCw className={cn("h-3.5 w-3.5", loadingReadiness && "animate-spin")} />
+                    Refresh
+                  </Button>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                {[
+                  { label: "Business Case", score: readinessScore?.businessCase?.score ?? 0, max: 40, color: "bg-blue-500" },
+                  { label: "Process Definition", score: readinessScore?.processDefinition?.score ?? 0, max: 35, color: "bg-violet-500" },
+                  { label: "Stakeholder & Governance", score: readinessScore?.stakeholderGovernance?.score ?? 0, max: 25, color: "bg-emerald-500" },
+                ].map(seg => {
+                  const pct = Math.round((seg.score / seg.max) * 100);
+                  const segColor = pct >= 75 ? seg.color : pct >= 40 ? "bg-amber-500" : "bg-red-500";
+                  return (
+                    <div key={seg.label} className="space-y-1.5">
+                      <div className="flex justify-between items-center text-xs">
+                        <span className="font-medium text-sm">{seg.label}</span>
+                        <span className="text-muted-foreground">{seg.score}/{seg.max}</span>
+                      </div>
+                      <div className="h-2.5 bg-muted rounded-full overflow-hidden">
+                        <div className={cn("h-full rounded-full transition-all", segColor)} style={{ width: `${pct}%` }} />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </CardContent>
+          </Card>
+        )}
 
         <Tabs defaultValue="interview">
           <TabsList>
             <TabsTrigger value="interview" className="gap-2"><MessageSquare className="h-4 w-4" />Interview</TabsTrigger>
             <TabsTrigger value="context" className="gap-2"><UserCheck className="h-4 w-4" />Context</TabsTrigger>
+            <TabsTrigger value="scope" className="gap-2"><Crosshair className="h-4 w-4" />Scope
+              {scopeIsLocked && <Lock className="h-3 w-3 text-emerald-500 ml-0.5" />}
+            </TabsTrigger>
             <TabsTrigger value="stakeholders" className="gap-2">
-              <UserCheck className="h-4 w-4" />Stakeholders
+              <Users className="h-4 w-4" />Stakeholders
               {stakeholders.length > 0 && <span className="text-xs bg-primary/10 text-primary rounded-full px-1.5 ml-0.5">{stakeholders.length}</span>}
             </TabsTrigger>
             <TabsTrigger value="metrics" className="gap-2">
@@ -398,10 +540,16 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                       </Button>
                     </div>
                     {chatMessages.length > 4 && (
-                      <Button variant="outline" onClick={extractContext} disabled={extracting}>
-                        <RefreshCw className={cn("h-4 w-4 mr-2", extracting && "animate-spin")} />
-                        {extracting ? "Extracting…" : "Extract Context from Interview"}
-                      </Button>
+                      <div className="flex gap-2">
+                        <Button variant="outline" onClick={extractContext} disabled={extracting}>
+                          <RefreshCw className={cn("h-4 w-4 mr-2", extracting && "animate-spin")} />
+                          {extracting ? "Extracting…" : "Extract Context from Interview"}
+                        </Button>
+                        <Button variant="outline" onClick={runGapAnalysis} disabled={analysingGaps || !context}>
+                          <AlertCircle className={cn("h-4 w-4 mr-2", analysingGaps && "animate-spin")} />
+                          {analysingGaps ? "Analysing…" : "Run Coverage Analysis"}
+                        </Button>
+                      </div>
                     )}
                   </div>
                 )}
@@ -414,7 +562,7 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
             <div className="flex items-center justify-between mb-3">
               <div>
                 <h3 className="font-semibold">Process Intake Model</h3>
-                <p className="text-sm text-muted-foreground">7 dimensions extracted from the discovery interview</p>
+                <p className="text-sm text-muted-foreground">10 dimensions extracted from the discovery interview</p>
               </div>
               {session && (
                 <Button variant="outline" size="sm" onClick={extractContext} disabled={extracting}>
@@ -432,34 +580,6 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
               </div>
             ) : (
               <div className="space-y-3">
-
-                {/* Discovery Coverage */}
-                <Card className={cn("border", coveragePct === 100 ? "border-emerald-300 dark:border-emerald-500/40 bg-emerald-50 dark:bg-emerald-500/10" : coveragePct >= 70 ? "border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10" : "border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10")}>
-                  <CardContent className="pt-4 pb-4">
-                    <div className="flex items-center justify-between mb-4">
-                      <div>
-                        <p className="text-sm font-semibold">Discovery Coverage</p>
-                        <p className="text-xs text-muted-foreground mt-0.5">How complete is the information captured so far</p>
-                      </div>
-                      <div className="text-right">
-                        <p className={cn("text-2xl font-bold", coveragePct === 100 ? "text-emerald-700 dark:text-emerald-400" : coveragePct >= 70 ? "text-amber-700 dark:text-amber-400" : "text-red-600")}>{coveragePct}%</p>
-                        <p className="text-xs text-muted-foreground">{coverageScore}/{coverageDimensions.length} dimensions</p>
-                      </div>
-                    </div>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-0 divide-y md:divide-y-0">
-                      {coverageDimensions.map(d => (
-                        <CoverageBar key={d.label} label={d.label} done={d.done} detail={d.detail} />
-                      ))}
-                    </div>
-                    {coveragePct < 100 && (
-                      <div className="mt-3 pt-3 border-t flex items-start gap-2 text-xs text-amber-700 dark:text-amber-400">
-                        <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-                        <span>Incomplete discovery reduces confidence in downstream analysis. Fill the missing dimensions above before advancing to Capture.</span>
-                      </div>
-                    )}
-                  </CardContent>
-                </Card>
-
                 {/* Source legend */}
                 <div className="flex items-center gap-3 flex-wrap px-1">
                   <span className="text-xs text-muted-foreground font-medium">Data source:</span>
@@ -552,11 +672,13 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                       <div className="flex flex-wrap gap-2">
                         {stakeholders.slice(0, 8).map((s: any) => (
                           <div key={s.id} className="flex items-center gap-1.5 bg-blue-50 dark:bg-blue-500/10 border border-blue-200 dark:border-blue-500/30 rounded-full px-2.5 py-1 text-xs">
+                            {s.decisionAuthority === "sponsor" && <Crown className="h-3 w-3 text-amber-500" />}
+                            {s.decisionAuthority === "process_owner" && <Target className="h-3 w-3 text-blue-600" />}
                             <span className="font-medium text-blue-900 dark:text-blue-200">{s.name}</span>
                             <span className="text-blue-600">·</span>
                             <span className="text-blue-700 dark:text-blue-400">{s.role}</span>
                             {s.stance === "champion" && <CheckCircle2 className="h-3 w-3 text-green-500" />}
-                            {s.stance === "blocker" && <AlertCircle className="h-3 w-3 text-red-500" />}
+                            {(s.stance === "blocker" || s.stance === "sceptic") && <AlertCircle className="h-3 w-3 text-red-500" />}
                           </div>
                         ))}
                         {stakeholders.length > 8 && (
@@ -694,12 +816,301 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                     </div>
                   </CardContent>
                 </Card>
+
+                {/* 8 – Process Quantification */}
+                <Card className="border-l-4 border-l-green-500">
+                  <CardContent className="pt-4 pb-4">
+                    <div className="flex items-center gap-2 mb-3">
+                      <div className="w-7 h-7 rounded-lg bg-green-50 dark:bg-green-500/10 flex items-center justify-center shrink-0">
+                        <TrendingUp className="h-3.5 w-3.5 text-green-600" />
+                      </div>
+                      <div className="flex-1">
+                        <p className="text-sm font-semibold">8. Process Quantification</p>
+                        <p className="text-xs text-muted-foreground">Volume, speed, and cost data that enable a business case</p>
+                      </div>
+                      {(() => {
+                        const bcr = (context as any).businessCaseReadiness;
+                        if (!bcr || bcr === "none") return <Badge className="bg-red-100 text-red-800 border-red-200 dark:bg-red-900/30 dark:text-red-300">None</Badge>;
+                        if (bcr === "weak") return <Badge className="bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-900/30 dark:text-amber-300">Weak</Badge>;
+                        if (bcr === "moderate") return <Badge className="bg-blue-100 text-blue-800 border-blue-200 dark:bg-blue-900/30 dark:text-blue-300">Moderate</Badge>;
+                        return <Badge className="bg-green-100 text-green-800 border-green-200 dark:bg-green-900/30 dark:text-green-300">Strong</Badge>;
+                      })()}
+                    </div>
+                    <div className="grid grid-cols-2 gap-3 text-sm">
+                      {[
+                        { label: "Process volume", value: (context as any).processVolume },
+                        { label: "Cycle time", value: (context as any).estimatedCycleTime },
+                        { label: "Error / rework rate", value: (context as any).errorOrReworkRate },
+                        { label: "Estimated cost impact", value: (context as any).estimatedCostImpact },
+                      ].map(({ label, value }) => (
+                        <div key={label}>
+                          <p className="text-xs text-muted-foreground mb-0.5">{label}</p>
+                          {value
+                            ? <p className="font-medium">{value}</p>
+                            : <span className="text-xs text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/20 px-2 py-0.5 rounded-full">Not captured</span>
+                          }
+                        </div>
+                      ))}
+                    </div>
+                    {(!(context as any).businessCaseReadiness || (context as any).businessCaseReadiness === "weak" || (context as any).businessCaseReadiness === "none") && (
+                      <div className="mt-3 pt-3 border-t flex items-start gap-2 text-xs text-amber-700 dark:text-amber-400">
+                        <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                        <span>Without volume and cost data the business case will be directional only. Push for at least monthly volume and a rough cost per case before Capture.</span>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+
+                {/* 9 – Programme Governance */}
+                <Card className="border-l-4 border-l-indigo-500">
+                  <CardContent className="pt-4 pb-4">
+                    <div className="flex items-center gap-2 mb-3">
+                      <div className="w-7 h-7 rounded-lg bg-indigo-50 dark:bg-indigo-500/10 flex items-center justify-center shrink-0">
+                        <Crown className="h-3.5 w-3.5 text-indigo-600" />
+                      </div>
+                      <div className="flex-1">
+                        <p className="text-sm font-semibold">9. Programme Governance</p>
+                        <p className="text-xs text-muted-foreground">Sponsor, owner, candidates, and political landscape</p>
+                      </div>
+                    </div>
+                    <div className="space-y-3 text-sm">
+                      <div className="flex items-start gap-2">
+                        <span className="text-xs text-muted-foreground w-36 shrink-0 pt-0.5">Programme Sponsor</span>
+                        {(context as any).programSponsor
+                          ? <span className="flex items-center gap-1.5 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-500/30 rounded-full px-2.5 py-0.5 text-xs font-medium text-amber-900 dark:text-amber-200"><Crown className="h-3 w-3 text-amber-500" />{(context as any).programSponsor}</span>
+                          : <span className="text-xs text-red-700 bg-red-50 dark:bg-red-900/20 px-2 py-0.5 rounded-full">No sponsor identified — high risk</span>
+                        }
+                      </div>
+                      <div className="flex items-start gap-2">
+                        <span className="text-xs text-muted-foreground w-36 shrink-0 pt-0.5">Accountable Owner</span>
+                        {(context as any).accountableOwner
+                          ? <span className="flex items-center gap-1.5 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-500/30 rounded-full px-2.5 py-0.5 text-xs font-medium text-blue-900 dark:text-blue-200"><Target className="h-3 w-3 text-blue-500" />{(context as any).accountableOwner}</span>
+                          : <span className="text-xs text-amber-700 bg-amber-50 dark:bg-amber-900/20 px-2 py-0.5 rounded-full">No owner identified</span>
+                        }
+                      </div>
+                      {(context as any).regulatoryContext && (
+                        <div className="p-2.5 bg-indigo-50 dark:bg-indigo-900/20 border border-indigo-200 dark:border-indigo-500/30 rounded-lg">
+                          <p className="text-xs font-semibold text-indigo-800 dark:text-indigo-300 mb-1">Regulatory context</p>
+                          <p className="text-xs text-indigo-700 dark:text-indigo-400">{(context as any).regulatoryContext}</p>
+                        </div>
+                      )}
+                      {(context as any).knownResistors && (
+                        <div className="flex items-start gap-2">
+                          <span className="text-xs text-muted-foreground w-36 shrink-0 pt-0.5">Known resistors</span>
+                          <div className="flex flex-wrap gap-1">
+                            {(context as any).knownResistors.split(/,\s*|\n/).filter(Boolean).map((r: string, i: number) => (
+                              <span key={i} className="text-xs bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-500/30 text-amber-800 dark:text-amber-300 rounded-full px-2 py-0.5">
+                                ⚠️ {r.trim()}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      {(context as any).captureSessionCandidates && (
+                        <div className="flex items-start gap-2">
+                          <span className="text-xs text-muted-foreground w-36 shrink-0 pt-0.5">Capture candidates</span>
+                          <div className="flex flex-wrap gap-1">
+                            {(context as any).captureSessionCandidates.split(/,\s*/).filter(Boolean).map((c: string, i: number) => (
+                              <span key={i} className="text-xs bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-500/30 text-blue-800 dark:text-blue-300 rounded-full px-2 py-0.5">
+                                {c.trim()}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </CardContent>
+                </Card>
+
+                {/* 10 – Process Scope */}
+                <Card className="border-l-4 border-l-blue-500">
+                  <CardContent className="pt-4 pb-4">
+                    <div className="flex items-center gap-2 mb-3">
+                      <div className="w-7 h-7 rounded-lg bg-blue-50 dark:bg-blue-500/10 flex items-center justify-center shrink-0">
+                        <Crosshair className="h-3.5 w-3.5 text-blue-600" />
+                      </div>
+                      <div className="flex-1">
+                        <p className="text-sm font-semibold">10. Process Scope</p>
+                        <p className="text-xs text-muted-foreground">What is explicitly in and out of scope</p>
+                      </div>
+                      {scopeAgreedAt
+                        ? <Badge className="bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-300 gap-1"><Lock className="h-3 w-3" />Scope agreed</Badge>
+                        : null
+                      }
+                    </div>
+                    {scopeAgreedAt ? (
+                      <div className="space-y-2 text-sm">
+                        {(context as any).scopeInScope && (
+                          <div>
+                            <p className="text-xs font-medium text-green-700 dark:text-green-400 mb-1">In scope</p>
+                            <div className="flex flex-wrap gap-1">
+                              {(context as any).scopeInScope.split(/,\s*|\n/).filter(Boolean).map((s: string, i: number) => (
+                                <span key={i} className="text-xs bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-500/30 text-green-800 dark:text-green-300 rounded-full px-2.5 py-0.5">{s.trim()}</span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                        {(context as any).scopeOutOfScope && (
+                          <div>
+                            <p className="text-xs font-medium text-slate-500 mb-1">Out of scope</p>
+                            <div className="flex flex-wrap gap-1">
+                              {(context as any).scopeOutOfScope.split(/,\s*|\n/).filter(Boolean).map((s: string, i: number) => (
+                                <span key={i} className="text-xs bg-slate-100 dark:bg-muted/50 border border-slate-200 dark:border-slate-700 text-slate-500 line-through rounded-full px-2.5 py-0.5">{s.trim()}</span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                        <p className="text-xs text-muted-foreground">Scope agreed {new Date(scopeAgreedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</p>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2 text-xs text-amber-700 dark:text-amber-400">
+                        <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                        <span>Scope not yet locked — go to the Scope tab to define and lock the process scope</span>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
               </div>
             )}
           </TabsContent>
 
-          {/* STAKEHOLDERS TAB */}
+          {/* PART 7B — SCOPE TAB */}
+          <TabsContent value="scope" className="mt-4">
+            <div className="space-y-4">
+              {scopeIsLocked ? (
+                <>
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Badge className="bg-emerald-100 text-emerald-800 border border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-300 gap-1.5 text-sm px-3 py-1">
+                        <Lock className="h-3.5 w-3.5" />
+                        Scope Locked
+                      </Badge>
+                      <span className="text-xs text-muted-foreground">
+                        {scopeAgreedAt && new Date(scopeAgreedAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}
+                      </span>
+                    </div>
+                    <Button variant="outline" size="sm" onClick={() => setScopeUnlocked(true)} className="gap-1.5">
+                      <Unlock className="h-3.5 w-3.5" />
+                      Unlock & Edit
+                    </Button>
+                  </div>
+                  <div className="grid gap-3">
+                    {(context as any)?.scopeInScope && (
+                      <Card className="border-l-4 border-l-green-500">
+                        <CardContent className="pt-4 pb-4">
+                          <p className="text-xs font-semibold text-green-700 dark:text-green-400 uppercase tracking-wide mb-2">In Scope</p>
+                          <p className="text-sm whitespace-pre-line">{(context as any).scopeInScope}</p>
+                        </CardContent>
+                      </Card>
+                    )}
+                    {(context as any)?.scopeOutOfScope && (
+                      <Card className="border-l-4 border-l-red-400">
+                        <CardContent className="pt-4 pb-4">
+                          <p className="text-xs font-semibold text-red-700 dark:text-red-400 uppercase tracking-wide mb-2">Out of Scope</p>
+                          <p className="text-sm whitespace-pre-line">{(context as any).scopeOutOfScope}</p>
+                        </CardContent>
+                      </Card>
+                    )}
+                    {(context as any)?.scopeBoundaryNotes && (
+                      <Card className="border-l-4 border-l-amber-400">
+                        <CardContent className="pt-4 pb-4">
+                          <p className="text-xs font-semibold text-amber-700 dark:text-amber-400 uppercase tracking-wide mb-2">Boundary Notes</p>
+                          <p className="text-sm whitespace-pre-line">{(context as any).scopeBoundaryNotes}</p>
+                        </CardContent>
+                      </Card>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="p-3.5 rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 flex items-start gap-2.5">
+                    <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                    <p className="text-sm text-amber-800 dark:text-amber-300">
+                      Define and lock the process scope before starting Capture. This prevents scope creep and gives you legal protection if the client later disputes what was included.
+                    </p>
+                  </div>
+                  <div className="space-y-4">
+                    <div className="space-y-1.5">
+                      <Label>What's in scope</Label>
+                      <Textarea
+                        placeholder="e.g. The end-to-end client onboarding process from application submission to account activation, for retail clients only"
+                        value={scopeForm.scopeInScope}
+                        onChange={e => setScopeForm(f => ({ ...f, scopeInScope: e.target.value }))}
+                        rows={4}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label>What's explicitly out of scope</Label>
+                      <Textarea
+                        placeholder="e.g. Business banking clients; the KYC/AML process (handled by compliance); IT infrastructure changes"
+                        value={scopeForm.scopeOutOfScope}
+                        onChange={e => setScopeForm(f => ({ ...f, scopeOutOfScope: e.target.value }))}
+                        rows={4}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label>Boundary notes and ambiguities</Label>
+                      <Textarea
+                        placeholder="e.g. It is unclear whether the document collection step falls under compliance or operations — needs clarifying"
+                        value={scopeForm.scopeBoundaryNotes}
+                        onChange={e => setScopeForm(f => ({ ...f, scopeBoundaryNotes: e.target.value }))}
+                        rows={3}
+                      />
+                    </div>
+                    <div className="flex gap-2">
+                      <Button variant="outline" onClick={suggestScope} disabled={suggestingScope || !context} className="gap-1.5">
+                        <Bot className={cn("h-4 w-4", suggestingScope && "animate-spin")} />
+                        {suggestingScope ? "Suggesting…" : "Suggest Scope"}
+                      </Button>
+                      <Button onClick={lockScope} disabled={lockingScope || !scopeForm.scopeInScope.trim()} className="gap-1.5">
+                        <Lock className="h-4 w-4" />
+                        {lockingScope ? "Locking…" : "Lock Scope"}
+                      </Button>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          </TabsContent>
+
+          {/* PART 7D — STAKEHOLDERS TAB */}
           <TabsContent value="stakeholders" className="mt-4">
+            {/* Capture Session Planning card */}
+            {captureSessionStakeholders.length > 0 && (
+              <Card className="mb-4 border-blue-200 dark:border-blue-500/30 bg-blue-50 dark:bg-blue-500/10">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm flex items-center gap-2">
+                    <Users className="h-4 w-4 text-blue-600" />
+                    People to book for Capture sessions
+                  </CardTitle>
+                  <CardDescription className="text-xs">
+                    These are the people who actually do the work — their Capture session attendance is critical.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="pt-0">
+                  <div className="space-y-1.5">
+                    {captureSessionStakeholders.map((s: any) => (
+                      <div key={s.id} className="flex items-center gap-2 text-sm">
+                        <CheckCircle2 className="h-3.5 w-3.5 text-blue-500 shrink-0" />
+                        <span className="font-medium">{s.name}</span>
+                        <span className="text-muted-foreground">— {s.role}</span>
+                      </div>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Sponsorship warning */}
+            {!hasSponsor && (
+              <div className="mb-4 p-3.5 rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 flex items-start gap-2.5">
+                <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                <p className="text-sm text-amber-800 dark:text-amber-300">
+                  No programme sponsor identified. Without executive sponsorship, implementation changes often stall. Confirm who has authority to make changes happen.
+                </p>
+              </div>
+            )}
+
             <Card>
               <CardHeader className="flex flex-row items-center justify-between space-y-0">
                 <div>
@@ -727,8 +1138,10 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                     {stakeholders.map((s: any) => {
                       const stanceColors: Record<string, string> = {
                         champion: "bg-green-100 text-green-800 dark:text-green-300",
+                        supporter: "bg-emerald-100 text-emerald-800 dark:text-emerald-300",
                         neutral: "bg-slate-100 dark:bg-muted/50 text-slate-700 dark:text-slate-300",
-                        resistant: "bg-amber-100 text-amber-800 dark:text-amber-300",
+                        sceptic: "bg-amber-100 text-amber-800 dark:text-amber-300",
+                        resistor: "bg-amber-100 text-amber-800 dark:text-amber-300",
                         blocker: "bg-red-100 text-red-800 dark:text-red-300",
                       };
                       const influenceColors: Record<string, string> = {
@@ -739,8 +1152,17 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                       return (
                         <div key={s.id} className="flex items-center justify-between p-3 border rounded-lg hover:bg-slate-50 dark:hover:bg-muted/30 dark:bg-muted/30 transition-colors">
                           <div className="flex-1 min-w-0">
-                            <p className="font-medium text-sm">{s.name}</p>
+                            <div className="flex items-center gap-1.5 mb-0.5">
+                              {s.decisionAuthority === "sponsor" && <span title="Programme Sponsor"><Crown className="h-3.5 w-3.5 text-amber-500" /></span>}
+                              {s.decisionAuthority === "process_owner" && <span title="Process Owner"><Target className="h-3.5 w-3.5 text-blue-600" /></span>}
+                              {(s.stance === "blocker" || s.stance === "sceptic") && <span title={s.resistanceReason || "Blocker/Sceptic"}><AlertTriangle className="h-3.5 w-3.5 text-red-500" /></span>}
+                              <p className="font-medium text-sm">{s.name}</p>
+                              {s.captureSessionRequired && (
+                                <span className="text-[10px] bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-500/30 rounded-full px-1.5 py-0.5">Capture</span>
+                              )}
+                            </div>
                             <p className="text-xs text-muted-foreground">{s.role}</p>
+                            {s.department && <p className="text-xs text-muted-foreground/70 mt-0.5">{s.department}</p>}
                           </div>
                           <div className="flex items-center gap-2 flex-wrap justify-end">
                             <Badge className={cn("text-xs capitalize", influenceColors[s.influenceLevel] ?? "bg-slate-100 dark:bg-muted/50 text-slate-700 dark:text-slate-300")}>
@@ -766,7 +1188,7 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
             </Card>
           </TabsContent>
 
-          {/* METRICS TAB */}
+          {/* PART 7E — METRICS TAB */}
           <TabsContent value="metrics" className="mt-4">
             <Card>
               <CardHeader className="flex flex-row items-center justify-between space-y-0">
@@ -791,14 +1213,31 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                 ) : (
                   <div className="space-y-2">
                     {metrics.map((m: any) => (
-                      <div key={m.id} className="flex items-center justify-between p-3 border rounded-lg hover:bg-slate-50 dark:hover:bg-muted/30 dark:bg-muted/30 transition-colors">
+                      <div key={m.id} className="flex items-start justify-between p-3 border rounded-lg hover:bg-slate-50 dark:hover:bg-muted/30 dark:bg-muted/30 transition-colors gap-3">
                         <div className="flex-1 min-w-0">
-                          <p className="font-medium text-sm">{m.metricName}</p>
+                          <div className="flex items-center gap-2 flex-wrap mb-0.5">
+                            <p className="font-medium text-sm">{m.metricName}</p>
+                            {m.metricCategory && (
+                              <span className={cn("text-[10px] font-medium px-1.5 py-0.5 rounded-full capitalize", METRIC_CATEGORY_COLORS[m.metricCategory] ?? "bg-slate-100 text-slate-700")}>
+                                {m.metricCategory}
+                              </span>
+                            )}
+                            {m.isEstimate && <span className="text-[10px] text-muted-foreground bg-slate-100 dark:bg-muted/50 rounded-full px-1.5 py-0.5">Est.</span>}
+                          </div>
                           {m.notes && <p className="text-xs text-muted-foreground">{m.notes}</p>}
+                          {m.dataSource && <p className="text-xs text-muted-foreground italic mt-0.5">Source: {m.dataSource}</p>}
                         </div>
-                        <div className="flex items-center gap-3">
+                        <div className="flex items-center gap-2 shrink-0">
                           <div className="text-right">
-                            <p className="text-lg font-bold">{m.currentValue ?? "—"}</p>
+                            {m.targetValue ? (
+                              <div className="flex items-center gap-1 text-sm font-bold">
+                                <span>{m.currentValue ?? "—"}</span>
+                                <ArrowRight className="h-3.5 w-3.5 text-emerald-500" />
+                                <span className="text-emerald-600 dark:text-emerald-400">{m.targetValue}</span>
+                              </div>
+                            ) : (
+                              <p className="text-lg font-bold">{m.currentValue ?? "—"}</p>
+                            )}
                             <p className="text-xs text-muted-foreground">{m.unit}</p>
                           </div>
                           <button
@@ -842,6 +1281,13 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                   </div>
                 ) : (
                   <div className="space-y-4">
+                    {/* PART 10 — Disclaimer box */}
+                    {research.disclaimer && (
+                      <div className="flex items-start gap-2.5 p-3.5 rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10">
+                        <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                        <p className="text-xs text-amber-800 dark:text-amber-300 leading-relaxed">{research.disclaimer}</p>
+                      </div>
+                    )}
                     <AiDraftBanner />
                     {[
                       ["Sector Benchmarks", research.sectorBenchmarks],
@@ -861,7 +1307,7 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
           </TabsContent>
         </Tabs>
 
-        {/* Coverage Gaps Analysis Card */}
+        {/* PART 7F — Coverage Gaps Analysis Card (strengthened) */}
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0">
             <div>
@@ -870,7 +1316,7 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                 Coverage Gap Analysis
               </CardTitle>
               <CardDescription>
-                AI-powered review of what's missing from your discovery pack before moving to analysis
+                AI-powered review of what's missing from your discovery pack before moving to Capture
               </CardDescription>
             </div>
             <Button size="sm" onClick={runGapAnalysis} disabled={analysingGaps || !context}>
@@ -885,12 +1331,12 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                 <p className="text-sm">
                   {!context
                     ? "Complete the discovery interview and extract context before running gap analysis."
-                    : "Click 'Analyse Gaps' to get an AI review of your discovery completeness and identify what to capture before analysis."}
+                    : "Click 'Analyse Gaps' to get an AI review of your discovery completeness."}
                 </p>
               </div>
             ) : (
               <div className="space-y-4">
-                {/* Coverage score */}
+                {/* Coverage score + businessCaseReadiness */}
                 <div className="flex items-center gap-4 p-4 rounded-xl border bg-slate-50 dark:bg-muted/30">
                   <div className="text-center min-w-[80px]">
                     <p className={cn("text-4xl font-bold", (gapAnalysis.coverageScore ?? 0) >= 75 ? "text-emerald-600 dark:text-emerald-400" : (gapAnalysis.coverageScore ?? 0) >= 50 ? "text-amber-600 dark:text-amber-400" : "text-red-600 dark:text-red-400")}>
@@ -899,16 +1345,49 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                     <p className="text-xs text-muted-foreground">/ 100</p>
                   </div>
                   <div className="flex-1">
-                    <p className="text-sm font-semibold mb-1">Discovery Completeness</p>
+                    <div className="flex items-center gap-2 mb-1 flex-wrap">
+                      <p className="text-sm font-semibold">Discovery Completeness</p>
+                      {gapAnalysis.businessCaseReadiness && (
+                        <Badge className={cn("text-xs capitalize", (({
+                          strong: "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300",
+                          moderate: "bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300",
+                          weak: "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300",
+                          none: "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300",
+                        } as Record<string, string>)[gapAnalysis.businessCaseReadiness] ?? "bg-slate-100 text-slate-700"))}>
+                          {gapAnalysis.businessCaseReadiness} business case
+                        </Badge>
+                      )}
+                    </div>
                     {gapAnalysis.coverageSummary && <p className="text-sm text-muted-foreground leading-relaxed">{gapAnalysis.coverageSummary}</p>}
                     <div className="mt-2">
-                      {gapAnalysis.readyForAnalysis
-                        ? <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400"><CheckCircle2 className="h-3.5 w-3.5" /> Ready for analysis phase</span>
-                        : <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-400"><AlertTriangle className="h-3.5 w-3.5" /> Not yet ready for analysis</span>}
+                      {gapAnalysis.readyForCapture
+                        ? <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400"><CheckCircle2 className="h-3.5 w-3.5" /> Ready for Capture</span>
+                        : <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-400"><AlertTriangle className="h-3.5 w-3.5" /> Not yet ready for Capture</span>}
                     </div>
                   </div>
                 </div>
-                {/* Gaps list */}
+
+                {/* Next Steps checklist */}
+                {Array.isArray(gapAnalysis.nextSteps) && gapAnalysis.nextSteps.length > 0 && (
+                  <div className="p-3.5 rounded-lg border border-blue-200 dark:border-blue-500/30 bg-blue-50 dark:bg-blue-500/10">
+                    <p className="text-xs font-semibold text-blue-800 dark:text-blue-300 uppercase tracking-wide mb-2">Next Steps</p>
+                    <div className="space-y-2">
+                      {gapAnalysis.nextSteps.map((step: string, i: number) => (
+                        <label key={i} className="flex items-start gap-2.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={nextStepsChecked[i] ?? false}
+                            onChange={() => setNextStepsChecked(prev => ({ ...prev, [i]: !prev[i] }))}
+                            className="mt-0.5 h-4 w-4 rounded border-blue-300 text-blue-600"
+                          />
+                          <span className={cn("text-sm text-blue-900 dark:text-blue-200", nextStepsChecked[i] && "line-through opacity-60")}>{step}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Gaps list grouped by severity */}
                 {Array.isArray(gapAnalysis.gaps) && gapAnalysis.gaps.length > 0 && (
                   <div className="space-y-2">
                     {gapAnalysis.gaps.map((gap: any, i: number) => {
@@ -924,6 +1403,7 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                         medium: "bg-yellow-100 text-yellow-800 dark:text-yellow-300 border-yellow-200 dark:border-yellow-500/30",
                         low: "bg-slate-100 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700",
                       }[gap.severity as string] ?? "bg-slate-100 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700";
+                      const isExpanded = expandedGaps.has(i);
                       return (
                         <div key={i} className={cn("rounded-lg border p-3 space-y-1", severityConfig)}>
                           <div className="flex items-center gap-2">
@@ -937,14 +1417,28 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                             </p>
                           )}
                           {Array.isArray(gap.questionsToAsk) && gap.questionsToAsk.length > 0 && (
-                            <div className="mt-2 space-y-1">
-                              <p className="text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wide">Ask the client:</p>
-                              {gap.questionsToAsk.map((q: string, qi: number) => (
-                                <div key={qi} className="flex items-start gap-1.5 text-xs text-slate-700 dark:text-slate-300 italic">
-                                  <HelpCircle className="h-3 w-3 text-blue-500 shrink-0 mt-0.5" />
-                                  <span>{q}</span>
+                            <div className="mt-1">
+                              <button
+                                className="text-xs text-blue-700 dark:text-blue-400 hover:underline flex items-center gap-1"
+                                onClick={() => setExpandedGaps(prev => {
+                                  const next = new Set(prev);
+                                  if (next.has(i)) next.delete(i); else next.add(i);
+                                  return next;
+                                })}
+                              >
+                                <HelpCircle className="h-3 w-3" />
+                                {isExpanded ? "Hide" : "Show"} questions to ask the client ({gap.questionsToAsk.length})
+                              </button>
+                              {isExpanded && (
+                                <div className="mt-2 space-y-1 pl-4 border-l-2 border-blue-200 dark:border-blue-500/30">
+                                  {gap.questionsToAsk.map((q: string, qi: number) => (
+                                    <div key={qi} className="flex items-start gap-1.5 text-xs text-slate-700 dark:text-slate-300 italic">
+                                      <HelpCircle className="h-3 w-3 text-blue-500 shrink-0 mt-0.5" />
+                                      <span>{q}</span>
+                                    </div>
+                                  ))}
                                 </div>
-                              ))}
+                              )}
                             </div>
                           )}
                         </div>
@@ -1022,9 +1516,9 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
         </div>
       </div>
 
-      {/* Add Stakeholder Dialog */}
+      {/* PART 7D — Add Stakeholder Dialog (with new fields) */}
       <Dialog open={showStakeholderDialog} onOpenChange={setShowStakeholderDialog}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Add Stakeholder</DialogTitle>
           </DialogHeader>
@@ -1045,6 +1539,14 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                 onChange={e => setStakeholderForm(f => ({ ...f, role: e.target.value }))}
               />
             </div>
+            <div className="space-y-1.5">
+              <Label>Department</Label>
+              <Input
+                placeholder="e.g. Operations"
+                value={stakeholderForm.department}
+                onChange={e => setStakeholderForm(f => ({ ...f, department: e.target.value }))}
+              />
+            </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label>Influence level</Label>
@@ -1063,12 +1565,56 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="champion">Champion</SelectItem>
+                    <SelectItem value="supporter">Supporter</SelectItem>
                     <SelectItem value="neutral">Neutral</SelectItem>
-                    <SelectItem value="resistant">Resistant</SelectItem>
+                    <SelectItem value="sceptic">Sceptic</SelectItem>
                     <SelectItem value="blocker">Blocker</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Role in programme</Label>
+              <Select value={stakeholderForm.decisionAuthority || ""} onValueChange={v => setStakeholderForm(f => ({ ...f, decisionAuthority: v }))}>
+                <SelectTrigger><SelectValue placeholder="Select role…" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="sponsor">Sponsor</SelectItem>
+                  <SelectItem value="process_owner">Process Owner</SelectItem>
+                  <SelectItem value="approver">Approver</SelectItem>
+                  <SelectItem value="contributor">Contributor</SelectItem>
+                  <SelectItem value="informed">Informed</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            {(stakeholderForm.stance === "sceptic" || stakeholderForm.stance === "blocker") && (
+              <div className="space-y-1.5">
+                <Label>Reason for resistance</Label>
+                <Input
+                  placeholder="e.g. Concerned about increased workload"
+                  value={stakeholderForm.resistanceReason}
+                  onChange={e => setStakeholderForm(f => ({ ...f, resistanceReason: e.target.value }))}
+                />
+              </div>
+            )}
+            <div className="flex items-center justify-between rounded-lg border p-3">
+              <div>
+                <p className="text-sm font-medium">Include in Capture sessions</p>
+                <p className="text-xs text-muted-foreground">This person actually does the work</p>
+              </div>
+              <Switch
+                checked={stakeholderForm.captureSessionRequired}
+                onCheckedChange={v => setStakeholderForm(f => ({ ...f, captureSessionRequired: v }))}
+              />
+            </div>
+            <div className="flex items-center justify-between rounded-lg border p-3">
+              <div>
+                <p className="text-sm font-medium">Interviewed in Discovery</p>
+                <p className="text-xs text-muted-foreground">Were they part of the discovery session?</p>
+              </div>
+              <Switch
+                checked={stakeholderForm.interviewedInDiscovery}
+                onCheckedChange={v => setStakeholderForm(f => ({ ...f, interviewedInDiscovery: v }))}
+              />
             </div>
           </div>
           <DialogFooter className="pt-2">
@@ -1080,9 +1626,9 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
         </DialogContent>
       </Dialog>
 
-      {/* Add Metric Dialog */}
+      {/* PART 7E — Add Metric Dialog (with new fields) */}
       <Dialog open={showMetricDialog} onOpenChange={setShowMetricDialog}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Add Baseline Metric</DialogTitle>
           </DialogHeader>
@@ -1114,11 +1660,51 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
               </div>
             </div>
             <div className="space-y-1.5">
+              <Label>Target value (what should this reach?)</Label>
+              <Input
+                placeholder="e.g. 2"
+                value={metricForm.targetValue}
+                onChange={e => setMetricForm(f => ({ ...f, targetValue: e.target.value }))}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Category</Label>
+              <Select value={metricForm.metricCategory || ""} onValueChange={v => setMetricForm(f => ({ ...f, metricCategory: v }))}>
+                <SelectTrigger><SelectValue placeholder="Select category…" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="speed">Speed</SelectItem>
+                  <SelectItem value="quality">Quality</SelectItem>
+                  <SelectItem value="cost">Cost</SelectItem>
+                  <SelectItem value="volume">Volume</SelectItem>
+                  <SelectItem value="compliance">Compliance</SelectItem>
+                  <SelectItem value="customer">Customer</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Where does this data come from?</Label>
+              <Input
+                placeholder="e.g. Monthly operations report, manual count"
+                value={metricForm.dataSource}
+                onChange={e => setMetricForm(f => ({ ...f, dataSource: e.target.value }))}
+              />
+            </div>
+            <div className="space-y-1.5">
               <Label>Notes</Label>
               <Input
-                placeholder="Optional: data source, caveats, etc."
+                placeholder="Optional: caveats, context"
                 value={metricForm.notes}
                 onChange={e => setMetricForm(f => ({ ...f, notes: e.target.value }))}
+              />
+            </div>
+            <div className="flex items-center justify-between rounded-lg border p-3">
+              <div>
+                <p className="text-sm font-medium">This is an estimate</p>
+                <p className="text-xs text-muted-foreground">Not a precisely measured figure</p>
+              </div>
+              <Switch
+                checked={metricForm.isEstimate}
+                onCheckedChange={v => setMetricForm(f => ({ ...f, isEstimate: v }))}
               />
             </div>
           </div>

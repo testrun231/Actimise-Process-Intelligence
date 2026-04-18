@@ -11,7 +11,7 @@ import {
   sopEntriesTable, postImplReviewsTable, roiSummaryTable, measureReportsTable,
   recommendationsTable, techRecommendationsTable,
 } from "@workspace/db";
-import { decryptMany } from "../lib/crypto";
+import { decryptMany, decryptFields } from "../lib/crypto";
 import { eq, and, sql, desc, inArray, gt } from "drizzle-orm";
 import { requireAuth, requireConsultant, incrementTokenVersion } from "../lib/auth";
 import { checkAiRateLimit } from "../lib/ai-rate-limit";
@@ -371,6 +371,58 @@ async function checkPhaseGate(engId: number, fromPhase: number): Promise<{ block
     if (!ctx?.accountableOwner?.trim()) {
       reasons.push("No accountable owner identified — who is responsible for this process end-to-end must be named before capture starts");
       actions.push("In the Context tab, fill in the Accountable Owner field in the Process Definition Pack");
+    }
+
+    // Discovery readiness score check (inline computation)
+    const [rawDiscCtx, rawStakeholders] = await Promise.all([
+      db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId)),
+      db.select().from(stakeholdersTable).where(eq(stakeholdersTable.engagementId, engId)),
+    ]);
+    const discCtx = rawDiscCtx[0];
+    const CTX_FIELDS_GATE = [
+      "businessDescription","sector","companySize","geography","targetProcess","problemStatement",
+      "systemsInUse","previousAttempts","constraints","successCriteria","painPoints","processObject","knownGaps",
+      "processTrigger","processEndState","processVolume","estimatedCycleTime","errorOrReworkRate","estimatedCostImpact",
+      "programSponsor","accountableOwner","captureSessionCandidates","regulatoryContext","knownResistors",
+      "integrationGaps","businessCaseReadiness","scopeInScope","scopeOutOfScope","scopeBoundaryNotes",
+    ] as const;
+    const decCtx = discCtx ? decryptFields(discCtx as any, CTX_FIELDS_GATE as any) : null;
+
+    // Business case (40 pts)
+    let bcs = 0;
+    if ((decCtx as any)?.processVolume) bcs += 15;
+    if ((decCtx as any)?.estimatedCycleTime) bcs += 15;
+    if ((decCtx as any)?.errorOrReworkRate || (decCtx as any)?.estimatedCostImpact) bcs += 10;
+
+    // Process definition (35 pts)
+    let pds = 0;
+    if ((decCtx as any)?.targetProcess) pds += 5;
+    if ((decCtx as any)?.processObject) pds += 5;
+    if ((decCtx as any)?.problemStatement) pds += 5;
+    if ((decCtx as any)?.processTrigger) pds += 5;
+    if ((decCtx as any)?.processEndState) pds += 5;
+    if (discCtx?.scopeAgreedAt) pds += 10;
+
+    // Stakeholder governance (25 pts)
+    let sgs = 0;
+    if (rawStakeholders.length >= 1) sgs += 5;
+    if ((decCtx as any)?.programSponsor) sgs += 10;
+    if ((decCtx as any)?.accountableOwner) sgs += 5;
+    const hasCandidates = !!(decCtx as any)?.captureSessionCandidates || rawStakeholders.some(s => s.captureSessionRequired);
+    if (hasCandidates) sgs += 5;
+
+    const readinessTotal = bcs + pds + sgs;
+
+    if (readinessTotal < 50) {
+      const zeroPointFields = [];
+      if (!((decCtx as any)?.processVolume)) zeroPointFields.push("processVolume");
+      if (!((decCtx as any)?.estimatedCycleTime)) zeroPointFields.push("estimatedCycleTime");
+      if (!((decCtx as any)?.programSponsor)) zeroPointFields.push("programSponsor");
+      if (!((decCtx as any)?.errorOrReworkRate) && !((decCtx as any)?.estimatedCostImpact)) zeroPointFields.push("errorOrReworkRate/estimatedCostImpact");
+      reasons.push(
+        `Discovery readiness is ${readinessTotal}/100. Critical gaps: ${zeroPointFields.join(", ")}. Address these before starting Capture to ensure the analysis can produce a quantified business case.`
+      );
+      actions.push("Return to the Discovery phase and complete the missing quantitative information (volume, cycle time, sponsor, cost/error data) before advancing to Capture");
     }
   }
 

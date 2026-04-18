@@ -1,4 +1,4 @@
-import { pgTable, text, serial, timestamp, integer } from "drizzle-orm/pg-core";
+import { pgTable, text, serial, timestamp, integer, boolean } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { engagementsTable } from "./engagements";
@@ -35,6 +35,24 @@ export const clientContextTable = pgTable("client_context", {
   painPoints: text("pain_points"),
   processObject: text("process_object"),
   knownGaps: text("known_gaps"),
+  processTrigger: text("process_trigger"),
+  processEndState: text("process_end_state"),
+  processVolume: text("process_volume"),
+  estimatedCycleTime: text("estimated_cycle_time"),
+  errorOrReworkRate: text("error_or_rework_rate"),
+  estimatedCostImpact: text("estimated_cost_impact"),
+  programSponsor: text("program_sponsor"),
+  accountableOwner: text("accountable_owner"),
+  captureSessionCandidates: text("capture_session_candidates"),
+  regulatoryContext: text("regulatory_context"),
+  knownResistors: text("known_resistors"),
+  integrationGaps: text("integration_gaps"),
+  businessCaseReadiness: text("business_case_readiness"),
+  scopeInScope: text("scope_in_scope"),
+  scopeOutOfScope: text("scope_out_of_scope"),
+  scopeBoundaryNotes: text("scope_boundary_notes"),
+  scopeAgreedAt: timestamp("scope_agreed_at", { withTimezone: true }),
+  scopeAgreedBy: integer("scope_agreed_by"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });
 
@@ -47,6 +65,11 @@ export const stakeholdersTable = pgTable("stakeholders", {
   interestLevel: text("interest_level").notNull().default("medium"),
   stance: text("stance").notNull().default("neutral"),
   engagementApproach: text("engagement_approach"),
+  department: text("department"),
+  captureSessionRequired: boolean("capture_session_required").notNull().default(false),
+  decisionAuthority: text("decision_authority"),
+  resistanceReason: text("resistance_reason"),
+  interviewedInDiscovery: boolean("interviewed_in_discovery").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -57,6 +80,10 @@ export const baselineMetricsTable = pgTable("baseline_metrics", {
   currentValue: text("current_value"),
   unit: text("unit"),
   notes: text("notes"),
+  targetValue: text("target_value"),
+  metricCategory: text("metric_category"),
+  dataSource: text("data_source"),
+  isEstimate: boolean("is_estimate").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -67,6 +94,7 @@ export const marketResearchTable = pgTable("market_research", {
   bestPractices: text("best_practices"),
   regulatoryContext: text("regulatory_context"),
   technologyLandscape: text("technology_landscape"),
+  disclaimer: text("disclaimer"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });
 

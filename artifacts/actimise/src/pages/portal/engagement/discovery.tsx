@@ -579,6 +579,36 @@ export default function PortalDiscoveryPage({ params }: Props) {
 
           {/* ── INTERVIEW ─────────────────────────────────────────────────── */}
           <TabsContent value="interview" className="mt-4">
+            {/* Before your session preparation card */}
+            {(!session || chatMessages.length < 4) && (
+              <div className="mb-4 rounded-xl border border-blue-200 bg-blue-50 dark:bg-blue-950/30 dark:border-blue-800 p-5">
+                <div className="mb-1">
+                  <p className="font-semibold text-blue-900 dark:text-blue-200 text-base">Before your Discovery session</p>
+                  <p className="text-sm text-blue-700 dark:text-blue-400 mt-0.5">Having these to hand will make your session faster and your analysis stronger</p>
+                </div>
+                <ul className="mt-3 space-y-2.5">
+                  <li className="flex items-start gap-3 text-sm text-blue-900 dark:text-blue-200">
+                    <span className="text-lg shrink-0 leading-none mt-0.5">📊</span>
+                    <span><span className="font-medium">A rough number</span> — how many times does this process run per month?</span>
+                  </li>
+                  <li className="flex items-start gap-3 text-sm text-blue-900 dark:text-blue-200">
+                    <span className="text-lg shrink-0 leading-none mt-0.5">⏱</span>
+                    <span><span className="font-medium">A rough duration</span> — how long does one instance take, start to finish?</span>
+                  </li>
+                  <li className="flex items-start gap-3 text-sm text-blue-900 dark:text-blue-200">
+                    <span className="text-lg shrink-0 leading-none mt-0.5">👤</span>
+                    <span><span className="font-medium">The name of the person</span> formally responsible for this process</span>
+                  </li>
+                  <li className="flex items-start gap-3 text-sm text-blue-900 dark:text-blue-200">
+                    <span className="text-lg shrink-0 leading-none mt-0.5">💻</span>
+                    <span><span className="font-medium">A list of the systems and tools</span> your team uses in this process</span>
+                  </li>
+                </ul>
+                <p className="mt-3 text-xs text-blue-600 dark:text-blue-400 italic">
+                  You don't need exact figures — rough estimates are much better than nothing. The more context you share, the stronger your analysis will be.
+                </p>
+              </div>
+            )}
             {!session ? (
               <div className="text-center py-16 bg-white dark:bg-card border rounded-xl shadow-sm">
                 <div className="w-16 h-16 rounded-full bg-gradient-to-br from-blue-600 to-indigo-700 flex items-center justify-center mx-auto mb-4 shadow-lg">
