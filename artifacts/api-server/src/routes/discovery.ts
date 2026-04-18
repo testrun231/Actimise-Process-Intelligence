@@ -194,10 +194,19 @@ router.post("/discovery/:engId/extract-stakeholders", requireAuth, async (req, r
   const transcript = decryptedMessages.map(m => `${m.role.toUpperCase()}: ${m.content}`).join("\n\n");
 
   const raw = await generateText(
-    "You are a data extraction assistant. Extract people mentioned in this transcript. Return only valid JSON.",
-    `Extract all named people (stakeholders) mentioned in this discovery interview. For each person include: name, role/title, influenceLevel (high/medium/low), interestLevel (high/medium/low), stance (champion/supporter/neutral/sceptic/blocker).
+    "You are a data extraction assistant. Extract stakeholders mentioned in this transcript. Return only valid JSON.",
+    `Extract all people involved in or affected by the process described in this discovery interview — both named individuals AND unnamed roles/teams (e.g. "the compliance team", "someone from IT", "our operations manager").
+
+CRITICAL RULES:
+- NEVER include Alex or any Actimise consultant — the ASSISTANT role in the transcript is the Actimise AI interviewer, not a stakeholder.
+- The USER role is the client being interviewed — do not add them as a stakeholder unless they explicitly name themselves.
+- DO include unnamed people when a distinct role or team is clearly mentioned (use the role as the name, e.g. "Operations Manager", "Compliance Team", "IT Department").
+- DO include named individuals mentioned by the USER.
+- Infer influenceLevel and stance from context clues (e.g. "they push back a lot" → sceptic/blocker, "really supportive" → champion).
+
+For each stakeholder include: name, role, influenceLevel (high/medium/low), interestLevel (high/medium/low), stance (champion/supporter/neutral/sceptic/blocker).
 Return JSON array: [{"name":"...","role":"...","influenceLevel":"medium","interestLevel":"medium","stance":"neutral"}]
-Only include real named people explicitly mentioned. Return [] if none found.
+Return [] if no stakeholders can be identified.
 
 TRANSCRIPT:
 ${transcript}`

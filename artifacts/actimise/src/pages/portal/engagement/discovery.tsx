@@ -375,7 +375,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
         await load();
         setActiveTab("people");
       } else {
-        toast({ title: "No new people found", description: "Try mentioning names and roles in your conversation." });
+        toast({ title: "No new people found", description: "Try mentioning specific names, roles, or teams in your interview (e.g. 'our compliance team', 'the operations manager')." });
       }
     } catch {
       toast({ title: "Could not find people", variant: "destructive" });
@@ -947,7 +947,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
                     <Users className="h-10 w-10 mx-auto mb-3 opacity-40" />
                     <p className="font-medium">No people added yet</p>
                     <p className="text-sm mb-4">
-                      Mention people by name in the interview — their title, how involved they are — and click <span className="font-medium">"Find from Interview"</span> to pull them in automatically.
+                      Mention people in your interview — by name, role, or team (e.g. "the compliance manager", "our IT team") — then click <span className="font-medium">"Find from Interview"</span> to pull them in automatically.
                     </p>
                     <Button variant="outline" onClick={() => setStakeholderDialog(true)}>
                       <Plus className="h-4 w-4 mr-2" /> Add First Person
