@@ -43,6 +43,8 @@ function baseQuery() {
       autoReleaseEnabled: engagementsTable.autoReleaseEnabled,
       deliveryModeChangedAt: engagementsTable.deliveryModeChangedAt,
       deliveryModePreviousValue: engagementsTable.deliveryModePreviousValue,
+      phaseReviewRequestedAt: engagementsTable.phaseReviewRequestedAt,
+      phaseReviewRequestedBy: engagementsTable.phaseReviewRequestedBy,
       createdAt: engagementsTable.createdAt,
       updatedAt: engagementsTable.updatedAt,
     })
@@ -560,7 +562,9 @@ router.post("/engagements/:id/advance-phase", requireConsultant, async (req, res
   }
 
   const newPhase = Math.min(eng.currentPhase + 1, 8);
-  await db.update(engagementsTable).set({ currentPhase: newPhase }).where(eq(engagementsTable.id, id));
+  await db.update(engagementsTable)
+    .set({ currentPhase: newPhase, phaseReviewRequestedAt: null, phaseReviewRequestedBy: null })
+    .where(eq(engagementsTable.id, id));
 
   const user = req.user!;
   const [userRow] = await db.select({ name: usersTable.name }).from(usersTable).where(eq(usersTable.id, user.userId));
@@ -676,6 +680,50 @@ router.post("/engagements/:id/client-advance-phase", requireAuth, async (req, re
     detail: `Moved from Phase ${eng.currentPhase}: ${PHASE_LABELS[eng.currentPhase]} to Phase ${newPhase}: ${PHASE_LABELS[newPhase]}`,
   });
 
+  const result = await baseQuery().where(eq(engagementsTable.id, id));
+  res.json(result[0]);
+});
+
+// Client requests a phase review from their consultant
+router.post("/engagements/:id/request-phase-review", requireAuth, async (req, res): Promise<void> => {
+  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  const user = req.user!;
+
+  // Must be a client user
+  const isConsultant = ["actimise_admin", "actimise_consultant"].includes(user.role);
+  if (isConsultant) {
+    res.status(400).json({ error: "Consultants do not request reviews — they advance phases directly." }); return;
+  }
+
+  // Verify access
+  const access = await db.select().from(engagementAccessTable)
+    .where(and(eq(engagementAccessTable.engagementId, id), eq(engagementAccessTable.userId, user.userId)));
+  if (access.length === 0) { res.status(403).json({ error: "No access to this engagement" }); return; }
+
+  const [eng] = await db.select().from(engagementsTable).where(eq(engagementsTable.id, id));
+  if (!eng) { res.status(404).json({ error: "Not found" }); return; }
+
+  await db.update(engagementsTable)
+    .set({ phaseReviewRequestedAt: new Date(), phaseReviewRequestedBy: user.userId })
+    .where(eq(engagementsTable.id, id));
+
+  const [userRow] = await db.select({ name: usersTable.name }).from(usersTable).where(eq(usersTable.id, user.userId));
+  await logActivity({
+    engagementId: id, userId: user.userId, userName: userRow?.name ?? user.email,
+    action: "phase_review_requested",
+    detail: `Requested consultant review for Phase ${eng.currentPhase}: ${PHASE_LABELS[eng.currentPhase]}`,
+  });
+
+  const result = await baseQuery().where(eq(engagementsTable.id, id));
+  res.json(result[0]);
+});
+
+// Consultant dismisses a phase review request (without advancing — e.g. more work needed)
+router.post("/engagements/:id/dismiss-phase-review", requireConsultant, async (req, res): Promise<void> => {
+  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  await db.update(engagementsTable)
+    .set({ phaseReviewRequestedAt: null, phaseReviewRequestedBy: null })
+    .where(eq(engagementsTable.id, id));
   const result = await baseQuery().where(eq(engagementsTable.id, id));
   res.json(result[0]);
 });

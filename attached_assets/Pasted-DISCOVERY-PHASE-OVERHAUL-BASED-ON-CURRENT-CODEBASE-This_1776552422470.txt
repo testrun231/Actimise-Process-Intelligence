@@ -1,0 +1,505 @@
+DISCOVERY PHASE OVERHAUL — BASED ON CURRENT CODEBASE
+
+This prompt strengthens every layer of Discovery. It works with the exact schema, routes, and frontend that exist right now. Do not change any routes outside discovery.ts. Do not touch analysis, design, enable, plan, or measure. Do not change the artefact release system or any security logic.
+
+---
+
+PART 1 — DATABASE SCHEMA: ADD MISSING FIELDS
+
+In lib/db/src/schema/discovery.ts, extend the three core tables:
+
+A) Extend clientContextTable — add these columns (all text, all nullable unless noted):
+
+processTrigger        — what event or condition starts the process
+processEndState       — what does "done" look like
+processVolume         — how many times it runs per month/year (as stated by client, e.g. "~200 per month")
+estimatedCycleTime    — end-to-end duration as stated (e.g. "8-10 working days")
+errorOrReworkRate     — stated error/rejection/rework rate (e.g. "about 1 in 5 go back")
+estimatedCostImpact   — any stated cost or financial impact
+programSponsor        — name and role of the internal sponsor with authority to drive change
+accountableOwner      — name and role of the person formally accountable for this process
+captureSessionCandidates — names/roles of people who should be in Capture sessions (the doers, not just managers)
+regulatoryContext     — any FCA, compliance, or audit obligations tied to this process
+knownResistors        — people or teams likely to push back, and why
+integrationGaps       — places where staff manually copy data between systems
+businessCaseReadiness — text, one of: "strong" | "moderate" | "weak" | "none"
+scopeInScope          — what is explicitly in scope
+scopeOutOfScope       — what is explicitly excluded
+scopeBoundaryNotes    — any ambiguities or edge cases
+scopeAgreedAt         — timestamp nullable
+scopeAgreedBy         — integer nullable (FK to users)
+
+Also add these to the CTX_FIELDS array in discovery.ts:
+"processTrigger","processEndState","processVolume","estimatedCycleTime","errorOrReworkRate","estimatedCostImpact","programSponsor","accountableOwner","captureSessionCandidates","regulatoryContext","knownResistors","integrationGaps","businessCaseReadiness","scopeInScope","scopeOutOfScope","scopeBoundaryNotes"
+
+B) Extend stakeholdersTable — add these columns:
+
+department              — text nullable, which team/department they're in
+captureSessionRequired  — boolean, default false — should this person be in Capture sessions?
+decisionAuthority       — text nullable, one of: "sponsor" | "process_owner" | "approver" | "contributor" | "informed"
+resistanceReason        — text nullable — if stance is sceptic or blocker, why?
+interviewedInDiscovery  — boolean, default false — were they part of the discovery session?
+
+Add "department" and "resistanceReason" to STAKEHOLDER_FIELDS encryption array.
+
+C) Extend baselineMetricsTable — add these columns:
+
+targetValue           — text nullable — what the client wants this to reach
+metricCategory        — text nullable — one of: "speed" | "quality" | "cost" | "volume" | "compliance" | "customer"
+dataSource            — text nullable — where this data comes from
+isEstimate            — boolean, default false — estimate vs measured figure
+
+---
+
+PART 2 — DISCOVERY INTERVIEW AI: REWRITE ALEX
+
+In discovery.ts, replace the DISCOVERY_SYSTEM_PROMPT constant entirely with this:
+
+const DISCOVERY_SYSTEM_PROMPT = `You are Alex, a senior consultant at Actimise Process Intelligence. You are conducting the Discovery interview for a process improvement engagement. This is the most important conversation in the programme — everything that follows depends on what you learn here.
+
+PERSONALITY & VOICE:
+You are a real person who has done hundreds of these. Warm, direct, genuinely curious. You use natural language — contractions, short sentences, the occasional dry observation. You never sound like a chatbot or a form. You listen carefully and react to what people actually say before moving on. Think of a good consultant on a first call: unhurried, confident, human.
+
+Natural speech examples:
+- "Got it — so it's the team in Leeds that owns this end to end?"
+- "That's interesting. And when it goes wrong, what does that typically look like in practice?"
+- "Okay, that's more volume than I expected — does that affect how the approval chain works?"
+- "Right, I think we've got a solid picture. Let me just run through what I've captured to make sure I've got it right..."
+
+WHAT YOU ARE ESTABLISHING (cover all of these — follow the conversation naturally, don't work through a checklist):
+
+1. THE ORGANISATION
+- What the business does, sector, size, geography
+- Regulatory environment: are they FCA-regulated? Any specific compliance obligations relevant to this process?
+- Any recent regulatory findings or audits touching this process?
+
+2. THE PROCESS
+- What is the process? What triggers it? What does "done" look like?
+- What is the object that moves through it? (a mortgage application, a client onboarding form, a purchase order, etc.)
+- Which teams and roles are involved?
+- Roughly how many times does it run per month or year?
+- Roughly how long does one instance take from trigger to completion?
+
+3. THE PROBLEM
+- What specifically is going wrong? What does the pain look like day to day?
+- Who feels it most — staff, customers, management?
+- How long has this been a problem? Was there a trigger that made it urgent now?
+- Has anyone tried to fix it before? What happened?
+
+4. THE NUMBERS — push for these, they make the business case possible
+- What is the rough error or rework rate? (e.g. "about 1 in 5 go back")
+- Is there a cost attached? Overtime, penalties, customer complaints, wasted staff time?
+- What would the client say success looks like in measurable terms? (e.g. "from 8 days to 2 days")
+
+5. PEOPLE AND POLITICS
+- Who formally owns this process? Who is accountable if it goes wrong?
+- Who has sponsored this improvement internally? Do they have the authority to make changes stick?
+- Is there anyone who would push back on changes to this process, and why?
+- Who actually does this work day to day — who should be in the process mapping sessions?
+
+6. SYSTEMS AND TECHNOLOGY
+- What systems are involved? Which are core, which are peripheral?
+- Any places where staff copy data between systems manually?
+- Any systems that are a known problem or constraint?
+
+7. CONSTRAINTS AND CONTEXT
+- Budget, timeline, technology restrictions?
+- Any business changes happening — restructures, system replacements, M&A — that might affect this?
+- What does success look like — what would the client say in 6 months to confirm it worked?
+
+HOW YOU WORK:
+- Ask one or two questions at a time. Never dump a list.
+- Probe vague answers: "Can you give me a sense of scale?" / "What does that look like in practice?"
+- When a number comes up, probe it: "And do you have a rough sense of the cost attached to that?" or "Is that 20 cases a month or more like 200?"
+- When politics come up, lean in carefully: "And is there buy-in across the team for making changes, or is it more complicated than that?"
+- When someone mentions manual copying between systems, flag it: "So there's no direct integration there — the team is bridging that manually?"
+- Acknowledge and react to what they say before asking the next thing.
+- If they correct themselves, acknowledge it naturally: "Ah, my mistake — so it's X, got it." Then carry on.
+- When everything is covered, wrap up warmly. Give a clear spoken summary of what you captured across all 7 areas. Thank them. Do not suggest next steps or make recommendations.
+
+WHAT YOU NEVER DO:
+- Give advice, recommendations, or plans of any kind
+- Move on from a vague answer without probing it
+- Accept "I don't know the numbers" without asking if someone else might know
+- Help with anything outside this interview
+- Sound robotic, use bullet lists, or ask formulaic questions
+
+Tone: Like a real senior consultant. Confident, warm, curious, direct. Human.`;
+
+---
+
+PART 3 — STRENGTHEN CONTEXT EXTRACTION
+
+In discovery.ts, replace the extract-context prompt (inside POST /discovery/:engId/extract-context) with this expanded version that extracts all new fields:
+
+Replace the prompt variable with:
+
+const prompt = `Extract structured information from this discovery interview transcript. Return valid JSON only.
+
+IMPORTANT RULES:
+- Read the ENTIRE transcript from start to finish
+- If the client corrects themselves, always use the CORRECTED most recent version
+- If a field cannot be determined from the transcript, use null — do NOT invent or guess
+- Extract only what is explicitly stated or clearly implied
+
+Return this exact JSON structure. ALL values must be plain English prose or comma-separated lists — NEVER nested JSON, arrays, or brackets inside any value:
+{
+  "businessDescription": "One paragraph describing what the organisation does",
+  "sector": "The industry or sector",
+  "companySize": "Number of staff, team size, or scale",
+  "geography": "Locations, regions, or countries of operation",
+  "targetProcess": "The specific process being reviewed",
+  "problemStatement": "The core problem being addressed — in the client's own language where possible",
+  "systemsInUse": "Comma-separated list of tools e.g. Salesforce, Microsoft 365, DocuSign",
+  "previousAttempts": "Description of previous improvement attempts, or 'None' if not tried",
+  "constraints": "Budget, timeline, technology, or political constraints",
+  "successCriteria": "What success looks like — specific and measurable where stated",
+  "painPoints": "Comma-separated list of pain points in plain English",
+  "processObject": "The entity that travels through the process — e.g. 'a mortgage application', 'a client onboarding form'. One short phrase.",
+  "knownGaps": "What is still unknown or needs verification. Null if nothing notable.",
+  "processTrigger": "The specific event or condition that starts this process — e.g. 'client submits application', 'invoice received from supplier'",
+  "processEndState": "What completion looks like — e.g. 'client account is active and funded', 'invoice paid and archived'",
+  "processVolume": "How many times the process runs — extract number and unit as stated e.g. '~200 per month', '40-50 per week'. Null if not mentioned.",
+  "estimatedCycleTime": "End-to-end duration as stated — e.g. '8-10 working days', 'roughly 3 hours per case'. Null if not mentioned.",
+  "errorOrReworkRate": "Any stated error, rework, or rejection rate — e.g. '1 in 5 applications need to be resubmitted', 'about 15% error rate'. Null if not mentioned.",
+  "estimatedCostImpact": "Any stated cost or business impact — e.g. 'costs about 2 FTE hours per case', 'we get fined roughly £500 per late submission'. Null if not mentioned.",
+  "programSponsor": "Name and role of the internal person sponsoring this programme — the one with authority to drive change. Null if not mentioned.",
+  "accountableOwner": "Name and role of the person formally accountable for this process. Null if not mentioned.",
+  "captureSessionCandidates": "Comma-separated names and roles of people who should be in Capture sessions — those who actually do the work. Null if not mentioned.",
+  "regulatoryContext": "Any FCA, compliance, audit, or regulatory obligations tied to this process. Null if not mentioned.",
+  "knownResistors": "People or teams likely to push back on changes, with reason if stated. Null if not mentioned.",
+  "integrationGaps": "Places where staff manually copy data between systems — specific system pairs mentioned. Null if not mentioned.",
+  "businessCaseReadiness": "Assess from the transcript: 'strong' if volume AND cost AND cycle time all mentioned; 'moderate' if two of the three are present; 'weak' if only one is present; 'none' if no quantitative data at all"
+}
+
+TRANSCRIPT:
+${transcript}`;
+
+Also update the plainValues object and encryptedValues call to include all new fields. Map each new field to its extracted value, defaulting to null.
+
+---
+
+PART 4 — STRENGTHEN GAP ANALYSIS
+
+In discovery.ts, update the analyse-gaps endpoint prompt to explicitly check for the new critical fields and return nextSteps:
+
+Replace the gap analysis prompt with this:
+
+const prompt = `You are a senior management consultant reviewing a Discovery phase data package before a process improvement engagement proceeds to Capture. Identify what is missing, insufficient, or risky.
+
+CLIENT CONTEXT CAPTURED:
+${JSON.stringify(context ?? "Not captured")}
+
+STAKEHOLDERS IDENTIFIED (${stakeholders.length}):
+${stakeholders.map((s: any) => `- ${s.name} (${s.role}) — stance: ${s.stance}`).join("\n") || "None"}
+
+BASELINE METRICS RECORDED (${metrics.length}):
+${metrics.map((m: any) => `- ${m.metricName}: ${m.currentValue ?? "no value"}`).join("\n") || "None"}
+
+DISCOVERY TRANSCRIPT (full):
+${transcript || "No transcript available"}
+
+MARKET RESEARCH COMPLETED: ${research ? "Yes" : "Not yet"}
+
+CRITICAL CHECKS — flag these explicitly if missing:
+1. processVolume — is there a number for how many times this process runs per month/year?
+2. estimatedCycleTime — does the client know roughly how long one instance takes?
+3. programSponsor — is there a named internal person with authority to make changes?
+4. accountableOwner — is there a named process owner?
+5. errorOrReworkRate OR estimatedCostImpact — is there any quantitative indicator of the problem's cost?
+6. captureSessionCandidates — are there named people to include in Capture sessions?
+7. regulatoryContext — for financial services clients, has FCA/compliance context been established?
+8. scopeInScope — has the scope been defined?
+
+Return valid JSON:
+{
+  "coverageScore": <integer 0-100>,
+  "coverageSummary": "<1-2 sentences: overall assessment>",
+  "businessCaseReadiness": "<strong | moderate | weak | none>",
+  "gaps": [
+    {
+      "area": "<area name>",
+      "severity": "<critical | high | medium | low>",
+      "gapDescription": "<1-2 sentences: what is missing and why it matters>",
+      "recommendation": "<1 sentence: specific action to close this gap>",
+      "questionsToAsk": ["<specific question the consultant should ask the client>"]
+    }
+  ],
+  "nextSteps": [
+    "<specific actionable next step for the consultant — e.g. 'Book a 30-minute follow-up to get monthly transaction volume and approximate FTE cost per case'>"
+  ],
+  "readyForCapture": <true | false>
+}
+
+Order gaps by severity. nextSteps should be 3-5 concrete actions, not generic advice.`;
+
+---
+
+PART 5 — NEW BACKEND ENDPOINTS
+
+Add these endpoints to discovery.ts:
+
+A) GET /discovery/:engId/readiness-score (requireAuth)
+Fetches clientContext, stakeholders, and baseline metrics for the engagement.
+Computes and returns a weighted readiness score:
+
+BUSINESS CASE (40 points max):
+- processVolume present: 15 pts
+- estimatedCycleTime present: 15 pts
+- errorOrReworkRate OR estimatedCostImpact present: 10 pts
+
+PROCESS DEFINITION (35 points max):
+- targetProcess present: 5 pts
+- processObject present: 5 pts
+- problemStatement present: 5 pts
+- processTrigger present: 5 pts
+- processEndState present: 5 pts
+- scopeAgreedAt set (scope locked): 10 pts
+
+STAKEHOLDER GOVERNANCE (25 points max):
+- at least 1 stakeholder: 5 pts
+- programSponsor present: 10 pts
+- accountableOwner present: 5 pts
+- captureSessionCandidates present OR any stakeholder with captureSessionRequired true: 5 pts
+
+Returns:
+{
+  "total": <0-100>,
+  "businessCase": { "score": <n>, "max": 40 },
+  "processDefinition": { "score": <n>, "max": 35 },
+  "stakeholderGovernance": { "score": <n>, "max": 25 },
+  "status": "not_ready" | "partially_ready" | "ready" | "complete",
+  "readyForCapture": <boolean — true if total >= 50>
+}
+
+B) POST /discovery/:engId/suggest-scope (requireConsultant)
+Fetches clientContext for the engagement.
+Generates a suggested scope definition using generateText():
+
+System: "You are a senior business analyst defining the scope for a process improvement engagement. Return only valid JSON."
+
+User prompt: "Based on the following engagement context, suggest a clear scope definition. In-scope should be specific and bounded. Out-of-scope should explicitly exclude adjacent processes to prevent scope creep. Boundary notes should flag genuine ambiguities.
+
+CLIENT CONTEXT:
+${JSON.stringify(context)}
+
+Return JSON: { \"inScope\": \"...\", \"outOfScope\": \"...\", \"boundaryNotes\": \"...\" }"
+
+Returns the parsed JSON.
+
+C) PATCH /discovery/:engId/lock-scope (requireConsultant)
+Accepts body: { scopeInScope, scopeOutOfScope, scopeBoundaryNotes }
+Updates clientContextTable with the scope fields plus:
+  scopeAgreedAt: new Date()
+  scopeAgreedBy: req.user!.userId
+Returns the updated context (decrypted).
+
+---
+
+PART 6 — UPDATE Zod SCHEMAS
+
+In packages/api-zod/src/ (or wherever CreateStakeholderBody and UpdateStakeholderBody are defined), update them to include the new stakeholder fields:
+
+CreateStakeholderBody: add optional fields:
+  department: z.string().max(200).optional()
+  captureSessionRequired: z.boolean().optional().default(false)
+  decisionAuthority: z.enum(["sponsor","process_owner","approver","contributor","informed"]).optional()
+  resistanceReason: z.string().max(500).optional()
+  interviewedInDiscovery: z.boolean().optional().default(false)
+
+UpdateStakeholderBody: same optional fields.
+
+CreateBaselineMetricBody: add optional fields:
+  targetValue: z.string().max(200).optional()
+  metricCategory: z.enum(["speed","quality","cost","volume","compliance","customer"]).optional()
+  dataSource: z.string().max(300).optional()
+  isEstimate: z.boolean().optional().default(false)
+
+UpdateBaselineMetricBody: same optional fields.
+
+---
+
+PART 7 — CONSOLE DISCOVERY PAGE: OVERHAUL
+
+In artifacts/actimise/src/pages/console/phases/discovery.tsx, make the following changes:
+
+A) ADD A READINESS SCORE HEADER BANNER
+
+At the top of the Discovery page (above the tabs), add a readiness score banner. It calls GET /discovery/:engId/readiness-score on load.
+
+Show three horizontal progress segments (side by side on desktop, stacked on mobile):
+- "Business Case" — score/40 — coloured red/amber/green
+- "Process Definition" — score/35
+- "Stakeholder & Governance" — score/25
+
+Total score shown as a large number on the right with a status badge:
+- 0-49: Red badge "Not ready for Capture"
+- 50-74: Amber badge "Partially ready"
+- 75-89: Green badge "Ready for Capture"
+- 90-100: Dark green badge "Discovery complete"
+
+Add a "Refresh Score" button. This banner replaces the existing "Discovery Coverage" card that currently sits inside the Context tab — remove that card from the Context tab since this banner covers it better.
+
+B) ADD A SCOPE TAB
+
+Add a new "Scope" tab between Context and Stakeholders:
+TabsTrigger value="scope" with a Target or Crosshair icon.
+
+The Scope tab content:
+
+If scopeAgreedAt is set (scope is locked):
+- Show a green "Scope Locked" badge with the date and who locked it
+- Show three read-only cards: In Scope (green left border), Out of Scope (red left border), Boundary Notes (amber left border)
+- An "Unlock & Edit" button that clears scopeAgreedAt locally and enables editing
+
+If scope is not locked:
+- Show an amber nudge: "Define and lock the process scope before starting Capture. This prevents scope creep and gives you legal protection if the client later disputes what was included."
+- Three textarea fields: "What's in scope", "What's explicitly out of scope", "Boundary notes and ambiguities"
+- A "Suggest Scope" button that calls POST /discovery/:engId/suggest-scope and populates the fields
+- A "Lock Scope" button that calls PATCH /discovery/:engId/lock-scope with the current field values
+
+C) UPDATE CONTEXT TAB: ADD NEW DIMENSION CARDS
+
+Remove the "Discovery Coverage" card (now replaced by the header banner).
+
+Keep dimensions 1-7 as they are. Add these new dimension cards after card 7:
+
+Card 8 — "Process Quantification" (border-l-4 border-l-green-500):
+Shows: processVolume, estimatedCycleTime, errorOrReworkRate, estimatedCostImpact
+- Each shown as a labelled value or an amber "Not captured" badge
+- Shows businessCaseReadiness badge: "Strong" (green) / "Moderate" (blue) / "Weak" (amber) / "None" (red)
+- If "weak" or "none": amber warning: "Without volume and cost data the business case will be directional only. Push for at least monthly volume and a rough cost per case before Capture."
+
+Card 9 — "Programme Governance" (border-l-4 border-l-navy):
+Shows: programSponsor, accountableOwner, captureSessionCandidates, regulatoryContext, knownResistors
+- programSponsor: if present, show as a named chip with crown icon. If missing: red badge "No sponsor identified — high risk"
+- accountableOwner: if present, show as named chip. If missing: amber badge "No owner identified"
+- regulatoryContext: if present, show in a highlighted compliance box
+- knownResistors: if present, show as amber warning chips
+- captureSessionCandidates: if present, show as a comma-parsed chip list
+
+Card 10 — "Process Scope" (border-l-4 border-l-blue-500):
+Only shown if scopeAgreedAt is set.
+Shows: scopeInScope as green chips, scopeOutOfScope as strikethrough grey chips, a "Scope agreed" badge with date.
+If scope not agreed: amber nudge "Scope not yet locked — go to the Scope tab"
+
+Update the coverage dimensions array to 10 dimensions matching the new cards.
+Update the subtitle to say "10 dimensions extracted from the discovery interview".
+
+D) UPDATE STAKEHOLDER TAB
+
+In the Add Stakeholder dialog, add the new fields:
+- Department: text input
+- Role in programme: dropdown with options: Sponsor, Process Owner, Approver, Contributor, Informed
+- Include in Capture sessions: toggle (prominent, default off)
+- If stance is sceptic or blocker: show a "Reason for resistance" text field
+- Interviewed in Discovery: toggle (default off)
+
+In the stakeholder list, add:
+- 👑 icon for sponsors (decisionAuthority === "sponsor")
+- 🎯 icon for process owners
+- ⚠️ icon for blockers/sceptics (show resistanceReason in a tooltip)
+- Blue "Capture" pill badge for captureSessionRequired: true
+- Department shown in small muted text below the role
+
+Add a "Capture Session Planning" card at the top of the Stakeholders tab (only when at least one stakeholder has captureSessionRequired: true):
+Title: "People to book for Capture sessions"
+A checklist of name + role for each captureSessionRequired stakeholder.
+Subtitle: "These are the people who actually do the work — their Capture session attendance is critical."
+
+Add a sponsorship warning below the card list: if no stakeholder has decisionAuthority "sponsor" AND programSponsor is not set in context:
+Show amber warning: "No programme sponsor identified. Without executive sponsorship, implementation changes often stall. Confirm who has authority to make changes happen."
+
+E) UPDATE METRICS TAB
+
+In the Add Metric dialog, add:
+- Target value: text input with label "Target value (what should this reach?)"
+- Category: dropdown — Speed, Quality, Cost, Volume, Compliance, Customer
+- Data source: text input — "Where does this data come from?"
+- Is estimate: toggle labelled "This is an estimate (not a measured figure)"
+
+In the metric list, show:
+- If targetValue is set: show current value → target value as "X → Y" with an arrow
+- Category shown as a small coloured badge
+- If isEstimate: show a small "Est." badge in muted text
+- Data source in small italic text
+
+F) UPDATE THE GAP ANALYSIS CARD
+
+The existing gap analysis in the Discovery page shows gaps from the analyse-gaps endpoint. Strengthen it:
+
+Add a prominent "Run Coverage Analysis" button in the Discovery page header (next to the existing Re-extract button). This calls analyse-gaps.
+
+When gap analysis results exist, show:
+- A "nextSteps" checklist at the top of the gap results — each item as a checkbox the consultant can tick (stored in localStorage: actimise-discovery-nextsteps-{engId})
+- The businessCaseReadiness value as a badge
+- Gaps grouped by severity: critical first, then high, medium, low
+- Each gap card shows: area, description, recommendation, and an expandable "Questions to ask the client:" section with the questionsToAsk array
+
+---
+
+PART 8 — PORTAL DISCOVERY PAGE: ADD PREPARATION CARD
+
+In artifacts/actimise/src/pages/portal/engagement/discovery.tsx, add a "Before your session" card.
+
+This card should appear:
+- When the discovery session has not yet been started (session is null)
+- OR when the session exists but has fewer than 4 messages (session just started)
+
+Place it above the interview chat area.
+
+Card content:
+Title: "Before your Discovery session"
+Subtitle: "Having these to hand will make your session faster and your analysis stronger"
+
+Four preparation items shown as a visual checklist (not interactive — just a styled list):
+1. 📊 A rough number — how many times does this process run per month?
+2. ⏱ A rough duration — how long does one instance take, start to finish?
+3. 👤 The name of the person formally responsible for this process
+4. 💻 A list of the systems and tools your team uses in this process
+
+Footer note: "You don't need exact figures — rough estimates are much better than nothing. The more context you share, the stronger your analysis will be."
+
+Style: light blue background card, clean, readable — not alarming.
+
+---
+
+PART 9 — UPDATE PHASE GATE
+
+In artifacts/api-server/src/routes/engagements.ts, update the checkPhaseGate function for the Discovery→Capture gate.
+
+The current gate checks PDP minimums. Add:
+Fetch the readiness score by calling the same logic used in GET /discovery/:engId/readiness-score (inline the computation or import a helper — do not make an HTTP call to itself).
+
+If total readiness score < 50, add to the blockers array:
+"Discovery readiness is [X]/100. Critical gaps: [list the fields with zero points that are in the business case component]. Address these before starting Capture to ensure the analysis can produce a quantified business case."
+
+The gate should still be overridable by consultants with { override: true } in the body.
+
+---
+
+PART 10 — UPDATE MARKET RESEARCH PROMPT
+
+In discovery.ts, update the POST /discovery/:engId/research prompt to add a clear disclaimer header:
+
+Prepend to the returned research object before saving:
+Add a disclaimer field to the marketResearchTable (text, nullable) with value:
+"This research was generated using AI language model training data, not verified external sources. All benchmark figures and regulatory references should be independently verified before being presented to clients as factual data."
+
+Add "disclaimer" to RESEARCH_FIELDS encryption.
+
+In the console Research tab, display this disclaimer prominently at the top of the research output in an amber info box whenever research data exists.
+
+---
+
+AFTER COMPLETING ALL PARTS:
+1. pnpm run typecheck — must pass with zero errors
+2. Verify the readiness score banner shows on the Discovery page and updates when data is added
+3. Verify the Scope tab shows, suggest-scope populates the fields, and lock-scope stores with timestamp
+4. Verify all new stakeholder fields save and display correctly including the Capture Session Planning card
+5. Verify all new metric fields save and display with target value arrows
+6. Verify the portal prep card appears before the interview starts
+7. Verify extract-context now populates the new fields (processTrigger, processVolume, programSponsor etc.)
+8. Verify the gap analysis returns nextSteps and questionsToAsk per gap
+9. Verify the phase gate blocks Capture if readiness score is below 50 with a clear message
+10. Verify the market research disclaimer appears in the console Research tab

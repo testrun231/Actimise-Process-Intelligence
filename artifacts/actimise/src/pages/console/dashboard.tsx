@@ -4,7 +4,7 @@ import { ConsoleLayout } from "@/components/ConsoleLayout";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Plus, TrendingUp, Briefcase, Building2, CheckCircle } from "lucide-react";
+import { Plus, TrendingUp, Briefcase, Building2, CheckCircle, Bell, ArrowRight, Clock } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const PHASE_NAMES = ["", "Discovery", "Capture", "Diagnose", "Design", "Plan", "Enable", "Implement", "Measure"];
@@ -15,12 +15,27 @@ const STATUS_COLORS: Record<string, string> = {
   cancelled: "bg-red-100 dark:bg-red-500/15 text-red-800 dark:text-red-300",
 };
 
+function timeAgo(ts: string) {
+  const diff = Date.now() - new Date(ts).getTime();
+  const mins = Math.floor(diff / 60000);
+  const hrs = Math.floor(diff / 3600000);
+  const days = Math.floor(diff / 86400000);
+  if (mins < 1) return "Just now";
+  if (mins < 60) return `${mins}m ago`;
+  if (hrs < 24) return `${hrs}h ago`;
+  return `${days}d ago`;
+}
+
 export default function ConsoleDashboard() {
   const [, setLocation] = useLocation();
   const { data: dashboard, isLoading: dashLoading } = useGetEngagementsDashboard();
   const { data: engagements, isLoading: engLoading } = useGetEngagements();
 
   const isLoading = dashLoading || engLoading;
+
+  const pendingReviews = ((engagements as any[]) ?? []).filter(
+    (e) => e.phaseReviewRequestedAt && e.status === "active"
+  );
 
   return (
     <ConsoleLayout>
@@ -35,6 +50,58 @@ export default function ConsoleDashboard() {
             New Engagement
           </Button>
         </div>
+
+        {/* Pending phase review alert */}
+        {!isLoading && pendingReviews.length > 0 && (
+          <div className="rounded-xl border-2 border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 p-4">
+            <div className="flex items-start gap-3 mb-3">
+              <div className="w-8 h-8 rounded-full bg-amber-100 dark:bg-amber-500/20 flex items-center justify-center shrink-0">
+                <Bell className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+              </div>
+              <div>
+                <p className="font-semibold text-sm text-amber-900 dark:text-amber-200">
+                  {pendingReviews.length === 1
+                    ? "1 engagement needs your review"
+                    : `${pendingReviews.length} engagements need your review`}
+                </p>
+                <p className="text-xs text-amber-700 dark:text-amber-400 mt-0.5">
+                  Your clients have completed a phase and are waiting for you to review and progress them.
+                </p>
+              </div>
+            </div>
+            <div className="space-y-2">
+              {pendingReviews.map((eng: any) => (
+                <button
+                  key={eng.id}
+                  onClick={() => setLocation(`/console/engagement/${eng.id}/${PHASE_NAMES[eng.currentPhase]?.toLowerCase() ?? "discovery"}`)}
+                  className="w-full text-left flex items-center justify-between p-3 rounded-lg bg-white dark:bg-amber-500/5 border border-amber-200 dark:border-amber-500/20 hover:bg-amber-50 dark:hover:bg-amber-500/10 transition-colors group"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-8 h-8 rounded-full bg-amber-100 dark:bg-amber-500/20 flex items-center justify-center text-amber-800 dark:text-amber-300 text-xs font-bold shrink-0">
+                      {eng.currentPhase}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-medium text-sm truncate text-amber-900 dark:text-amber-100">{eng.title}</p>
+                      <div className="flex items-center gap-2 text-xs text-amber-700 dark:text-amber-400">
+                        <span>{eng.organisationName}</span>
+                        <span>·</span>
+                        <span>Phase {eng.currentPhase}: {PHASE_NAMES[eng.currentPhase]}</span>
+                        {eng.phaseReviewRequestedAt && (
+                          <>
+                            <span>·</span>
+                            <Clock className="h-3 w-3 inline" />
+                            <span>{timeAgo(eng.phaseReviewRequestedAt)}</span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <ArrowRight className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 ml-2 group-hover:translate-x-0.5 transition-transform" />
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           {[
@@ -97,6 +164,12 @@ export default function ConsoleDashboard() {
                         <span className={cn("text-xs px-2 py-0.5 rounded-full font-medium", STATUS_COLORS[eng.status] ?? STATUS_COLORS.active)}>
                           {eng.status}
                         </span>
+                        {eng.phaseReviewRequestedAt && (
+                          <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 flex items-center gap-1">
+                            <Bell className="h-2.5 w-2.5" />
+                            Review needed
+                          </span>
+                        )}
                       </div>
                       <p className="text-sm text-muted-foreground">{eng.organisationName}</p>
                     </div>

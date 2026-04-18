@@ -37,16 +37,17 @@ const PHASES = [
 ];
 
 const ACTION_LABELS: Record<string, string> = {
-  phase_advanced:       "Phase advanced",
-  engagement_completed: "Programme complete",
-  task_updated:         "Task status updated",
-  issue_raised:         "Issue raised",
-  issue_resolved:       "Issue resolved",
-  report_ready:         "Report ready",
-  sop_generated:        "SOPs generated",
-  content_generated:    "Content generated",
-  session_started:      "Session started",
-  data_exported:        "Data export downloaded",
+  phase_advanced:          "Phase advanced",
+  phase_review_requested:  "Review requested",
+  engagement_completed:    "Programme complete",
+  task_updated:            "Task status updated",
+  issue_raised:            "Issue raised",
+  issue_resolved:          "Issue resolved",
+  report_ready:            "Report ready",
+  sop_generated:           "SOPs generated",
+  content_generated:       "Content generated",
+  session_started:         "Session started",
+  data_exported:           "Data export downloaded",
 };
 
 function initials(name: string) {
@@ -79,6 +80,7 @@ interface Engagement {
   organisationName: string | null;
   clientCanAdvancePhase: boolean;
   deliveryMode: string | null;
+  phaseReviewRequestedAt: string | null;
 }
 
 interface PresenceUser {
@@ -133,6 +135,9 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
   const [feedbackHover, setFeedbackHover] = useState(0);
   const [feedbackComment, setFeedbackComment] = useState("");
   const [feedbackSubmitting, setFeedbackSubmitting] = useState(false);
+
+  // Phase review request state
+  const [requestingReview, setRequestingReview] = useState(false);
 
   // Export state
   const [exporting, setExporting] = useState(false);
@@ -381,6 +386,19 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
   const canAdvance = isCurrentPhase && currentPhase < 8;
   const currentPhaseData = PHASES.find(p => p.num === currentPhase);
   const nextPhaseData = PHASES.find(p => p.num === currentPhase + 1);
+
+  const handleRequestReview = async () => {
+    setRequestingReview(true);
+    try {
+      const updated = await apiFetch<Engagement>(`/engagements/${engagementId}/request-phase-review`, token, { method: "POST" });
+      setEngagement(updated);
+      toast({ title: "Review requested", description: "Your consultant has been notified and will review your progress." });
+    } catch {
+      toast({ title: "Could not send review request", description: "Please try again.", variant: "destructive" });
+    } finally {
+      setRequestingReview(false);
+    }
+  };
 
   const advancePhase = async () => {
     setAdvancing(true);
@@ -703,55 +721,90 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
 
           {/* Phase advancement footer */}
           {canAdvance && nextPhaseData && (
-            <div className={cn(
-              "mt-8 rounded-xl border-2 p-5",
-              clientSignOffRequired
-                ? "border-dashed border-muted-foreground/20 bg-muted/30"
-                : "border-dashed border-primary/20 bg-primary/5"
-            )}>
-              <div className="flex items-start justify-between gap-4 flex-wrap">
-                <div className="flex items-start gap-3">
-                  <div className={cn(
-                    "w-9 h-9 rounded-full flex items-center justify-center shrink-0 mt-0.5",
-                    clientSignOffRequired ? "bg-muted" : "bg-primary/10"
-                  )}>
-                    {clientSignOffRequired
-                      ? <Lock className="h-4 w-4 text-muted-foreground" />
-                      : <ChevronRight className="h-5 w-5 text-primary" />
-                    }
-                  </div>
-                  <div>
-                    <p className="font-semibold text-sm mb-0.5">
-                      {clientSignOffRequired
-                        ? `Phase ${currentPhase + 1}: ${nextPhaseData.label} is coming up next`
-                        : `Ready to move to Phase ${currentPhase + 1}: ${nextPhaseData.label}?`
-                      }
-                    </p>
-                    <p className="text-xs text-muted-foreground leading-relaxed max-w-md">
-                      {clientSignOffRequired
-                        ? "Your consultant will review your progress here and open the next phase when you're all set."
-                        : "When you feel this phase is complete, you can advance at any time. The AI Guide and assistant remain available throughout."
-                      }
-                    </p>
+            <>
+              {/* Review-requested confirmation banner */}
+              {clientSignOffRequired && engagement?.phaseReviewRequestedAt && (
+                <div className="mt-8 rounded-xl border-2 border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 p-5">
+                  <div className="flex items-start gap-3">
+                    <div className="w-9 h-9 rounded-full bg-emerald-100 dark:bg-emerald-500/20 flex items-center justify-center shrink-0 mt-0.5">
+                      <CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="font-semibold text-sm text-emerald-900 dark:text-emerald-200 mb-0.5">
+                        Review requested — your consultant is on it
+                      </p>
+                      <p className="text-xs text-emerald-700 dark:text-emerald-400 leading-relaxed max-w-md">
+                        You've completed <strong>Phase {currentPhase}: {currentPhaseData?.label}</strong> — well done! Your Actimise consultant has been notified and will review your progress before unlocking <strong>Phase {currentPhase + 1}: {nextPhaseData.label}</strong>. No further action needed from you right now.
+                      </p>
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setShowSignOffInfo(true)}
+                      className="shrink-0 text-emerald-700 dark:text-emerald-400 hover:text-emerald-900 hover:bg-emerald-100 dark:hover:bg-emerald-500/20"
+                    >
+                      Learn more
+                    </Button>
                   </div>
                 </div>
-                {clientSignOffRequired ? (
-                  <Button
-                    variant="outline"
-                    onClick={() => setShowSignOffInfo(true)}
-                    className="shrink-0 gap-2 border-muted-foreground/30 text-muted-foreground hover:text-foreground"
-                  >
-                    <Lock className="h-4 w-4" />
-                    Awaiting consultant sign-off
-                  </Button>
-                ) : (
-                  <Button onClick={() => setShowAdvanceConfirm(true)} disabled={advancing} className="shrink-0 gap-2">
-                    {advancing ? "Advancing…" : `Move to ${nextPhaseData.label}`}
-                    <ChevronRight className="h-4 w-4" />
-                  </Button>
-                )}
-              </div>
-            </div>
+              )}
+
+              {/* Phase advancement card */}
+              {!engagement?.phaseReviewRequestedAt && (
+                <div className={cn(
+                  "mt-8 rounded-xl border-2 p-5",
+                  clientSignOffRequired
+                    ? "border-dashed border-muted-foreground/20 bg-muted/30"
+                    : "border-dashed border-primary/20 bg-primary/5"
+                )}>
+                  <div className="flex items-start justify-between gap-4 flex-wrap">
+                    <div className="flex items-start gap-3">
+                      <div className={cn(
+                        "w-9 h-9 rounded-full flex items-center justify-center shrink-0 mt-0.5",
+                        clientSignOffRequired ? "bg-muted" : "bg-primary/10"
+                      )}>
+                        {clientSignOffRequired
+                          ? <Lock className="h-4 w-4 text-muted-foreground" />
+                          : <ChevronRight className="h-5 w-5 text-primary" />
+                        }
+                      </div>
+                      <div>
+                        <p className="font-semibold text-sm mb-0.5">
+                          {clientSignOffRequired
+                            ? `Ready for Phase ${currentPhase + 1}: ${nextPhaseData.label}?`
+                            : `Ready to move to Phase ${currentPhase + 1}: ${nextPhaseData.label}?`
+                          }
+                        </p>
+                        <p className="text-xs text-muted-foreground leading-relaxed max-w-md">
+                          {clientSignOffRequired
+                            ? "When you feel this phase is complete, let your consultant know — they'll review your work and unlock the next phase."
+                            : "When you feel this phase is complete, you can advance at any time. The AI Guide and assistant remain available throughout."
+                          }
+                        </p>
+                      </div>
+                    </div>
+                    {clientSignOffRequired ? (
+                      <Button
+                        onClick={handleRequestReview}
+                        disabled={requestingReview}
+                        className="shrink-0 gap-2"
+                      >
+                        {requestingReview ? (
+                          <><Loader2 className="h-4 w-4 animate-spin" />Requesting…</>
+                        ) : (
+                          <><CheckCircle2 className="h-4 w-4" />Request Phase Review</>
+                        )}
+                      </Button>
+                    ) : (
+                      <Button onClick={() => setShowAdvanceConfirm(true)} disabled={advancing} className="shrink-0 gap-2">
+                        {advancing ? "Advancing…" : `Move to ${nextPhaseData.label}`}
+                        <ChevronRight className="h-4 w-4" />
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </>
           )}
         </main>
       </div>
