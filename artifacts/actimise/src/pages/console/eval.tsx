@@ -12,6 +12,9 @@ import {
   Target, BarChart3, ChevronDown, ChevronUp, Trash2, Brain, TrendingUp
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import {
+  LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine, CartesianGrid,
+} from "recharts";
 
 interface TestCase {
   id: number; category: string; name: string; description?: string;
@@ -407,6 +410,62 @@ export default function EvalPage() {
               <Clock className="h-4 w-4" />
               Run History
             </h2>
+
+            {/* Trend chart — only show when there are 2+ runs */}
+            {runs.length >= 2 && (() => {
+              const chartData = [...runs].reverse().map((r, i) => ({
+                label: r.label ? r.label.replace(/^Run\s+/, "").slice(0, 12) : `#${i + 1}`,
+                score: r.overallScore ?? 0,
+                passed: r.passed ?? 0,
+                total: r.totalCases ?? 0,
+              }));
+              const scores = chartData.map(d => d.score);
+              const minScore = Math.min(...scores);
+              const maxScore = Math.max(...scores);
+              const trend = scores[scores.length - 1] - scores[0];
+              return (
+                <Card className="border rounded-xl overflow-hidden">
+                  <CardContent className="p-4">
+                    <div className="flex items-center justify-between mb-3">
+                      <div className="flex items-center gap-2">
+                        <TrendingUp className="h-3.5 w-3.5 text-muted-foreground" />
+                        <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Score trend</span>
+                      </div>
+                      <div className="flex items-center gap-3 text-[10px] text-muted-foreground">
+                        <span>Low: <strong className={cn(minScore < 60 ? "text-red-500" : "text-foreground")}>{minScore}%</strong></span>
+                        <span>High: <strong className={cn(maxScore >= 80 ? "text-green-500" : "text-foreground")}>{maxScore}%</strong></span>
+                        <span className={cn("font-bold", trend >= 0 ? "text-green-500" : "text-red-500")}>
+                          {trend >= 0 ? "+" : ""}{trend}% overall
+                        </span>
+                      </div>
+                    </div>
+                    <ResponsiveContainer width="100%" height={110}>
+                      <LineChart data={chartData} margin={{ top: 4, right: 4, bottom: 4, left: -20 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" strokeOpacity={0.5} />
+                        <XAxis dataKey="label" tick={{ fontSize: 9, fill: "hsl(var(--muted-foreground))" }} tickLine={false} axisLine={false} />
+                        <YAxis domain={[0, 100]} tick={{ fontSize: 9, fill: "hsl(var(--muted-foreground))" }} tickLine={false} axisLine={false} />
+                        <ReferenceLine y={70} stroke="#f59e0b" strokeDasharray="4 2" strokeWidth={1} label={{ value: "Pass", fontSize: 9, fill: "#f59e0b", position: "insideTopRight" }} />
+                        <Tooltip
+                          contentStyle={{ fontSize: 11, borderRadius: 8, border: "1px solid hsl(var(--border))", background: "hsl(var(--background))", color: "hsl(var(--foreground))" }}
+                          formatter={(value: number, name: string) => [`${value}%`, "Overall score"]}
+                          labelStyle={{ fontWeight: 600 }}
+                        />
+                        <Line
+                          type="monotone" dataKey="score" stroke="#7c3aed" strokeWidth={2}
+                          dot={(props: any) => {
+                            const { cx, cy, payload } = props;
+                            const color = payload.score >= 80 ? "#22c55e" : payload.score >= 60 ? "#f59e0b" : "#ef4444";
+                            return <circle key={`dot-${cx}-${cy}`} cx={cx} cy={cy} r={4} fill={color} stroke="#fff" strokeWidth={1.5} />;
+                          }}
+                          activeDot={{ r: 5, strokeWidth: 2 }}
+                        />
+                      </LineChart>
+                    </ResponsiveContainer>
+                  </CardContent>
+                </Card>
+              );
+            })()}
+
             {runs.length === 0 && !loading && (
               <div className="text-center py-8 text-muted-foreground">
                 <FlaskConical className="h-8 w-8 mx-auto mb-2 opacity-30" />

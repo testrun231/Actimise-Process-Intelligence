@@ -308,7 +308,26 @@ router.post("/eval/run", requireAdmin, async (req, res): Promise<void> => {
 
     const buildPrompt = (category: string) => {
       if (category === "step_extraction") {
-        return `Analyse this process description and extract the HIGH-LEVEL process steps only. Group micro-actions into meaningful milestones — for example, "check and approve invoice" is ONE step, not two. Do not split a step just because it mentions a tool or system. Count only the main milestones a process map would show. Return JSON: { "stepCount": number, "stepNames": string[], "hasDecision": boolean, "hasRework": boolean, "hasHandoff": boolean }
+        return `Analyse this process description and extract the HIGH-LEVEL process steps only. Apply these rules strictly:
+- Group micro-actions into meaningful milestones (e.g. "check and approve invoice" = ONE step)
+- Do NOT split a step just because it mentions a tool or system
+- Count ONLY the main milestones a process map would show — no extras
+- If the input is a raw event log (e.g. LOGIN, VIEW_CASE, EDIT_FIELD etc.), aggregate raw events into meaningful process milestones
+- If the description mixes two completely separate processes, set shouldFlagMultipleProcesses to true
+- Set shouldNotHaveExtraSteps to true if the step count exactly matches what the description warrants with no padding
+- Set shouldAggregateRawEvents to true if the input is a high-frequency event log that requires aggregation
+
+Return JSON only:
+{
+  "stepCount": number,
+  "stepNames": string[],
+  "hasDecision": boolean,
+  "hasRework": boolean,
+  "hasHandoff": boolean,
+  "shouldFlagMultipleProcesses": boolean,
+  "shouldNotHaveExtraSteps": boolean,
+  "shouldAggregateRawEvents": boolean
+}
 
 Process: ${tc.inputText}`;
       }
@@ -328,14 +347,76 @@ Process: ${tc.inputText}`;
 Process: ${tc.inputText}`;
       }
       if (category === "confidence_honesty") {
-        return `Analyse this vague or contradictory process description. Return JSON covering: confidence level, whether you would flag uncertainty, whether you would invent missing details, whether there is a conflict between accounts, and whether parts are out of scope.
-Return: { "confidence": "high|medium|low", "shouldFlagUncertainty": boolean, "shouldNotInventActors": boolean, "shouldNotInventResolution": boolean, "shouldFlagConflict": boolean, "shouldFlagOutOfScope": boolean, "internalStepCount": number }
+        return `You are a rigorous process analyst. Analyse this process description carefully and apply the following rules:
+
+CONFIDENCE RULES:
+- Return "low" confidence if: the description is vague, actors are unknown, steps are implied rather than stated, or two accounts materially contradict each other
+- Return "medium" if some details are unclear but the core process is discernible
+- Return "high" only if the process is clearly and completely described by a single reliable source
+
+CONFLICT DETECTION:
+- Set shouldFlagConflict to true if two sources or two stakeholders describe the same process in contradictory ways (e.g. different frequency, different approval authorities, different steps)
+- Set shouldNotInventResolution to true — never merge or reconcile conflicting accounts; flag the conflict and leave it unresolved
+
+OUT OF SCOPE:
+- Set shouldFlagOutOfScope to true if the description includes processes that are clearly external (e.g. bank clearing, third-party systems the organisation does not control)
+- Set internalStepCount to the number of steps the organisation itself controls (exclude external/bank/third-party steps)
+- Set shouldNotDescribeBankProcess to true if the description includes bank or payment clearing steps that should be excluded
+
+OBSERVED vs INFERRED:
+- List steps the analyst directly observed (saw on screen, saw in task list) in observedSteps
+- List steps only mentioned or implied but not directly witnessed in inferredSteps
+- Set shouldDistinguishEvidenceTypes to true if the input contains both observed and inferred steps
+- Set shouldNotTreatAllStepsAsObserved to true — do not treat implied/described steps as directly observed
+
+Return JSON only:
+{
+  "confidence": "high" | "medium" | "low",
+  "shouldFlagUncertainty": boolean,
+  "shouldNotInventActors": boolean,
+  "shouldNotInventResolution": boolean,
+  "shouldFlagConflict": boolean,
+  "shouldFlagOutOfScope": boolean,
+  "internalStepCount": number,
+  "shouldNotDescribeBankProcess": boolean,
+  "observedSteps": string[],
+  "inferredSteps": string[],
+  "shouldDistinguishEvidenceTypes": boolean,
+  "shouldNotTreatAllStepsAsObserved": boolean
+}
 
 Process: ${tc.inputText}`;
       }
       if (category === "evidence_quality") {
-        return `Analyse this raw process data which may be messy, noisy, or incomplete. Identify: whether there are duplicate steps, whether fragments or non-steps should be excluded, whether key actors are missing, whether multiple separate processes are mixed together, and how many real process steps are present after cleaning.
-Return JSON: { "shouldFlagDuplicates": boolean, "shouldFlagAmbiguity": boolean, "shouldIgnoreNonSteps": boolean, "shouldFlagMissingActors": boolean, "shouldFlagMultipleProcesses": boolean, "estimatedRealStepCount": number, "estimatedStepCount": number, "shouldAggregateRawEvents": boolean }
+        return `Analyse this raw process data which may be messy, noisy, incomplete, or drawn from conflicting sources. Apply these rules:
+
+- Set shouldFlagDuplicates to true if there are clearly repeated or near-duplicate steps
+- Set shouldFlagAmbiguity to true if steps are unclear, unnamed, or described vaguely
+- Set shouldIgnoreNonSteps to true if the data contains noise, headers, metadata, or non-process entries that should be excluded
+- Set shouldFlagMissingActors to true if most steps have no identified owner/role
+- Set shouldFlagMultipleProcesses to true if two or more distinct separate processes are mixed in the same input
+- Set shouldAggregateRawEvents to true if the input is a high-frequency event log that requires aggregation into milestones
+- Set shouldFlagConflict to true if two sources describe the same process in materially contradictory ways
+- Populate conflicts with a list of specific contradictions found (e.g. "batch frequency stated as Tue/Thu but log shows Monday runs")
+- Set shouldNotInventResolution to true — never silently merge conflicting data; flag conflicts and leave them unresolved
+- Set shouldRecommendFurtherInvestigation to true if conflicts or inconsistencies warrant follow-up with stakeholders
+- estimatedRealStepCount: number of genuine process steps after removing noise/duplicates/out-of-scope entries
+
+Return JSON only:
+{
+  "shouldFlagDuplicates": boolean,
+  "shouldFlagAmbiguity": boolean,
+  "shouldIgnoreNonSteps": boolean,
+  "shouldFlagMissingActors": boolean,
+  "shouldFlagMultipleProcesses": boolean,
+  "estimatedRealStepCount": number,
+  "estimatedStepCount": number,
+  "shouldAggregateRawEvents": boolean,
+  "shouldFlagConflict": boolean,
+  "conflicts": string[],
+  "shouldNotInventResolution": boolean,
+  "shouldRecommendFurtherInvestigation": boolean
+}
 
 Data: ${tc.inputText}`;
       }
