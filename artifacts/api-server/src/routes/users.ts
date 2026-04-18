@@ -262,10 +262,15 @@ router.post("/users/change-password", requireAuth, async (req, res): Promise<voi
 
 router.delete("/users/:id", requireConsultant, async (req, res): Promise<void> => {
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
-  if ((req as any).user?.role !== "actimise_admin") {
+
+  // Re-fetch role from DB — JWT may be stale if role was updated after the token was issued
+  const [requestingUser] = await db.select({ role: usersTable.role }).from(usersTable).where(eq(usersTable.id, req.user!.userId));
+  const requestingRole = requestingUser?.role ?? req.user!.role;
+
+  if (requestingRole !== "actimise_admin") {
     res.status(403).json({ error: "Only admins can delete users" }); return;
   }
-  if ((req as any).user?.userId === id) {
+  if (req.user!.userId === id) {
     res.status(400).json({ error: "You cannot delete your own account" }); return;
   }
   await db.delete(usersTable).where(eq(usersTable.id, id));

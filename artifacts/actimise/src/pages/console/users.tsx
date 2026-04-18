@@ -81,7 +81,7 @@ export default function UsersPage() {
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState(""); const [newEmail, setNewEmail] = useState("");
   const [newPassword, setNewPassword] = useState(""); const [autoGenPassword, setAutoGenPassword] = useState(true);
-  const [newRole, setNewRole] = useState("actimise_consultant"); const [newOrgId, setNewOrgId] = useState("none");
+  const [newRole, setNewRole] = useState("client_owner"); const [newOrgId, setNewOrgId] = useState("none");
   const [newFlowMode, setNewFlowMode] = useState("self_directed");
   const [inviteCredentials, setInviteCredentials] = useState<{ name: string; email: string; password: string; role: string } | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
@@ -197,7 +197,7 @@ export default function UsersPage() {
         body: JSON.stringify({ name: newName.trim(), email: newEmail.trim(), ...(autoGenPassword ? {} : { password: newPassword }), role: newRole, organisationId: newOrgId === "none" ? null : parseInt(newOrgId, 10), ...(isClientRole ? { flowMode: newFlowMode } : {}) }),
       });
       setUsers(prev => [...prev, result].sort((a, b) => a.name.localeCompare(b.name)));
-      setNewName(""); setNewEmail(""); setNewPassword(""); setAutoGenPassword(true); setNewRole("actimise_consultant"); setNewOrgId("none"); setNewFlowMode("self_directed");
+      setNewName(""); setNewEmail(""); setNewPassword(""); setAutoGenPassword(true); setNewRole("client_owner"); setNewOrgId("none"); setNewFlowMode("self_directed");
       setShowCreate(false);
       setInviteCredentials({ name: result.name, email: result.email, password: result.tempPassword ?? (autoGenPassword ? "(auto-generated)" : newPassword), role: result.role });
     } catch (err: any) { toast({ title: "Failed to create user", description: err.message, variant: "destructive" }); }
