@@ -37,10 +37,16 @@ router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next
 const ANALYSIS_FIELDS = ["inefficiencyExplanation","keyObservations","automationOpportunities","businessCaseEstimate","benchmarkComparison","clientVsBenchmark","dataQualityWarning","technicalDetail"] as const;
 const RC_FIELDS = ["title","description","whyChain","linkedSteps","linkedStepNames","impactedKpi","opportunitySize","symptomDescription","rootCauseCategory","expectedKpiEffect"] as const;
 const PROC_CTX_FIELDS = ["processName","caseObject","processTrigger","endState","teamsInvolved","systemsInUse","normalPathSummary","exceptionPathSummary","accountableOwner","currentKPIs","scopeBoundaries","inScope","outOfScope","businessArea","rolesInvolved","targetKPIs","complianceRequirements","evidenceGaps","manualToolsUsed","supportingDocuments","approversReviewers","secondaryObjects","objectRelationships","missingRolesToInterview","missingSystemsToCapture","missingDocumentsToCollect"] as const;
-const CTX_FIELDS = ["businessDescription","sector","companySize","geography","targetProcess","problemStatement","systemsInUse","previousAttempts","constraints","successCriteria","painPoints"] as const;
+const CTX_FIELDS = [
+  "businessDescription","sector","companySize","geography","targetProcess","problemStatement",
+  "systemsInUse","previousAttempts","constraints","successCriteria","painPoints","processObject","knownGaps",
+  "processTrigger","processEndState","processVolume","estimatedCycleTime","errorOrReworkRate","estimatedCostImpact",
+  "programSponsor","accountableOwner","captureSessionCandidates","regulatoryContext","knownResistors",
+  "integrationGaps","businessCaseReadiness","scopeInScope","scopeOutOfScope","scopeBoundaryNotes",
+] as const;
 const MSG_FIELDS = ["content"] as const;
 const METRIC_FIELDS = ["metricName","currentValue","notes"] as const;
-const RESEARCH_FIELDS = ["sectorBenchmarks","bestPractices","regulatoryContext","technologyLandscape"] as const;
+const RESEARCH_FIELDS = ["sectorBenchmarks","bestPractices","regulatoryContext","technologyLandscape","disclaimer"] as const;
 const STEP_FIELDS = ["stepName","description","painPoints","inputs","outputs"] as const;
 
 router.get("/analysis/:engId", requireAuth, async (req, res): Promise<void> => {
@@ -174,6 +180,24 @@ router.post("/analysis/:engId/run", requireAuth, async (req, res): Promise<void>
     stepCount: asisSteps.length,
   };
 
+  // Deterministic inefficiency score — weighted formula (Part 2)
+  const scoreComponents = {
+    manualStepPenalty: manualStepRatio != null ? Math.round(manualStepRatio * 30) : 0,
+    bottleneckPenalty: Math.min(bottleneckCount * 8, 24),
+    reworkPenalty: Math.min(reworkCount * 6, 18),
+    valueAddBonus: valueAddRatio != null ? Math.round((1 - valueAddRatio) * 18) : 9,
+    waitTimePenalty: (totalWaitTime > 0 && totalHandleTime > 0)
+      ? Math.min(Math.round((totalWaitTime / (totalWaitTime + totalHandleTime)) * 10), 10) : 0,
+  };
+  const deterministicScore = Math.min(
+    scoreComponents.manualStepPenalty +
+    scoreComponents.bottleneckPenalty +
+    scoreComponents.reworkPenalty +
+    scoreComponents.valueAddBonus +
+    scoreComponents.waitTimePenalty,
+    100
+  );
+
   // Determine whether verified benchmark research data is available
   const hasResearchData = !!(research && (research.sectorBenchmarks || research.bestPractices || research.regulatoryContext || research.technologyLandscape));
 
@@ -186,15 +210,22 @@ router.post("/analysis/:engId/run", requireAuth, async (req, res): Promise<void>
   if (bottleneckCount > 0) availableInputs.push(`${bottleneckCount} bottleneck steps identified`);
   if (reworkCount > 0) availableInputs.push(`${reworkCount} rework loops identified`);
   metrics.forEach(m => availableInputs.push(`baseline metric: ${m.metricName} = ${m.currentValue}`));
+  // Discovery quantification data (Part 1B)
+  const hasDiscoveryVolume = !!(context as any)?.processVolume;
+  const hasDiscoveryCycleTime = !!(context as any)?.estimatedCycleTime;
+  const hasDiscoveryCost = !!(context as any)?.errorOrReworkRate || !!(context as any)?.estimatedCostImpact;
+  if (hasDiscoveryVolume) availableInputs.push(`process volume from discovery: ${(context as any).processVolume}`);
+  if (hasDiscoveryCycleTime) availableInputs.push(`estimated cycle time from discovery: ${(context as any).estimatedCycleTime}`);
+  if (hasDiscoveryCost) availableInputs.push(`cost/rework indicator from discovery: ${(context as any).errorOrReworkRate || (context as any).estimatedCostImpact}`);
   // Deduplicate
   const uniqueInputs = [...new Set(availableInputs)];
   // What's typically needed for quantified business case
   const hasVolumeData = metrics.some((m: any) => /volume|count|case|transaction|per.*(month|week|year)/i.test(m.metricName ?? ""));
   const hasCostData = metrics.some((m: any) => /cost|rate|hourly|salary|spend/i.test(m.metricName ?? ""));
-  if (!hasVolumeData) missingInputs.push("annual/monthly transaction or case volume");
-  if (!hasCostData) missingInputs.push("loaded hourly cost or FTE cost rate");
-  if (!hasCostData && !hasVolumeData) missingInputs.push("error or rework frequency with associated cost");
-  const canQuantify = hasVolumeData && hasCostData && totalCycleTime > 0;
+  if (!hasVolumeData && !hasDiscoveryVolume) missingInputs.push("annual/monthly transaction or case volume");
+  if (!hasCostData && !hasDiscoveryCost) missingInputs.push("loaded hourly cost or FTE cost rate");
+  if (!hasCostData && !hasVolumeData && !hasDiscoveryCost && !hasDiscoveryVolume) missingInputs.push("error or rework frequency with associated cost");
+  const canQuantify = (hasVolumeData || hasDiscoveryVolume) && (hasCostData || hasDiscoveryCost) && (totalCycleTime > 0 || hasDiscoveryCycleTime);
 
   const prompt = `You are a senior management consultant writing a formal process diagnostic report for a client. You must produce TWO views of the analysis simultaneously: a plain-English executive summary, and a detailed technical breakdown for process analysts and IT stakeholders.
 
@@ -252,6 +283,22 @@ ${procCtx ? JSON.stringify({
 CLIENT CONTEXT (Discovery):
 ${JSON.stringify(context ?? "Not provided")}
 
+DISCOVERY QUANTIFICATION DATA (extracted from Discovery interview — use these as primary inputs for business case where baseline metrics are absent):
+Process volume: ${(context as any)?.processVolume ?? "Not captured"}
+Estimated cycle time: ${(context as any)?.estimatedCycleTime ?? "Not captured"}
+Error/rework rate: ${(context as any)?.errorOrReworkRate ?? "Not captured"}
+Estimated cost impact: ${(context as any)?.estimatedCostImpact ?? "Not captured"}
+Programme sponsor: ${(context as any)?.programSponsor ?? "Not identified"}
+Accountable owner: ${(context as any)?.accountableOwner ?? "Not identified"}
+Regulatory context: ${(context as any)?.regulatoryContext ?? "Not captured"}
+Scope (in): ${(context as any)?.scopeInScope ?? "Not formally defined"}
+Scope (out): ${(context as any)?.scopeOutOfScope ?? "Not formally defined"}
+Business case readiness: ${(context as any)?.businessCaseReadiness ?? "unknown"}
+
+NOTE: Where Discovery quantification data is present above, use it in business case calculations. These are the client's own stated figures — they should be used alongside any computed metrics. If regulatoryContext is present, compliance implications must be reflected in root causes and recommendations.
+
+BUSINESS CASE CALCULATION PRIORITY: First check DISCOVERY QUANTIFICATION DATA above for volume, cycle time, and cost inputs. These are the client's own stated figures from the Discovery interview. If present, use them as primary inputs for the business case. Only fall back to 'insufficient_data' if neither the Discovery data nor the baseline metrics contain quantitative inputs.
+
 BASELINE METRICS:
 ${JSON.stringify(metrics.length > 0 ? metrics : "None recorded")}
 
@@ -261,6 +308,7 @@ ${transcript || "No transcript available"}
 AS-IS PROCESS STEPS (${asisSteps.length} steps):
 ${stepsJson}
 
+${research?.disclaimer ? `IMPORTANT: ${research.disclaimer}` : ""}
 MARKET RESEARCH (VERIFIED EXTERNAL DATA):
 ${hasResearchData ? JSON.stringify(research, null, 2) : "NOT PROVIDED — no external benchmark data has been supplied for this engagement. Do NOT invent sector statistics, benchmark figures, or competitor examples. Benchmark fields must reflect this absence."}
 
@@ -286,9 +334,11 @@ ${procCtx ? (
 ) : "No process context — evidence gaps not captured"}
 NOTE: Any root cause that depends on data from the above missing sources must be classified as confidenceLevel: "hypothesis". Root causes fully supported by available steps and evidence may be "proven" or "likely".
 
+IMPORTANT: The inefficiencyScore has been pre-calculated deterministically from the process metrics as ${deterministicScore}/100. Use exactly this value — do NOT modify it. Your task is to explain it, not recalculate it.
+
 Return valid JSON with this exact structure. All text must be clean British business English:
 {
-  "inefficiencyScore": <integer 0-100, higher = more inefficient>,
+  "inefficiencyScore": ${deterministicScore},
   "inefficiencyExplanation": "<2-3 plain sentences explaining the score — cite specific step names, no field names>",
   "keyObservations": [
     "<observation 1 — one clear sentence citing a specific step or pattern>",
@@ -401,7 +451,7 @@ Return valid JSON with this exact structure. All text must be clean British busi
 
   const plainValues = {
     engagementId: engId,
-    inefficiencyScore: typeof analysisData.inefficiencyScore === "number" ? analysisData.inefficiencyScore : null,
+    inefficiencyScore: deterministicScore,
     inefficiencyExplanation: (analysisData.inefficiencyExplanation as string) ?? null,
     keyObservations: keyObservationsStr,
     automationOpportunities: automationOpportunitiesStr,

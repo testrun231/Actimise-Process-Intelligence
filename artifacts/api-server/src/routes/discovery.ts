@@ -664,7 +664,7 @@ BASELINE METRICS RECORDED (${metrics.length}):
 ${(metrics as any[]).map((m: any) => `- ${m.metricName}: ${m.currentValue ?? "no value"}`).join("\n") || "None"}
 
 DISCOVERY TRANSCRIPT (full):
-${transcript || "No transcript available"}
+${transcript ? (transcript.length > 8000 ? transcript.slice(0, 8000) + "\n\n[TRANSCRIPT TRUNCATED — full transcript is longer but most relevant content is above]" : transcript) : "No transcript available"}
 
 MARKET RESEARCH COMPLETED: ${research ? "Yes" : "Not yet"}
 

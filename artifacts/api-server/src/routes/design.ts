@@ -43,7 +43,13 @@ const RACI_FIELDS = ["processStep","responsible","accountable","consulted","info
 const CI_FIELDS = ["area","description","affectedRoles","mitigationActions"] as const;
 const MI_FIELDS = ["industryContext","benchmarks","competitorPractices","bestPractices","gaps"] as const;
 const RC_FIELDS = ["title","description","whyChain","linkedSteps"] as const;
-const CTX_FIELDS = ["businessDescription","sector","companySize","geography","targetProcess","problemStatement","systemsInUse","previousAttempts","constraints","successCriteria","painPoints"] as const;
+const CTX_FIELDS = [
+  "businessDescription","sector","companySize","geography","targetProcess","problemStatement",
+  "systemsInUse","previousAttempts","constraints","successCriteria","painPoints","processObject","knownGaps",
+  "processTrigger","processEndState","processVolume","estimatedCycleTime","errorOrReworkRate","estimatedCostImpact",
+  "programSponsor","accountableOwner","captureSessionCandidates","regulatoryContext","knownResistors",
+  "integrationGaps","businessCaseReadiness","scopeInScope","scopeOutOfScope","scopeBoundaryNotes",
+] as const;
 const STEP_FIELDS = ["stepName","description","painPoints","inputs","outputs"] as const;
 const ANALYSIS_FIELDS = ["inefficiencyExplanation","keyObservations","automationOpportunities","businessCaseEstimate","benchmarkComparison","dataQualityWarning","technicalDetail"] as const;
 
@@ -76,7 +82,7 @@ router.get("/design/:engId", requireAuth, async (req, res): Promise<void> => {
   // For portal clients: filter artefacts by release state
   let filteredRecs = rawRecs;
   let filteredTechRecs = rawTechRecs;
-  let filteredMI = rawMI ?? null;
+  let filteredMI: typeof rawMI | null = rawMI ?? null;
   if (isClient) {
     const releaseMap = new Map(releases.map(r => [`${r.artefactType}:${r.artefactId}`, r]));
     filteredRecs = rawRecs.filter(r => isClientVisible(r.isDraft, releaseMap.get(`recommendation:${r.id}`) ?? null));
@@ -264,6 +270,8 @@ ${JSON.stringify({
 
 CLIENT CONTEXT:
 ${JSON.stringify(context ?? "Not available")}
+${(context as any)?.regulatoryContext ? `\nREGULATORY CONTEXT (must be reflected in governance recommendations):\n${(context as any).regulatoryContext}` : ""}
+${(context as any)?.knownResistors ? `\nKNOWN RESISTORS (flag change management implications in recommendations):\n${(context as any).knownResistors}` : ""}
 
 AS-IS PROCESS FACTS:
 - Total steps: ${asiSteps.length}

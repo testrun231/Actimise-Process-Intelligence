@@ -25,6 +25,20 @@ If any step is missed, the frontend will show a setup guidance screen listing ex
 
 Full-stack SaaS consulting platform. pnpm monorepo with TypeScript. Two React UIs: `/console` (Actimise consultants) and `/portal` (clients). 8 programme phases: Discovery, Capture, Diagnose, Design, Plan, Enable, Implement, Measure.
 
+## V8 Methodology Improvements (April 2026)
+
+- **CTX_FIELDS expanded to 29 fields** across all routes (analysis, plan, enable, design, measure, capture): covers process quantification, scope boundaries, regulatory context, known resistors, programme sponsor, and business case readiness
+- **Deterministic inefficiency score** (Part 2): computed from AS-IS step attributes, injected into analysis prompt as fixed value, saved directly bypassing AI response
+- **Root cause traceability through roadmap** (Part 3): roadmap/generate now fetches root causes, passes them to prompt, and AI returns `linkedRootCauseTitle` per roadmap item; saved to `roadmap_items.linked_root_cause_title` column (DB migrated)
+- **Measure report root causes** (Part 4): report generation fetches diagnosed root causes and frames Business Outcomes Achieved section around each one, explicitly stating resolved/partial/unresolved per root cause
+- **DeliveryMode release filtering** (Parts 5a/5b/5c): non-consultant users in `reviewed` mode are filtered via artefactReleasesTable in plan.ts (roadmap+risks), enable.ts (sops+training), and measure.ts (reports+ROI)
+- **Design regulatory context** (Part 6a): design recommendations prompt now includes regulatoryContext and knownResistors blocks from client context
+- **Enable SOP regulatory context** (Part 6b): SOP generation prompt includes compliance requirement block when regulatoryContext is set
+- **Discovery transcript truncation** (Part 8): analyse-gaps prompt truncates transcript at 8,000 chars with note
+- **Capture readiness discoveryVolumeContext** (Part 9): readiness endpoint now returns `discoveryVolumeContext` object with volume field fill counts
+- **Programme sponsor chip** (Part 10): EngagementLayout header now shows a Crown chip with the programme sponsor name (pulled from discovery context)
+- **TO-BE scope boundaries** (Part 11): tobe-map generate prompt includes merged scope constraint block from both discovery CTX_FIELDS (scopeInScope/Out/Notes) and PDP (scopeBoundaries/inScope/outOfScope)
+
 ## Stack
 
 - **Monorepo tool**: pnpm workspaces

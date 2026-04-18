@@ -15,9 +15,11 @@ import {
   usersTable,
   rootCausesTable,
   analysisResultsTable,
+  artefactReleasesTable,
 } from "@workspace/db";
 import { eq, asc, desc, count, and } from "drizzle-orm";
 import { requireAuth, requireEngagementAccess } from "../lib/auth";
+import { isClientVisible } from "../lib/release-policy";
 import { sendReportReadyNotification } from "../lib/email";
 import { generateText, extractJsonObject } from "../lib/ai";
 import { checkAiRateLimit } from "../lib/ai-rate-limit";
@@ -39,10 +41,18 @@ const REPORT_FIELDS = ["content"] as const;
 const METRIC_FIELDS = ["metricName","currentValue","notes"] as const;
 const ROADMAP_FIELDS = ["description","owner","timeline","dependencies"] as const;
 const REC_FIELDS = ["title","description","expectedBenefit","affectedSteps"] as const;
-const CTX_FIELDS = ["businessDescription","sector","companySize","geography","targetProcess","problemStatement","systemsInUse","previousAttempts","constraints","successCriteria","painPoints"] as const;
+const CTX_FIELDS = [
+  "businessDescription","sector","companySize","geography","targetProcess","problemStatement",
+  "systemsInUse","previousAttempts","constraints","successCriteria","painPoints","processObject","knownGaps",
+  "processTrigger","processEndState","processVolume","estimatedCycleTime","errorOrReworkRate","estimatedCostImpact",
+  "programSponsor","accountableOwner","captureSessionCandidates","regulatoryContext","knownResistors",
+  "integrationGaps","businessCaseReadiness","scopeInScope","scopeOutOfScope","scopeBoundaryNotes",
+] as const;
 
 router.get("/measure/:engId", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const user = req.user!;
+  const isConsultant = ["actimise_admin","actimise_consultant"].includes(user.role);
 
   const [reviews, [roiSummary], reports, baselineMetrics, roadmapItems] = await Promise.all([
     db.select().from(postImplReviewsTable).where(eq(postImplReviewsTable.engagementId, engId)).orderBy(asc(postImplReviewsTable.reviewDate)),
@@ -51,6 +61,24 @@ router.get("/measure/:engId", requireAuth, async (req, res): Promise<void> => {
     db.select().from(baselineMetricsTable).where(eq(baselineMetricsTable.engagementId, engId)),
     db.select().from(roadmapItemsTable).where(eq(roadmapItemsTable.engagementId, engId)),
   ]);
+
+  let filteredReports = reports;
+  // eslint-disable-next-line prefer-const
+  let filteredRoiSummary: typeof roiSummary | null = roiSummary ?? null;
+  if (!isConsultant) {
+    const [eng, releases] = await Promise.all([
+      db.select({ deliveryMode: engagementsTable.deliveryMode }).from(engagementsTable).where(eq(engagementsTable.id, engId)),
+      db.select().from(artefactReleasesTable).where(eq(artefactReleasesTable.engagementId, engId)),
+    ]);
+    const isReviewedMode = eng[0]?.deliveryMode === "reviewed";
+    if (isReviewedMode) {
+      const releaseMap = new Map(releases.map(r => [`${r.artefactType}:${r.artefactId}`, r]));
+      filteredReports = reports.filter(r => isClientVisible(r.isDraft, releaseMap.get(`report:${r.id}`) ?? null));
+      if (roiSummary && !isClientVisible(false, releaseMap.get(`roi_summary:${roiSummary.id}`) ?? null)) {
+        filteredRoiSummary = null;
+      }
+    }
+  }
 
   // Process stats — tangible counts from the actual captured process
   const [stepCountRow] = await db.select({ count: count() }).from(processStepsTable).where(eq(processStepsTable.engagementId, engId));
@@ -71,8 +99,8 @@ router.get("/measure/:engId", requireAuth, async (req, res): Promise<void> => {
 
   res.json({
     reviews: decryptMany(reviews, REVIEW_FIELDS),
-    roiSummary: roiSummary ? decryptFields(roiSummary, ROI_FIELDS) : null,
-    reports: decryptMany(reports, REPORT_FIELDS),
+    roiSummary: filteredRoiSummary ? decryptFields(filteredRoiSummary, ROI_FIELDS) : null,
+    reports: decryptMany(filteredReports, REPORT_FIELDS),
     baselineMetrics: decryptMany(baselineMetrics, METRIC_FIELDS),
     processStats,
   });
@@ -226,16 +254,20 @@ router.post("/measure/:engId/report/generate", requireAuth, async (req, res): Pr
   const selectedApproach = await fetchSelectedApproach(engId);
   const measureApproachBlock = selectedApproach ? buildApproachBlock(selectedApproach, "measure") : "";
 
-  const rawReviews = await db.select().from(postImplReviewsTable).where(eq(postImplReviewsTable.engagementId, engId));
+  const [rawReviews, rawRoi, rawContext, rawRecs, rawRoadmap, rawRootCausesReport] = await Promise.all([
+    db.select().from(postImplReviewsTable).where(eq(postImplReviewsTable.engagementId, engId)),
+    db.select().from(roiSummaryTable).where(eq(roiSummaryTable.engagementId, engId)),
+    db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId)),
+    db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId)),
+    db.select().from(roadmapItemsTable).where(eq(roadmapItemsTable.engagementId, engId)),
+    db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId)),
+  ]);
   const reviews = decryptMany(rawReviews, REVIEW_FIELDS);
-  const rawRoi = await db.select().from(roiSummaryTable).where(eq(roiSummaryTable.engagementId, engId));
   const roiSummary = rawRoi[0] ? decryptFields(rawRoi[0], ROI_FIELDS) : null;
-  const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
   const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
-  const rawRecs = await db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId));
   const recommendations = decryptMany(rawRecs, REC_FIELDS);
-  const rawRoadmap = await db.select().from(roadmapItemsTable).where(eq(roadmapItemsTable.engagementId, engId));
   const roadmap = decryptMany(rawRoadmap, ROADMAP_FIELDS);
+  const rootCausesForReport = decryptMany(rawRootCausesReport, RC_FIELDS);
 
   const prompt = `You are a senior management consultant with 50 years of experience writing executive-level reports for process improvement programmes. Use British English throughout.
 ${measureApproachBlock}
@@ -267,10 +299,18 @@ ${JSON.stringify(reviews)}
 ROI SUMMARY:
 ${JSON.stringify(roiSummary ?? "Not available")}
 
+ORIGINAL ROOT CAUSES DIAGNOSED (use these to frame the outcomes narrative — explicitly address each one):
+${rootCausesForReport.length > 0 ? JSON.stringify(rootCausesForReport.map(rc => ({
+  title: rc.title,
+  severity: (rc as any).severity,
+  opportunitySize: (rc as any).opportunitySize,
+  expectedKpiEffect: (rc as any).expectedKpiEffect,
+}))) : "None recorded"}
+
 Write a professional executive report (800-1200 words) covering:
 1. Executive Summary
 2. Process Changes Implemented
-3. Business Outcomes Achieved — use only figures from the post-implementation reviews and ROI summary; where figures are null, describe qualitatively
+3. Business Outcomes Achieved — Structure this section around the root causes diagnosed above. For each root cause, state whether it was: fully resolved, partially resolved, or not yet resolved — based on the post-implementation review data and roadmap status. A root cause is "resolved" if the specific symptom it described is no longer occurring according to the reviews. Use only figures from the post-implementation reviews and ROI summary; where figures are null, describe qualitatively. This closes the diagnostic loop from Discovery through to Measure.
 4. Return on Investment — state the attribution type (${roiSummary?.attributionType ?? "not yet calculated"}) and what it means for the confidence in the figures
 5. Lessons Learned
 6. Ongoing Recommendations

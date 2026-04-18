@@ -10,6 +10,9 @@ import {
   clientContextTable,
   processStepsTable,
   planReadinessTable,
+  rootCausesTable,
+  artefactReleasesTable,
+  engagementsTable,
 } from "@workspace/db";
 
 import { eq, asc, and } from "drizzle-orm";
@@ -19,6 +22,7 @@ import { fetchSelectedApproach, buildApproachBlock, markPhaseGeneratedApproach }
 import { CreateRiskBody, UpdateRiskBody, CreateDecisionBody, CreateSuccessMetricBody } from "@workspace/api-zod";
 import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
 import { checkAiRateLimit } from "../lib/ai-rate-limit";
+import { isClientVisible } from "../lib/release-policy";
 
 const router = Router();
 
@@ -26,26 +30,53 @@ const router = Router();
 router.use(requireAuth);
 router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next));
 
-const ROADMAP_FIELDS = ["description","owner","timeline","dependencies"] as const;
+const ROADMAP_FIELDS = ["description","owner","timeline","dependencies","linkedRootCauseTitle"] as const;
 const RISK_FIELDS = ["title","description","mitigationAction","owner"] as const;
 const DECISION_FIELDS = ["decision","rationale","alternativesConsidered","decisionMaker"] as const;
 const METRIC_FIELDS = ["metricName","currentValue","targetValue","unit"] as const;
 const REC_FIELDS = ["title","description","expectedBenefit","affectedSteps"] as const;
 const ANALYSIS_FIELDS = ["inefficiencyExplanation","keyObservations","automationOpportunities","businessCaseEstimate","benchmarkComparison","dataQualityWarning","technicalDetail"] as const;
-const CTX_FIELDS = ["businessDescription","sector","companySize","geography","targetProcess","problemStatement","systemsInUse","previousAttempts","constraints","successCriteria","painPoints"] as const;
+const CTX_FIELDS = [
+  "businessDescription","sector","companySize","geography","targetProcess","problemStatement",
+  "systemsInUse","previousAttempts","constraints","successCriteria","painPoints","processObject","knownGaps",
+  "processTrigger","processEndState","processVolume","estimatedCycleTime","errorOrReworkRate","estimatedCostImpact",
+  "programSponsor","accountableOwner","captureSessionCandidates","regulatoryContext","knownResistors",
+  "integrationGaps","businessCaseReadiness","scopeInScope","scopeOutOfScope","scopeBoundaryNotes",
+] as const;
 const STEP_FIELDS = ["stepName","ownerRole","swimlane","description","systemTool","painPoints"] as const;
 const READINESS_FIELDS = ["readinessSummary"] as const;
 
 // ── GET plan (roadmap items for the Implement phase) ─────────────────────────
 router.get("/plan/:engId", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
-  const roadmap = await db.select().from(roadmapItemsTable).where(eq(roadmapItemsTable.engagementId, engId)).orderBy(asc(roadmapItemsTable.sortOrder));
-  const risks = await db.select().from(risksTable).where(eq(risksTable.engagementId, engId)).orderBy(asc(risksTable.riskScore));
-  const decisions = await db.select().from(decisionsTable).where(eq(decisionsTable.engagementId, engId)).orderBy(asc(decisionsTable.createdAt));
-  const successMetrics = await db.select().from(successMetricsTable).where(eq(successMetricsTable.engagementId, engId));
+  const user = req.user!;
+  const isConsultant = ["actimise_admin","actimise_consultant"].includes(user.role);
+
+  const [roadmap, risks, decisions, successMetrics] = await Promise.all([
+    db.select().from(roadmapItemsTable).where(eq(roadmapItemsTable.engagementId, engId)).orderBy(asc(roadmapItemsTable.sortOrder)),
+    db.select().from(risksTable).where(eq(risksTable.engagementId, engId)).orderBy(asc(risksTable.riskScore)),
+    db.select().from(decisionsTable).where(eq(decisionsTable.engagementId, engId)).orderBy(asc(decisionsTable.createdAt)),
+    db.select().from(successMetricsTable).where(eq(successMetricsTable.engagementId, engId)),
+  ]);
+
+  let filteredRoadmap = roadmap;
+  let filteredRisks = risks;
+  if (!isConsultant) {
+    const [eng, releases] = await Promise.all([
+      db.select({ deliveryMode: engagementsTable.deliveryMode }).from(engagementsTable).where(eq(engagementsTable.id, engId)),
+      db.select().from(artefactReleasesTable).where(eq(artefactReleasesTable.engagementId, engId)),
+    ]);
+    const isReviewedMode = eng[0]?.deliveryMode === "reviewed";
+    if (isReviewedMode) {
+      const releaseMap = new Map(releases.map(r => [`${r.artefactType}:${r.artefactId}`, r]));
+      filteredRoadmap = roadmap.filter(item => isClientVisible(false, releaseMap.get(`roadmap:${item.id}`) ?? null));
+      filteredRisks = risks.filter(item => isClientVisible(false, releaseMap.get(`risk:${item.id}`) ?? null));
+    }
+  }
+
   res.json({
-    roadmap: decryptMany(roadmap, ROADMAP_FIELDS),
-    risks: decryptMany(risks, RISK_FIELDS),
+    roadmap: decryptMany(filteredRoadmap, ROADMAP_FIELDS),
+    risks: decryptMany(filteredRisks, RISK_FIELDS),
     decisions: decryptMany(decisions, DECISION_FIELDS),
     successMetrics: decryptMany(successMetrics, METRIC_FIELDS),
   });
@@ -246,15 +277,17 @@ router.post("/plan/:engId/roadmap/generate", requireAuth, async (req, res): Prom
     res.status(429).json({ error: "Too many AI generations. Please wait before generating again." }); return;
   }
 
-  const [selectedApproach, rawRecs, rawAnalysis, rawContext] = await Promise.all([
+  const [selectedApproach, rawRecs, rawAnalysis, rawContext, rawRootCausesRoadmap] = await Promise.all([
     fetchSelectedApproach(engId),
     db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId)),
     db.select().from(analysisResultsTable).where(eq(analysisResultsTable.engagementId, engId)),
     db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId)),
+    db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId)),
   ]);
   const recommendations = decryptMany(rawRecs, REC_FIELDS);
   const analysis = rawAnalysis[0] ? decryptFields(rawAnalysis[0], ANALYSIS_FIELDS) : null;
   const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
+  const rootCausesRoadmap = decryptMany(rawRootCausesRoadmap, ["title","description","severity","opportunitySize","expectedKpiEffect"] as const);
   const planApproachBlock = selectedApproach ? buildApproachBlock(selectedApproach, "plan") : "";
 
   const prompt = `Generate an implementation roadmap. The timeline, phases, and number of tasks MUST reflect the selected programme approach below.
@@ -269,6 +302,9 @@ ${JSON.stringify(analysis)}
 CLIENT CONTEXT:
 ${JSON.stringify(context ?? "Not available")}
 
+ROOT CAUSES BEING ADDRESSED (use these to anchor roadmap items — each task should trace back to resolving a root cause):
+${JSON.stringify(rootCausesRoadmap.map(rc => ({ title: rc.title, severity: (rc as any).severity, opportunity: (rc as any).opportunitySize })))}
+
 Return valid JSON array. Each item in this format:
 [
   {
@@ -278,7 +314,8 @@ Return valid JSON array. Each item in this format:
     "timeline": "<e.g. Week 1-2, Month 2>",
     "impactLevel": "<high|medium|low>",
     "effortLevel": "<high|medium|low>",
-    "dependencies": "<what must happen first or null>"
+    "dependencies": "<what must happen first or null>",
+    "linkedRootCauseTitle": "<title of the root cause this task most directly addresses — copy exactly from the ROOT CAUSES list above, or null if it's a governance/admin task>"
   }
 ]
 
@@ -311,6 +348,7 @@ Generate 12-18 specific items. Each must:
       impactLevel: (item.impactLevel as string) ?? "medium",
       effortLevel: (item.effortLevel as string) ?? "medium",
       dependencies: (item.dependencies as string) ?? null,
+      linkedRootCauseTitle: (item.linkedRootCauseTitle as string) ?? null,
       status: "planned",
       sortOrder: i,
     };

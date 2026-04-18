@@ -85,7 +85,13 @@ const DS_FIELDS = ["description","aiSummary","keyInsights","warnings","fileName"
 const TRANSCRIPT_FIELDS = ["rawTranscript","processedStepsJson"] as const;
 const PROC_FIELDS = ["processStep","procedure"] as const;
 const MAP_FIELDS = ["mermaidSyntax","description"] as const;
-const CTX_FIELDS = ["businessDescription","sector","companySize","geography","targetProcess","problemStatement","systemsInUse","previousAttempts","constraints","successCriteria","painPoints"] as const;
+const CTX_FIELDS = [
+  "businessDescription","sector","companySize","geography","targetProcess","problemStatement",
+  "systemsInUse","previousAttempts","constraints","successCriteria","painPoints","processObject","knownGaps",
+  "processTrigger","processEndState","processVolume","estimatedCycleTime","errorOrReworkRate","estimatedCostImpact",
+  "programSponsor","accountableOwner","captureSessionCandidates","regulatoryContext","knownResistors",
+  "integrationGaps","businessCaseReadiness","scopeInScope","scopeOutOfScope","scopeBoundaryNotes",
+] as const;
 const RESEARCH_FIELDS = ["sectorBenchmarks","bestPractices","regulatoryContext","technologyLandscape"] as const;
 const RC_FIELDS_DECRYPT = ["title","description","whyChain","linkedSteps","linkedStepNames","impactedKpi","opportunitySize","symptomDescription","rootCauseCategory"] as const;
 
@@ -2000,6 +2006,18 @@ router.post("/design/:engId/tobe-map/generate", requireAuth, async (req, res): P
       ].filter(Boolean).join("\n")).join("\n\n")}`
     : "";
 
+  // Build scope boundary block (discovery + PDP scope data merged)
+  const scopeLines: string[] = [];
+  if ((context as any)?.scopeInScope)       scopeLines.push(`IN SCOPE: ${(context as any).scopeInScope}`);
+  if ((context as any)?.scopeOutOfScope)    scopeLines.push(`OUT OF SCOPE: ${(context as any).scopeOutOfScope}`);
+  if ((context as any)?.scopeBoundaryNotes) scopeLines.push(`BOUNDARY NOTES: ${(context as any).scopeBoundaryNotes}`);
+  if ((procCtx as any)?.scopeBoundaries)    scopeLines.push(`PROCESS SCOPE BOUNDARIES: ${(procCtx as any).scopeBoundaries}`);
+  if ((procCtx as any)?.inScope)            scopeLines.push(`PDP IN SCOPE: ${(procCtx as any).inScope}`);
+  if ((procCtx as any)?.outOfScope)         scopeLines.push(`PDP OUT OF SCOPE: ${(procCtx as any).outOfScope}`);
+  const scopeConstraintBlock = scopeLines.length > 0
+    ? `SCOPE CONSTRAINTS — the TO-BE design must not introduce steps, systems, or roles that fall outside these boundaries:\n${scopeLines.join("\n")}\n\nCRITICAL: Do NOT include any process step, automation, or system recommendation that touches the OUT OF SCOPE areas above. Any step that would cross a scope boundary must be replaced with a handoff or interface note.`
+    : "";
+
   // Build PDP constraints block
   const pdpBlock = procCtx ? [
     (procCtx as any).complianceRequirements && `COMPLIANCE REQUIREMENTS: ${(procCtx as any).complianceRequirements}`,
@@ -2021,6 +2039,7 @@ ${existingSystemsStr ? "\n" + existingSystemsStr : ""}
 ${marketResearch?.technologyLandscape ? `\nTECHNOLOGY LANDSCAPE FOR THIS SECTOR:\n${marketResearch.technologyLandscape}` : ""}
 ${marketResearch?.bestPractices ? `\nBEST PRACTICES:\n${marketResearch.bestPractices}` : ""}
 ${pdpBlock ? `\n${pdpBlock}` : ""}
+${scopeConstraintBlock ? `\n${scopeConstraintBlock}` : ""}
 
 ${traceIntelBlock ? `\n${traceIntelBlock}\n` : ""}
 ${rootCauseBlock ? `\n${rootCauseBlock}\n` : ""}
@@ -3257,12 +3276,26 @@ router.get("/capture/:engId/readiness", requireAuth, async (req, res): Promise<v
     } as any).onConflictDoNothing();
   }
 
+  const discoveryVolumeFields = ["processVolume","estimatedCycleTime","errorOrReworkRate","estimatedCostImpact"] as const;
+  const volCtx = clientCtx as any;
+  const discoveryVolumeFilled = discoveryVolumeFields.filter(f => volCtx?.[f] && String(volCtx[f]).trim().length > 0).length;
+  const discoveryVolumeContext = {
+    processVolume: volCtx?.processVolume ?? null,
+    estimatedCycleTime: volCtx?.estimatedCycleTime ?? null,
+    errorOrReworkRate: volCtx?.errorOrReworkRate ?? null,
+    estimatedCostImpact: volCtx?.estimatedCostImpact ?? null,
+    filledCount: discoveryVolumeFilled,
+    totalCount: discoveryVolumeFields.length,
+    isComplete: discoveryVolumeFilled === discoveryVolumeFields.length,
+  };
+
   res.json({
     score, label, detail, breakdown, scopeStatus, gateStatus, gateBlockers,
     readinessState,
     readinessConditions: conditions,
     readinessMissing,
     readinessNextStep,
+    discoveryVolumeContext,
   });
 });
 

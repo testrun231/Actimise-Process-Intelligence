@@ -13,6 +13,7 @@ export const roadmapItemsTable = pgTable("roadmap_items", {
   impactLevel: text("impact_level").notNull().default("medium"),
   effortLevel: text("effort_level").notNull().default("medium"),
   dependencies: text("dependencies"),
+  linkedRootCauseTitle: text("linked_root_cause_title"),
   status: text("status").notNull().default("planned"),
   sortOrder: integer("sort_order").notNull().default(0),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

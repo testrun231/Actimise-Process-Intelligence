@@ -9,6 +9,8 @@ import {
   recommendationsTable,
   roadmapItemsTable,
   rootCausesTable,
+  engagementsTable,
+  artefactReleasesTable,
 } from "@workspace/db";
 import { eq, asc } from "drizzle-orm";
 import { requireAuth, requireEngagementAccess } from "../lib/auth";
@@ -16,6 +18,7 @@ import { generateText, extractJsonObject, extractJsonArray } from "../lib/ai";
 import { fetchSelectedApproach, buildApproachBlock, buildSopApproachBlock, markPhaseGeneratedApproach } from "../lib/approach";
 import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
 import { checkAiRateLimit } from "../lib/ai-rate-limit";
+import { isClientVisible } from "../lib/release-policy";
 
 const router = Router();
 
@@ -27,20 +30,47 @@ const SOP_FIELDS = ["stepName","purpose","scope","rolesAndResponsibilities","tri
 const GOV_FIELDS = ["processOwner","reviewCadence","kpis","governanceStructure","escalationRoutes","day30Checkpoints","day60Checkpoints","day90Checkpoints"] as const;
 const TRAINING_FIELDS = ["role","title","content"] as const;
 const STEP_FIELDS = ["stepName","description","painPoints","inputs","outputs"] as const;
-const CTX_FIELDS = ["businessDescription","sector","companySize","geography","targetProcess","problemStatement","systemsInUse","previousAttempts","constraints","successCriteria","painPoints"] as const;
+const CTX_FIELDS = [
+  "businessDescription","sector","companySize","geography","targetProcess","problemStatement",
+  "systemsInUse","previousAttempts","constraints","successCriteria","painPoints","processObject","knownGaps",
+  "processTrigger","processEndState","processVolume","estimatedCycleTime","errorOrReworkRate","estimatedCostImpact",
+  "programSponsor","accountableOwner","captureSessionCandidates","regulatoryContext","knownResistors",
+  "integrationGaps","businessCaseReadiness","scopeInScope","scopeOutOfScope","scopeBoundaryNotes",
+] as const;
 const REC_FIELDS = ["title","description","expectedBenefit","affectedSteps"] as const;
 const RC_FIELDS = ["title","description","whyChain","opportunitySize","expectedKpiEffect","linkedStepNames","rootCauseCategory","severity"] as const;
 const ROADMAP_FIELDS = ["description","owner","timeline","dependencies"] as const;
 
 router.get("/enable/:engId", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
-  const sops = await db.select().from(sopEntriesTable).where(eq(sopEntriesTable.engagementId, engId)).orderBy(asc(sopEntriesTable.id));
-  const [governance] = await db.select().from(governanceModelTable).where(eq(governanceModelTable.engagementId, engId));
-  const trainingMaterials = await db.select().from(trainingMaterialsTable).where(eq(trainingMaterialsTable.engagementId, engId)).orderBy(asc(trainingMaterialsTable.id));
+  const user = req.user!;
+  const isConsultant = ["actimise_admin","actimise_consultant"].includes(user.role);
+
+  const [sops, governance, trainingMaterials] = await Promise.all([
+    db.select().from(sopEntriesTable).where(eq(sopEntriesTable.engagementId, engId)).orderBy(asc(sopEntriesTable.id)),
+    db.select().from(governanceModelTable).where(eq(governanceModelTable.engagementId, engId)).then(rows => rows[0] ?? null),
+    db.select().from(trainingMaterialsTable).where(eq(trainingMaterialsTable.engagementId, engId)).orderBy(asc(trainingMaterialsTable.id)),
+  ]);
+
+  let filteredSops = sops;
+  let filteredTraining = trainingMaterials;
+  if (!isConsultant) {
+    const [eng, releases] = await Promise.all([
+      db.select({ deliveryMode: engagementsTable.deliveryMode }).from(engagementsTable).where(eq(engagementsTable.id, engId)),
+      db.select().from(artefactReleasesTable).where(eq(artefactReleasesTable.engagementId, engId)),
+    ]);
+    const isReviewedMode = eng[0]?.deliveryMode === "reviewed";
+    if (isReviewedMode) {
+      const releaseMap = new Map(releases.map(r => [`${r.artefactType}:${r.artefactId}`, r]));
+      filteredSops = sops.filter(item => isClientVisible(false, releaseMap.get(`sop:${item.id}`) ?? null));
+      filteredTraining = trainingMaterials.filter(item => isClientVisible(false, releaseMap.get(`training_material:${item.id}`) ?? null));
+    }
+  }
+
   res.json({
-    sops: decryptMany(sops, SOP_FIELDS),
+    sops: decryptMany(filteredSops, SOP_FIELDS),
     governance: governance ? decryptFields(governance, GOV_FIELDS) : null,
-    trainingMaterials: decryptMany(trainingMaterials, TRAINING_FIELDS),
+    trainingMaterials: decryptMany(filteredTraining, TRAINING_FIELDS),
   });
 });
 
@@ -85,6 +115,7 @@ ${sopContext}
 
 CLIENT CONTEXT:
 ${JSON.stringify(context ?? "Not available")}
+${(context as any)?.regulatoryContext ? `\nREGULATORY REQUIREMENTS (SOPs must include compliance steps for these obligations):\n${(context as any).regulatoryContext}\n\nCOMPLIANCE REQUIREMENT: The regulatory context for this engagement includes the above. Where any SOP step touches a regulated activity, the procedure must explicitly reference the relevant obligation and the control that satisfies it.` : ""}
 
 ${rootCauseContextBlock ? rootCauseContextBlock + "\n\nIMPORTANT: Each SOP must include a 'context' field that explains which root cause(s) this procedure addresses and what improvement it delivers. Reference the root cause title and opportunity size where relevant." : ""}
 

@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useGetEngagement } from "@workspace/api-client-react";
+import { useGetEngagement, useGetDiscovery } from "@workspace/api-client-react";
 import { ConsoleLayout } from "@/components/ConsoleLayout";
 import { PhaseNav } from "@/components/PhaseNav";
 import { GlobalChat } from "@/components/GlobalChat";
@@ -12,7 +12,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
 import { useAnalytics } from "@/hooks/use-analytics";
-import { ChevronLeft, Users, Clock, FileText, CheckCircle, Star, Loader2 } from "lucide-react";
+import { ChevronLeft, Users, Clock, FileText, CheckCircle, Star, Loader2, Crown } from "lucide-react";
 import { useGeneration } from "@/context/generation";
 
 interface EngagementLayoutProps {
@@ -32,6 +32,7 @@ export function EngagementLayout({ engagementId, phaseName, phaseKey, children }
   const { token } = useAuth();
   const { toast } = useToast();
   const { data: engagement, isLoading, refetch } = useGetEngagement(engagementId);
+  const { data: discoveryData } = useGetDiscovery(engagementId);
   const [feedbackSummary, setFeedbackSummary] = useState<FeedbackSummary | null>(null);
   const [showCompleteDialog, setShowCompleteDialog] = useState(false);
   const [completing, setCompleting] = useState(false);
@@ -91,6 +92,12 @@ export function EngagementLayout({ engagementId, phaseName, phaseKey, children }
                       <Star className="h-3 w-3 fill-current" />
                       {feedbackSummary.averageRating.toFixed(1)}
                       <span className="opacity-70">({feedbackSummary.totalResponses})</span>
+                    </span>
+                  )}
+                  {(discoveryData as any)?.context?.programSponsor && (
+                    <span className="flex items-center gap-1 text-xs bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-500/30 text-amber-800 dark:text-amber-200 px-2 py-0.5 rounded-full font-medium" title="Programme sponsor">
+                      <Crown className="h-3 w-3 text-amber-500 shrink-0" />
+                      {(discoveryData as any).context.programSponsor}
                     </span>
                   )}
                 </div>
