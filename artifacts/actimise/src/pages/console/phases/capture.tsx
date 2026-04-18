@@ -37,11 +37,12 @@ import {
   Layers, ShieldAlert, Brain, MessageSquare, Search, GitBranch, HelpCircle,
   List, ScanSearch, Wand2, ArrowRight, ExternalLink, Shield,
   Tag, BookMarked, Target, Zap, Clock, Flag, CheckSquare, XCircle,
-  BarChart3, Activity, MapPin, Library
+  BarChart3, Activity, MapPin, Library, Lightbulb
 } from "lucide-react";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
 import { ProcessLibrarySidebar } from "@/components/ProcessLibrarySidebar";
+import { ConsultantAssistPanel } from "@/components/ConsultantAssistPanel";
 import { SortableStepRow } from "@/components/capture/SortableStepRow";
 import { SessionCard } from "@/components/capture/SessionCard";
 import type {
@@ -176,6 +177,8 @@ export default function CapturePage({ params }: Props) {
 
   // Evidence conflicts
   const [conflicts, setConflicts] = useState<EvidenceConflict[]>([]);
+  const [captureGaps, setCaptureGaps] = useState<{ coverageScore?: number; summary?: string; gaps?: any[] } | null>(null);
+  const [runningCaptureGaps, setRunningCaptureGaps] = useState(false);
   const [detectingConflicts, setDetectingConflicts] = useState(false);
 
   // Normalised events
@@ -404,6 +407,17 @@ export default function CapturePage({ params }: Props) {
     } catch (err: any) {
       toast({ title: "Detection failed", description: err.message, variant: "destructive" });
     } finally { setDetectingConflicts(false); }
+  };
+
+  const runCaptureGaps = async () => {
+    setRunningCaptureGaps(true);
+    try {
+      const result = await apiFetch<any>(`/consultant-assist/${engId}/capture-gaps`, token, { method: "POST", body: "{}" });
+      setCaptureGaps(result);
+      toast({ title: "Capture intelligence analysis complete", description: `${result?.gaps?.length ?? 0} gap${result?.gaps?.length !== 1 ? "s" : ""} identified` });
+    } catch (err: any) {
+      toast({ title: "Analysis failed", description: err.message, variant: "destructive" });
+    } finally { setRunningCaptureGaps(false); }
   };
 
   // ── Process Context actions ───────────────────────────────────────────────
@@ -3570,10 +3584,16 @@ export default function CapturePage({ params }: Props) {
                       <h3 className="font-medium">Gaps & Conflicts</h3>
                       <p className="text-sm text-muted-foreground">Identify what is missing, uncertain, or contradictory across your captured evidence</p>
                     </div>
-                    <Button size="sm" onClick={detectConflicts} disabled={detectingConflicts || totalSteps === 0}>
-                      {detectingConflicts ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <ScanSearch className="h-4 w-4 mr-2" />}
-                      {detectingConflicts ? "Analysing..." : "Run AI Gap Analysis"}
-                    </Button>
+                    <div className="flex gap-2">
+                      <Button size="sm" variant="outline" onClick={runCaptureGaps} disabled={runningCaptureGaps}>
+                        {runningCaptureGaps ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Lightbulb className="h-4 w-4 mr-2" />}
+                        {runningCaptureGaps ? "Analysing..." : captureGaps ? "Re-analyse Intelligence" : "Capture Intelligence"}
+                      </Button>
+                      <Button size="sm" onClick={detectConflicts} disabled={detectingConflicts || totalSteps === 0}>
+                        {detectingConflicts ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <ScanSearch className="h-4 w-4 mr-2" />}
+                        {detectingConflicts ? "Analysing..." : "Run AI Gap Analysis"}
+                      </Button>
+                    </div>
                   </div>
 
                   {/* Gap summary */}
@@ -3601,6 +3621,77 @@ export default function CapturePage({ params }: Props) {
                       ))}
                     </CardContent>
                   </Card>
+
+                  {/* Capture Intelligence Gaps */}
+                  {captureGaps && (
+                    <div className="space-y-3">
+                      <div className="flex items-start gap-3 p-3 rounded-xl border bg-slate-50 dark:bg-muted/30">
+                        <div className="text-center min-w-[60px]">
+                          <p className={cn("text-3xl font-bold", (captureGaps.coverageScore ?? 0) >= 75 ? "text-emerald-600 dark:text-emerald-400" : (captureGaps.coverageScore ?? 0) >= 50 ? "text-amber-600 dark:text-amber-400" : "text-red-600 dark:text-red-400")}>
+                            {captureGaps.coverageScore ?? "—"}
+                          </p>
+                          <p className="text-xs text-muted-foreground">/ 100</p>
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm font-semibold">Capture Intelligence Score</p>
+                          {captureGaps.summary && <p className="text-xs text-muted-foreground leading-relaxed mt-0.5">{captureGaps.summary}</p>}
+                        </div>
+                      </div>
+
+                      {Array.isArray(captureGaps.gaps) && captureGaps.gaps.length > 0 && (
+                        <div className="space-y-2">
+                          <h4 className="font-medium text-sm flex items-center gap-1.5">
+                            <Lightbulb className="h-4 w-4 text-amber-500" />
+                            Missing Information ({captureGaps.gaps.length} area{captureGaps.gaps.length !== 1 ? "s" : ""})
+                          </h4>
+                          {captureGaps.gaps.map((gap: any, i: number) => {
+                            const severityStyle = {
+                              critical: "border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10",
+                              high: "border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10",
+                              medium: "border-yellow-200 dark:border-yellow-500/30 bg-yellow-50 dark:bg-yellow-500/10",
+                              low: "border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-muted/30",
+                            }[gap.severity as string] ?? "border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-muted/30";
+                            const badgeStyle = {
+                              critical: "bg-red-100 text-red-800 dark:text-red-300 border-red-200",
+                              high: "bg-amber-100 text-amber-800 dark:text-amber-300 border-amber-200",
+                              medium: "bg-yellow-100 text-yellow-800 dark:text-yellow-300 border-yellow-200",
+                              low: "bg-slate-100 text-slate-700 dark:text-slate-300 border-slate-200",
+                            }[gap.severity as string] ?? "bg-slate-100 text-slate-700 border-slate-200";
+                            return (
+                              <div key={i} className={cn("rounded-lg border p-3 space-y-1.5", severityStyle)}>
+                                <div className="flex items-center gap-2">
+                                  <span className="text-sm font-semibold">{gap.area}</span>
+                                  <Badge className={cn("text-xs capitalize border", badgeStyle)} variant="outline">{gap.severity}</Badge>
+                                </div>
+                                {gap.gapDescription && <p className="text-xs text-muted-foreground leading-relaxed">{gap.gapDescription}</p>}
+                                {Array.isArray(gap.questionsToAsk) && gap.questionsToAsk.length > 0 && (
+                                  <div className="space-y-1 pt-1">
+                                    <p className="text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wide">Go back and ask:</p>
+                                    {gap.questionsToAsk.map((q: string, qi: number) => (
+                                      <div key={qi} className="flex items-start gap-1.5 text-xs italic text-slate-700 dark:text-slate-300">
+                                        <HelpCircle className="h-3 w-3 text-blue-500 shrink-0 mt-0.5" />
+                                        <span>{q}</span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {!captureGaps && (
+                    <div className="flex items-start gap-3 p-3 rounded-xl border border-dashed text-muted-foreground text-sm">
+                      <Lightbulb className="h-5 w-5 text-amber-400 shrink-0 mt-0.5" />
+                      <div>
+                        <p className="font-medium text-foreground">Capture Intelligence</p>
+                        <p className="text-xs mt-0.5">Click "Capture Intelligence" to get an AI review of what information is still missing from this engagement — with specific questions to go back and ask.</p>
+                      </div>
+                    </div>
+                  )}
 
                   {/* Conflicts list */}
                   <div className="space-y-3">
@@ -4108,6 +4199,12 @@ export default function CapturePage({ params }: Props) {
         open={showLibrary}
         onClose={() => setShowLibrary(false)}
         processName={processContext?.processName}
+      />
+
+      <ConsultantAssistPanel
+        engId={engId}
+        token={token}
+        engagementName={(engagement as any)?.name}
       />
     </EngagementLayout>
   );

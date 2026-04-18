@@ -368,4 +368,14 @@ All 15 security priorities verified working (as of April 2026):
 - Stale engagements (>14 days) now show a visible `"Nd stale"` chip (amber/red bordered badge) on the engagement card, replacing the invisible hover-only dot
 - On-track engagements still show the subtle dot (no visual noise)
 
+## Consultant Intelligence Features (§35)
+
+- **Consultant AI Assistant** (`ConsultantAssistPanel` component): Floating "Consultant AI" button fixed to the bottom-right of Discovery and Capture console pages. Opens a slide-in chat panel powered by `POST /consultant-assist/:engId`. The AI has full access to all engagement data (discovery context, stakeholders, metrics, steps, sessions, evidence sources) and helps consultants identify gaps, suggest questions to ask, and flag data quality issues. Quick prompts: "What's missing?", "Questions to ask", "Data quality check".
+- **Backend route**: `artifacts/api-server/src/routes/consultant-assist.ts` — consultant-role-gated (`requireConsultant`), two endpoints:
+  - `POST /consultant-assist/:engId` — AI chat with system prompt loaded with all engagement data
+  - `POST /consultant-assist/:engId/capture-gaps` — AI-powered capture intelligence gap analysis returning `{ coverageScore, summary, gaps[] }` where each gap has `questionsToAsk[]`
+- **Discovery gap analysis enhanced**: The existing `POST /discovery/:engId/analyse-gaps` endpoint now returns `questionsToAsk[]` per gap. These are rendered in the Discovery Coverage Gap Analysis card as "Ask the client:" prompts with a help-circle icon.
+- **Capture Intelligence tab section**: The Capture Gaps tab now has two analysis buttons: "Capture Intelligence" (runs capture-gaps analysis) and "Run AI Gap Analysis" (existing conflict detection). The intelligence section shows a coverage score, summary, and gap cards each with specific questions to go back and ask.
+- **Stakeholder extraction fixed**: `POST /discovery/:engId/extract-stakeholders` now includes unnamed roles/teams (e.g. "compliance team", "operations manager") and explicitly excludes Alex (the Actimise AI interviewer persona).
+
 See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and package details.

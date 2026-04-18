@@ -495,7 +495,8 @@ Analyse this discovery data package and identify what is missing or insufficient
       "area": "<area name — e.g. 'Baseline Metrics', 'Stakeholder Coverage', 'Systems Documentation', 'Problem Statement', 'Constraints & Budget', 'Success Criteria'>",
       "severity": "<critical | high | medium | low>",
       "gapDescription": "<1-2 sentences: what is missing or insufficient and why it matters for the analysis phase>",
-      "recommendation": "<1 sentence: specific action to close this gap — who should do what>"
+      "recommendation": "<1 sentence: specific action to close this gap — who should do what>",
+      "questionsToAsk": ["<specific question the consultant should ask the client to fill this gap>"]
     }
   ],
   "readyForAnalysis": <true | false — can the analysis phase begin with confidence?>

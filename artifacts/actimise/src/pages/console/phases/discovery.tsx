@@ -24,6 +24,7 @@ import {
 import { useLocation } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
+import { ConsultantAssistPanel } from "@/components/ConsultantAssistPanel";
 
 interface DiscoveryPageProps { params: { engId: string } }
 
@@ -935,6 +936,17 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                               <span className="text-blue-700 dark:text-blue-400">Action: </span>{gap.recommendation}
                             </p>
                           )}
+                          {Array.isArray(gap.questionsToAsk) && gap.questionsToAsk.length > 0 && (
+                            <div className="mt-2 space-y-1">
+                              <p className="text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wide">Ask the client:</p>
+                              {gap.questionsToAsk.map((q: string, qi: number) => (
+                                <div key={qi} className="flex items-start gap-1.5 text-xs text-slate-700 dark:text-slate-300 italic">
+                                  <HelpCircle className="h-3 w-3 text-blue-500 shrink-0 mt-0.5" />
+                                  <span>{q}</span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       );
                     })}
@@ -1118,6 +1130,12 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ConsultantAssistPanel
+        engId={engId}
+        token={token}
+        engagementName={(engagement as any)?.name}
+      />
     </EngagementLayout>
   );
 }

@@ -39,6 +39,7 @@ import annotationsRouter from "./annotations";
 import phaseApprovalsRouter from "./phase-approvals";
 import artefactsRouter from "./artefacts";
 import engagementRequestsRouter from "./engagement-requests";
+import consultantAssistRouter from "./consultant-assist";
 
 const router: IRouter = Router();
 
@@ -84,5 +85,6 @@ router.use(annotationsRouter);
 router.use(phaseApprovalsRouter);
 router.use(artefactsRouter);
 router.use(engagementRequestsRouter);
+router.use(consultantAssistRouter);
 
 export default router;
