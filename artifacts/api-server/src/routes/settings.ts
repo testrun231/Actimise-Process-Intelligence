@@ -184,7 +184,7 @@ router.post("/settings/seed-admin", async (req, res): Promise<void> => {
   if (existing[0]) { res.json({ message: "User already exists", user: { id: existing[0].id, email: existing[0].email, role: existing[0].role } }); return; }
   const passwordHash = await hashPassword(password || "Actimise2024!");
   const [user] = await db.insert(usersTable).values({
-    email: email || "admin@actimise.com",
+    email: email || "info@actimise.co.uk",
     name: name || "Actimise Admin",
     passwordHash,
     role: "actimise_admin",

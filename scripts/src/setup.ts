@@ -149,7 +149,7 @@ async function setup() {
       if (existing) {
         console.log("  → Admin account already exists — skipping creation\n");
       } else {
-        const adminEmail = "admin@actimise.co.uk";
+        const adminEmail = "info@actimise.co.uk";
         const adminPassword = generatePassword();
         const hash = await bcrypt.default.hash(adminPassword, 12);
 
