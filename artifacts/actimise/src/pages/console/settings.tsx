@@ -311,46 +311,62 @@ export default function SettingsPage() {
         </Card>
 
         {/* ── AI Models ───────────────────────────────────────────────────── */}
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Bot className="h-4 w-4 text-primary" />AI Models
-            </CardTitle>
-            <CardDescription>Configure which OpenAI models are used for analysis and vision tasks.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <Label className="text-sm font-medium">Text / Analysis Model</Label>
+        <div>
+          <div className="flex items-center gap-2 mb-3">
+            <Bot className="h-4 w-4 text-primary" />
+            <h2 className="text-base font-semibold">AI Models</h2>
+          </div>
+          <p className="text-sm text-muted-foreground mb-4">Configure which OpenAI models power each part of the platform. Changes apply to all new requests — existing content is unaffected.</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {/* Left — Text / Analysis */}
+            <Card className="border-l-4 border-l-primary">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                  <Bot className="h-4 w-4 text-primary" />
+                  Text &amp; Analysis
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  Powers discovery interviews, gap analysis, report generation, and all written AI output across phases.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
                 <Select value={aiModelText} onValueChange={setAiModelText} disabled={!isAdmin}>
-                  <SelectTrigger className="mt-1.5">
+                  <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
                     {AI_MODELS.map(m => <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>)}
                   </SelectContent>
                 </Select>
-                <p className="text-xs text-muted-foreground mt-1">Used for all AI generation across phases.</p>
-              </div>
-              <div>
-                <Label className="text-sm font-medium">Vision Model</Label>
+                <p className="text-xs text-muted-foreground mt-2">Currently: <span className="font-medium text-foreground">{AI_MODELS.find(m => m.value === aiModelText)?.label ?? aiModelText}</span></p>
+              </CardContent>
+            </Card>
+
+            {/* Right — Vision */}
+            <Card className="border-l-4 border-l-violet-500">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                  <Bot className="h-4 w-4 text-violet-500" />
+                  Vision &amp; Image Analysis
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  Powers process map reading, uploaded document analysis, and any task that requires understanding images.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
                 <Select value={aiModelVision} onValueChange={setAiModelVision} disabled={!isAdmin}>
-                  <SelectTrigger className="mt-1.5">
+                  <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
                     {AI_MODELS.map(m => <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>)}
                   </SelectContent>
                 </Select>
-                <p className="text-xs text-muted-foreground mt-1">Used for process map and image analysis.</p>
-              </div>
-            </div>
-            <div className="flex items-start gap-2 p-3 bg-blue-50 dark:bg-blue-500/10 border border-blue-200 dark:border-blue-500/30 rounded-lg text-xs text-blue-800 dark:text-blue-300">
-              <Info className="h-4 w-4 shrink-0 mt-0.5" />
-              <span>Model changes apply to all new AI generation requests. Existing generated content is not affected.</span>
-            </div>
-          </CardContent>
-        </Card>
+                <p className="text-xs text-muted-foreground mt-2">Currently: <span className="font-medium text-foreground">{AI_MODELS.find(m => m.value === aiModelVision)?.label ?? aiModelVision}</span></p>
+              </CardContent>
+            </Card>
+          </div>
+        </div>
 
         {/* ── Notifications ───────────────────────────────────────────────── */}
         <Card>
