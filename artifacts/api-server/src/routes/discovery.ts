@@ -36,7 +36,7 @@ const CTX_FIELDS = [
   "integrationGaps","businessCaseReadiness","scopeInScope","scopeOutOfScope","scopeBoundaryNotes",
 ] as const;
 const STAKEHOLDER_FIELDS = ["name","role","engagementApproach","department","resistanceReason"] as const;
-const METRIC_FIELDS = ["metricName","currentValue","notes"] as const;
+const METRIC_FIELDS = ["metricName","currentValue","notes","targetValue","dataSource"] as const;
 const RESEARCH_FIELDS = ["sectorBenchmarks","bestPractices","regulatoryContext","technologyLandscape","disclaimer"] as const;
 
 // PART 2 — Updated Alex system prompt
