@@ -15,7 +15,7 @@ import {
   LogOut, Briefcase, ArrowRight, CheckCircle2, ChevronDown,
   Search, FileText, BarChart2, Lightbulb, Map, BookOpen,
   Rocket, TrendingUp, MessageCircle, Info, Lock, ShieldCheck, Eye,
-  Plus, Building2, Loader2, AlertCircle, Sun, Moon, Send, Clock, XCircle,
+  Plus, Building2, Loader2, AlertCircle, Sun, Moon, Send, Clock, XCircle, Settings,
 } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
@@ -374,6 +374,14 @@ export default function PortalDashboard() {
               className="text-muted-foreground hover:text-foreground"
             >
               {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </Button>
+            <Button
+              variant="ghost" size="sm"
+              onClick={() => setLocation("/portal/settings")}
+              title="Account settings"
+              className="text-muted-foreground hover:text-foreground"
+            >
+              <Settings className="h-4 w-4" />
             </Button>
             <Button variant="ghost" size="sm" onClick={handleLogout}>
               <LogOut className="h-4 w-4" />

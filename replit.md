@@ -25,6 +25,19 @@ If any step is missed, the frontend will show a setup guidance screen listing ex
 
 Full-stack SaaS consulting platform. pnpm monorepo with TypeScript. Two React UIs: `/console` (Actimise consultants) and `/portal` (clients). 8 programme phases: Discovery, Capture, Diagnose, Design, Plan, Enable, Implement, Measure.
 
+## Client Portal Settings Page (April 2026)
+
+New `/portal/settings` route (CLIENT_ROLES only). Accessible via gear icon in both the portal dashboard header and the engagement layout header. Two tabs:
+
+**Profile tab:** Edit display name and job title. Email is shown read-only (email changes require admin action). Backed by `PATCH /api/users/me/profile` — uses Drizzle ORM, auth via httpOnly cookie.
+
+**Security tab:**
+- Change password form: current password verification, new password with 5-tier strength meter (8–12+ chars, uppercase, digits, symbols), confirm field with real-time match indicator. Backed by existing `POST /api/users/change-password`.
+- Active sessions panel: shows current session with live indicator. "Sign out of all devices" button — requires explicit confirmation step before firing `POST /api/auth/revoke-all-sessions` which increments `tokenVersion`, invalidating all live JWTs across all devices, then redirects to login.
+
+**Backend additions (auth.ts):** `POST /api/auth/revoke-all-sessions` (mirrors logout but labelled distinctly for the UX flow).
+**Backend additions (users.ts):** `PATCH /api/users/me/profile` — name + jobTitle, validates with Zod, uses Drizzle set().
+
 ## Capture Tab — Recordings Feature (April 2026)
 
 Object storage provisioned (GCS-backed). New `capture_recordings` DB table. New routes: `POST /recordings/:engId/request-url`, `GET /recordings/:engId`, `DELETE /recordings/:engId/:id`, `GET /recordings/:engId/stream/:id`. Security: MIME allowlist (video/audio only), extension check, 2 GB size limit enforced on both client and server. `useRecorder` hook enhanced with MediaRecorder to produce a real video/audio Blob. Record tab now: (1) "Save Recording" button after live recording, (2) file upload dropzone for pre-recorded files, (3) saved recordings list with inline playback.

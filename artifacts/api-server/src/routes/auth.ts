@@ -85,6 +85,13 @@ router.post("/auth/logout", requireAuth, async (req, res): Promise<void> => {
   res.json({ ok: true });
 });
 
+// Sign out all devices: invalidate every live token, then clear this device's cookie.
+router.post("/auth/revoke-all-sessions", requireAuth, async (req, res): Promise<void> => {
+  await incrementTokenVersion(req.user!.userId);
+  res.clearCookie(COOKIE_NAME, { path: "/" });
+  res.json({ ok: true });
+});
+
 const forgotPasswordLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 3,

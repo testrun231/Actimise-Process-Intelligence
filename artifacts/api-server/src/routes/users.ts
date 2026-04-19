@@ -260,6 +260,24 @@ router.post("/users/change-password", requireAuth, async (req, res): Promise<voi
   res.json({ success: true });
 });
 
+router.patch("/users/me/profile", requireAuth, async (req, res): Promise<void> => {
+  const parsed = z.object({
+    name: z.string().min(1).max(100).trim().optional(),
+    jobTitle: z.string().max(100).trim().optional(),
+  }).safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ error: "Invalid request" }); return; }
+
+  const setFields: Partial<typeof usersTable.$inferInsert> = {};
+  if (parsed.data.name !== undefined) setFields.name = parsed.data.name;
+  if (parsed.data.jobTitle !== undefined) setFields.jobTitle = parsed.data.jobTitle;
+  if (Object.keys(setFields).length === 0) { res.status(400).json({ error: "Nothing to update" }); return; }
+
+  await db.update(usersTable).set(setFields).where(eq(usersTable.id, req.user!.userId));
+
+  const [updated] = await db.select().from(usersTable).where(eq(usersTable.id, req.user!.userId));
+  res.json({ id: updated.id, email: updated.email, name: updated.name, role: updated.role, jobTitle: updated.jobTitle, organisationId: updated.organisationId, onboarded: updated.onboarded });
+});
+
 router.patch("/users/me/onboard", requireAuth, async (req, res): Promise<void> => {
   await db.update(usersTable).set({ onboarded: true } as any).where(eq(usersTable.id, req.user!.userId));
   res.json({ ok: true });

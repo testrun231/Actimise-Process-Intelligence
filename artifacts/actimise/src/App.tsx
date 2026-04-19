@@ -49,6 +49,7 @@ const MeasurePage = lazy(() => import("@/pages/console/phases/measure"));
 // Portal
 const PortalDashboard = lazy(() => import("@/pages/portal/dashboard"));
 const PortalWelcomePage = lazy(() => import("@/pages/portal/welcome"));
+const PortalSettingsPage = lazy(() => import("@/pages/portal/settings"));
 const RequestAccessPage = lazy(() => import("@/pages/request-access"));
 
 // Portal phase pages
@@ -141,6 +142,7 @@ function Router() {
 
         {/* Portal */}
         <ProtectedRoute path="/portal/welcome" component={PortalWelcomePage} allowedRoles={CLIENT_ROLES} />
+        <ProtectedRoute path="/portal/settings" component={PortalSettingsPage} allowedRoles={CLIENT_ROLES} />
         <ProtectedRoute path="/portal" component={PortalDashboard} allowedRoles={CLIENT_ROLES} />
 
         {/* Portal phase routes — PREVIEW_ROLES allows consultants to preview client view */}

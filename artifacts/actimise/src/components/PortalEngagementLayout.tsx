@@ -14,7 +14,7 @@ import {
   ChevronRight, Shield, AlertTriangle, X, History,
   Users, Clock, UserCircle2, ArrowRightLeft, FileText, Flag, Loader2,
   UserPlus, Mail, Copy, Check, MailCheck, MailX, Sun, Moon, Zap, Star,
-  Download, Eye,
+  Download, Eye, Settings,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Logo } from "@/components/Logo";
@@ -543,6 +543,14 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
               className="text-muted-foreground hover:text-foreground"
             >
               {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </Button>
+            <Button
+              variant="ghost" size="sm"
+              onClick={() => setLocation("/portal/settings")}
+              title="Account settings"
+              className="text-muted-foreground hover:text-foreground"
+            >
+              <Settings className="h-4 w-4" />
             </Button>
             <Button variant="ghost" size="sm" onClick={handleLogout}>
               <LogOut className="h-4 w-4" />
