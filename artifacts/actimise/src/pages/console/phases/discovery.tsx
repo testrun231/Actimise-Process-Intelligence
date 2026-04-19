@@ -22,7 +22,7 @@ import {
   ChevronRight, Cpu, Flame, HelpCircle, Database, CheckCircle2, AlertCircle,
   Building2, Bot, Info, AlertTriangle, XCircle, Send, Users, Target,
   Crown, BookOpen, Lock, Unlock, Crosshair, TrendingUp, ArrowRight,
-  ClipboardList, Edit2, X, CalendarCheck
+  ClipboardList, Edit2, X, CalendarCheck, CheckCircle
 } from "lucide-react";
 import { useLocation } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
@@ -706,6 +706,87 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                   </div>
                 </CardContent>
               </Card>
+
+              {/* Dynamic session agenda checklist */}
+              {readinessScore && readinessScore.total < 90 && (() => {
+                const agendaItems: { icon: string; text: string; priority: "critical" | "high" | "medium" }[] = [];
+
+                if (!readinessScore?.businessCase?.score || readinessScore.businessCase.score < 15) {
+                  agendaItems.push({ icon: "🎯", text: "Transaction volume — how many times does this process run per month or year?", priority: "critical" });
+                }
+                if (!readinessScore?.businessCase?.score || readinessScore.businessCase.score < 30) {
+                  agendaItems.push({ icon: "⏱", text: "Cycle time — how long does one instance take from start to finish?", priority: "critical" });
+                }
+                if (readinessScore?.businessCase?.score < 40) {
+                  agendaItems.push({ icon: "💷", text: "Cost or rework indicator — what does this problem cost, even roughly?", priority: "high" });
+                }
+                if (!(context as any)?.processTrigger) {
+                  agendaItems.push({ icon: "▶️", text: "Process trigger — what specific event starts this process?", priority: "high" });
+                }
+                if (!(context as any)?.processEndState) {
+                  agendaItems.push({ icon: "🏁", text: "Process end state — what does 'done' look like for one instance?", priority: "high" });
+                }
+                if (!(context as any)?.scopeInScope) {
+                  agendaItems.push({ icon: "📐", text: "Scope definition — agree what is in and out of scope before Capture begins", priority: "high" });
+                }
+                if (!(context as any)?.programSponsor && !stakeholders.some((s: any) => s.decisionAuthority === "sponsor")) {
+                  agendaItems.push({ icon: "👑", text: "Programme sponsor — who internally has authority to make changes happen?", priority: "critical" });
+                }
+                if (!(context as any)?.accountableOwner) {
+                  agendaItems.push({ icon: "🎯", text: "Process owner — who is formally accountable if this process fails?", priority: "high" });
+                }
+                if (!(context as any)?.captureSessionCandidates && !stakeholders.some((s: any) => s.captureSessionRequired)) {
+                  agendaItems.push({ icon: "👥", text: "Capture session candidates — who actually does this work day to day?", priority: "medium" });
+                }
+                if (!(context as any)?.regulatoryContext && context?.sector?.toLowerCase().match(/financ|insurance|wealth|invest|bank|fca|mortgage/)) {
+                  agendaItems.push({ icon: "⚖️", text: "Regulatory context — what FCA or compliance obligations touch this process?", priority: "high" });
+                }
+
+                const sorted = [
+                  ...agendaItems.filter(i => i.priority === "critical"),
+                  ...agendaItems.filter(i => i.priority === "high"),
+                  ...agendaItems.filter(i => i.priority === "medium"),
+                ];
+
+                const priorityBadge = (p: "critical" | "high" | "medium") => {
+                  if (p === "critical") return <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-500/30">Critical</span>;
+                  if (p === "high") return <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30">High</span>;
+                  return <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-500/30">Medium</span>;
+                };
+
+                return (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="flex items-center gap-2">
+                        <ClipboardList className="h-5 w-5 text-amber-600" />
+                        What to establish in this session
+                        {sorted.length > 0 && (
+                          <span className="ml-auto text-xs font-medium text-muted-foreground">{sorted.length} item{sorted.length !== 1 ? "s" : ""} to cover</span>
+                        )}
+                      </CardTitle>
+                      <CardDescription>Based on your current readiness score</CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                      {sorted.length === 0 ? (
+                        <div className="flex items-center gap-2.5 p-3 rounded-lg bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30">
+                          <CheckCircle className="h-4 w-4 text-emerald-600 shrink-0" />
+                          <p className="text-sm font-medium text-emerald-800 dark:text-emerald-300">All key items covered — you're ready for Capture</p>
+                        </div>
+                      ) : (
+                        <div className="divide-y">
+                          {sorted.map((item, i) => (
+                            <div key={i} className="flex items-start gap-3 py-2.5 first:pt-0 last:pb-0">
+                              <span className="text-base leading-none mt-0.5 shrink-0">{item.icon}</span>
+                              <p className="text-sm flex-1 leading-snug">{item.text}</p>
+                              {priorityBadge(item.priority)}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+                );
+              })()}
             </div>
           </TabsContent>
 

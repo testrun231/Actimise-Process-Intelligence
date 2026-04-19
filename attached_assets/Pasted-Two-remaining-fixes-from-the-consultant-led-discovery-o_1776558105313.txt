@@ -1,0 +1,105 @@
+Two remaining fixes from the consultant-led discovery overhaul.
+
+---
+
+FIX 1 — Update assist.ts CTX_FIELDS to include new discovery fields
+
+In artifacts/api-server/src/routes/assist.ts, line 22, the CTX_FIELDS array only has 11 fields. The client-facing AI assistant is therefore operating blind on all the new discovery data.
+
+Change:
+const CTX_FIELDS = ["businessDescription","sector","companySize","geography","targetProcess","problemStatement","systemsInUse","previousAttempts","constraints","successCriteria","painPoints"] as const;
+
+To:
+const CTX_FIELDS = [
+  "businessDescription","sector","companySize","geography","targetProcess","problemStatement",
+  "systemsInUse","previousAttempts","constraints","successCriteria","painPoints","processObject","knownGaps",
+  "processTrigger","processEndState","processVolume","estimatedCycleTime","errorOrReworkRate","estimatedCostImpact",
+  "programSponsor","accountableOwner","captureSessionCandidates","regulatoryContext","knownResistors",
+  "integrationGaps","businessCaseReadiness","scopeInScope","scopeOutOfScope","scopeBoundaryNotes",
+] as const;
+
+Also update the ENGAGEMENT CONTEXT block in the assist.ts system prompt to include the new fields. After the existing "Process being improved" and "Problem statement" lines, add:
+
+Process volume: ${(context as any)?.processVolume ?? "Not captured"}
+Estimated cycle time: ${(context as any)?.estimatedCycleTime ?? "Not captured"}
+Programme sponsor: ${(context as any)?.programSponsor ?? "Not identified"}
+Accountable owner: ${(context as any)?.accountableOwner ?? "Not identified"}
+Scope (in scope): ${(context as any)?.scopeInScope ?? "Not formally defined"}
+Regulatory context: ${(context as any)?.regulatoryContext ?? "Not captured"}
+
+This ensures the client assistant can answer questions like "what's in scope?" or "who is my process owner?" correctly.
+
+Also check if there is a separate consultant-assist.ts route file and apply the same CTX_FIELDS update there if it exists.
+
+---
+
+FIX 2 — Add dynamic "What to establish" checklist to the session prep tab
+
+In artifacts/actimise/src/pages/console/phases/discovery.tsx, inside the Session tab (TabsContent value="session"), add a dynamic preparation checklist card below the existing Pre-Session Preparation card.
+
+This card reads from readinessScore to show the consultant exactly what gaps need to be filled in the upcoming session.
+
+Add a new Card with:
+- Title: "What to establish in this session"
+- Subtitle: "Based on your current readiness score"
+- Only render this card if readinessScore exists AND readinessScore.total < 90
+
+The checklist items are computed dynamically from the readiness score and context:
+
+const agendaItems = [];
+
+// Business case items
+if (!readinessScore?.businessCase?.score || readinessScore.businessCase.score < 15) {
+  agendaItems.push({ icon: "🎯", text: "Transaction volume — how many times does this process run per month or year?", priority: "critical" });
+}
+if (!readinessScore?.businessCase?.score || readinessScore.businessCase.score < 30) {
+  agendaItems.push({ icon: "⏱", text: "Cycle time — how long does one instance take from start to finish?", priority: "critical" });
+}
+if (readinessScore?.businessCase?.score < 40) {
+  agendaItems.push({ icon: "💷", text: "Cost or rework indicator — what does this problem cost, even roughly?", priority: "high" });
+}
+
+// Process definition items
+if (!(context as any)?.processTrigger) {
+  agendaItems.push({ icon: "▶️", text: "Process trigger — what specific event starts this process?", priority: "high" });
+}
+if (!(context as any)?.processEndState) {
+  agendaItems.push({ icon: "🏁", text: "Process end state — what does 'done' look like for one instance?", priority: "high" });
+}
+if (!(context as any)?.scopeInScope) {
+  agendaItems.push({ icon: "📐", text: "Scope definition — agree what is in and out of scope before Capture begins", priority: "high" });
+}
+
+// Governance items
+if (!(context as any)?.programSponsor && !stakeholders.some((s: any) => s.decisionAuthority === "sponsor")) {
+  agendaItems.push({ icon: "👑", text: "Programme sponsor — who internally has authority to make changes happen?", priority: "critical" });
+}
+if (!(context as any)?.accountableOwner) {
+  agendaItems.push({ icon: "🎯", text: "Process owner — who is formally accountable if this process fails?", priority: "high" });
+}
+if (!(context as any)?.captureSessionCandidates && !stakeholders.some((s: any) => s.captureSessionRequired)) {
+  agendaItems.push({ icon: "👥", text: "Capture session candidates — who actually does this work day to day?", priority: "medium" });
+}
+
+// Regulatory (for financial services)
+if (!(context as any)?.regulatoryContext && context?.sector?.toLowerCase().match(/financ|insurance|wealth|invest|bank|fca|mortgage/)) {
+  agendaItems.push({ icon: "⚖️", text: "Regulatory context — what FCA or compliance obligations touch this process?", priority: "high" });
+}
+
+Render each item as a row with:
+- The icon
+- The text
+- A priority badge: "critical" = red, "high" = amber, "medium" = blue
+- Items sorted: critical first, then high, then medium
+
+If agendaItems is empty (all covered): show a green "All key items covered — you're ready for Capture" message instead of the list.
+
+Show the total count: "X items to cover in this session" in the card header.
+
+---
+
+After completing both fixes:
+1. pnpm run typecheck — must pass with zero errors
+2. Verify the client AI assistant now knows programSponsor and processVolume when answering questions
+3. Verify the session tab shows agenda items when readiness score has gaps
+4. Verify agenda items disappear as fields are filled in (score updates)

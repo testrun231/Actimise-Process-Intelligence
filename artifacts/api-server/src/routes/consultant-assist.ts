@@ -31,11 +31,11 @@ const CTX_FIELDS = [
   "integrationGaps","businessCaseReadiness","scopeInScope","scopeOutOfScope","scopeBoundaryNotes",
   "consultantSessionNotes","consultantSessionType","manuallyLockedFields","consultantResearchNotes",
 ] as const;
-const STAKEHOLDER_FIELDS = ["name","role","notes"] as const;
+const STAKEHOLDER_FIELDS = ["name","role"] as const;
 const METRIC_FIELDS = ["metricName","currentValue","unit","notes"] as const;
 const MSG_FIELDS = ["content"] as const;
 const STEP_FIELDS = ["stepName","description","painPoints","inputs","outputs"] as const;
-const SOURCE_FIELDS = ["sourceName","sourceType","description","extractedInsights"] as const;
+const SOURCE_FIELDS = ["sourceName","sourceType","notes"] as const;
 const PROC_CONTEXT_FIELDS = [
   "processName","processDescription","caseObject","caseIdType","processTrigger","endState","successOutcome",
   "teamsInvolved","systemsInUse","knownPainPoints","normalPathSummary","exceptionPathSummary",
@@ -59,8 +59,8 @@ router.post(
     if (!message?.trim()) { res.status(400).json({ error: "Message required" }); return; }
     if (message.length > 4000) { res.status(400).json({ error: "Message too long" }); return; }
 
-    const limited = await checkAiRateLimit(req.user!.id);
-    if (!limited.allowed) { res.status(429).json({ error: "Rate limit reached" }); return; }
+    const limited = checkAiRateLimit(engId, req.user!.userId);
+    if (!limited) { res.status(429).json({ error: "Rate limit reached" }); return; }
 
     const [rawContext, rawStakeholders, rawMetrics, rawSessions, rawSrcRows, rawProcCtx, rawEngagement] = await Promise.all([
       db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId)),
@@ -94,7 +94,7 @@ router.post(
       discoveryTranscript = dec.map(m => `${m.role.toUpperCase()}: ${m.content}`).join("\n\n").slice(0, 3000);
     }
 
-    const systemPrompt = `You are a senior Process Intelligence consultant working at Actimise. You are assisting another Actimise consultant or admin who is managing the "${engagement?.name ?? "this"}" engagement. Use British English throughout.
+    const systemPrompt = `You are a senior Process Intelligence consultant working at Actimise. You are assisting another Actimise consultant or admin who is managing the "${engagement?.title ?? "this"}" engagement. Use British English throughout.
 
 YOUR ROLE:
 - Help identify what information is missing, unclear, or needs enriching across Discovery and Capture phases
@@ -117,7 +117,7 @@ ${metrics.length > 0 ? metrics.map(m => `- ${(m as any).metricName}: ${(m as any
 ${procCtx ? JSON.stringify(procCtx, null, 2) : "Not yet captured"}
 
 --- CAPTURE SESSIONS (${rawSessions.length}) ---
-${rawSessions.length > 0 ? rawSessions.map(s => `- ${s.sessionName ?? "Session"} (${s.sessionType ?? "unknown"})`).join("\n") : "None"}
+${rawSessions.length > 0 ? rawSessions.map(s => `- ${s.name} (${s.type})`).join("\n") : "None"}
 
 --- EVIDENCE SOURCES (${evidenceSources.length}) ---
 ${evidenceSources.length > 0 ? evidenceSources.map(s => `- ${(s as any).sourceName ?? "Source"} [${(s as any).sourceType ?? ""}]`).join("\n") : "None"}
@@ -172,8 +172,8 @@ router.post(
   async (req, res): Promise<void> => {
     const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
-    const limited = await checkAiRateLimit(req.user!.id);
-    if (!limited.allowed) { res.status(429).json({ error: "Rate limit reached" }); return; }
+    const limited = checkAiRateLimit(engId, req.user!.userId);
+    if (!limited) { res.status(429).json({ error: "Rate limit reached" }); return; }
 
     const [rawCtx, rawProcCtx, rawSteps, rawSessions, rawSources, rawConflicts, rawDiscCtx, rawStakeholders] = await Promise.all([
       db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId)),
@@ -223,7 +223,7 @@ EVIDENCE SOURCES (${sources.length}):
 ${sources.length > 0 ? sources.map((s: any) => `- ${s.sourceName ?? "Unnamed"} [${s.sourceType ?? "unknown"}]`).join("\n") : "None uploaded"}
 
 CAPTURE SESSIONS (${rawSessions.length}):
-${rawSessions.length > 0 ? rawSessions.map(s => `- ${s.sessionName ?? "Session"} (${s.sessionType ?? "type unknown"}) — status: ${s.status ?? "unknown"}`).join("\n") : "No sessions recorded"}
+${rawSessions.length > 0 ? rawSessions.map(s => `- ${s.name} (${s.type}) — status: ${s.status}`).join("\n") : "No sessions recorded"}
 
 Analyse what is MISSING or INSUFFICIENT for a comprehensive process intelligence analysis. Consider:
 - Are all key process steps documented with enough detail?

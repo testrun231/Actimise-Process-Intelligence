@@ -19,7 +19,13 @@ const router = Router();
 router.use(requireAuth);
 router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next));
 
-const CTX_FIELDS = ["businessDescription","sector","companySize","geography","targetProcess","problemStatement","systemsInUse","previousAttempts","constraints","successCriteria","painPoints"] as const;
+const CTX_FIELDS = [
+  "businessDescription","sector","companySize","geography","targetProcess","problemStatement",
+  "systemsInUse","previousAttempts","constraints","successCriteria","painPoints","processObject","knownGaps",
+  "processTrigger","processEndState","processVolume","estimatedCycleTime","errorOrReworkRate","estimatedCostImpact",
+  "programSponsor","accountableOwner","captureSessionCandidates","regulatoryContext","knownResistors",
+  "integrationGaps","businessCaseReadiness","scopeInScope","scopeOutOfScope","scopeBoundaryNotes",
+] as const;
 const RC_FIELDS = ["title","description","whyChain","linkedSteps"] as const;
 const REC_FIELDS = ["title","description","expectedBenefit","affectedSteps"] as const;
 const TECH_FIELDS = ["productName","problemSolved","integrationConsiderations","alternatives"] as const;
@@ -87,6 +93,12 @@ ENGAGEMENT CONTEXT:
 - Sector: ${context?.sector ?? "Not specified"}
 - Process being improved: ${context?.targetProcess ?? "Not specified"}
 - Problem statement: ${context?.problemStatement ?? "Not specified"}
+- Process volume: ${(context as any)?.processVolume ?? "Not captured"}
+- Estimated cycle time: ${(context as any)?.estimatedCycleTime ?? "Not captured"}
+- Programme sponsor: ${(context as any)?.programSponsor ?? "Not identified"}
+- Accountable owner: ${(context as any)?.accountableOwner ?? "Not identified"}
+- Scope (in scope): ${(context as any)?.scopeInScope ?? "Not formally defined"}
+- Regulatory context: ${(context as any)?.regulatoryContext ?? "Not captured"}
 
 ROOT CAUSES IDENTIFIED:
 ${rootCauses.map(rc => `• ${rc.title}: ${rc.description}`).join("\n") || "None captured yet"}
