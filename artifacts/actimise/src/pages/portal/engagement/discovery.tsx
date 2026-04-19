@@ -175,6 +175,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
   const [resetting, setResetting] = useState(false);
   const [msgCountAtLastSave, setMsgCountAtLastSave] = useState<number | null>(null);
   const [attachedImages, setAttachedImages] = useState<{ dataUrl: string; name: string }[]>([]);
+  const [newlyPopulatedFields, setNewlyPopulatedFields] = useState<string[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Stakeholder dialog
@@ -301,6 +302,20 @@ export default function PortalDiscoveryPage({ params }: Props) {
     });
   };
 
+  const CONTEXT_FIELD_LABELS: Record<string, string> = {
+    businessDescription: "Business Overview",
+    sector: "Sector",
+    companySize: "Company Size",
+    geography: "Geography",
+    targetProcess: "Target Process",
+    problemStatement: "Problem Statement",
+    systemsInUse: "Systems & Tools",
+    previousAttempts: "Previous Attempts",
+    constraints: "Constraints",
+    successCriteria: "Success Criteria",
+    painPoints: "Pain Points",
+  };
+
   const sendMessageText = async (text: string, images?: { dataUrl: string; name: string }[]) => {
     if (!text.trim() && (!images || images.length === 0)) return;
     if (!session) return;
@@ -309,6 +324,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
     setSending(true);
     setStreamedResponse("");
     setAttachedImages([]);
+    const prevCtx = data?.clientContext;
     try {
       const res = await fetch(apiUrl(`/discovery/${engId}/session/${session.id}/message`), {
         method: "POST",
@@ -331,6 +347,21 @@ export default function PortalDiscoveryPage({ params }: Props) {
                 setChatMessages(prev => [...prev, { role: "assistant", content: full }]);
                 setStreamedResponse("");
                 if (voiceEnabled) playTTS(full);
+                // Silent re-fetch to detect newly captured context fields
+                apiFetch<any>(`/discovery/${engId}`, token).then(fresh => {
+                  if (!fresh) return;
+                  setData(fresh);
+                  const freshCtx = fresh.clientContext;
+                  if (freshCtx) {
+                    const newFields = Object.keys(CONTEXT_FIELD_LABELS).filter(
+                      k => freshCtx[k] && !prevCtx?.[k]
+                    ).map(k => CONTEXT_FIELD_LABELS[k]);
+                    if (newFields.length > 0) {
+                      setNewlyPopulatedFields(newFields);
+                      setTimeout(() => setNewlyPopulatedFields([]), 8000);
+                    }
+                  }
+                }).catch(() => {});
               }
             } catch { }
           }
@@ -742,6 +773,17 @@ export default function PortalDiscoveryPage({ params }: Props) {
                   )}
                   <div ref={chatEndRef} />
                 </div>
+
+                {/* Confirmation pills — newly captured context fields */}
+                {newlyPopulatedFields.length > 0 && (
+                  <div className="px-4 py-2 bg-emerald-50 dark:bg-emerald-500/10 border-b border-emerald-200 dark:border-emerald-500/30 flex items-center gap-2 flex-wrap">
+                    <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">✓ Captured:</span>
+                    {newlyPopulatedFields.map(f => (
+                      <span key={f} className="text-xs px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 font-medium">{f}</span>
+                    ))}
+                    <button onClick={() => setNewlyPopulatedFields([])} className="ml-auto text-emerald-600 dark:text-emerald-400 text-xs hover:text-emerald-800">×</button>
+                  </div>
+                )}
 
                 {/* Input area */}
                 <div className="border-t px-4 py-3 bg-white dark:bg-card">

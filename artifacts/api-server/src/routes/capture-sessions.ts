@@ -7,13 +7,16 @@ import { db } from "@workspace/db";
 import {
   captureSessionsTable,
   processStepsTable,
+  clientContextTable,
+  processContextTable,
 } from "@workspace/db";
 import { eq, and, asc, sql } from "drizzle-orm";
 import { requireAuth, requireEngagementAccess } from "../lib/auth";
 import { CreateProcessStepBody, UpdateProcessStepBody } from "@workspace/api-zod";
 import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
 import { z } from "zod";
-import { SESSION_FIELDS, STEP_FIELDS } from "./capture-helpers";
+import { generateText } from "../lib/ai";
+import { SESSION_FIELDS, STEP_FIELDS, CTX_FIELDS, PROC_CONTEXT_FIELDS } from "./capture-helpers";
 
 const router = Router();
 
@@ -103,6 +106,108 @@ router.delete("/capture/:engId/sessions/:sessionId", requireAuth, async (req, re
   const sessionId = parseInt(Array.isArray(req.params.sessionId) ? req.params.sessionId[0] : req.params.sessionId, 10);
   await db.delete(captureSessionsTable).where(eq(captureSessionsTable.id, sessionId));
   res.sendStatus(204);
+});
+
+// ── Part 2: Session outcome PATCH ─────────────────────────────────────────────
+// Save post-session outcome: what was covered, what's still missing
+router.patch("/capture/:engId/sessions/:sessionId/outcome", requireAuth, async (req, res): Promise<void> => {
+  const sessionId = parseInt(Array.isArray(req.params.sessionId) ? req.params.sessionId[0] : req.params.sessionId, 10);
+  const { outcomeSummary, missingAfterSession, agendaItems } = req.body as Record<string, any>;
+  const updateValues: Record<string, any> = {};
+  if (outcomeSummary !== undefined) updateValues.outcomeSummary = outcomeSummary ?? null;
+  if (missingAfterSession !== undefined) updateValues.missingAfterSession = missingAfterSession ?? null;
+  if (agendaItems !== undefined) updateValues.agendaItems = Array.isArray(agendaItems) ? JSON.stringify(agendaItems) : agendaItems;
+  if (outcomeSummary !== undefined || missingAfterSession !== undefined) updateValues.outcomeSavedAt = new Date();
+  const [session] = await db.update(captureSessionsTable)
+    .set(encryptFields(updateValues as any, SESSION_FIELDS))
+    .where(eq(captureSessionsTable.id, sessionId))
+    .returning();
+  if (!session) { res.status(404).json({ error: "Not found" }); return; }
+  res.json(decryptFields(session, SESSION_FIELDS));
+});
+
+// ── Part 2: Generate pre-session agenda ───────────────────────────────────────
+// AI generates an agenda for the upcoming capture session based on discovery + existing steps
+router.post("/capture/:engId/sessions/:sessionId/generate-agenda", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const sessionId = parseInt(Array.isArray(req.params.sessionId) ? req.params.sessionId[0] : req.params.sessionId, 10);
+
+  const [rawSession, rawCtx, rawProcCtx, rawSteps, allSessions] = await Promise.all([
+    db.select().from(captureSessionsTable).where(eq(captureSessionsTable.id, sessionId)),
+    db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId)),
+    db.select().from(processContextTable).where(eq(processContextTable.engagementId, engId)).limit(1),
+    db.select().from(processStepsTable).where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis"))).orderBy(asc(processStepsTable.sortOrder)),
+    db.select().from(captureSessionsTable).where(eq(captureSessionsTable.engagementId, engId)),
+  ]);
+
+  if (!rawSession[0]) { res.status(404).json({ error: "Session not found" }); return; }
+  const session = decryptFields(rawSession[0], SESSION_FIELDS);
+  const ctx = rawCtx[0] ? decryptFields(rawCtx[0], CTX_FIELDS) : null;
+  const procCtx = rawProcCtx[0] ? decryptFields(rawProcCtx[0], PROC_CONTEXT_FIELDS) : null;
+  const steps = decryptMany(rawSteps, STEP_FIELDS);
+
+  const completedSessions = (allSessions as any[]).filter(s => s.status === "complete" && s.id !== sessionId);
+  const noOwner = steps.filter((s: any) => !s.ownerRole).length;
+  const noSystem = steps.filter((s: any) => !s.systemTool).length;
+  const noTiming = steps.filter((s: any) => !s.handleTimeMinutes).length;
+  const inferred = steps.filter((s: any) => s.evidenceStatus === "inferred" || s.stepStatus === "inferred").length;
+
+  const stepsText = steps.slice(0, 20).map((s: any, i: number) =>
+    `${i + 1}. ${s.stepName}${s.ownerRole ? ` [${s.ownerRole}]` : " [no owner]"}${s.systemTool ? ` via ${s.systemTool}` : " [no system]"}${s.handleTimeMinutes ? ` ~${s.handleTimeMinutes}m` : ""}${s.evidenceStatus === "inferred" ? " [INFERRED — not yet confirmed]" : ""}${s.isBottleneck ? " ⚠️bottleneck" : ""}${s.isRework ? " 🔄rework" : ""}`
+  ).join("\n");
+
+  const prompt = `You are a senior process improvement consultant preparing a focused agenda for an upcoming capture session. Generate a concise, prioritised agenda that the consultant can use to guide the session.
+
+ENGAGEMENT CONTEXT:
+Process: ${(procCtx as any)?.processName ?? (ctx as any)?.targetProcess ?? "Unknown"}
+Sector: ${(ctx as any)?.sector ?? "Unknown"}
+Problem: ${(ctx as any)?.problemStatement ?? "Not stated"}
+Area of focus for this session: ${(session as any).processAreaFocus ?? "General process capture"}
+Sessions already completed: ${completedSessions.length}
+
+CURRENT CAPTURE STATE (${steps.length} steps captured):
+${stepsText || "No steps captured yet"}
+Gaps: ${noOwner} steps with no owner, ${noSystem} with no system, ${noTiming} with no timing, ${inferred} AI-inferred steps still needing confirmation
+
+Return valid JSON:
+{
+  "agendaItems": [
+    {
+      "item": "<specific agenda item — what to ask or do>",
+      "rationale": "<why this matters for the engagement>",
+      "priority": "must|should|nice_to_have"
+    }
+  ],
+  "suggestedDurationMinutes": <integer>,
+  "openingQuestion": "<the first question the consultant should ask to get the session started>"
+}
+
+Produce 5–8 agenda items. Prioritise filling evidence gaps over re-confirming known information. The agenda must be specific to this engagement.`;
+
+  const raw = await generateText(
+    "You are a process improvement consultant generating capture session agendas. Return only valid JSON.",
+    prompt, 1500
+  );
+
+  let agendaData: Record<string, unknown> = {};
+  try {
+    const match = raw.match(/\{[\s\S]*\}/);
+    if (match) agendaData = JSON.parse(match[0]);
+  } catch {
+    res.status(500).json({ error: "Failed to parse agenda response" });
+    return;
+  }
+
+  const agendaItems = agendaData.agendaItems as any[] ?? [];
+  const [updated] = await db.update(captureSessionsTable)
+    .set(encryptFields({ agendaItems: JSON.stringify(agendaItems) } as any, SESSION_FIELDS))
+    .where(eq(captureSessionsTable.id, sessionId))
+    .returning();
+
+  res.json({
+    ...agendaData,
+    session: updated ? decryptFields(updated, SESSION_FIELDS) : null,
+  });
 });
 
 // ── Process step CRUD ─────────────────────────────────────────────────────────

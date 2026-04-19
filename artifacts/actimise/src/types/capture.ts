@@ -34,6 +34,10 @@ export interface Session {
   id: number; name: string; type: string; status: string; sortOrder: number;
   processAreaFocus?: string | null; recordedByName?: string | null; notes?: string | null;
   stepCount?: number;
+  agendaItems?: string | null;
+  outcomeSummary?: string | null;
+  outcomeSavedAt?: string | null;
+  missingAfterSession?: string | null;
 }
 
 export interface Step {
@@ -65,6 +69,41 @@ export interface Step {
   rawLabel?: string | null;
   /** Allows filtering by layer (asis / tobe) on the unified steps endpoint */
   layer?: string;
+  classificationDisputed?: boolean | null;
+  classificationDisputeNote?: string | null;
+}
+
+export interface CaptureGap {
+  id: number;
+  engagementId: number;
+  area: string;
+  severity?: string | null;
+  gapDescription?: string | null;
+  questionsToAsk?: string | null;
+  status: string;
+  addressedAt?: string | null;
+  addressedNote?: string | null;
+  discoveredAt: string;
+  discoveredFrom: string;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CaptureSessionWithAgenda {
+  id: number;
+  name: string;
+  type: string;
+  status: string;
+  sortOrder: number;
+  processAreaFocus?: string | null;
+  recordedByName?: string | null;
+  notes?: string | null;
+  stepCount?: number;
+  agendaItems?: string | null;
+  outcomeSummary?: string | null;
+  outcomeSavedAt?: string | null;
+  missingAfterSession?: string | null;
 }
 
 export interface ProcessContext {

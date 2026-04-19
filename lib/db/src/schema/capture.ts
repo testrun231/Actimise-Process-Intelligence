@@ -111,6 +111,11 @@ export const captureSessionsTable = pgTable("capture_sessions", {
   recordedByName: text("recorded_by_name"), // display name for the recorder
   notes: text("notes"),
   sortOrder: integer("sort_order").notNull().default(0),
+  // Part 2: pre-session agendas and post-session outcomes
+  agendaItems: text("agenda_items"),       // JSON array of agenda items (Part 2A)
+  outcomeSummary: text("outcome_summary"), // consultant's summary of what was covered (Part 2A)
+  outcomeSavedAt: timestamp("outcome_saved_at", { withTimezone: true }), // (Part 2A)
+  missingAfterSession: text("missing_after_session"), // what still needs to be established (Part 2A)
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });
@@ -187,6 +192,9 @@ export const processStepsTable = pgTable("process_steps", {
   importBatchId: text("import_batch_id"),
   // Raw label before pipeline normalisation
   rawLabel: text("raw_label"),
+  // Part 3: Classification dispute (consultant can override AI flags)
+  classificationDisputed: boolean("classification_disputed").notNull().default(false),
+  classificationDisputeNote: text("classification_dispute_note"),
 
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
@@ -274,3 +282,27 @@ export const canonicalStepsTable = pgTable("canonical_steps", {
 });
 
 export type CanonicalStep = typeof canonicalStepsTable.$inferSelect;
+
+// ── Capture Gaps — lifecycle-tracked evidence gaps ────────────────────────────
+// Part 4: Gaps are no longer a blob on clientContext — they have lifecycle state
+export const captureGapsTable = pgTable("capture_gaps", {
+  id: serial("id").primaryKey(),
+  engagementId: integer("engagement_id").notNull().references(() => engagementsTable.id),
+  area: text("area").notNull(),                     // e.g. "processVolume", "Exception paths"
+  severity: text("severity"),                        // critical | high | medium | low
+  gapDescription: text("gap_description"),           // encrypted — what is missing and why it matters
+  questionsToAsk: text("questions_to_ask"),           // encrypted — JSON array of suggested questions
+  status: text("status").notNull().default("open"),  // open | addressed | accepted_risk | not_applicable
+  addressedAt: timestamp("addressed_at", { withTimezone: true }),
+  addressedNote: text("addressed_note"),             // how this gap was resolved
+  discoveredAt: timestamp("discovered_at", { withTimezone: true }).notNull().defaultNow(),
+  discoveredFrom: text("discovered_from").notNull().default("discovery_gap_analysis"),
+  // discovery_gap_analysis | capture_gap_analysis | consultant_manual
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
+});
+
+export type CaptureGap = typeof captureGapsTable.$inferSelect;
+export const insertCaptureGapSchema = createInsertSchema(captureGapsTable).omit({ id: true, createdAt: true, updatedAt: true });
+export type InsertCaptureGap = z.infer<typeof insertCaptureGapSchema>;

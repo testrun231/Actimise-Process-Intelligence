@@ -7,7 +7,8 @@ import { classifyItems, type ClassifiedStep, type MergeMatch } from "../lib/pipe
 // ── Field encryption lists ────────────────────────────────────────────────────
 
 export const STEP_FIELDS = ["stepName","rawLabel","description","painPoints","inputs","outputs","reviewNotes","classificationReason"] as const;
-export const SESSION_FIELDS = ["name","processAreaFocus","recordedByName","notes"] as const;
+export const SESSION_FIELDS = ["name","processAreaFocus","recordedByName","notes","agendaItems","outcomeSummary","missingAfterSession"] as const;
+export const GAP_FIELDS = ["gapDescription","questionsToAsk"] as const;
 export const DS_FIELDS = ["description","aiSummary","keyInsights","warnings","fileName"] as const;
 export const TRANSCRIPT_FIELDS = ["rawTranscript","processedStepsJson"] as const;
 export const PROC_FIELDS = ["processStep","procedure"] as const;

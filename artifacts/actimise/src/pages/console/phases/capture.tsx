@@ -38,7 +38,7 @@ import {
   Layers, ShieldAlert, Brain, MessageSquare, Search, GitBranch, HelpCircle,
   List, ScanSearch, Wand2, ArrowRight, ExternalLink, Shield,
   Tag, BookMarked, Target, Zap, Clock, Flag, CheckSquare, XCircle,
-  BarChart3, Activity, MapPin, Library, Lightbulb
+  BarChart3, Activity, MapPin, Library, Lightbulb, Save
 } from "lucide-react";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
@@ -182,6 +182,19 @@ export default function CapturePage({ params }: Props) {
   const [runningCaptureGaps, setRunningCaptureGaps] = useState(false);
   const [detectingConflicts, setDetectingConflicts] = useState(false);
 
+  // Persistent gap lifecycle board (captureGapsTable)
+  const [persistentGaps, setPersistentGaps] = useState<any[]>([]);
+  const [loadingPersistentGaps, setLoadingPersistentGaps] = useState(false);
+  const [addressingGapId, setAddressingGapId] = useState<number | null>(null);
+  const [addressingGapNote, setAddressingGapNote] = useState("");
+
+  // Agenda generation state (per session id)
+  const [generatingAgendaFor, setGeneratingAgendaFor] = useState<number | null>(null);
+
+  // Variant intent edits (local overrides before save)
+  const [variantEdits, setVariantEdits] = useState<Record<number, { variantIntent?: string; isKnownToManagement?: boolean; shouldBeEliminated?: boolean; variantNote?: string }>>({});
+  const [savingVariantId, setSavingVariantId] = useState<number | null>(null);
+
   // Normalised events
   const [normalisedEvents, setNormalisedEvents] = useState<NormalisedEvent[]>([]);
   const [eventsLoading, setEventsLoading] = useState(false);
@@ -238,6 +251,8 @@ export default function CapturePage({ params }: Props) {
       .then(r => setVariants(r?.variants ?? [])).catch(() => {});
     apiFetch<{ snapshot: any }>(`/analysis/${engId}/asis-snapshot`, token)
       .then(r => { if (r?.snapshot) setAsIsSnapshot(r.snapshot); }).catch(() => {});
+    apiFetch<{ gaps: any[] }>(`/capture/${engId}/gaps`, token)
+      .then(r => setPersistentGaps(r?.gaps ?? [])).catch(() => {});
   }, [engId, token]);
 
   const asiSteps = steps.filter(s => filterSession === null || s.captureSessionId === filterSession);
@@ -416,9 +431,84 @@ export default function CapturePage({ params }: Props) {
       const result = await apiFetch<any>(`/consultant-assist/${engId}/capture-gaps`, token, { method: "POST", body: "{}" });
       setCaptureGaps(result);
       toast({ title: "Capture intelligence analysis complete", description: `${result?.gaps?.length ?? 0} gap${result?.gaps?.length !== 1 ? "s" : ""} identified` });
+      // Also refresh persistent gaps from DB after analysis
+      apiFetch<{ gaps: any[] }>(`/capture/${engId}/gaps`, token)
+        .then(r => setPersistentGaps(r?.gaps ?? [])).catch(() => {});
     } catch (err: any) {
       toast({ title: "Analysis failed", description: err.message, variant: "destructive" });
     } finally { setRunningCaptureGaps(false); }
+  };
+
+  const loadPersistentGaps = async () => {
+    setLoadingPersistentGaps(true);
+    try {
+      const r = await apiFetch<{ gaps: any[] }>(`/capture/${engId}/gaps`, token);
+      setPersistentGaps(r?.gaps ?? []);
+    } catch { } finally { setLoadingPersistentGaps(false); }
+  };
+
+  const markGapAddressed = async (gapId: number, note: string) => {
+    try {
+      await apiFetch(`/capture/${engId}/gaps/${gapId}`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ status: "addressed", addressedNote: note }),
+      });
+      setPersistentGaps(prev => prev.map(g => g.id === gapId ? { ...g, status: "addressed", addressedNote: note, addressedAt: new Date().toISOString() } : g));
+    } catch (err: any) {
+      toast({ title: "Failed to update gap", description: err.message, variant: "destructive" });
+    }
+  };
+
+  const deleteGap = async (gapId: number) => {
+    try {
+      await apiFetch(`/capture/${engId}/gaps/${gapId}`, token, { method: "DELETE" });
+      setPersistentGaps(prev => prev.filter(g => g.id !== gapId));
+    } catch (err: any) {
+      toast({ title: "Failed to delete gap", description: err.message, variant: "destructive" });
+    }
+  };
+
+  const generateSessionAgenda = async (sessionId: number) => {
+    setGeneratingAgendaFor(sessionId);
+    try {
+      const result = await apiFetch<{ agendaItems: string[] }>(`/capture/${engId}/sessions/${sessionId}/generate-agenda`, token, { method: "POST" });
+      if (result?.agendaItems) {
+        setSessions(prev => prev.map(s => s.id === sessionId ? { ...s, agendaItems: JSON.stringify(result.agendaItems) } : s));
+        toast({ title: "Agenda generated", description: `${result.agendaItems.length} items ready` });
+      }
+    } catch (err: any) {
+      toast({ title: "Agenda generation failed", description: err.message, variant: "destructive" });
+    } finally { setGeneratingAgendaFor(null); }
+  };
+
+  const saveSessionOutcome = async (sessionId: number, outcome: string, missing: string) => {
+    try {
+      const updated = await apiFetch<any>(`/capture/${engId}/sessions/${sessionId}/outcome`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ outcomeSummary: outcome, missingAfterSession: missing }),
+      });
+      setSessions(prev => prev.map(s => s.id === sessionId ? { ...s, outcomeSummary: outcome, missingAfterSession: missing, outcomeSavedAt: updated?.outcomeSavedAt } : s));
+      toast({ title: "Outcome saved" });
+    } catch (err: any) {
+      toast({ title: "Failed to save outcome", description: err.message, variant: "destructive" });
+    }
+  };
+
+  const saveVariantClassification = async (variantId: number) => {
+    const edits = variantEdits[variantId];
+    if (!edits) return;
+    setSavingVariantId(variantId);
+    try {
+      const updated = await apiFetch<any>(`/capture/${engId}/variants/${variantId}`, token, {
+        method: "PATCH",
+        body: JSON.stringify(edits),
+      });
+      setVariants(prev => prev.map(v => v.id === variantId ? { ...v, ...updated } : v));
+      setVariantEdits(prev => { const n = { ...prev }; delete n[variantId]; return n; });
+      toast({ title: "Variant classification saved" });
+    } catch (err: any) {
+      toast({ title: "Save failed", description: err.message, variant: "destructive" });
+    } finally { setSavingVariantId(null); }
   };
 
   // ── Process Context actions ───────────────────────────────────────────────
@@ -2143,6 +2233,9 @@ export default function CapturePage({ params }: Props) {
                         onUpdate={updates => updateSession(s.id, updates)}
                         onDelete={() => deleteSession(s.id)}
                         onStartRecording={() => { setActiveSessionId(s.id); setTab("record"); }}
+                        onGenerateAgenda={() => generateSessionAgenda(s.id)}
+                        onSaveOutcome={(outcome, missing) => saveSessionOutcome(s.id, outcome, missing)}
+                        generatingAgenda={generatingAgendaFor === s.id}
                       />
                     ))}
                   </div>
@@ -3713,6 +3806,91 @@ export default function CapturePage({ params }: Props) {
                     </div>
                   )}
 
+                  {/* Persistent Gap Lifecycle Board */}
+                  {(persistentGaps.length > 0 || loadingPersistentGaps) && (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <h4 className="font-medium text-sm flex items-center gap-1.5">
+                          <ShieldAlert className="h-4 w-4 text-rose-500" />
+                          Gap Tracker ({persistentGaps.filter(g => g.status === "open").length} open, {persistentGaps.filter(g => g.status === "addressed").length} addressed)
+                        </h4>
+                        <Button size="sm" variant="ghost" onClick={loadPersistentGaps} disabled={loadingPersistentGaps} className="h-6 px-2 text-xs gap-1">
+                          <Loader2 className={cn("h-3 w-3", loadingPersistentGaps ? "animate-spin" : "hidden")} />
+                          Refresh
+                        </Button>
+                      </div>
+                      {persistentGaps.map(gap => {
+                        const isAddressing = addressingGapId === gap.id;
+                        const sev = gap.severity as string;
+                        const sevBadge = {
+                          critical: "bg-red-100 text-red-800 dark:text-red-300 border-red-200",
+                          high: "bg-amber-100 text-amber-800 dark:text-amber-300 border-amber-200",
+                          medium: "bg-yellow-100 text-yellow-800 dark:text-yellow-300 border-yellow-200",
+                          low: "bg-slate-100 text-slate-700 dark:text-slate-300 border-slate-200",
+                        }[sev] ?? "bg-slate-100 text-slate-700 border-slate-200";
+                        const isAddressed = gap.status === "addressed";
+                        return (
+                          <div key={gap.id} className={cn("rounded-lg border p-3 space-y-1.5 transition-opacity", isAddressed && "opacity-60")}>
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className={cn("text-xs font-semibold", isAddressed ? "line-through text-muted-foreground" : "text-foreground")}>{gap.area}</span>
+                                {sev && <Badge className={cn("text-xs capitalize border", sevBadge)} variant="outline">{sev}</Badge>}
+                                {isAddressed ? (
+                                  <Badge variant="outline" className="text-xs border-green-300 text-green-700 dark:text-green-400">✓ Addressed</Badge>
+                                ) : (
+                                  <Badge variant="outline" className="text-xs border-amber-300 text-amber-700 dark:text-amber-400">Open</Badge>
+                                )}
+                                <span className="text-xs text-muted-foreground">via {gap.discoveredFrom?.replace(/_/g, " ")}</span>
+                              </div>
+                              <div className="flex gap-1 shrink-0">
+                                {!isAddressed && (
+                                  <button
+                                    onClick={() => { setAddressingGapId(isAddressing ? null : gap.id); setAddressingGapNote(""); }}
+                                    className="text-xs px-2 py-0.5 rounded border border-green-300 text-green-700 dark:text-green-400 hover:bg-green-50 dark:hover:bg-green-500/10 font-medium">
+                                    {isAddressing ? "Cancel" : "Mark Addressed"}
+                                  </button>
+                                )}
+                                <button onClick={() => deleteGap(gap.id)} className="h-5 w-5 flex items-center justify-center rounded hover:bg-red-50 text-muted-foreground hover:text-red-500 text-xs">×</button>
+                              </div>
+                            </div>
+                            {gap.gapDescription && <p className="text-xs text-muted-foreground leading-relaxed">{gap.gapDescription}</p>}
+                            {gap.questionsToAsk && (() => {
+                              const qs: string[] = (() => { try { return JSON.parse(gap.questionsToAsk); } catch { return gap.questionsToAsk.split("\n").filter(Boolean); } })();
+                              return qs.length > 0 ? (
+                                <div className="space-y-1 pt-0.5">
+                                  <p className="text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wide">Questions to ask:</p>
+                                  {qs.map((q: string, qi: number) => (
+                                    <div key={qi} className="flex items-start gap-1.5 text-xs italic text-slate-700 dark:text-slate-300">
+                                      <HelpCircle className="h-3 w-3 text-blue-500 shrink-0 mt-0.5" />
+                                      <span>{q}</span>
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : null;
+                            })()}
+                            {isAddressed && gap.addressedNote && (
+                              <p className="text-xs text-green-700 dark:text-green-400 italic">Note: {gap.addressedNote}</p>
+                            )}
+                            {isAddressing && (
+                              <div className="space-y-1.5 pt-1 border-t">
+                                <Textarea
+                                  value={addressingGapNote}
+                                  onChange={e => setAddressingGapNote(e.target.value)}
+                                  placeholder="How was this addressed? (optional)"
+                                  rows={2}
+                                  className="text-xs"
+                                />
+                                <Button size="sm" onClick={() => { markGapAddressed(gap.id, addressingGapNote); setAddressingGapId(null); setAddressingGapNote(""); }} className="gap-1.5 h-7 text-xs">
+                                  <CheckCircle2 className="h-3 w-3" />Confirm Addressed
+                                </Button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
                   {/* Conflicts list */}
                   <div className="space-y-3">
                     <div className="flex items-center justify-between">
@@ -4072,6 +4250,62 @@ export default function CapturePage({ params }: Props) {
                               {v.avgReworkCount > 0 && <span>Avg rework: {v.avgReworkCount.toFixed(1)}×</span>}
                             </div>
                           )}
+
+                          {/* Variant intent classification */}
+                          {v.id && (() => {
+                            const ve = variantEdits[v.id] ?? {};
+                            const intentValue = ve.variantIntent ?? v.variantIntent ?? "";
+                            const knownValue = ve.isKnownToManagement ?? v.isKnownToManagement ?? false;
+                            const eliminateValue = ve.shouldBeEliminated ?? v.shouldBeEliminated ?? false;
+                            const noteValue = ve.variantNote ?? v.variantNote ?? "";
+                            const hasEdits = !!variantEdits[v.id];
+                            const setEdit = (field: string, value: any) =>
+                              setVariantEdits(prev => ({ ...prev, [v.id]: { ...prev[v.id], [field]: value } }));
+                            return (
+                              <div className="mt-3 pt-3 border-t space-y-2">
+                                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Classification</p>
+                                <div>
+                                  <p className="text-xs text-muted-foreground mb-0.5">Variant intent</p>
+                                  <Select value={intentValue} onValueChange={v => setEdit("variantIntent", v)}>
+                                    <SelectTrigger className="h-7 text-xs"><SelectValue placeholder="Not classified" /></SelectTrigger>
+                                    <SelectContent>
+                                      <SelectItem value="standard_path">Standard path</SelectItem>
+                                      <SelectItem value="exception_handling">Exception handling</SelectItem>
+                                      <SelectItem value="workaround">Workaround / informal</SelectItem>
+                                      <SelectItem value="legacy_behaviour">Legacy behaviour</SelectItem>
+                                      <SelectItem value="role_specific">Role-specific variant</SelectItem>
+                                      <SelectItem value="region_specific">Region / geography variant</SelectItem>
+                                      <SelectItem value="optimisation_candidate">Optimisation candidate</SelectItem>
+                                      <SelectItem value="unknown">Unknown</SelectItem>
+                                    </SelectContent>
+                                  </Select>
+                                </div>
+                                <div className="flex items-center justify-between text-xs">
+                                  <span className="text-muted-foreground">Known to management</span>
+                                  <Switch checked={knownValue} onCheckedChange={val => setEdit("isKnownToManagement", val)} />
+                                </div>
+                                <div className="flex items-center justify-between text-xs">
+                                  <span className="text-muted-foreground">Should be eliminated</span>
+                                  <Switch checked={eliminateValue} onCheckedChange={val => setEdit("shouldBeEliminated", val)} />
+                                </div>
+                                <div>
+                                  <Textarea
+                                    value={noteValue}
+                                    onChange={e => setEdit("variantNote", e.target.value)}
+                                    placeholder="Notes on this variant..."
+                                    rows={1}
+                                    className="text-xs"
+                                  />
+                                </div>
+                                {hasEdits && (
+                                  <Button size="sm" onClick={() => saveVariantClassification(v.id)} disabled={savingVariantId === v.id} className="w-full h-7 text-xs gap-1.5">
+                                    {savingVariantId === v.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <Save className="h-3 w-3" />}
+                                    {savingVariantId === v.id ? "Saving..." : "Save"}
+                                  </Button>
+                                )}
+                              </div>
+                            );
+                          })()}
                         </CardContent>
                       </Card>
                     );

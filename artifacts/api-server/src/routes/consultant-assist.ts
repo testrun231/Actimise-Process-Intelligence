@@ -12,11 +12,12 @@ import {
   evidenceSourcesTable,
   evidenceConflictsTable,
   engagementsTable,
+  captureGapsTable,
 } from "@workspace/db";
 import { eq, asc, and } from "drizzle-orm";
 import { requireAuth, requireEngagementAccess, requireConsultant } from "../lib/auth";
 import { generateText } from "../lib/ai";
-import { decryptFields, decryptMany } from "../lib/crypto";
+import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
 import { checkAiRateLimit } from "../lib/ai-rate-limit";
 
 const router = Router();
@@ -278,6 +279,38 @@ Focus only on genuine, actionable gaps. Order gaps by severity. Do not flag thin
     } catch {
       res.status(500).json({ error: "Failed to parse gap analysis" });
       return;
+    }
+
+    // Part 4B: Upsert each gap from capture-gap analysis into captureGapsTable
+    const GAP_FIELDS_ENC = ["gapDescription", "questionsToAsk"] as const;
+    const gaps = (gapData.gaps as any[]) ?? [];
+    for (let i = 0; i < gaps.length; i++) {
+      const g = gaps[i];
+      const existing = await db.select().from(captureGapsTable)
+        .where(and(eq(captureGapsTable.engagementId, engId), eq(captureGapsTable.area, g.area ?? "Unknown")));
+      if (existing.length === 0) {
+        await db.insert(captureGapsTable).values(
+          encryptFields({
+            engagementId: engId,
+            area: g.area ?? "Unknown",
+            severity: g.severity ?? "medium",
+            gapDescription: g.gapDescription ?? null,
+            questionsToAsk: Array.isArray(g.questionsToAsk) ? JSON.stringify(g.questionsToAsk) : (g.questionsToAsk ?? null),
+            status: "open",
+            discoveredFrom: "capture_gap_analysis",
+            sortOrder: i,
+          } as any, GAP_FIELDS_ENC)
+        );
+      } else {
+        // Update severity if escalated
+        const severityOrder: Record<string, number> = { critical: 4, high: 3, medium: 2, low: 1 };
+        const existingRow = existing[0] as any;
+        if ((severityOrder[g.severity] ?? 0) > (severityOrder[existingRow.severity ?? "low"] ?? 0)) {
+          await db.update(captureGapsTable)
+            .set({ severity: g.severity })
+            .where(eq(captureGapsTable.id, existingRow.id));
+        }
+      }
     }
 
     res.json(gapData);

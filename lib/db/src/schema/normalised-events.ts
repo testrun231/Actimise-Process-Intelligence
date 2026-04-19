@@ -141,6 +141,11 @@ export const variantsTable = pgTable("variants", {
   // What makes this variant different from the main path
   diffFromMainPath: text("diff_from_main_path"),
   notes: text("notes"),
+  // Part 5: Variant intent classification
+  variantIntent: text("variant_intent"),   // designed | workaround | exception_handled | system_limitation | unknown
+  variantNote: text("variant_note"),        // consultant's explanation of why this variant exists
+  isKnownToManagement: boolean("is_known_to_management"), // does process owner know this variant exists?
+  shouldBeEliminated: boolean("should_be_eliminated"),    // consultant's view: should this be designed out?
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });

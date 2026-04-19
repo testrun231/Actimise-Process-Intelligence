@@ -7,8 +7,9 @@ import {
   stakeholdersTable,
   baselineMetricsTable,
   marketResearchTable,
+  captureGapsTable,
 } from "@workspace/db";
-import { eq, asc } from "drizzle-orm";
+import { eq, asc, and } from "drizzle-orm";
 import { requireAuth, requireEngagementAccess, requireConsultant } from "../lib/auth";
 import { generateText, streamText } from "../lib/ai";
 import { textToSpeech, speechToText, ensureCompatibleFormat } from "@workspace/integrations-openai-ai-server/audio";
@@ -182,6 +183,60 @@ router.post("/discovery/:engId/session/:sessionId/message", requireAuth, async (
   await db.insert(discoveryMessagesTable).values({ sessionId, role: "assistant", content: encrypt(fullResponse)! });
   res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
   res.end();
+
+  // ── Part 1A: Fire-and-forget quantitative field extraction ───────────────────
+  // After each assistant message, silently attempt to pull key numbers from the conversation.
+  // Does NOT await — response is already sent.
+  (async () => {
+    try {
+      const quantPrompt = `You are extracting specific quantitative facts mentioned in a discovery conversation. Read the latest assistant message and the full conversation, then extract ONLY values that the CLIENT has explicitly stated. Do not infer or guess.
+
+LATEST ASSISTANT MESSAGE:
+${fullResponse}
+
+FULL CONVERSATION:
+${chatMessages.map(m => `${m.role.toUpperCase()}: ${m.content}`).join("\n\n")}
+
+Extract only fields where the client has explicitly provided a value. Return valid JSON:
+{
+  "processVolume": "<number + unit if stated, e.g. '400 per month' — null if not stated>",
+  "estimatedCycleTime": "<duration if stated, e.g. '3-5 days' — null if not stated>",
+  "errorOrReworkRate": "<rate if stated, e.g. '15%' — null if not stated>",
+  "estimatedCostImpact": "<cost figure if stated, e.g. '£120k per year' — null if not stated>",
+  "programSponsor": "<named sponsor if stated — null if not stated>",
+  "accountableOwner": "<named process owner if stated — null if not stated>",
+  "captureSessionCandidates": "<named people to interview if stated — null if not stated>"
+}
+
+Return ONLY the JSON object. If a field was not clearly stated by the client, return null for that field.`;
+
+      const raw = await generateText("Extract quantitative facts from discovery conversations. Return only valid JSON.", quantPrompt, 512);
+      const match = raw.match(/\{[\s\S]*\}/);
+      if (!match) return;
+      const extracted: Record<string, string | null> = JSON.parse(match[0]);
+
+      // Only update fields that have new non-null values
+      const updates: Record<string, string> = {};
+      for (const [key, value] of Object.entries(extracted)) {
+        if (value && typeof value === "string" && value.trim()) {
+          updates[key] = value;
+        }
+      }
+      if (Object.keys(updates).length === 0) return;
+
+      const existing = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+      if (existing[0]) {
+        await db.update(clientContextTable)
+          .set(encryptFields(updates as any, CTX_FIELDS))
+          .where(eq(clientContextTable.engagementId, engId));
+      } else {
+        await db.insert(clientContextTable)
+          .values(encryptFields({ engagementId: engId, ...updates } as any, CTX_FIELDS));
+      }
+    } catch {
+      // Fire-and-forget: silently swallow errors — response is already sent
+    }
+  })();
 });
 
 // ── Text-to-Speech ─────────────────────────────────────────────────────────
@@ -866,6 +921,30 @@ Order gaps by severity. nextSteps should be 3-5 concrete actions, not generic ad
   } else {
     await db.insert(clientContextTable)
       .values(encryptFields({ engagementId: engId, knownGaps: gapStr } as any, CTX_FIELDS));
+  }
+
+  // Part 4B: Upsert each gap into captureGapsTable for lifecycle tracking.
+  // Only insert gaps that don't already exist (matched on area + engagementId).
+  const GAP_FIELDS_ENC = ["gapDescription", "questionsToAsk"] as const;
+  const gaps = (gapData.gaps as any[]) ?? [];
+  for (let i = 0; i < gaps.length; i++) {
+    const g = gaps[i];
+    const existing = await db.select().from(captureGapsTable)
+      .where(and(eq(captureGapsTable.engagementId, engId), eq(captureGapsTable.area, g.area ?? "Unknown")));
+    if (existing.length === 0) {
+      await db.insert(captureGapsTable).values(
+        encryptFields({
+          engagementId: engId,
+          area: g.area ?? "Unknown",
+          severity: g.severity ?? "medium",
+          gapDescription: g.gapDescription ?? null,
+          questionsToAsk: Array.isArray(g.questionsToAsk) ? JSON.stringify(g.questionsToAsk) : (g.questionsToAsk ?? null),
+          status: "open",
+          discoveredFrom: "discovery_gap_analysis",
+          sortOrder: i,
+        } as any, GAP_FIELDS_ENC)
+      );
+    }
   }
 
   res.json(gapData);

@@ -21,7 +21,9 @@ import {
   artefactReleasesTable,
   postDiagnosticProposalsTable,
   benchmarkDataTable,
+  captureGapsTable,
 } from "@workspace/db";
+const GAP_FIELDS = ["gapDescription","questionsToAsk"] as const;
 import { eq, asc } from "drizzle-orm";
 import { requireAuth, requireEngagementAccess, requireConsultant } from "../lib/auth";
 import { isClientVisible } from "../lib/release-policy";
@@ -644,7 +646,7 @@ router.get("/analysis/:engId/asis-snapshot", requireAuth, async (req, res): Prom
 router.post("/analysis/:engId/asis-snapshot/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
-  const [rawSteps, rawProcCtx, rawClientCtx, rawTraces, rawVariants, rawEvidenceSources, rawConflicts, rawRootCauses] = await Promise.all([
+  const [rawSteps, rawProcCtx, rawClientCtx, rawTraces, rawVariants, rawEvidenceSources, rawConflicts, rawRootCauses, rawGaps] = await Promise.all([
     db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId)).orderBy(asc(processStepsTable.sortOrder)),
     db.select().from(processContextTable).where(eq(processContextTable.engagementId, engId)),
     db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId)),
@@ -653,6 +655,7 @@ router.post("/analysis/:engId/asis-snapshot/generate", requireAuth, async (req, 
     db.select().from(evidenceSourcesTable).where(eq(evidenceSourcesTable.engagementId, engId)),
     db.select().from(evidenceConflictsTable).where(eq(evidenceConflictsTable.engagementId, engId)),
     db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId)),
+    db.select().from(captureGapsTable).where(eq(captureGapsTable.engagementId, engId)),
   ]);
 
   const asisSteps = decryptMany(rawSteps.filter(s => s.layer === "asis"), STEP_FIELDS);
@@ -749,13 +752,32 @@ router.post("/analysis/:engId/asis-snapshot/generate", requireAuth, async (req, 
     });
   }
 
+  // ── Part 3D: Disputed steps ───────────────────────────────────────────────────
+  const disputedSteps = rawSteps.filter(s => s.layer === "asis" && (s as any).classificationDisputed);
+  const disputedStr = disputedSteps.length > 0
+    ? `\nDISPUTED CLASSIFICATIONS (${disputedSteps.length} steps — consultant has questioned the AI classification):\n${disputedSteps.map((s: any) => `- "${s.stepName}": ${s.classificationDisputeNote ?? "No note provided"}`).join("\n")}`
+    : "";
+
+  // ── Part 4E: Open capture gaps ───────────────────────────────────────────────
+  const decryptedGaps = decryptMany(rawGaps, GAP_FIELDS);
+  const openGaps = (decryptedGaps as any[]).filter(g => g.status === "open");
+  const openGapsStr = openGaps.length > 0
+    ? `\nOPEN EVIDENCE GAPS (${openGaps.length} unresolved — these reduce confidence in the analysis):\n${openGaps.map((g: any) => `- [${(g.severity ?? "medium").toUpperCase()}] ${g.area}: ${g.gapDescription ?? ""}`).join("\n")}`
+    : "";
+
   // ── AI generation: executive summary + executive steps ───────────────────────
   const stepsForAI = asisSteps.slice(0, 30).map((s: any, i: number) =>
-    `${i + 1}. ${s.stepName}${s.ownerRole ? ` [${s.ownerRole}]` : ""}${s.systemTool ? ` via ${s.systemTool}` : ""}${s.isBottleneck ? " ⚠️bottleneck" : ""}${s.isRework ? " 🔁rework" : ""}`
+    `${i + 1}. ${s.stepName}${s.ownerRole ? ` [${s.ownerRole}]` : ""}${s.systemTool ? ` via ${s.systemTool}` : ""}${s.isBottleneck ? " ⚠️bottleneck" : ""}${s.isRework ? " 🔁rework" : ""}${(s as any).classificationDisputed ? " ⚡disputed" : ""}`
   ).join("\n");
 
+  // ── Part 5D: Variant intent in the analysis prompt ────────────────────────────
   const variantStr = rawVariants.length > 0
-    ? rawVariants.map(v => `- ${v.name}: ${Math.round((v.frequency ?? 0) * 100)}% of cases`).join("\n")
+    ? rawVariants.map((v: any) => {
+        const intentTag = v.variantIntent ? ` [${v.variantIntent}]` : "";
+        const elimTag = v.shouldBeEliminated ? " — CONSULTANT RECOMMENDS ELIMINATION" : "";
+        const mgmtTag = !v.isKnownToManagement && v.isKnownToManagement !== null ? " — NOT KNOWN TO MANAGEMENT" : "";
+        return `- ${v.name}${intentTag}: ${Math.round((v.frequency ?? 0) * 100)}% of cases${elimTag}${mgmtTag}`;
+      }).join("\n")
     : "No variants yet identified";
 
   const systemPrompt = `You are an expert process analyst generating an executive-layer AS-IS process snapshot for a business process intelligence platform. Be precise, insightful, and strategic. British English. No padding.`;
@@ -772,7 +794,7 @@ ${stepsForAI}
 
 Statistics: ${manualSteps} manual, ${automatedSteps} automated, ${bottleneckCount} bottlenecks, ${reworkLoopCount} rework loops
 Estimated cycle time: ${totalCycleTime > 0 ? `${Math.round(totalCycleTime)} minutes` : "not measured"}
-Trace variants: ${variantStr}
+Trace variants: ${variantStr}${disputedStr}${openGapsStr}
 
 Generate a JSON response with this exact structure:
 {

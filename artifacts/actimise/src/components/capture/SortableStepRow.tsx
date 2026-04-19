@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import {
   GripVertical, ChevronDown, ChevronUp, Pencil, Scissors, Sparkles, Trash2,
-  HelpCircle, AlertTriangle, CheckCircle2, Brain, Info,
+  HelpCircle, AlertTriangle, CheckCircle2, Brain, Info, Flag, X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Step, Session } from "@/types/capture";
@@ -28,6 +28,8 @@ export function SortableStepRow({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(step);
   const [showEvidence, setShowEvidence] = useState(false);
+  const [disputeOpen, setDisputeOpen] = useState(false);
+  const [disputeNote, setDisputeNote] = useState(step.classificationDisputeNote ?? "");
 
   const session = sessions.find(s => s.id === step.captureSessionId);
 
@@ -106,6 +108,7 @@ export function SortableStepRow({
                 {step.isRework && <span className="text-xs px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 dark:text-amber-400">↩ Rework</span>}
                 {step.isAutomationCandidate && <span className="text-xs px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 dark:text-blue-400">⚡ Automate</span>}
                 {step.aiGenerated && <span className="text-xs px-1.5 py-0.5 rounded bg-violet-100 dark:bg-violet-900/30 text-violet-700 dark:text-violet-300">✦ AI</span>}
+                {step.classificationDisputed && <span title={step.classificationDisputeNote ?? "Classification disputed"} className="text-xs px-1.5 py-0.5 rounded bg-red-100 text-red-700 dark:text-red-400 border border-red-200 dark:border-red-500/30 font-medium">⚑ Disputed</span>}
                 {session && <span className="text-xs px-1.5 py-0.5 rounded bg-green-100 text-green-700 dark:text-green-400">📁 {session.name}</span>}
                 {step.teamName && <span className="text-xs px-1.5 py-0.5 rounded bg-teal-100 text-teal-700 dark:text-teal-400">{step.teamName}</span>}
                 {step.assignedUserName && <span className="text-xs px-1.5 py-0.5 rounded bg-cyan-100 text-cyan-700">👤 {step.assignedUserName}</span>}
@@ -315,6 +318,54 @@ export function SortableStepRow({
                 <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">{step.classificationReason}</p>
               </div>
             )}
+
+            {/* Dispute classification */}
+            <div className="space-y-1.5">
+              <p className="text-xs text-muted-foreground uppercase tracking-wide font-medium">Classification dispute</p>
+              {step.classificationDisputed ? (
+                <div className="rounded border border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 p-2 space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5">
+                      <Flag className="h-3 w-3 text-red-600 dark:text-red-400" />
+                      <p className="text-xs font-semibold text-red-700 dark:text-red-400">Classification disputed</p>
+                    </div>
+                    <button onClick={() => onUpdate({ ...step, classificationDisputed: false, classificationDisputeNote: null })}
+                      className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-0.5">
+                      <X className="h-3 w-3" />Clear
+                    </button>
+                  </div>
+                  {step.classificationDisputeNote && <p className="text-xs text-red-700 dark:text-red-400 italic">{step.classificationDisputeNote}</p>}
+                </div>
+              ) : (
+                !disputeOpen ? (
+                  <button onClick={() => setDisputeOpen(true)}
+                    className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-red-600 dark:hover:text-red-400 transition-colors">
+                    <Flag className="h-3 w-3" />Dispute this classification
+                  </button>
+                ) : (
+                  <div className="space-y-1.5 rounded border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 p-2">
+                    <p className="text-xs font-medium text-amber-700 dark:text-amber-400">Why do you disagree? (optional)</p>
+                    <Textarea
+                      value={disputeNote}
+                      onChange={e => setDisputeNote(e.target.value)}
+                      placeholder="e.g. This is a process step, not an issue signal — it happens every time."
+                      rows={2}
+                      className="text-xs"
+                    />
+                    <div className="flex gap-1.5">
+                      <button onClick={() => { onUpdate({ ...step, classificationDisputed: true, classificationDisputeNote: disputeNote || null }); setDisputeOpen(false); }}
+                        className="text-xs px-2 py-1 rounded bg-red-600 text-white hover:bg-red-700 font-medium">
+                        Flag as Disputed
+                      </button>
+                      <button onClick={() => setDisputeOpen(false)}
+                        className="text-xs px-2 py-1 rounded border hover:bg-muted text-muted-foreground">
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )
+              )}
+            </div>
 
             {/* Object type */}
             {step.objectType && step.objectType !== "process_step" && (

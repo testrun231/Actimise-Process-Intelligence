@@ -1,0 +1,131 @@
+
+These are the four things not covered in any previous prompt. Work through all parts. Do not change security logic, auth middleware, methodology prompts, or the approach system.
+ 
+---
+ 
+PART 1 — Implement phase: proper delivery management
+ 
+The Implement phase currently has a roadmap status tracker and an issue list that still uses prompt() for input. Replace this with a proper delivery management interface.
+ 
+A) Replace the prompt() issue creation in console/phases/implement.tsx:
+ 
+The addIssue function currently calls prompt() twice. Replace it with a proper Dialog form:
+- Issue title: text input
+- Description: textarea
+- Priority: select (low / medium / high / critical)
+- Assignee: text input (optional — name of the person who owns resolving this)
+- Due date: date input (optional)
+ 
+On submit: POST /implement/:engId/issues with all fields. Refetch on success.
+ 
+B) Improve the issue cards to show priority badge, assignee, due date, and a proper inline resolve flow (currently just a status PATCH — make it show a "Resolve" button that opens a small dialog asking "How was this resolved?" and saves a resolutionNote).
+ 
+C) Add a "Weekly update" section to the Implement page above the roadmap tabs:
+ 
+A card titled "This week's update" with:
+- A textarea: "What was completed this week?"
+- A textarea: "What's coming next week?"
+- A textarea: "Any blockers or risks to flag?"
+- Save button → PATCH /implement/:engId/weekly-update
+ 
+Store weekly updates in a new table implementWeeklyUpdatesTable:
+id, engagementId, weekStarting (date), completedThisWeek (text, encrypted), nextWeek (text, encrypted), blockers (text, encrypted), createdAt, createdBy
+ 
+Add GET /implement/:engId/weekly-updates and POST /implement/:engId/weekly-update endpoints (requireConsultant).
+ 
+Show the last 3 weekly updates below the input form as a timeline — most recent first — with the week date as the heading and the three fields displayed. These become part of the engagement record that you can reference during client calls.
+ 
+D) In the portal Implement page, show the most recent weekly update (if it exists) as a "Latest update from your consultant" card at the top of the page. This is what clients actually want to see — not a list of roadmap items they can't interpret.
+ 
+---
+ 
+PART 2 — Inline editing for root causes, recommendations, and SOPs in the console
+ 
+The PATCH endpoints exist for all three but there is no UI wired to them. Add inline editing.
+ 
+A) Console analysis page (console/phases/analysis.tsx) — root cause inline editing:
+ 
+In the expanded root cause card, add an "Edit" button (Pencil icon, small, in the card header row). Clicking it toggles an edit mode for that card showing:
+- Title: text input
+- Description: textarea
+- Severity: select (critical/high/medium/low)
+- Confidence level: select (proven/likely/hypothesis)
+- Opportunity size: textarea
+- Symptom description: textarea
+ 
+Save button → PATCH /analysis/:engId/root-causes/:id with the updated fields. Cancel button closes edit mode without saving.
+ 
+Also add an "Add root cause" button at the bottom of the root causes section (small, outline style). Opens a Dialog form with the same fields plus: category (select from rootCauseCategory values), impactedKpi. On submit: POST /analysis/:engId/root-causes.
+ 
+B) Console design page (console/phases/design.tsx) — recommendation inline editing:
+ 
+Add a Pencil icon button to each recommendation card header. Clicking it opens an inline edit form showing:
+- Title: text input
+- Description: textarea
+- Priority: select
+- Effort: select
+- Impact: select
+- Expected benefit: textarea
+- Category: select
+- implementationCategory: select (process_only/requires_system_config/requires_new_technology/requires_org_change)
+- quickWinEligible: checkbox
+ 
+Save → PATCH /design/:engId/recommendations/:id. Cancel closes.
+ 
+Add "Add recommendation manually" button below the generate button. Opens Dialog with same fields plus linkedRootCauseId (select from existing root causes). POST /design/:engId/recommendations.
+ 
+Also add a Trash icon to each recommendation card for deletion (with confirm dialog). DELETE /design/:engId/recommendations/:id.
+ 
+C) Console enable page (console/phases/enable.tsx) — SOP inline editing:
+ 
+Each SOP card currently shows the generated content as read-only text. Add an "Edit" button to each SOP card header. Clicking it opens a slide-out panel or expands the card into an edit form with:
+- Step name: text input
+- Purpose: textarea
+- Scope: textarea
+- Roles and responsibilities: textarea
+- Trigger: text input
+- Procedure: textarea (the numbered steps — this is the most important field)
+- Exception handling: textarea
+- Escalation path: textarea
+ 
+Save → PATCH /enable/:engId/sops/:id. Show a "Saved" confirmation.
+ 
+The PATCH endpoint already exists — this is purely a frontend change.
+ 
+---
+ 
+PART 3 — Client document upload in portal
+ 
+Clients currently have no way to share documents with their consultant. Add a simple, structured upload area.
+ 
+A) Add a "Share with your consultant" section to the portal Discovery page (portal/engagement/discovery.tsx), shown in the Interview tab below the chat interface or as a new "Documents" tab:
+ 
+Title: "Share supporting documents"
+Description: "Upload anything that helps your consultant understand your process — a process map, a spreadsheet showing volumes, a system screenshot, or any relevant documents."
+ 
+A drag-and-drop file upload area supporting: PDF, Word (.docx), Excel (.xlsx), images (PNG, JPG), and CSV. Max 10MB per file.
+ 
+On upload: POST /engagements/:engId/client-documents (multipart/form-data) with the file and an optional description field.
+ 
+B) New backend endpoint: POST /engagements/:engId/client-documents (requireAuth — client or consultant)
+ 
+Saves the file metadata (filename, fileType, fileSize, uploadedBy, uploadedAt, description) to a new table clientDocumentsTable. Store the actual file content as base64 in a content field (text, encrypted) — keep it simple, no S3 needed.
+ 
+clientDocumentsTable: id, engagementId, fileName (text), fileType (text), fileSizeBytes (integer), description (text nullable, encrypted), content (text, encrypted — base64), uploadedBy (integer FK), uploadedAt (timestamp)
+ 
+GET /engagements/:engId/client-documents — list all documents for this engagement (requireAuth)
+DELETE /engagements/:engId/client-documents/:id — delete (consultant or uploader only)
+ 
+C) In the console Discovery page and console Capture page, add a "Client documents" section showing any documents uploaded by the client. For each document show: filename, file type badge, upload date, uploader name, description, and a download button.
+ 
+The download button fetches the base64 content and triggers a browser download using:
+const a = document.createElement("a");
+a.href = `data:${mimeType};base64,${doc.content}`;
+a.download = doc.fileName;
+a.click();
+ 
+D) In the capture route, when generating market research or running the consultant-assist, include a note if client documents exist:
+ 
+"CLIENT-UPLOADED DOCUMENTS: The client has uploaded ${docs.length} document(s) — ${docs.map(d => d.fileName).join(', ')}. These have been shared by the client and may contain process data, system screenshots, or supporting context. Ask the consultant to review these before proceeding."
+ 
+This is a simple quality-of-life feature that changes the client relationship from one-way interrogation to collaborative.

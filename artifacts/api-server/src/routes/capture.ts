@@ -21,6 +21,7 @@ import {
   tracesTable,
   variantsTable,
   rootCausesTable,
+  captureGapsTable,
 } from "@workspace/db";
 import { eq, and, asc } from "drizzle-orm";
 import { requireAuth, requireEngagementAccess } from "../lib/auth";
@@ -80,6 +81,7 @@ function pruneImportPreviews() {
 }
 
 const STEP_FIELDS = ["stepName","rawLabel","description","painPoints","inputs","outputs","reviewNotes","classificationReason"] as const;
+const GAP_FIELDS = ["gapDescription","questionsToAsk"] as const;
 const SESSION_FIELDS = ["name","processAreaFocus","recordedByName","notes"] as const;
 const DS_FIELDS = ["description","aiSummary","keyInsights","warnings","fileName"] as const;
 const TRANSCRIPT_FIELDS = ["rawTranscript","processedStepsJson"] as const;
@@ -154,6 +156,7 @@ function buildStepInsertValues(step: Record<string, unknown>, engId: number, ses
     inputs: step.inputs ? String(step.inputs) : null,
     outputs: step.outputs ? String(step.outputs) : null,
     sortOrder: sortOrder ?? 0,
+    classificationReason: step.classificationReason ? String(step.classificationReason) : null,
   } as any, STEP_FIELDS);
 }
 
@@ -664,14 +667,15 @@ Return valid JSON with this structure:
       "inputs": "What is needed to start",
       "outputs": "What is produced",
       "handleTimeMinutes": null,
-      "swimlane": "department or role swimlane"
+      "swimlane": "department or role swimlane",
+      "classificationReason": "1-sentence explanation of why this step was classified as this stepClass and stepType (e.g. 'Classified as a manual decision step because the speaker mentions checking conditions before proceeding')"
     }
   ],
   "processName": "Overall process name",
   "summary": "Brief summary of the process captured"
 }
 
-Extract ALL steps mentioned. Be thorough. Assign realistic step types. Mark any mentioned pain points or rework.`;
+Extract ALL steps mentioned. Be thorough. Assign realistic step types. Mark any mentioned pain points or rework. Always populate classificationReason.`;
 
   const raw = await generateText(
     "You are a process analyst expert. Extract business process steps accurately from transcripts. Return only valid JSON.",
@@ -1986,8 +1990,12 @@ router.post("/design/:engId/tobe-map/generate", requireAuth, async (req, res): P
     ].filter(Boolean);
     if (variants.length > 0) {
       lines.push("PROCESS VARIANTS:");
-      for (const v of variants) {
-        lines.push(`  - ${v.name} (${Math.round((v.frequency ?? 0) * 100)}% of cases): ${v.description ?? ""}`);
+      for (const v of variants as any[]) {
+        const intentTag = v.variantIntent ? ` [${v.variantIntent}]` : "";
+        const elimTag = v.shouldBeEliminated ? " — SHOULD BE ELIMINATED IN TO-BE" : "";
+        const mgmtTag = v.isKnownToManagement === false ? " — NOT KNOWN TO MANAGEMENT" : "";
+        lines.push(`  - ${v.name}${intentTag} (${Math.round((v.frequency ?? 0) * 100)}% of cases): ${v.description ?? ""}${elimTag}${mgmtTag}`);
+        if (v.variantNote) lines.push(`    Note: ${v.variantNote}`);
       }
     }
     return lines.join("\n");
@@ -3388,6 +3396,85 @@ router.get("/capture/:engId/gate-check", requireAuth, async (req, res): Promise<
 
   // Default: allow with no criteria
   res.json({ allowed: true, gateStatus: "pass", criteria: [], blockers: [], toPhase });
+});
+
+// ── Part 4C: Capture Gaps CRUD ────────────────────────────────────────────────
+
+router.get("/capture/:engId/gaps", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const rawGaps = await db.select().from(captureGapsTable)
+    .where(eq(captureGapsTable.engagementId, engId))
+    .orderBy(asc(captureGapsTable.sortOrder));
+  res.json(decryptMany(rawGaps, GAP_FIELDS));
+});
+
+router.post("/capture/:engId/gaps", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const { area, severity, gapDescription, questionsToAsk } = req.body as Record<string, any>;
+  if (!area) { res.status(400).json({ error: "area is required" }); return; }
+  const existing = await db.select().from(captureGapsTable).where(eq(captureGapsTable.engagementId, engId));
+  const sortOrder = existing.length;
+  const [gap] = await db.insert(captureGapsTable).values(
+    encryptFields({
+      engagementId: engId,
+      area,
+      severity: severity ?? "medium",
+      gapDescription: gapDescription ?? null,
+      questionsToAsk: Array.isArray(questionsToAsk) ? JSON.stringify(questionsToAsk) : (questionsToAsk ?? null),
+      status: "open",
+      discoveredFrom: "consultant_manual",
+      sortOrder,
+    } as any, GAP_FIELDS)
+  ).returning();
+  res.status(201).json(decryptFields(gap, GAP_FIELDS));
+});
+
+router.patch("/capture/:engId/gaps/:gapId", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const gapId = parseInt(Array.isArray(req.params.gapId) ? req.params.gapId[0] : req.params.gapId, 10);
+  const { area, severity, gapDescription, questionsToAsk, status, addressedNote } = req.body as Record<string, any>;
+  const updateData: Record<string, any> = {};
+  if (area !== undefined) updateData.area = area;
+  if (severity !== undefined) updateData.severity = severity;
+  if (gapDescription !== undefined) updateData.gapDescription = gapDescription;
+  if (questionsToAsk !== undefined) updateData.questionsToAsk = Array.isArray(questionsToAsk) ? JSON.stringify(questionsToAsk) : questionsToAsk;
+  if (status !== undefined) {
+    updateData.status = status;
+    if (status !== "open") updateData.addressedAt = new Date();
+  }
+  if (addressedNote !== undefined) updateData.addressedNote = addressedNote;
+  const [gap] = await db.update(captureGapsTable)
+    .set(encryptFields(updateData as any, GAP_FIELDS))
+    .where(and(eq(captureGapsTable.id, gapId), eq(captureGapsTable.engagementId, engId)))
+    .returning();
+  if (!gap) { res.status(404).json({ error: "Not found" }); return; }
+  res.json(decryptFields(gap, GAP_FIELDS));
+});
+
+router.delete("/capture/:engId/gaps/:gapId", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const gapId = parseInt(Array.isArray(req.params.gapId) ? req.params.gapId[0] : req.params.gapId, 10);
+  await db.delete(captureGapsTable).where(and(eq(captureGapsTable.id, gapId), eq(captureGapsTable.engagementId, engId)));
+  res.sendStatus(204);
+});
+
+// ── Part 5B: PATCH variant intent ─────────────────────────────────────────────
+
+router.patch("/capture/:engId/variants/:variantId", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const variantId = parseInt(Array.isArray(req.params.variantId) ? req.params.variantId[0] : req.params.variantId, 10);
+  const { variantIntent, variantNote, isKnownToManagement, shouldBeEliminated } = req.body as Record<string, any>;
+  const updateData: Record<string, any> = {};
+  if (variantIntent !== undefined) updateData.variantIntent = variantIntent;
+  if (variantNote !== undefined) updateData.variantNote = variantNote;
+  if (isKnownToManagement !== undefined) updateData.isKnownToManagement = Boolean(isKnownToManagement);
+  if (shouldBeEliminated !== undefined) updateData.shouldBeEliminated = Boolean(shouldBeEliminated);
+  const [variant] = await db.update(variantsTable)
+    .set(updateData)
+    .where(and(eq(variantsTable.id, variantId), eq(variantsTable.engagementId, engId)))
+    .returning();
+  if (!variant) { res.status(404).json({ error: "Not found" }); return; }
+  res.json(variant);
 });
 
 export default router;
