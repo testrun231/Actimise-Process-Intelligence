@@ -100,6 +100,7 @@ export default function DesignPage({ params }: Props) {
   const [instruction, setInstruction] = useState("");
   const [iterating, setIterating] = useState(false);
   const [currentPhase, setCurrentPhase] = useState<number | null>(null);
+  const [engagement, setEngagement] = useState<any>(null);
   const [options, setOptions] = useState<{ lean: any; practical: any; optimal: any }>({ lean: null, practical: null, optimal: null });
   const [activeOption, setActiveOption] = useState<"lean" | "practical" | "optimal">("lean");
   const [selectedApproach, setSelectedApproach] = useState<ApproachType | null>(null);
@@ -120,6 +121,7 @@ export default function DesignPage({ params }: Props) {
       setIterations(mapData?.iterations ?? []);
       setAsiSteps(Array.isArray(stepsData) ? stepsData : (stepsData?.steps ?? []));
       if (eng?.currentPhase) setCurrentPhase(eng.currentPhase);
+      if (eng) setEngagement(eng);
       setOptions(opts ?? { lean: null, practical: null, optimal: null });
       if (d?.selectedApproach) setSelectedApproach(d.selectedApproach as ApproachType);
       if (d?.generatedWithApproach) setGeneratedWithApproach(d.generatedWithApproach as ApproachType);
