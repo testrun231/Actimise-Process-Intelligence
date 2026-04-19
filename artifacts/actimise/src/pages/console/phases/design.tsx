@@ -296,7 +296,7 @@ export default function DesignPage({ params }: Props) {
     try {
       await apiFetch(`/engagements/${engId}/release-phase-to-client`, token, { method: "POST" });
       toast({ title: "Phase released", description: "Design phase is now visible to the client." });
-      await refetch();
+      await loadAll();
     } catch (err: any) {
       toast({ title: err.message || "Already released", variant: "destructive" });
     } finally { setReleasing(false); }
@@ -308,7 +308,7 @@ export default function DesignPage({ params }: Props) {
     try {
       await apiFetch(`/engagements/${engId}/revoke-phase-from-client`, token, { method: "POST" });
       toast({ title: "Phase pulled back", description: "Design phase is no longer visible to the client." });
-      await refetch();
+      await loadAll();
     } catch (err: any) {
       toast({ title: err.message || "Could not pull back", variant: "destructive" });
     } finally { setRevoking(false); }
