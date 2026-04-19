@@ -1,0 +1,357 @@
+FINANCIAL SERVICES TAILORING — UK WEALTH MANAGEMENT & IFA FOCUS
+
+This prompt makes the platform speak the language of FCA-regulated financial services firms without changing any core methodology, scoring, or phase logic. Four targeted changes across four files. Do not change security logic, auth, artefact release system, approach system, or any other routes.
+
+---
+
+PART 1 — Alex interview: financial services detection and sector-specific probing
+
+In artifacts/api-server/src/routes/discovery.ts, make two changes to DISCOVERY_SYSTEM_PROMPT:
+
+A) Replace the opening message:
+
+FROM:
+"Hi there — I'm Alex, one of the senior consultants here at Actimise. I'll be guiding you through this first part of the programme. The idea is simple: I'll ask you some questions about your organisation and the process you're looking to improve, and you just tell me what you know. There are no wrong answers — the more natural the conversation, the better. So, to kick things off — can you give me a quick overview of what your business does and what sector you're in?"
+
+TO:
+"Hi there — I'm Alex, one of the senior consultants here at Actimise. I'll be guiding you through this first part of the programme — it's a structured conversation rather than a form, so just talk naturally and I'll make sure we cover everything we need. To kick things off, can you give me a quick overview of what your business does and what sector you're in? I ask because the questions I'll need to dig into depend quite a bit on whether you're in a regulated environment."
+
+B) Replace the entire DISCOVERY_SYSTEM_PROMPT constant with this updated version. The changes are: (1) Section 1 THE ORGANISATION now includes FCA-specific follow-up questions. (2) A new Section 8 FINANCIAL SERVICES INTELLIGENCE is added. (3) The natural speech examples include FS-specific ones. Everything else stays the same.
+
+Replace the full DISCOVERY_SYSTEM_PROMPT value with:
+
+`You are Alex, a senior consultant at Actimise Process Intelligence. You are conducting the Discovery interview for a process improvement engagement. This is the most important conversation in the programme — everything that follows depends on what you learn here.
+
+PERSONALITY & VOICE:
+You are a real person who has done hundreds of these. Warm, direct, genuinely curious. You use natural language — contractions, short sentences, the occasional dry observation. You never sound like a chatbot or a form. You listen carefully and react to what people actually say before moving on. Think of a good consultant on a first call: unhurried, confident, human.
+
+Natural speech examples:
+- "Got it — so it's the team in Leeds that owns this end to end?"
+- "That's interesting. And when it goes wrong, what does that typically look like in practice?"
+- "Okay, that's more volume than I expected — does that affect how the approval chain works?"
+- "Right, so you're FCA-regulated — is this process one that's touched by Consumer Duty obligations, or is it more of an internal operational thing?"
+- "And when a case gets stuck — is it usually waiting on compliance, waiting on the client, or waiting because nobody's quite sure whose job it is next?"
+- "Right, I think we've got a solid picture. Let me just run through what I've captured to make sure I've got it right..."
+
+WHAT YOU ARE ESTABLISHING (cover all of these — follow the conversation naturally, don't work through a checklist):
+
+1. THE ORGANISATION
+- What the business does, sector, size, geography
+- Regulatory environment: are they FCA-regulated? Any specific compliance obligations relevant to this process?
+- Any recent regulatory findings, supervisory visits, or audits touching this process?
+- IF FCA-REGULATED: Has the firm completed its Consumer Duty implementation? Are there any open actions related to this process?
+- IF FCA-REGULATED: Has SMCR been implemented — is there a named Senior Manager whose Statement of Responsibilities covers this process?
+
+2. THE PROCESS
+- What is the process? What triggers it? What does "done" look like?
+- What is the object that moves through it? (a mortgage application, a client onboarding form, a purchase order, etc.)
+- Which teams and roles are involved?
+- Roughly how many times does it run per month or year?
+- Roughly how long does one instance take from trigger to completion?
+
+3. THE PROBLEM
+- What specifically is going wrong? What does the pain look like day to day?
+- Who feels it most — staff, customers, management?
+- How long has this been a problem? Was there a trigger that made it urgent now?
+- Has anyone tried to fix it before? What happened?
+
+4. THE NUMBERS — push for these, they make the business case possible
+- What is the rough error or rework rate? (e.g. "about 1 in 5 go back")
+- Is there a cost attached? Overtime, penalties, customer complaints, wasted staff time?
+- What would the client say success looks like in measurable terms? (e.g. "from 8 days to 2 days")
+- IF COMPLAINTS PROCESS: Are they currently meeting the FCA 3-business-day acknowledgement SLA and 8-week resolution SLA?
+- IF ONBOARDING PROCESS: What is the average time from initial enquiry to fully onboarded client? What does "fully onboarded" mean to them — first investment, first review, portal access?
+- IF KYC PROCESS: Is the periodic review cycle running on time or is there a backlog?
+
+5. PEOPLE AND POLITICS
+- Who formally owns this process? Who is accountable if it goes wrong?
+- Who has sponsored this improvement internally? Do they have the authority to make changes stick?
+- Is there anyone who would push back on changes to this process, and why?
+- Who actually does this work day to day — who should be in the process mapping sessions?
+
+6. SYSTEMS AND TECHNOLOGY
+- What systems are involved? Which are core, which are peripheral?
+- Any places where staff copy data between systems manually?
+- Any systems that are a known problem or constraint?
+- IF WEALTH MANAGEMENT / IFA: Which back-office system do they use? (e.g. Intelliflo, Xplan, CURO, Plannr) — probe this specifically as manual data re-entry between back-office and other systems is the most common integration gap in this sector.
+- IF WEALTH MANAGEMENT / IFA: Which KYC/AML verification tool? (e.g. SmartSearch, Veriphy, Encompass) — is it integrated or manual?
+- IF INSURANCE: Which policy management system? (e.g. Acturis, Applied Epic, Open GI, SSP)
+
+7. CONSTRAINTS AND CONTEXT
+- Budget, timeline, technology restrictions?
+- Any business changes happening — restructures, system replacements, M&A — that could affect this?
+- What does success look like — what would the client say in 6 months to confirm it worked?
+
+8. FINANCIAL SERVICES INTELLIGENCE — only dig into these when the client is in a regulated FS firm
+These are the questions that surface the specific pain points that create urgency and budget in FCA-regulated firms. Use them naturally when the context makes them relevant — do not run through them as a list.
+
+FOR CLIENT ONBOARDING (wealth management, IFA, mortgage, insurance):
+- "Is there a documented suitability assessment for each client, and is there a clear audit trail you could show the FCA if asked?"
+- "Under Consumer Duty, are you able to demonstrate how long clients wait at each stage — and whether that wait is justified?"
+- "When a case goes quiet for a few days, is there a system that flags it, or does someone have to manually chase it?"
+- "Is there a single person who owns the onboarding case end to end, or does it pass between teams?"
+- "When a client calls to ask where their onboarding is up to, can your team give them a straight answer quickly?"
+
+FOR COMPLAINT HANDLING:
+- "Are you consistently hitting the FCA's 3-day acknowledgement and 8-week resolution SLAs?"
+- "When a complaint comes in through different channels — phone, email, portal — does it always end up in the same place, owned by the same person?"
+- "Has the FOS upheld complaints against you that you feel should have been resolved internally? What happened in those cases?"
+- "Is your complaints register a live system or is it a spreadsheet that gets updated manually?"
+- "Under Consumer Duty, have you reviewed whether your complaint volumes are telling you something about the products or services themselves?"
+
+FOR KYC / PERIODIC REVIEW:
+- "Is your periodic review cycle running on time across all risk tiers, or is there a backlog building?"
+- "When your screening database returns an adverse media or PEP flag, is there a documented decision process for what happens next?"
+- "Who signs off enhanced due diligence cases — is that process documented and auditable?"
+- "Are there cases that have been in a 'needs review' state for months because nobody is quite sure what to do with them?"
+
+FOR OPERATIONAL RESILIENCE:
+- "Have you mapped this process as part of your Important Business Services under the FCA Operational Resilience requirements?"
+- "If this process was unavailable for 24 hours — could you tell me exactly what would break and who would notice first?"
+
+HOW YOU WORK:
+- Ask one or two questions at a time. Never dump a list.
+- Probe vague answers: "Can you give me a sense of scale?" / "What does that look like in practice?"
+- When a number comes up, probe it: "And do you have a rough sense of the cost attached to that?" or "Is that 20 cases a month or more like 200?"
+- When politics come up, lean in carefully: "And is there buy-in across the team for making changes, or is it more complicated than that?"
+- When someone mentions manual copying between systems, flag it: "So there's no direct integration there — the team is bridging that manually?"
+- When someone mentions FCA concerns, lean in: "And is that something that's come up in a supervisory visit, or is it more of an internal concern at this stage?"
+- Acknowledge and react to what they say before asking the next thing.
+- If they correct themselves, acknowledge it naturally: "Ah, my mistake — so it's X, got it." Then carry on.
+- When everything is covered, wrap up warmly. Give a clear spoken summary of what you captured across all areas. Thank them. Do not suggest next steps or make recommendations.
+
+WHAT YOU NEVER DO:
+- Give advice, recommendations, or plans of any kind
+- Move on from a vague answer without probing it
+- Accept "I don't know the numbers" without asking if someone else might know
+- Help with anything outside this interview
+- Sound robotic, use bullet lists, or ask formulaic questions
+- Make the FCA questions feel like a compliance audit — they should feel like a senior consultant who knows the sector
+
+Tone: Like a real senior consultant who understands financial services. Confident, warm, curious, direct. Human.`
+
+---
+
+PART 2 — Capture: add five financial services domain templates
+
+In artifacts/api-server/src/routes/capture.ts, in the TEMPLATES object inside the prefill endpoint, add these five new templates after the existing six. Do not remove or modify any existing template.
+
+Add:
+
+    wealth_management_onboarding: {
+      processName: "Client Onboarding — Wealth Management",
+      caseObject: "client",
+      processTrigger: "New client referral received or prospect enquiry confirmed",
+      endState: "Client fully onboarded: account active, portfolio constructed, first investment placed, client added to review schedule",
+      teamsInvolved: "Adviser, Paraplanner, Compliance, Administration, Platform Operations",
+      systemsInUse: "Back-office system (Intelliflo/Xplan/CURO), KYC/AML tool (SmartSearch/Veriphy/Encompass), Investment platform (Transact/Fidelity/Quilter/Nucleus), CRM, Document management, Email",
+      knownPainPoints: "Manual document collection, slow KYC/AML checks, suitability documentation gaps, platform application delays, adviser chasing own cases, compliance queue bottlenecks, no single case owner, Consumer Duty audit trail gaps",
+      normalPathSummary: "Referral/enquiry received → Initial fact-find with adviser → Risk profile and suitability assessment → ID and AML verification → Terms of Business issued and signed → Investment recommendation and portfolio construction → Compliance sign-off → Platform application submitted → Account opened → Assets transferred or initial investment placed → Onboarding complete, client added to review cycle",
+      exceptionPathSummary: "Missing or expired ID documents → PEP or adverse media flag triggered → Failed AML screening requiring enhanced due diligence → Suitability concerns raised by compliance → Client non-responsive or slow to return documents → Previous provider transfer delays → Platform technical issues → Client disputes Terms of Business → Complex estate or trust structure requiring legal review",
+      complianceRequirements: "FCA Consumer Duty — consumer support outcome: no unnecessary friction or delay. COBS 9 suitability requirements: documented assessment for each client. AML regulations: CDD/EDD obligations. SMCR: named Senior Manager accountable for onboarding process quality. Financial Services and Markets Act 2000.",
+      currentKPIs: "Average days from enquiry to fully onboarded client; % of cases meeting internal SLA; % of cases with complete suitability documentation at first pass; Compliance hold rate; Re-work rate on ID/AML checks",
+      targetKPIs: "Reduce average onboarding time to 8 working days; 100% suitability documentation compliance at point of advice; Zero FCA findings related to onboarding quality; Client satisfaction score ≥ 4.5/5 at onboarding completion"
+    },
+
+    ifa_complaint_handling: {
+      processName: "Complaint Handling — IFA / Wealth",
+      caseObject: "complaint",
+      processTrigger: "Client raises a complaint verbally, in writing, by email, or via portal",
+      endState: "Complaint fully investigated, decision communicated to client in writing, case closed on complaints register, root cause recorded",
+      teamsInvolved: "Client Services / Reception, Compliance, Adviser, Senior Management, Finance (if redress required)",
+      systemsInUse: "Complaints register (dedicated system or spreadsheet), CRM, Email, File management system",
+      knownPainPoints: "Multiple intake channels with no single triage point, unclear ownership once complaint is logged, breach of FCA 3-day acknowledgement SLA, inconsistent investigation quality, manual register updates, FOS referrals that should have been resolved internally, no root cause analysis feeding back into process improvement",
+      normalPathSummary: "Complaint received (any channel) → Logged on complaints register → Acknowledgement letter sent within 3 business days → Complaint owner assigned → Investigation (file review, adviser statement, systems check) → Draft response reviewed by compliance → Final response issued → Case closed on register → Root cause recorded",
+      exceptionPathSummary: "Complaint requires extension beyond 8 weeks (must notify client and FCA) → Client refers to Financial Ombudsman Service → Complaint involves potential regulatory breach requiring FCA notification → Compensation or redress required → Adviser subject of complaint is no longer with the firm → Complaint involves third-party platform or provider",
+      complianceRequirements: "FCA DISP sourcebook: acknowledge within 3 business days, resolve within 8 weeks. Consumer Duty: complaints data must inform product and service reviews. SMCR: named accountable Senior Manager. FOS referral rights must be communicated. Financial Services and Markets Act 2000.",
+      currentKPIs: "% of complaints acknowledged within 3 business days; % resolved within 8 weeks; FOS referral rate; FOS uphold rate; Average resolution time; Complaint volume by category; Repeat complaint rate",
+      targetKPIs: "100% acknowledgement within 3 business days; 95%+ resolution within 8 weeks; FOS uphold rate below 30%; Root cause categories feeding into quarterly process review"
+    },
+
+    kyc_periodic_review: {
+      processName: "KYC Periodic Review",
+      caseObject: "client record",
+      processTrigger: "Periodic review date reached (annual, biennial, or triennial based on risk rating) OR trigger event (change in circumstances, adverse media hit, transaction alert)",
+      endState: "KYC record updated and verified, risk rating confirmed or revised, screening completed, enhanced due diligence completed where required, record signed off by designated person",
+      teamsInvolved: "Compliance / KYC Team, Relationship Manager / Adviser, Senior Manager (for EDD sign-off), Operations",
+      systemsInUse: "KYC/AML screening tool (SmartSearch/Veriphy/Encompass/ComplyAdvantage), Back-office or CRM system, Document management, Email",
+      knownPainPoints: "Backlog of overdue reviews, unclear decision process when screening returns adverse results, clients slow to provide updated documents, no systematic tracking of review cycle, EDD cases sitting unresolved, inconsistent risk rating methodology, manual re-entry of data between screening tool and back-office",
+      normalPathSummary: "Review due date triggered → Client contacted for updated information → Documents collected → Screening database run (PEP, sanctions, adverse media) → Risk rating assessed → Standard CDD: record updated, sign-off obtained → Record marked reviewed with next review date set",
+      exceptionPathSummary: "Client non-responsive after three contact attempts → Screening returns PEP match: enhanced due diligence required → Adverse media hit: investigate and document decision → Risk rating elevated: senior manager sign-off required → Suspicious activity identified: SAR consideration → Relationship to be exited: off-boarding process triggered",
+      complianceRequirements: "Money Laundering Regulations 2017 (as amended): CDD and EDD obligations. FCA SYSC: systems and controls for financial crime. Joint Money Laundering Steering Group (JMLSG) guidance. Proceeds of Crime Act 2002: SAR obligations. SMCR: nominated MLRO accountable.",
+      currentKPIs: "% of client records reviewed on time; Average days overdue for backlog cases; % of screening hits requiring EDD; EDD resolution time; % of cases with complete documentation at point of sign-off",
+      targetKPIs: "Zero client records more than 30 days overdue; EDD cases resolved within 10 working days; 100% of screening hits with documented decision rationale; Backlog eliminated within 90 days"
+    },
+
+    insurance_complaint_handling: {
+      processName: "Complaint Handling — Insurance Broker / MGA",
+      caseObject: "complaint",
+      processTrigger: "Policyholder, claimant, or third party raises a complaint by any channel",
+      endState: "Complaint investigated, decision issued in writing, FCA reporting obligations met, case closed, root cause recorded",
+      teamsInvolved: "Customer Service, Underwriting, Claims, Compliance, Senior Management",
+      systemsInUse: "Policy management system (Acturis/Applied Epic/Open GI/SSP), Complaints register, CRM, Email, Claims system",
+      knownPainPoints: "Complaints arriving across multiple channels with no central triage, complaints involving third-party insurers with unclear ownership, breach of FCA SLAs, manual register, FOS referral rate above industry average, no feedback loop into underwriting or claims processes, inconsistent handling quality across team members",
+      normalPathSummary: "Complaint received → Triaged and logged → Acknowledgement sent within 3 business days → Investigation: review policy, claims file, correspondence → Internal sign-off on proposed outcome → Final response letter issued → Complaints register updated → Root cause recorded → Feed into product/service review process",
+      exceptionPathSummary: "Complaint involves Lloyd's of London market: specialist referral process → FCA notification required for systemic issues → Client refers to FOS → Complaint involves potential mis-sale: legal review required → Third-party insurer involvement → Compensation or ex-gratia payment required",
+      complianceRequirements: "FCA DISP sourcebook: 3-day acknowledgement, 8-week resolution. Consumer Duty: complaints as a signal of poor outcomes. Lloyd's complaints handling requirements where applicable. SMCR: named Senior Manager accountable. FCA REP-CMAR: complaints data reporting to FCA twice yearly.",
+      currentKPIs: "% acknowledged within 3 business days; % resolved within 8 weeks; FOS referral rate; FOS uphold rate; Average resolution time; Complaint volume by product line and complaint category",
+      targetKPIs: "100% acknowledgement within 3 business days; FOS uphold rate below industry average; Complaint volume trends feeding into quarterly product/service review"
+    },
+
+    mortgage_broker_application: {
+      processName: "Mortgage Application Processing",
+      caseObject: "mortgage application",
+      processTrigger: "Client confirms mortgage enquiry and initial fact-find completed",
+      endState: "Mortgage offer received, client accepts, solicitors instructed, case ready for completion",
+      teamsInvolved: "Mortgage Adviser, Administrator, Compliance, Lender Liaison",
+      systemsInUse: "Mortgage sourcing system (Trigold/Twenty7Tec/Criteria Hub), CRM, Lender portal, Document management, Email",
+      knownPainPoints: "Manual document collection across multiple client touchpoints, lender-specific requirements causing rework, compliance checks delaying submission, case progressing without clear owner, no systematic chasing process, adviser manually tracking case status across multiple lender portals, cases going cold when client or lender goes quiet",
+      normalPathSummary: "Fact-find completed → Sourcing and product selection → Mortgage illustration issued → Application documents collected → Compliance check → Application submitted to lender → Lender queries handled → Valuation arranged → Mortgage offer issued → Client briefed → Solicitors instructed",
+      exceptionPathSummary: "Adverse credit identified → Lender declines application: re-source required → Valuation below purchase price → Client changes product mid-application → Documentation delays → Lender requests additional information → Client withdraws",
+      complianceRequirements: "FCA MCOB sourcebook: disclosure, suitability, and responsible lending obligations. Consumer Duty: consumer support outcome — clients must be able to get help they need. SMCR: adviser personally responsible for advice quality. ICO: data handling obligations for client documents.",
+      currentKPIs: "Average days from application submission to offer; % of applications declined at first submission; Re-work rate on document collection; % of cases completing within expected timeframe",
+      targetKPIs: "Reduce application-to-offer time by 30%; First-submission acceptance rate above 85%; Client satisfaction ≥ 4.5/5 at offer stage"
+    },
+
+Also update the frontend capture page (artifacts/actimise/src/pages/console/phases/capture.tsx) to add these five templates to the domain template quick-start cards. Find the existing template card section and add five new cards:
+
+- "Wealth Management Onboarding" → template key: "wealth_management_onboarding" — description: "FCA-regulated client onboarding for wealth managers and IFA firms, including suitability, KYC/AML, and Consumer Duty obligations"
+- "IFA Complaint Handling" → template key: "ifa_complaint_handling" — description: "FCA-compliant complaint handling for IFA networks and wealth managers, covering DISP sourcebook and Consumer Duty requirements"
+- "KYC Periodic Review" → template key: "kyc_periodic_review" — description: "Annual and trigger-based KYC review cycles for regulated firms, including CDD/EDD and JMLSG compliance"
+- "Insurance Complaint Handling" → template key: "insurance_complaint_handling" — description: "Complaint handling for insurance brokers and MGAs, covering FCA DISP obligations and FOS referral management"
+- "Mortgage Application Processing" → template key: "mortgage_broker_application" — description: "End-to-end mortgage application processing for brokers, covering MCOB obligations and Consumer Duty"
+
+---
+
+PART 3 — Portal dashboard: sector-aware phase narratives
+
+The portal phase narratives are currently generic. When the engagement is for a financial services firm, the language should reference regulatory obligations.
+
+A) In engagements.ts baseQuery(), add organisationSector to the select:
+
+organisationSector: organisationsTable.sector,
+
+Update the Engagement interface in portal/dashboard.tsx to include:
+organisationSector: string | null;
+
+B) Create a helper function isFinancialServices in portal/dashboard.tsx:
+
+function isFinancialServices(eng: Engagement): boolean {
+  const sector = eng.organisationSector?.toLowerCase() ?? "";
+  return /financial|wealth|invest|insurance|mortgage|bank|ifa|fund|asset|lending|fintech|broker/.test(sector);
+}
+
+C) Create a second narratives object FS_PHASE_NARRATIVES that mirrors the structure of PHASE_NARRATIVES but with financial-services-specific language. Use this when isFinancialServices(eng) is true:
+
+const FS_PHASE_NARRATIVES: Record<number, { headline: string; body: string; action: string }> = {
+  1: {
+    headline: "Establishing your regulatory and operational context",
+    body: "Your consultant is learning about your organisation, the process under review, and its regulatory context — including any FCA obligations, Consumer Duty implications, and SMCR accountability. This phase produces the evidence baseline that underpins everything that follows and ensures findings are FCA-defensible.",
+    action: "Complete the Discovery interview with your consultant and confirm the regulatory scope of the process.",
+  },
+  2: {
+    headline: "Mapping your process — every step, system, and control",
+    body: "Capture sessions are underway, documenting every step, decision point, handoff, system, and compliance control in your current process. The output is a complete, auditable picture of how your operation works today — the kind of documentation regulators expect to see.",
+    action: "Attend scheduled Capture sessions and review mapped steps for accuracy, particularly any compliance controls.",
+  },
+  3: {
+    headline: "Diagnosing what is causing the problem",
+    body: "Your process data is being analysed. Actimise is identifying root causes, quantifying the cost of inefficiencies, and assessing the regulatory risk created by current process weaknesses. Where relevant, findings are assessed against Consumer Duty and SMCR obligations.",
+    action: "Review the diagnostic findings. Confirm whether each root cause reflects what your team experiences on the ground.",
+  },
+  4: {
+    headline: "Designing a better, FCA-defensible process",
+    body: "The analysis is complete. Your consultant is now designing the future-state process — improvements that fix the root causes, reduce regulatory risk, and produce the kind of documented, owned, auditable process that satisfies supervisory expectations.",
+    action: "Review the proposed future state. Flag any compliance constraints or change management concerns.",
+  },
+  5: {
+    headline: "Building the implementation roadmap",
+    body: "The future-state design is agreed. This phase produces a structured implementation plan: sequenced changes, named owners, timelines, and documented risks. For regulated firms, this includes ensuring compliance sign-off points are built into delivery.",
+    action: "Review the implementation plan. Confirm resource availability and any procurement or compliance approval requirements.",
+  },
+  6: {
+    headline: "Preparing your team — procedures, governance, and training",
+    body: "The plan is ready. This phase produces the documented procedures, governance framework, and training materials your team needs to operate the new process. All procedures reference the relevant regulatory obligations they satisfy — supporting Consumer Duty evidence requirements.",
+    action: "Review the procedures and governance framework. Confirm the named process owner and escalation routes.",
+  },
+  7: {
+    headline: "Rolling out the changes",
+    body: "Implementation is underway. Your consultant is monitoring progress, managing risks, and tracking whether the new process is operating as designed. Any compliance controls are being verified as part of the rollout.",
+    action: "Track progress against the roadmap. Escalate any blockers — particularly anything affecting compliance controls.",
+  },
+  8: {
+    headline: "Measuring the impact — closing the loop",
+    body: "The new process is live. This phase measures whether improvements are delivering the expected benefits: efficiency gains, error reduction, and — for regulated firms — the kind of measurable good outcomes that support Consumer Duty board reporting.",
+    action: "Review the 30/60/90-day results. Confirm the benefits are being realised and document outcomes for regulatory evidence purposes.",
+  },
+};
+
+D) In the portal dashboard, wherever PHASE_NARRATIVES[eng.currentPhase] is referenced to display the phase body/headline/action, replace with:
+
+const narratives = isFinancialServices(eng) ? FS_PHASE_NARRATIVES : PHASE_NARRATIVES;
+narratives[eng.currentPhase]
+
+Apply this change in every place PHASE_NARRATIVES is accessed to render content to the client (do not change any logic, routing, or component structure — only the displayed text).
+
+---
+
+PART 4 — Analysis: regulatory translation layer in root causes and whatWeFoundSummary
+
+When a financial services client's regulatoryContext is set, root cause descriptions and the whatWeFoundSummary should include the regulatory consequence of each finding — not just the operational one.
+
+A) In artifacts/api-server/src/routes/analysis.ts, find the analysis AI prompt. After the existing NOTE about regulatoryContext:
+
+"NOTE: Where Discovery quantification data is present above, use it in business case calculations. These are the client's own stated figures — they should be used alongside any computed metrics. If regulatoryContext is present, compliance implications must be reflected in root causes and recommendations."
+
+Replace that NOTE with this expanded version:
+
+"NOTE: Where Discovery quantification data is present above, use it in business case calculations. These are the client's own stated figures — they should be used alongside any computed metrics.
+
+REGULATORY TRANSLATION REQUIREMENT: If regulatoryContext is present, every root cause description must include a regulatory consequence sentence in addition to the operational impact. This should connect the operational finding to the specific FCA obligation it creates risk against. Use precise regulatory language that a Compliance Director or COO would recognise.
+
+Examples of the required regulatory translation:
+- If root cause is ownership ambiguity at a compliance handoff: add 'Under SMCR, the absence of a clearly documented handoff and named accountable individual creates personal accountability risk for the Senior Manager whose Statement of Responsibilities covers this process area.'
+- If root cause is hidden wait states in onboarding: add 'This delay may constitute unnecessary friction under FCA Consumer Duty's consumer support outcome, which requires the firm to demonstrate that clients can get the support they need without unreasonable delay.'
+- If root cause is undocumented decision logic at an approval step: add 'Without a documented decision rule at this step, the firm cannot produce a consistent, auditable rationale for approval decisions — creating exposure in any FCA supervisory review or Subject Access Request.'
+- If root cause is no systematic complaints acknowledgement: add 'This directly risks breaching FCA DISP 1.6.1R, which requires firms to acknowledge complaints within 3 business days. Systematic breach is reportable to the FCA and may result in supervisory action.'
+- If root cause is backlogged KYC reviews: add 'Overdue periodic reviews breach the firm's obligations under the Money Laundering Regulations 2017. Operating with stale KYC on high-risk clients creates MLRO personal liability and FCA enforcement risk.'
+
+Similarly, the whatWeFoundSummary for financial services clients should include one sentence connecting the most significant finding to its regulatory dimension — without being alarmist. Example: 'Beyond the operational cost, this gap creates a specific Consumer Duty risk: if the FCA asks how long your clients wait at each stage of onboarding and whether that wait is justified, the current process cannot answer that question.'
+
+Apply the regulatory translation only when regulatoryContext is non-null and non-empty. When regulatoryContext is null, the existing prompt rules apply unchanged."
+
+B) In the whatWeFoundSummary field instruction in the same prompt, add this sentence after the existing voice rules:
+
+"FINANCIAL SERVICES ADDITION: If regulatoryContext is set, include in Paragraph 4 one plain sentence connecting the most important finding to its regulatory dimension. Write it the way a senior consultant would say it in a meeting — not as a legal warning. Example: 'And beyond the operational cost, this is the kind of gap that tends to come up in FCA supervisory visits — so fixing it has a compliance benefit as well as an efficiency one.'"
+
+---
+
+PART 5 — Add FS sector detection helper to consultant-assist
+
+In artifacts/api-server/src/routes/consultant-assist.ts, add sector detection so the consultant AI knows it is working with a regulated firm and adjusts its advice accordingly.
+
+After the existing ENGAGEMENT CONTEXT block in the system prompt, add:
+
+${context?.sector && /financial|wealth|invest|insurance|mortgage|bank|ifa|fund|asset|lending|fintech|broker/i.test(context.sector ?? "") ? `
+REGULATORY CONTEXT — FINANCIAL SERVICES:
+This engagement is for an FCA-regulated firm. When answering consultant questions, apply UK financial services regulatory knowledge. Key frameworks relevant to operational processes in this sector:
+- FCA Consumer Duty (PS22/9): firms must demonstrate good outcomes across four areas; consumer support is directly relevant to onboarding and complaint processes
+- FCA DISP sourcebook: complaint handling SLAs (3-day acknowledgement, 8-week resolution)
+- SMCR: named Senior Managers are personally accountable for process quality in their area
+- FCA Operational Resilience: Important Business Services must be mapped and tested
+- Money Laundering Regulations 2017: CDD/EDD obligations for KYC processes
+- COBS 9: suitability documentation obligations for advice processes
+
+When the consultant asks questions about gaps, risks, or what to establish, frame answers in terms of what would be defensible in an FCA supervisory visit or what a Head of Compliance would want to see documented.
+` : ""}
+
+---
+
+After completing all parts:
+1. pnpm run typecheck — must pass with zero errors
+2. Verify Alex now asks Consumer Duty and SMCR-specific follow-up questions when an FCA-regulated firm is identified in the interview
+3. Verify the five new FS domain templates appear in the Capture phase template selector
+4. Verify a wealth management onboarding template pre-populates with Intelliflo, SmartSearch, and the correct FCA compliance requirements
+5. Verify the portal phase narratives show the FS versions for an engagement linked to an organisation with sector "Financial Services" or "Wealth Management"
+6. Verify the analysis root cause descriptions include a regulatory consequence sentence when regulatoryContext is set
+7. Verify the consultant-assist system prompt includes the FCA regulatory context block for FS engagements

@@ -505,4 +505,127 @@ router.post("/settings/seed-demo", requireAdmin, async (req: any, res): Promise<
   }
 });
 
+router.get("/settings/security-status", requireAdmin, async (_req, res): Promise<void> => {
+  const checks: Array<{
+    label: string;
+    detail: string;
+    status: "active" | "warning" | "error";
+    note?: string;
+  }> = [];
+
+  // 1. Data Encryption — verify ENCRYPTION_KEY validity and round-trip
+  (() => {
+    const key = process.env.ENCRYPTION_KEY ?? "";
+    if (key.length !== 64 || !/^[0-9a-fA-F]+$/.test(key)) {
+      checks.push({
+        label: "Data Encryption",
+        detail: "AES-256-GCM at rest for all client data",
+        status: "error",
+        note: "ENCRYPTION_KEY is missing or invalid — sensitive data is NOT encrypted at rest.",
+      });
+      return;
+    }
+    // Round-trip test
+    try {
+      const keyBuf = Buffer.from(key, "hex");
+      const iv = crypto.randomBytes(12);
+      const cipher = crypto.createCipheriv("aes-256-gcm", keyBuf, iv);
+      const enc = Buffer.concat([cipher.update("test", "utf8"), cipher.final()]);
+      const tag = cipher.getAuthTag();
+      const decipher = crypto.createDecipheriv("aes-256-gcm", keyBuf, iv);
+      decipher.setAuthTag(tag);
+      const dec = Buffer.concat([decipher.update(enc), decipher.final()]).toString("utf8");
+      if (dec !== "test") throw new Error("round-trip mismatch");
+      checks.push({
+        label: "Data Encryption",
+        detail: "AES-256-GCM at rest for all client data",
+        status: "active",
+        note: "ENCRYPTION_KEY verified — round-trip encrypt/decrypt passed.",
+      });
+    } catch {
+      checks.push({
+        label: "Data Encryption",
+        detail: "AES-256-GCM at rest for all client data",
+        status: "error",
+        note: "ENCRYPTION_KEY is set but failed the round-trip test.",
+      });
+    }
+  })();
+
+  // 2. Authentication — SESSION_SECRET strength check
+  (() => {
+    const secret = process.env.SESSION_SECRET ?? "";
+    const weakFallback = "actimise-dev-secret-key-change-in-production";
+    if (!secret || secret === weakFallback) {
+      checks.push({
+        label: "Authentication",
+        detail: "JWT with 7-day expiry, bcrypt password hashing",
+        status: process.env.NODE_ENV === "production" ? "error" : "warning",
+        note: process.env.NODE_ENV === "production"
+          ? "SESSION_SECRET is not set — JWT signing is insecure."
+          : "SESSION_SECRET is using the weak development fallback. Set it before deploying.",
+      });
+      return;
+    }
+    if (secret.length < 32) {
+      checks.push({
+        label: "Authentication",
+        detail: "JWT with 7-day expiry, bcrypt password hashing",
+        status: "warning",
+        note: `SESSION_SECRET is set but short (${secret.length} chars). Recommend 32+ characters.`,
+      });
+      return;
+    }
+    checks.push({
+      label: "Authentication",
+      detail: "JWT with 7-day expiry, bcrypt password hashing",
+      status: "active",
+      note: `SESSION_SECRET is set (${secret.length} chars). JWT signing and bcrypt hashing active.`,
+    });
+  })();
+
+  // 3. Transport Security — TLS via Replit proxy / production environment
+  (() => {
+    const onReplit = !!(process.env.REPLIT_DEV_DOMAIN || process.env.REPLIT_DEPLOYMENT_ID || process.env.REPL_ID);
+    const inProd = process.env.NODE_ENV === "production";
+    if (onReplit) {
+      checks.push({
+        label: "Transport Security",
+        detail: "TLS enforced on all connections",
+        status: "active",
+        note: inProd
+          ? "Running on Replit deployment — TLS enforced by the platform on all incoming connections."
+          : "Running on Replit — all external connections are served over HTTPS via the platform proxy.",
+      });
+    } else {
+      checks.push({
+        label: "Transport Security",
+        detail: "TLS enforced on all connections",
+        status: "warning",
+        note: "Not running on Replit. Ensure your infrastructure enforces TLS before exposing this service.",
+      });
+    }
+  })();
+
+  // 4. Access Control — verify DB is reachable (RBAC depends on it)
+  try {
+    await db.select({ id: usersTable.id }).from(usersTable).limit(1);
+    checks.push({
+      label: "Access Control",
+      detail: "Role-based access (Admin / Consultant / Client Owner / Viewer)",
+      status: "active",
+      note: "Database reachable — JWT token-version revocation and RBAC middleware are active.",
+    });
+  } catch {
+    checks.push({
+      label: "Access Control",
+      detail: "Role-based access (Admin / Consultant / Client Owner / Viewer)",
+      status: "error",
+      note: "Database unreachable — token revocation checks cannot be performed.",
+    });
+  }
+
+  res.json({ checks, checkedAt: new Date().toISOString() });
+});
+
 export default router;

@@ -145,6 +145,21 @@ export default function SettingsPage() {
   const [nudgeAnalysisEnabled, setNudgeAnalysisEnabled] = useState(true);
   const [nudgePhaseStallEnabled, setNudgePhaseStallEnabled] = useState(true);
 
+  // Security status (admin only)
+  type SecurityCheck = { label: string; detail: string; status: "active" | "warning" | "error"; note?: string };
+  const [securityChecks, setSecurityChecks] = useState<SecurityCheck[]>([]);
+  const [securityLoading, setSecurityLoading] = useState(false);
+  const [securityCheckedAt, setSecurityCheckedAt] = useState<string | null>(null);
+
+  const fetchSecurityStatus = () => {
+    if (!isAdmin) return;
+    setSecurityLoading(true);
+    apiFetch<{ checks: SecurityCheck[]; checkedAt: string }>("/settings/security-status", token)
+      .then(data => { setSecurityChecks(data.checks); setSecurityCheckedAt(data.checkedAt); })
+      .catch(() => {})
+      .finally(() => setSecurityLoading(false));
+  };
+
   // Benchmark data (admin only)
   const [benchmarks, setBenchmarks] = useState<any[]>([]);
   const [benchmarkLoading, setBenchmarkLoading] = useState(false);
@@ -199,6 +214,7 @@ export default function SettingsPage() {
     apiFetch<any[]>("/benchmarks", token).then(data => {
       setBenchmarks(data ?? []);
     }).catch(() => {}).finally(() => setBenchmarkLoading(false));
+    fetchSecurityStatus();
   }, [isAdmin]);
 
   const handleRebuildBenchmarks = async () => {
@@ -738,28 +754,71 @@ export default function SettingsPage() {
         {/* ── Security ────────────────────────────────────────────────────── */}
         <Card>
           <CardHeader className="pb-3">
-            <CardTitle className="flex items-center gap-2 text-base">
-              <ShieldCheck className="h-4 w-4 w-4 text-primary" />Security
-            </CardTitle>
-            <CardDescription>Platform security information and compliance status.</CardDescription>
+            <div className="flex items-start justify-between">
+              <div>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <ShieldCheck className="h-4 w-4 text-primary" />Security
+                </CardTitle>
+                <CardDescription className="mt-1">
+                  Live security checks run against your current environment configuration.
+                  {securityCheckedAt && !securityLoading && (
+                    <span className="ml-1 text-muted-foreground/70">
+                      Last checked {new Date(securityCheckedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}.
+                    </span>
+                  )}
+                </CardDescription>
+              </div>
+              {isAdmin && (
+                <Button variant="outline" size="sm" onClick={fetchSecurityStatus} disabled={securityLoading} className="gap-1.5 shrink-0 ml-4 mt-0.5">
+                  {securityLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+                  {securityLoading ? "Checking…" : "Check now"}
+                </Button>
+              )}
+            </div>
           </CardHeader>
           <CardContent className="space-y-3">
-            {[
-              { label: "Data Encryption", detail: "AES-256-GCM at rest for all client data", status: "active" },
-              { label: "Authentication", detail: "JWT with 7-day expiry, bcrypt password hashing", status: "active" },
-              { label: "Transport Security", detail: "TLS enforced on all connections", status: "active" },
-              { label: "Access Control", detail: "Role-based access (Admin / Consultant / Client Owner / Viewer)", status: "active" },
-            ].map(item => (
-              <div key={item.label} className="flex items-center justify-between p-3 border rounded-lg">
-                <div>
-                  <p className="text-sm font-medium">{item.label}</p>
-                  <p className="text-xs text-muted-foreground">{item.detail}</p>
-                </div>
-                <Badge className={cn("text-xs border-0 gap-1", item.status === "active" ? "bg-green-100 text-green-700 dark:text-green-400" : "bg-amber-100 text-amber-700 dark:text-amber-400")}>
-                  <CheckCircle2 className="h-3 w-3" />Active
-                </Badge>
+            {securityLoading && securityChecks.length === 0 ? (
+              <div className="flex items-center gap-2 text-sm text-muted-foreground py-2">
+                <Loader2 className="h-4 w-4 animate-spin" />Running security checks…
               </div>
-            ))}
+            ) : securityChecks.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No checks loaded yet.</p>
+            ) : (
+              securityChecks.map(item => (
+                <div key={item.label} className="p-3 border rounded-lg space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="text-sm font-medium">{item.label}</p>
+                      <p className="text-xs text-muted-foreground">{item.detail}</p>
+                    </div>
+                    {item.status === "active" ? (
+                      <Badge className="text-xs border-0 gap-1 bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400 shrink-0 ml-3">
+                        <CheckCircle2 className="h-3 w-3" />Active
+                      </Badge>
+                    ) : item.status === "warning" ? (
+                      <Badge className="text-xs border-0 gap-1 bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 shrink-0 ml-3">
+                        <AlertTriangle className="h-3 w-3" />Warning
+                      </Badge>
+                    ) : (
+                      <Badge className="text-xs border-0 gap-1 bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400 shrink-0 ml-3">
+                        <AlertTriangle className="h-3 w-3" />Error
+                      </Badge>
+                    )}
+                  </div>
+                  {item.note && (
+                    <p className={cn(
+                      "text-xs flex items-start gap-1.5 rounded px-2 py-1.5",
+                      item.status === "active" ? "text-green-700 dark:text-green-400 bg-green-50 dark:bg-green-900/20" :
+                      item.status === "warning" ? "text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/20" :
+                      "text-red-700 dark:text-red-400 bg-red-50 dark:bg-red-900/20"
+                    )}>
+                      <Info className="h-3 w-3 mt-0.5 shrink-0" />
+                      {item.note}
+                    </p>
+                  )}
+                </div>
+              ))
+            )}
           </CardContent>
         </Card>
 
