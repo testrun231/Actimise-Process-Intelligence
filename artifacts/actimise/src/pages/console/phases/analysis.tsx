@@ -25,7 +25,7 @@ import {
   HelpCircle, Target, Layers, ArrowRight, Info, Eye, EyeOff, AlertCircle,
   Link2, Unlink, Database, FileText, User, Search, ChevronDown, ChevronUp,
   Loader2, Tag, GitMerge, LayoutList, Clock, Activity, Route, ArrowUpDown,
-  Repeat, Settings, ShieldCheck, XCircle, BarChart3, Users, Copy, Send, BookOpen, Pencil, X
+  Repeat, Settings, ShieldCheck, XCircle, BarChart3, Users, Copy, Send, BookOpen, Pencil, X, Plus
 } from "lucide-react";
 import { TraceabilityChainPanel } from "@/components/TraceabilityChainPanel";
 import { AnnotationButton } from "@/components/AnnotationButton";
