@@ -1,9 +1,9 @@
 import app from "./app";
 import { logger } from "./lib/logger";
-import { verifySmtpConnection, sendStaleLoginNudge, sendAnalysisReadyNudge, sendPhaseStallNudge } from "./lib/email";
+import { verifySmtpConnection, sendStaleLoginNudge, sendAnalysisReadyNudge, sendPhaseStallNudge, sendDiscoveryReminderEmail } from "./lib/email";
 import { db } from "@workspace/db";
-import { engagementsTable, engagementAccessTable, usersTable, analysisResultsTable, stalenessNudgesTable, settingsTable } from "@workspace/db";
-import { eq, and, lte, isNull } from "drizzle-orm";
+import { engagementsTable, engagementAccessTable, usersTable, analysisResultsTable, stalenessNudgesTable, settingsTable, discoverySessionsTable } from "@workspace/db";
+import { eq, and, lte, isNull, lt } from "drizzle-orm";
 
 const REQUIRED_VARS = ["DATABASE_URL", "SESSION_SECRET", "ENCRYPTION_KEY"];
 const missing = REQUIRED_VARS.filter(v => !process.env[v]);
@@ -108,6 +108,36 @@ async function runStalenessCheck(): Promise<void> {
         }
       }
     }
+    // Check 4: Discovery not started after 3 days (phase 1 engagements)
+    const day3 = new Date(now - 3 * 24 * 60 * 60 * 1000);
+    const phase1Engs = activeEngagements.filter(e => e.currentPhase === 1 && e.createdAt < day3);
+    for (const eng of phase1Engs) {
+      const [discSession] = await db.select({ id: discoverySessionsTable.id })
+        .from(discoverySessionsTable)
+        .where(eq(discoverySessionsTable.engagementId, eng.id));
+      if (discSession) continue; // discovery started
+
+      const portalUrl = `${APP_URL}/portal/engagement/${eng.id}/discovery`;
+      const accessRows2 = await db.select({
+        userId: engagementAccessTable.userId,
+        userName: usersTable.name,
+        userEmail: usersTable.email,
+        userRole: usersTable.role,
+      }).from(engagementAccessTable)
+        .innerJoin(usersTable, eq(usersTable.id, engagementAccessTable.userId))
+        .where(eq(engagementAccessTable.engagementId, eng.id));
+
+      const clientOwners = accessRows2.filter(u => u.userRole === "client_owner");
+      for (const u of clientOwners) {
+        const alreadySent = await wasNudgeSentRecently(eng.id, u.userId, "discovery_reminder");
+        if (!alreadySent) {
+          await sendDiscoveryReminderEmail({ toEmail: u.userEmail, toName: u.userName, engagementTitle: eng.title, portalUrl });
+          await recordNudge(eng.id, u.userId, "discovery_reminder", eng.currentPhase);
+          logger.info({ engId: eng.id, userId: u.userId }, "Sent discovery reminder nudge");
+        }
+      }
+    }
+
     logger.info("[staleness] Check complete");
   } catch (err) {
     logger.error({ err }, "[staleness] Check failed");

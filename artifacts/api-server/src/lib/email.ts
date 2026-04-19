@@ -725,6 +725,87 @@ export async function sendEngagementRequestOutcome(opts: {
   return sendMail({ to: opts.toEmail, subject, html, text });
 }
 
+// ── Part 6: Client onboarding emails ─────────────────────────────────────────
+
+export async function sendPortalWelcomeEmail(opts: {
+  toEmail: string;
+  toName: string;
+  engagementTitle: string;
+  portalUrl: string;
+  consultantName: string;
+}): Promise<boolean> {
+  const firstName = opts.toName.split(" ")[0];
+  const html = emailWrap(
+    "Your Actimise programme has started",
+    `<h2>Welcome to your Actimise programme</h2>
+     <p>Hi ${firstName},</p>
+     <p>Your process improvement programme, <strong>&ldquo;${opts.engagementTitle}&rdquo;</strong>, has officially started. Your consultant is <strong>${opts.consultantName}</strong>, who will guide you through every stage.</p>
+     <p><strong>What happens in week 1:</strong></p>
+     <ul style="color:#374151;line-height:1.7;padding-left:18px">
+       <li>Your consultant will review your programme scope and contact you to confirm the discovery interview</li>
+       <li>You&rsquo;ll complete a short online discovery session through the portal (about 15&ndash;20 minutes)</li>
+       <li>We will begin mapping your current process and identifying areas for improvement</li>
+     </ul>
+     <p><strong>To prepare, please have the following to hand:</strong></p>
+     <ol style="color:#374151;line-height:1.7;padding-left:18px">
+       <li>A rough estimate of how many times this process runs per month (volume)</li>
+       <li>An idea of how long the process typically takes end-to-end (cycle time)</li>
+       <li>The name of the person ultimately responsible for this process (process owner)</li>
+       <li>A list of the main systems used in the process (e.g. ERP, CRM, spreadsheets)</li>
+     </ol>
+     <div class="cta-wrap"><a href="${opts.portalUrl}" class="cta">Open Your Programme &rarr;</a></div>`,
+    "You received this because you have been given access to the Actimise Process Intelligence Platform."
+  );
+  const text = [
+    `Hi ${firstName},`,
+    ``,
+    `Your programme "${opts.engagementTitle}" has started. Your consultant is ${opts.consultantName}.`,
+    ``,
+    `What happens in week 1:`,
+    `- Your consultant will confirm your discovery interview`,
+    `- You'll complete a 15-20 minute discovery session online`,
+    `- We begin mapping your process`,
+    ``,
+    `To prepare, have ready: volume, cycle time, process owner, systems list.`,
+    ``,
+    `Open your programme: ${opts.portalUrl}`,
+    ``,
+    `---`,
+    `Actimise Process Intelligence | info@actimise.co.uk`,
+  ].join("\n");
+  return sendMail({ to: opts.toEmail, subject: "Your Actimise programme has started", html, text });
+}
+
+export async function sendDiscoveryReminderEmail(opts: {
+  toEmail: string;
+  toName: string;
+  engagementTitle: string;
+  portalUrl: string;
+}): Promise<boolean> {
+  const firstName = opts.toName.split(" ")[0];
+  const html = emailWrap(
+    "Your Discovery interview is waiting — 15 minutes is all it takes",
+    `<h2>Your discovery interview is ready</h2>
+     <p>Hi ${firstName},</p>
+     <p>Your programme <strong>&ldquo;${opts.engagementTitle}&rdquo;</strong> is ready for you to complete the discovery interview. It takes about 15&ndash;20 minutes and can be done entirely in the portal.</p>
+     <p>Your answers will shape everything that follows — the better we understand your process, the sharper our recommendations will be.</p>
+     <div class="cta-wrap"><a href="${opts.portalUrl}" class="cta">Start Discovery Now &rarr;</a></div>
+     <p style="font-size:13px;color:#6b7280">If you have any questions before starting, reply to this email or contact your consultant directly.</p>`,
+    "You received this reminder because you have an active programme on the Actimise platform."
+  );
+  const text = [
+    `Hi ${firstName},`,
+    ``,
+    `Your discovery interview for "${opts.engagementTitle}" is ready. It takes 15-20 minutes in the portal.`,
+    ``,
+    `Start here: ${opts.portalUrl}`,
+    ``,
+    `---`,
+    `Actimise Process Intelligence | info@actimise.co.uk`,
+  ].join("\n");
+  return sendMail({ to: opts.toEmail, subject: "Your Discovery interview is waiting — 15 minutes is all it takes", html, text });
+}
+
 /**
  * Verify the SMTP connection — called on startup to surface mis-configuration early.
  */

@@ -9,7 +9,7 @@ import { requireConsultant, requireAuth, hashPassword } from "../lib/auth";
 import crypto from "crypto";
 import { z } from "zod";
 import { rateLimit } from "express-rate-limit";
-import { sendClientInvite, sendCollaboratorInvite, sendAccessRequestNotification, sendAccessApproved, inviteUrl } from "../lib/email";
+import { sendClientInvite, sendCollaboratorInvite, sendAccessRequestNotification, sendAccessApproved, sendPortalWelcomeEmail, inviteUrl } from "../lib/email";
 
 const router = Router();
 
@@ -213,6 +213,34 @@ router.post("/invitations/:token/accept", strictLimiter, async (req, res): Promi
     }
 
     await db.update(invitationsTable).set({ status: "accepted" }).where(eq(invitationsTable.token, token));
+
+    // Fire welcome email if linked to an engagement (fire-and-forget)
+    if (inv.engagementId) {
+      (async () => {
+        try {
+          const [eng] = await db.select({
+            title: engagementsTable.title,
+            leadConsultantId: engagementsTable.leadConsultantId,
+          }).from(engagementsTable).where(eq(engagementsTable.id, inv.engagementId!));
+          if (eng) {
+            let consultantName = "Your Actimise consultant";
+            if (eng.leadConsultantId) {
+              const [consultant] = await db.select({ name: usersTable.name }).from(usersTable).where(eq(usersTable.id, eng.leadConsultantId));
+              if (consultant?.name) consultantName = consultant.name;
+            }
+            const APP_URL = process.env.APP_URL ?? "https://actimise.replit.app";
+            const portalUrl = `${APP_URL}/portal/engagement/${inv.engagementId}/discovery`;
+            await sendPortalWelcomeEmail({
+              toEmail: user.email,
+              toName: user.name,
+              engagementTitle: eng.title,
+              portalUrl,
+              consultantName,
+            });
+          }
+        } catch { /* ignore */ }
+      })();
+    }
 
     res.json({ user, engagementId: inv.engagementId });
   } catch (err: any) {

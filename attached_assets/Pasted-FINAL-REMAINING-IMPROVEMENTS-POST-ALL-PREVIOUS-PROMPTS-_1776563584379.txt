@@ -1,0 +1,208 @@
+FINAL REMAINING IMPROVEMENTS — POST ALL PREVIOUS PROMPTS
+
+8 parts. Do not change security logic, auth, artefact release system, or AI methodology prompts unless told to.
+
+---
+
+PART 1 — Organisations: CRM fields + engagement history
+
+A) Add to organisationsTable schema (all text, nullable):
+primaryContactName, primaryContactRole, primaryContactEmail, primaryContactPhone, relationshipNotes, nextActionNote
+Add timestamps: lastContactedAt, nextActionDate
+
+Encrypt primaryContactEmail, primaryContactPhone, relationshipNotes via new ORG_PII_FIELDS array.
+Update GET /organisations and PATCH /organisations/:id to include and accept these fields.
+
+B) In console/organisations.tsx:
+
+In the org card, show:
+- Primary contact name + role chip if set
+- "Last contacted X days ago" in muted text if lastContactedAt set
+- Yellow "Next action" chip if nextActionDate within 7 days or overdue
+
+In the org edit/detail dialog, add:
+- "Primary contact" section: name, role, email, phone fields
+- "Relationship notes" textarea (save on blur via PATCH)
+- "Next action" date + note fields
+- "Mark as contacted today" button → sets lastContactedAt = now()
+
+C) In the org detail view (when an org is clicked/expanded), show engagement history:
+Fetch GET /engagements, filter by organisationId. Show compact list: title, status, current phase, createdAt.
+Summary line: "X engagements — X active, X complete"
+If any complete engagement has ROI data: show "ROI measured" green badge.
+
+---
+
+PART 2 — Pipeline: prospect tracking
+
+A) New table pipelineProspectsTable:
+id, organisationId (nullable FK), companyName (text), contactName (text nullable), contactEmail (text nullable), sector (text nullable), estimatedValue (integer nullable — pence), stage (text: "prospect"|"proposal_sent"|"negotiating"|"won"|"lost"), stageChangedAt (timestamp), lostReason (text nullable), notes (text nullable), createdAt, updatedAt, createdBy (integer FK users)
+
+B) Endpoints (all requireConsultant):
+GET /pipeline — list all
+POST /pipeline — create
+PATCH /pipeline/:id — update (stage, notes, value, etc)
+DELETE /pipeline/:id
+POST /pipeline/:id/convert — creates engagement from won prospect, marks prospect won
+
+C) New page /console/pipeline (add to console nav sidebar):
+
+5-column kanban: Prospect | Proposal Sent | Negotiating | Won | Lost
+Each card: company name, contact name, £ value, sector badge, days in stage.
+Stage change: "Move to →" dropdown on each card (mandatory). Drag-and-drop optional.
+
+Top stats bar: "X prospects | £X,XXX pipeline value | X% win rate (won ÷ (won+lost))"
+
+"Convert to engagement" button on Won cards → calls POST /pipeline/:id/convert.
+
+D) In console dashboard: add pipeline stat — "£X,XXX pipeline across X prospects" linking to /console/pipeline.
+
+---
+
+PART 3 — PDF export for key deliverables
+
+The portal has jsPDF already (used in portal/engagement/automate.tsx — see downloadPdf function for the branding pattern). Apply same pattern to the three most important deliverables.
+
+A) Portal Diagnose page: "Download PDF" button generates PDF:
+- Cover: navy header with "ACTIMISE PROCESS INTELLIGENCE", engagement title, org name, date
+- What We Found summary (if whatWeFoundSummary field exists on the analysis result)
+- Inefficiency score with explanation
+- Each root cause: title, severity, description, 5-Whys chain (from technicalDetail.rootCauseDetail if available)
+- Business case estimate section
+
+B) Portal Enable page: "Download PDF" button generates PDF:
+- Cover page (same branding)
+- Each SOP as a numbered section: step name, purpose, scope, roles & responsibilities, procedure (numbered steps), escalation path
+
+C) Portal Measure page: "Download PDF" button generates PDF of the final report content (measure report content field as formatted text).
+
+Follow the exact same jsPDF pattern as downloadPdf in automate.tsx: navy/yellow branding, page numbers in footer, "Actimise Process Intelligence" in footer, section headings, clean typography.
+
+---
+
+PART 4 — Follow-on engagement suggestion
+
+After an engagement is marked complete, add a mechanism to identify and act on follow-on opportunities.
+
+A) New endpoint POST /engagements/:id/suggest-followon (requireConsultant):
+
+Fetches: clientContext, rootCauses (specifically partially/not resolved ones), recommendations (out-of-scope ones if flagged), engagement title.
+
+Prompt: "You are a senior consulting business development director. Based on this completed process improvement engagement, suggest ONE specific follow-on engagement opportunity for this client. Name the specific process or problem area, explain why it's a natural next step from what was just completed, and state the headline business case in one sentence. Write 2-3 sentences as a briefing for the consultant — not a sales pitch. Use British English."
+
+Returns: { suggestion: string }
+
+B) In the console engagement header for completed engagements, add a "Suggest follow-on" button. On click, call the endpoint and show the suggestion in a small card beneath the header with a "Create follow-on engagement" button that navigates to /console/engagements/new?organisationId=X&suggestedTitle=[derived from suggestion].
+
+---
+
+PART 5 — Analysis quality feedback to Capture
+
+When root causes have low confidence, consultants need specific guidance on what to fix in Capture.
+
+A) In analysis.ts, after saving root causes, compute:
+
+const hypothesisRCs = insertedRCs.filter((rc: any) => rc.confidenceLevel === "hypothesis");
+const stepsNoTiming = asisSteps.filter(s => !s.handleTimeMinutes && !s.waitTimeMinutes);
+const stepsNoOwner = asisSteps.filter(s => !s.ownerRole && !s.swimlane);
+
+const analysisGaps: string[] = [];
+if (hypothesisRCs.length > 0) {
+  const affectedSteps = [...new Set(hypothesisRCs.flatMap((rc: any) => (rc.linkedStepNames ?? "").split(",").map((s: string) => s.trim()).filter(Boolean)))].slice(0, 4);
+  analysisGaps.push(`${hypothesisRCs.length} root cause(s) are hypothesis-grade — additional evidence needed${affectedSteps.length > 0 ? ` for: ${affectedSteps.join(", ")}` : ""}`);
+}
+if (stepsNoTiming.length > 3) analysisGaps.push(`${stepsNoTiming.length} steps have no timing data — adding handle/wait time estimates would enable a quantified business case`);
+if (stepsNoOwner.length > 2) analysisGaps.push(`${stepsNoOwner.length} steps have no owner or swimlane — assigning ownership strengthens governance recommendations`);
+
+Add column dataQualityGaps (text nullable) to analysisResultsTable schema.
+Add "dataQualityGaps" to ANALYSIS_FIELDS encryption array.
+Save JSON.stringify(analysisGaps) || null to this field.
+
+B) In the console Diagnose page, if dataQualityGaps is populated and non-empty, show a "How to strengthen this analysis" card below the root cause board:
+
+Title: "Capture gaps reducing analysis confidence"
+Each gap as a row with an AlertTriangle icon.
+For rows mentioning specific step names: add a "Go to Capture →" link navigating to /console/engagement/:engId/capture.
+
+---
+
+PART 6 — Client onboarding email sequence
+
+A) In lib/email.ts, add:
+
+sendPortalWelcomeEmail({ toEmail, toName, engagementTitle, portalUrl, consultantName }):
+Subject: "Your Actimise programme has started"
+Content: Welcome message naming the programme and consultant. What happens in week 1. Four preparation items (volume, cycle time, process owner, systems list). Portal link.
+
+sendDiscoveryReminderEmail({ toEmail, toName, engagementTitle, portalUrl }):
+Subject: "Your Discovery interview is waiting — 15 minutes is all it takes"
+Content: Brief friendly reminder. Portal link. "Takes about 15-20 minutes."
+
+B) In the engagement invitation flow — when a client user is granted access (POST /invitations or wherever portal access is granted), fire sendPortalWelcomeEmail immediately (fire-and-forget).
+
+C) In the daily scheduler in index.ts, add two new nudge checks (after existing staleness nudge checks):
+
+Check 1: Discovery not started after 3 days
+For each active engagement at phase 1, if no discoverySession exists AND engagement is >= 3 days old AND no "discovery_reminder" nudge has been sent: fire sendDiscoveryReminderEmail to all client_owner users. Record in stalenessNudgesTable with nudgeType = "discovery_reminder".
+
+Use the existing stalenessNudgesTable check pattern (look up whether nudge already sent before firing).
+
+---
+
+PART 7 — Eval page: documentation and integration
+
+A) Add a "How to use this" card at the top of console/eval.tsx (collapsed by default, expandable):
+
+Title: "About the Eval Page"
+Content: "Tests whether the AI step classification pipeline is working correctly. Run it before an important engagement or after changing AI model settings.
+
+Score guide:
+80%+: Classification working well
+60–79%: Some categories need attention — check which are failing  
+Below 60%: Classification degraded — review AI model settings
+
+Categories: Step Extraction | Actor Detection | System Detection | Exception Recall | Confidence Honesty"
+
+B) In console/settings.tsx, add an "AI Quality" card (admin only, user.role === "actimise_admin"):
+
+Fetch GET /eval/runs (latest run only — add limit=1 to the existing eval runs endpoint or use the existing data).
+Show: last run date, overall score with colour coding, pass/fail count.
+"Run quick check" button that calls POST /eval/run and shows the result inline with a loading state.
+
+C) In the console dashboard "Needs attention" section (from the post-v9-final prompt), add:
+If the latest eval run score is below 60%: amber warning "AI classification quality check flagged issues — run the Eval page to review."
+
+---
+
+PART 8 — Minor quality improvements
+
+A) Consultant-assist system prompt addition (consultant-assist.ts):
+Add this instruction at the end of the system prompt:
+"When a consultant asks you to draft an email to a client, write a meeting agenda, or summarise the current engagement status — produce a complete ready-to-use draft immediately. Do not ask clarifying questions first. Write the draft and offer to adjust it. Consultants are time-pressured and need a starting point, not a dialogue."
+
+B) Console Diagnose page: "Last analysis run" indicator in the page header.
+Fetch the latest analysisResult for this engagement. Show "Analysis last run: X days ago".
+Compare analysis result createdAt to the latest processStep updatedAt. If any step was modified AFTER the analysis was run, show amber warning: "⚠ Process steps modified since last analysis — consider re-running to reflect latest capture data."
+
+C) Console organisations page: add a "Client mix" mini chart.
+Above the org list, add a small horizontal bar chart (recharts) showing count of organisations per sector. Only show when 3+ organisations exist. Label each bar with the sector name and count. Use the existing SECTOR_COLORS mapping for bar colours. This gives an instant view of your client mix as you grow.
+
+D) Portal Enable page: "Share SOPs with your team" section at the bottom.
+Add a card after the SOP list:
+Title: "Share these procedures with your team"
+Content: "Your team needs access to these SOPs before go-live. Send them the link below — they'll need a portal login to access it."
+Show a copyable URL: window.location.href (the current portal Enable page URL)
+Note: "Contact your consultant to set up portal access for additional team members."
+
+---
+
+After completing all parts:
+1. pnpm run typecheck — zero errors
+2. Verify organisations page shows contact fields, last contacted date, engagement history count
+3. Verify /console/pipeline shows kanban board with stage cards and pipeline value stat
+4. Verify PDF download on Diagnose page generates branded PDF with root causes
+5. Verify suggest-followon generates a concrete suggestion for a completed engagement
+6. Verify dataQualityGaps populated on analysis results when hypothesis RCs exist
+7. Verify welcome email fires when client access is granted
+8. Verify eval documentation card shows on eval page
+9. Verify "modified since last analysis" warning shows when steps changed after analysis run

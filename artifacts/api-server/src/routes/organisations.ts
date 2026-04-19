@@ -75,8 +75,21 @@ router.patch("/organisations/:id", requireConsultant, async (req, res): Promise<
     if (!eng) { res.status(403).json({ error: "Forbidden" }); return; }
   }
 
-  const { name, sector, country, size } = req.body;
-  const [org] = await db.update(organisationsTable).set({ name, sector, country, size }).where(eq(organisationsTable.id, id)).returning();
+  const {
+    name, sector, country, size,
+    primaryContactName, primaryContactRole, primaryContactEmail, primaryContactPhone,
+    relationshipNotes, nextActionNote, lastContactedAt, nextActionDate,
+  } = req.body;
+  const updateData: Record<string, any> = { name, sector, country, size };
+  if (primaryContactName !== undefined) updateData.primaryContactName = primaryContactName;
+  if (primaryContactRole !== undefined) updateData.primaryContactRole = primaryContactRole;
+  if (primaryContactEmail !== undefined) updateData.primaryContactEmail = primaryContactEmail;
+  if (primaryContactPhone !== undefined) updateData.primaryContactPhone = primaryContactPhone;
+  if (relationshipNotes !== undefined) updateData.relationshipNotes = relationshipNotes;
+  if (nextActionNote !== undefined) updateData.nextActionNote = nextActionNote;
+  if (lastContactedAt !== undefined) updateData.lastContactedAt = lastContactedAt ? new Date(lastContactedAt) : null;
+  if (nextActionDate !== undefined) updateData.nextActionDate = nextActionDate ? new Date(nextActionDate) : null;
+  const [org] = await db.update(organisationsTable).set(updateData).where(eq(organisationsTable.id, id)).returning();
   if (!org) { res.status(404).json({ error: "Not found" }); return; }
   res.json(org);
 });

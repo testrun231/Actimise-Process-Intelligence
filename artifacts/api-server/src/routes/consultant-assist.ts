@@ -151,7 +151,10 @@ FORMAT GUIDANCE:
 - When suggesting a specific update to a field, use this format: **UPDATE [field name]:** suggested content
 - When recommending a question to ask the client, use this format: **ASK:** "question text"
 - Keep responses focused and scannable. Use bullet points for lists of gaps or questions.
-- For discovery-phase questions, focus on what the consultant needs before the session (not the client interview).`;
+- For discovery-phase questions, focus on what the consultant needs before the session (not the client interview).
+
+DRAFTING INSTRUCTION:
+When a consultant asks you to draft an email to a client, write a meeting agenda, or summarise the current engagement status — produce a complete ready-to-use draft immediately. Do not ask clarifying questions first. Write the draft and offer to adjust it. Consultants are time-pressured and need a starting point, not a dialogue.`;
 
     const historyMessages = (Array.isArray(history) ? history.slice(-10) : []).map(h => ({
       role: h.role as "user" | "assistant",

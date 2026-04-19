@@ -40,6 +40,7 @@ import phaseApprovalsRouter from "./phase-approvals";
 import artefactsRouter from "./artefacts";
 import engagementRequestsRouter from "./engagement-requests";
 import consultantAssistRouter from "./consultant-assist";
+import pipelineRouter from "./pipeline";
 
 const router: IRouter = Router();
 
@@ -86,5 +87,6 @@ router.use(phaseApprovalsRouter);
 router.use(artefactsRouter);
 router.use(engagementRequestsRouter);
 router.use(consultantAssistRouter);
+router.use(pipelineRouter);
 
 export default router;

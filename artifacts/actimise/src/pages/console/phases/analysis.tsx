@@ -325,6 +325,21 @@ export default function AnalysisPage({ params }: Props) {
   const [generatingProposal, setGeneratingProposal] = useState(false);
   const [showProposalModal, setShowProposalModal] = useState(false);
 
+  // Follow-on suggestion (Part 4)
+  const [followOnSuggestion, setFollowOnSuggestion] = useState<string | null>(null);
+  const [loadingFollowOn, setLoadingFollowOn] = useState(false);
+  const [showFollowOnModal, setShowFollowOnModal] = useState(false);
+  const handleSuggestFollowOn = async () => {
+    setLoadingFollowOn(true);
+    try {
+      const res = await apiFetch<{ suggestion: string }>(`/engagements/${engId}/suggest-followon`, token, { method: "POST" });
+      setFollowOnSuggestion(res.suggestion);
+      setShowFollowOnModal(true);
+    } catch (err: any) {
+      toast({ title: "Failed to generate suggestion", description: err.message, variant: "destructive" });
+    } finally { setLoadingFollowOn(false); }
+  };
+
   // Evidence drilldown state (per root cause id)
   const [evidencePanelIds, setEvidencePanelIds] = useState<Set<number>>(new Set());
   const [evidenceData, setEvidenceData] = useState<Record<number, { linkedSources: any[]; availableSources: any[]; linkedIds: number[] }>>({});
@@ -598,6 +613,40 @@ export default function AnalysisPage({ params }: Props) {
                 <span>{result.dataQualityWarning}</span>
               </div>
             )}
+
+            {/* Data Quality Gaps (Part 5) */}
+            {result.dataQualityGaps && (() => {
+              let gaps: any[] = [];
+              try { gaps = typeof result.dataQualityGaps === "string" ? JSON.parse(result.dataQualityGaps) : result.dataQualityGaps; } catch {}
+              if (!Array.isArray(gaps) || gaps.length === 0) return null;
+              return (
+                <Card className="border-orange-200 dark:border-orange-500/30 bg-orange-50/40 dark:bg-orange-500/5">
+                  <CardHeader className="pb-2 pt-4">
+                    <div className="flex items-center gap-2">
+                      <AlertTriangle className="h-4 w-4 text-orange-600 dark:text-orange-400" />
+                      <CardTitle className="text-sm text-orange-800 dark:text-orange-300">Data Quality Gaps — {gaps.length} identified</CardTitle>
+                    </div>
+                    <CardDescription>Issues that may reduce analysis accuracy. Resolve these before presenting findings to the client.</CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-2">
+                    {gaps.map((gap: any, i: number) => (
+                      <div key={i} className="flex items-start gap-2 text-sm">
+                        <span className="mt-0.5 shrink-0 text-orange-500">•</span>
+                        <span className="text-orange-800 dark:text-orange-200">{typeof gap === "string" ? gap : gap.description ?? JSON.stringify(gap)}</span>
+                      </div>
+                    ))}
+                  </CardContent>
+                </Card>
+              );
+            })()}
+
+            {/* Follow-on Suggestion (Part 4) */}
+            <div className="flex justify-end">
+              <Button variant="outline" size="sm" className="gap-2" onClick={handleSuggestFollowOn} disabled={loadingFollowOn}>
+                {loadingFollowOn ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Zap className="h-3.5 w-3.5" />}
+                {loadingFollowOn ? "Generating…" : "Suggest follow-on engagement"}
+              </Button>
+            </div>
 
             {/* Decision Summary */}
             {rootCauses.length > 0 && (() => {
@@ -1514,6 +1563,32 @@ export default function AnalysisPage({ params }: Props) {
                 <Send className="h-4 w-4" /> Mark as Sent
               </Button>
             )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Follow-on Suggestion Modal (Part 4) */}
+      <Dialog open={showFollowOnModal} onOpenChange={open => { if (!open) setShowFollowOnModal(false); }}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Zap className="h-5 w-5 text-primary" />
+              Follow-on Engagement Suggestion
+            </DialogTitle>
+            <DialogDescription>
+              AI-generated recommendation for a follow-on engagement based on findings from this programme.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="rounded-lg border bg-muted/30 p-4 text-sm whitespace-pre-line leading-relaxed text-foreground">
+            {followOnSuggestion ?? "No suggestion available."}
+          </div>
+          <DialogFooter>
+            {followOnSuggestion && (
+              <Button variant="outline" className="gap-2" onClick={() => navigator.clipboard?.writeText(followOnSuggestion).then(() => toast({ title: "Copied to clipboard" }))}>
+                <Copy className="h-4 w-4" /> Copy
+              </Button>
+            )}
+            <Button onClick={() => setShowFollowOnModal(false)}>Close</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

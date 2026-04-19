@@ -49,6 +49,72 @@ const AI_MODELS = [
   { value: "gpt-5.2", label: "GPT-5.2 (Latest)" },
 ];
 
+function EvalQualityCard({ token, apiFetch: fetch_ }: { token: string | null; apiFetch: typeof apiFetch }) {
+  const { toast } = useToast();
+  const [run, setRun] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [running, setRunning] = useState(false);
+
+  useEffect(() => {
+    fetch_<any[]>("/eval/runs?limit=1", token).then(data => {
+      setRun(Array.isArray(data) && data.length > 0 ? data[0] : null);
+    }).catch(() => {}).finally(() => setLoading(false));
+  }, []);
+
+  const handleRunQuick = async () => {
+    setRunning(true);
+    try {
+      const result = await fetch_<any>("/eval/run", token, { method: "POST", body: JSON.stringify({ label: "Quick check from Settings" }) });
+      setRun(result);
+      toast({ title: "Quick check complete", description: `Score: ${result?.overallScore ?? "—"}%` });
+    } catch (err: any) {
+      toast({ title: "Run failed", description: err.message, variant: "destructive" });
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const score = run?.overallScore ?? null;
+
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <CardTitle className="flex items-center gap-2 text-base">
+          <Zap className="h-4 w-4 text-primary" />AI Quality
+        </CardTitle>
+        <CardDescription>Last AI step-classification evaluation run. Run a quick check to verify the pipeline is performing correctly.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {loading ? (
+          <p className="text-sm text-muted-foreground">Loading...</p>
+        ) : run ? (
+          <div className="flex items-center gap-6">
+            <div>
+              <p className="text-3xl font-bold tabular-nums" style={{ color: score !== null && score >= 80 ? "#16a34a" : score !== null && score >= 60 ? "#d97706" : "#dc2626" }}>
+                {score ?? "—"}%
+              </p>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                {score !== null && score >= 80 ? "Classification working well" : score !== null && score >= 60 ? "Some categories need attention" : "Classification degraded"}
+              </p>
+            </div>
+            <div className="space-y-1 text-sm">
+              <p className="text-muted-foreground">Last run: <span className="text-foreground font-medium">{new Date(run.runAt).toLocaleDateString("en-GB")}</span></p>
+              {run.passed !== undefined && <p className="text-muted-foreground">Pass / fail: <span className="text-green-600 font-medium">{run.passed}</span> / <span className="text-red-600 font-medium">{run.failed}</span></p>}
+            </div>
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">No evaluation runs yet.</p>
+        )}
+        <Button variant="outline" size="sm" onClick={handleRunQuick} disabled={running} className="gap-2">
+          {running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Zap className="h-3.5 w-3.5" />}
+          {running ? "Running..." : "Run quick check"}
+        </Button>
+        {running && <p className="text-xs text-muted-foreground">This may take 30–60 seconds. The result will appear when done.</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function SettingsPage() {
   const { token, user } = useAuth();
   const { toast } = useToast();
@@ -556,6 +622,118 @@ export default function SettingsPage() {
             ))}
           </CardContent>
         </Card>
+
+        {/* ── Email Sequence Admin UI — admin only ────────────────────────── */}
+        {isAdmin && (
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Mail className="h-4 w-4 text-primary" />Client Email Sequences
+              </CardTitle>
+              <CardDescription>Automated emails sent to clients at each stage of their programme journey.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-0">
+              {[
+                {
+                  stage: "Invitation accepted",
+                  phase: "Phase 1 — Discovery",
+                  email: "Programme welcome email",
+                  subject: '"Your Actimise programme has started"',
+                  detail: "Sent immediately when a client accepts their invitation and creates an account. Contains week-1 expectations, 4 preparation items, and portal link.",
+                  trigger: "Automatic",
+                  condition: "On account creation via invite link",
+                  active: true,
+                },
+                {
+                  stage: "3 days into Discovery",
+                  phase: "Phase 1 — Discovery",
+                  email: "Discovery reminder",
+                  subject: '"Your Discovery interview is waiting — 15 minutes is all it takes"',
+                  detail: "Sent to client_owner users if no discovery session has been started 3+ days after engagement creation. Respects 14-day nudge lockout to avoid repeat sends.",
+                  trigger: "Daily scheduler",
+                  condition: "Phase 1, no discovery session, engagement ≥3 days old, not already sent",
+                  active: nudgesEnabled,
+                },
+                {
+                  stage: "14+ days since last login",
+                  phase: "Any active phase",
+                  email: "Stale login nudge",
+                  subject: '"We have updates on your programme"',
+                  detail: "Sent when a client user hasn't logged in for 14+ days. Controlled by the login nudge toggle.",
+                  trigger: "Daily scheduler",
+                  condition: `User.updatedAt < 14 days ago, nudge not sent in last 14 days`,
+                  active: nudgesEnabled && nudgeLoginEnabled,
+                },
+                {
+                  stage: "7+ days since analysis ready",
+                  phase: "Phase 2 — Diagnose",
+                  email: "Analysis ready nudge",
+                  subject: '"Your process diagnosis is ready"',
+                  detail: "Sent when an analysis result has existed for 7+ days and the client hasn't viewed it. Controlled by the analysis nudge toggle.",
+                  trigger: "Daily scheduler",
+                  condition: "Analysis exists, updatedAt < 7 days ago, nudge not sent in last 14 days",
+                  active: nudgesEnabled && nudgeAnalysisEnabled,
+                },
+                {
+                  stage: "21+ days without phase advance",
+                  phase: "Any active phase",
+                  email: "Phase stall nudge",
+                  subject: '"Your programme needs your attention"',
+                  detail: "Sent when the engagement phase hasn't advanced for 21+ days. Controlled by the phase stall toggle.",
+                  trigger: "Daily scheduler",
+                  condition: "Engagement.updatedAt < 21 days ago, nudge not sent in last 14 days",
+                  active: nudgesEnabled && nudgePhaseStallEnabled,
+                },
+                {
+                  stage: "Programme marked complete",
+                  phase: "Phase 8 — Measure",
+                  email: "Programme complete notification",
+                  subject: '"Your Actimise programme is complete"',
+                  detail: "Sent to all engagement access users when a consultant marks the engagement as complete.",
+                  trigger: "Manual action",
+                  condition: "POST /engagements/:id/complete called by consultant",
+                  active: true,
+                },
+              ].map((row, i) => (
+                <div key={i} className={cn("py-4", i > 0 && "border-t")}>
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <Badge variant="outline" className="text-[10px] shrink-0">{row.phase}</Badge>
+                        <p className="text-sm font-semibold text-foreground">{row.email}</p>
+                        <span className={cn("inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full font-medium", row.active ? "bg-green-100 text-green-700 dark:text-green-400" : "bg-muted text-muted-foreground")}>
+                          {row.active ? <CheckCircle2 className="h-2.5 w-2.5" /> : <AlertTriangle className="h-2.5 w-2.5" />}
+                          {row.active ? "Active" : "Disabled"}
+                        </span>
+                      </div>
+                      <p className="text-xs text-muted-foreground mt-1 font-mono">{row.subject}</p>
+                      <p className="text-xs text-muted-foreground mt-1">{row.detail}</p>
+                      <div className="flex gap-3 mt-2 flex-wrap">
+                        <span className="text-[10px] text-muted-foreground">
+                          <span className="font-medium">Trigger:</span> {row.trigger}
+                        </span>
+                        <span className="text-[10px] text-muted-foreground">
+                          <span className="font-medium">Condition:</span> {row.condition}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+              <div className="pt-4 border-t">
+                <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+                  <Info className="h-3.5 w-3.5 shrink-0" />
+                  SMTP credentials (ZOHO_SMTP_USER, ZOHO_SMTP_PASS) must be set in environment secrets for email delivery to work. Nudge emails respect the master toggle and individual toggles above.
+                </p>
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* ── AI Quality card — admin only ────────────────────────────────── */}
+        {isAdmin && (
+          <EvalQualityCard token={token} apiFetch={apiFetch} />
+        )}
 
         {/* ── Security ────────────────────────────────────────────────────── */}
         <Card>

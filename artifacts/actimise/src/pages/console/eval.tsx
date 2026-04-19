@@ -102,6 +102,39 @@ function FieldComparison({ expected, actual }: { expected: Record<string, any>; 
   );
 }
 
+function HowToCard() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="rounded-xl border border-violet-200 dark:border-violet-500/30 bg-violet-50/60 dark:bg-violet-500/5">
+      <button
+        className="w-full flex items-center justify-between px-4 py-3 text-left"
+        onClick={() => setOpen(v => !v)}
+      >
+        <div className="flex items-center gap-2">
+          <Brain className="h-4 w-4 text-violet-600 shrink-0" />
+          <span className="text-sm font-semibold text-violet-800 dark:text-violet-300">How to use the AI Evaluation Suite</span>
+        </div>
+        {open ? <ChevronUp className="h-4 w-4 text-violet-500" /> : <ChevronDown className="h-4 w-4 text-violet-500" />}
+      </button>
+      {open && (
+        <div className="px-4 pb-4 space-y-3 text-sm text-violet-900 dark:text-violet-200">
+          <p>The evaluation suite benchmarks the AI's process-analysis classification against ground-truth test cases. It gives you confidence that the model is correctly identifying steps, actors, systems, and exceptions from real process descriptions.</p>
+          <ol className="list-decimal list-inside space-y-1.5 text-sm">
+            <li><span className="font-medium">Add test cases</span> — scroll to the Test Library and add real process descriptions with known expected outputs (steps, actors, systems, exceptions, confidence).</li>
+            <li><span className="font-medium">Run the evaluation</span> — click "Run All Tests". The AI processes each case and compares its output against the expected ground truth, scoring each field individually.</li>
+            <li><span className="font-medium">Review results</span> — check the overall score and category breakdown. A score ≥80% across all categories indicates the model is working well. Investigate failures in the Field-by-Field tab.</li>
+            <li><span className="font-medium">Iterate</span> — if a category scores below 60%, add more test cases for that category and check for prompt/model issues. Re-run after any model or prompt changes.</li>
+            <li><span className="font-medium">Maintain history</span> — past runs are saved in the History table. Track score trends over time using the trend chart.</li>
+          </ol>
+          <p className="text-xs text-violet-700 dark:text-violet-400">
+            <span className="font-semibold">Scoring:</span> Each field is compared individually. Array fields (steps, actors, etc.) use an overlap ratio. Overall score = mean across all field comparisons in the run. ≥80% = pass.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function EvalPage() {
   const { token } = useAuth();
   const { toast } = useToast();
@@ -210,6 +243,9 @@ export default function EvalPage() {
             }
           </Button>
         </div>
+
+        {/* ── How to use card ── */}
+        <HowToCard />
 
         {/* ── Running indicator ── */}
         {running && (

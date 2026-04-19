@@ -18,7 +18,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
 import { MarkdownContent } from "@/components/MarkdownContent";
-import { RefreshCw, TrendingUp, BarChart2, CheckCircle2, AlertCircle, AlertTriangle, Clock, Plus, Star, CheckSquare, Activity, Target } from "lucide-react";
+import { RefreshCw, TrendingUp, BarChart2, CheckCircle2, AlertCircle, AlertTriangle, Clock, Plus, Star, CheckSquare, Activity, Target, Download } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ProgrammeApproach, type ApproachType } from "@/components/ProgrammeApproach";
 
@@ -76,6 +76,39 @@ export default function PortalMeasurePage({ params }: Props) {
   const [selectedApproach, setSelectedApproach] = useState<ApproachType | null>(null);
   const [generatedWithApproach, setGeneratedWithApproach] = useState<ApproachType | null>(null);
   const [savingApproach, setSavingApproach] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
+  const handleExportPdf = async () => {
+    setExportingPdf(true);
+    try {
+      const { jsPDF } = await import("jspdf");
+      const doc = new jsPDF({ orientation: "p", unit: "mm", format: "a4" });
+      const w = doc.internal.pageSize.getWidth();
+      let y = 20;
+      const line = (txt: string, size = 10, bold = false, extra = 6) => {
+        doc.setFontSize(size); doc.setFont("helvetica", bold ? "bold" : "normal");
+        const lines = doc.splitTextToSize(txt, w - 30);
+        doc.text(lines, 15, y); y += lines.length * (size * 0.45) + extra;
+        if (y > 270) { doc.addPage(); y = 20; }
+      };
+      line("Phase 8: Measure — Outcomes Report", 18, true, 8);
+      const roiSummary = data?.roiSummary;
+      if (roiSummary) { line("ROI Summary", 13, true, 4); line(roiSummary.slice(0, 800), 10); }
+      const outcomes = data?.outcomes ?? [];
+      if (outcomes.length > 0) {
+        line("Outcomes", 13, true, 4);
+        outcomes.slice(0, 10).forEach((o: any) => line(`• ${o.description ?? ""}`, 10, false, 3));
+      }
+      const reviews = data?.reviews ?? [];
+      if (reviews.length > 0) {
+        line("Check-ins", 13, true, 4);
+        reviews.slice(0, 5).forEach((r: any) => line(`${r.reviewedAt ? new Date(r.reviewedAt).toLocaleDateString("en-GB") : ""}: ${r.notes ?? ""}`, 9, false, 3));
+      }
+      doc.save("outcomes-report.pdf");
+      toast({ title: "PDF downloaded" });
+    } catch (err: any) {
+      toast({ title: "PDF export failed", description: err.message, variant: "destructive" });
+    } finally { setExportingPdf(false); }
+  };
 
   const load = async () => {
     try {
@@ -184,10 +217,16 @@ export default function PortalMeasurePage({ params }: Props) {
               Quantify the outcomes of your improvement programme — what changed, what it's worth, and what comes next.
             </p>
           </div>
-          <div className="flex gap-2 shrink-0">
+          <div className="flex gap-2 shrink-0 flex-wrap">
             <Button variant="outline" onClick={() => setShowReview(true)}>
               <Plus className="h-4 w-4 mr-2" /> Add Check-in
             </Button>
+            {roiSummary && (
+              <Button variant="outline" className="gap-2" onClick={handleExportPdf} disabled={exportingPdf}>
+                <Download className="h-4 w-4" />
+                {exportingPdf ? "Exporting…" : "Download PDF"}
+              </Button>
+            )}
             <Button onClick={generateRoi} disabled={generating}>
               <RefreshCw className={cn("h-4 w-4 mr-2", generating && "animate-spin")} />
               {generating ? "Calculating..." : roiSummary ? "Recalculate ROI" : "Calculate ROI"}

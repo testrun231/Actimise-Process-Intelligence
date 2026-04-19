@@ -15,7 +15,7 @@ import { apiFetch } from "@/lib/api";
 import {
   RefreshCw, BookOpen, Shield, Layers, ChevronDown,
   Target, Users, Calendar, Clock, ArrowUp, CheckCircle2,
-  FileText, Printer, TriangleAlert, User
+  FileText, Printer, TriangleAlert, User, Download
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PageSectionNav } from "@/components/PageSectionNav";
@@ -758,6 +758,37 @@ export default function PortalEnablePage({ params }: Props) {
   const training = data?.trainingMaterials ?? [];
   const clientTraining = training.filter((m: any) => m.audience !== "consultant");
   const [changePlan, setChangePlan] = useState<any>(null);
+  const [exportingPdf, setExportingPdf] = useState(false);
+  const handleExportPdf = async () => {
+    setExportingPdf(true);
+    try {
+      const { jsPDF } = await import("jspdf");
+      const doc = new jsPDF({ orientation: "p", unit: "mm", format: "a4" });
+      const w = doc.internal.pageSize.getWidth();
+      let y = 20;
+      const line = (txt: string, size = 10, bold = false, extra = 6) => {
+        doc.setFontSize(size); doc.setFont("helvetica", bold ? "bold" : "normal");
+        const lines = doc.splitTextToSize(txt, w - 30);
+        doc.text(lines, 15, y); y += lines.length * (size * 0.45) + extra;
+        if (y > 270) { doc.addPage(); y = 20; }
+      };
+      line("Phase 6: Enable — Enablement Pack", 18, true, 8);
+      const sops = data?.sops ?? [];
+      const training = data?.training ?? [];
+      if (sops.length > 0) {
+        line("Standard Operating Procedures", 13, true, 4);
+        sops.slice(0, 10).forEach((s: any) => { line(`${s.title ?? "SOP"}`, 11, true, 2); if (s.content) line(s.content.slice(0, 400), 9, false, 4); });
+      }
+      if (training.length > 0) {
+        line("Training Materials", 13, true, 4);
+        training.slice(0, 5).forEach((t: any) => { line(`${t.title ?? "Training"}`, 11, true, 2); if (t.content) line(t.content.slice(0, 400), 9, false, 4); });
+      }
+      doc.save("enablement-pack.pdf");
+      toast({ title: "PDF downloaded" });
+    } catch (err: any) {
+      toast({ title: "PDF export failed", description: err.message, variant: "destructive" });
+    } finally { setExportingPdf(false); }
+  };
   useEffect(() => {
     apiFetch<any>(`/enable/${engId}/change-management`, token)
       .then(d => { if (d?.planContent) setChangePlan(d); })
@@ -786,10 +817,18 @@ export default function PortalEnablePage({ params }: Props) {
               Your team enablement pack — procedures, governance framework and training materials to support the new ways of working.
             </p>
           </div>
-          <Button onClick={generateContent} disabled={generating} className="shrink-0">
-            <RefreshCw className={cn("h-4 w-4 mr-2", generating && "animate-spin")} />
-            {generating ? "Generating pack…" : hasContent ? "Regenerate" : "Generate Enablement Pack"}
-          </Button>
+          <div className="flex items-center gap-2 flex-wrap shrink-0">
+            {hasContent && (
+              <Button variant="outline" className="gap-2" onClick={handleExportPdf} disabled={exportingPdf}>
+                <Download className="h-4 w-4" />
+                {exportingPdf ? "Exporting…" : "Download PDF"}
+              </Button>
+            )}
+            <Button onClick={generateContent} disabled={generating}>
+              <RefreshCw className={cn("h-4 w-4 mr-2", generating && "animate-spin")} />
+              {generating ? "Generating pack…" : hasContent ? "Regenerate" : "Generate Enablement Pack"}
+            </Button>
+          </div>
         </div>
 
         {/* ── Programme Approach ── */}

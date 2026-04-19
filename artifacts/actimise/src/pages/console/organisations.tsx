@@ -10,9 +10,11 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
+import { Textarea } from "@/components/ui/textarea";
+import { Separator } from "@/components/ui/separator";
 import {
   Building2, Plus, Pencil, Trash2, Loader2, Search, Globe, Users, Briefcase,
-  CheckCircle2, AlertTriangle, ChevronRight, BarChart2
+  CheckCircle2, AlertTriangle, ChevronRight, BarChart2, Mail, Phone, User, StickyNote
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -22,12 +24,21 @@ interface Organisation {
   sector: string | null;
   country: string | null;
   size: string | null;
+  primaryContactName: string | null;
+  primaryContactRole: string | null;
+  primaryContactEmail: string | null;
+  primaryContactPhone: string | null;
+  relationshipNotes: string | null;
+  nextActionNote: string | null;
+  lastContactedAt: string | null;
+  nextActionDate: string | null;
   createdAt: string;
 }
 
 interface Engagement {
   id: number;
   organisationId: number | null;
+  currentPhase?: number;
 }
 
 const SECTORS = [
@@ -142,6 +153,12 @@ export default function OrganisationsPage() {
           sector: editDraft.sector === "none" ? null : editDraft.sector,
           country: editDraft.country === "none" ? null : editDraft.country,
           size: editDraft.size === "none" ? null : editDraft.size,
+          primaryContactName: editDraft.primaryContactName ?? null,
+          primaryContactRole: editDraft.primaryContactRole ?? null,
+          primaryContactEmail: editDraft.primaryContactEmail ?? null,
+          primaryContactPhone: editDraft.primaryContactPhone ?? null,
+          relationshipNotes: editDraft.relationshipNotes ?? null,
+          nextActionNote: editDraft.nextActionNote ?? null,
         }),
       });
       setOrgs(prev => prev.map(o => o.id === updated.id ? updated : o));
@@ -236,6 +253,42 @@ export default function OrganisationsPage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* ── Client Mix Chart ──────────────────────────────────────────────── */}
+      {orgs.length > 0 && Object.keys(sectorCounts).length > 0 && (
+        <Card className="mb-6">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm font-semibold flex items-center gap-2">
+              <BarChart2 className="h-4 w-4 text-primary" />
+              Client Mix by Sector
+            </CardTitle>
+            <CardDescription>Distribution of {orgs.length} organisation{orgs.length !== 1 ? "s" : ""} across sectors</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-2">
+              {Object.entries(sectorCounts).sort(([, a], [, b]) => b - a).map(([sector, count]) => {
+                const pct = Math.round((count / orgs.length) * 100);
+                const color = SECTOR_COLORS[sector] ?? "bg-slate-100 dark:bg-muted/50 text-slate-600";
+                const barColor = color.includes("blue") ? "bg-blue-400" : color.includes("green") ? "bg-green-400" : color.includes("violet") ? "bg-violet-400" : color.includes("orange") ? "bg-orange-400" : color.includes("sky") ? "bg-sky-400" : color.includes("yellow") ? "bg-yellow-400" : color.includes("rose") ? "bg-rose-400" : "bg-slate-400";
+                return (
+                  <div key={sector} className="flex items-center gap-3">
+                    <div className="w-40 shrink-0">
+                      <span className="text-xs text-muted-foreground truncate block">{sector}</span>
+                    </div>
+                    <div className="flex-1 bg-muted rounded-full h-2">
+                      <div className={cn("h-2 rounded-full", barColor)} style={{ width: `${pct}%` }} />
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0 w-20 justify-end">
+                      <span className="text-xs font-medium">{count}</span>
+                      <span className="text-xs text-muted-foreground">({pct}%)</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* ── Toolbar ───────────────────────────────────────────────────────── */}
       <div className="flex flex-col sm:flex-row gap-3 mb-4">
@@ -343,12 +396,29 @@ export default function OrganisationsPage() {
                       Added {new Date(org.createdAt).toLocaleDateString("en-GB", { month: "short", year: "numeric" })}
                     </span>
                   </div>
-                  {count > 0 && (
-                    <div className="flex items-center gap-1.5 text-xs text-green-700 dark:text-green-400 bg-green-50 dark:bg-green-500/10 rounded px-2 py-1">
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      Active client
+                  {org.primaryContactName && (
+                    <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <User className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">{org.primaryContactName}{org.primaryContactRole ? ` · ${org.primaryContactRole}` : ""}</span>
                     </div>
                   )}
+                  {org.nextActionNote && (
+                    <div className="flex items-start gap-1.5 text-xs text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-500/10 rounded px-2 py-1">
+                      <ChevronRight className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                      <span className="line-clamp-1">{org.nextActionNote}</span>
+                    </div>
+                  )}
+                  {count > 0 && (() => {
+                    const orgEngs = engagements.filter(e => e.organisationId === org.id);
+                    const maxPhase = Math.max(...orgEngs.map((e: any) => e.currentPhase ?? 0));
+                    const hasAnalysis = maxPhase >= 3;
+                    return (
+                      <div className={cn("flex items-center gap-1.5 text-xs rounded px-2 py-1", hasAnalysis ? "text-green-700 dark:text-green-400 bg-green-50 dark:bg-green-500/10" : "text-muted-foreground bg-muted/50")}>
+                        {hasAnalysis ? <CheckCircle2 className="h-3.5 w-3.5" /> : <BarChart2 className="h-3.5 w-3.5" />}
+                        {hasAnalysis ? "Analysis complete" : "Analysis pending"}
+                      </div>
+                    );
+                  })()}
                 </CardContent>
               </Card>
             );
@@ -418,38 +488,31 @@ export default function OrganisationsPage() {
 
       {/* ── Edit Dialog ───────────────────────────────────────────────────── */}
       <Dialog open={!!editOrg} onOpenChange={open => { if (!open) setEditOrg(null); }}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Pencil className="h-5 w-5 text-primary" />Edit Organisation
             </DialogTitle>
           </DialogHeader>
-          <div className="space-y-3">
+          <div className="space-y-4">
+            {/* Basic info */}
             <div>
               <Label className="text-xs">Organisation Name *</Label>
-              <Input
-                value={editDraft.name ?? ""}
-                onChange={e => setEditDraft(d => ({ ...d, name: e.target.value }))}
-                className="mt-0.5"
-              />
+              <Input value={editDraft.name ?? ""} onChange={e => setEditDraft(d => ({ ...d, name: e.target.value }))} className="mt-0.5" />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <Label className="text-xs">Sector</Label>
                 <Select value={editDraft.sector ?? "none"} onValueChange={v => setEditDraft(d => ({ ...d, sector: v }))}>
                   <SelectTrigger className="mt-0.5 text-sm"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {SECTORS.map(s => <SelectItem key={s} value={s}>{s === "none" ? "— None —" : s}</SelectItem>)}
-                  </SelectContent>
+                  <SelectContent>{SECTORS.map(s => <SelectItem key={s} value={s}>{s === "none" ? "— None —" : s}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
               <div>
                 <Label className="text-xs">Country</Label>
                 <Select value={editDraft.country ?? "none"} onValueChange={v => setEditDraft(d => ({ ...d, country: v }))}>
                   <SelectTrigger className="mt-0.5 text-sm"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {COUNTRIES.map(c => <SelectItem key={c} value={c}>{c === "none" ? "— None —" : c}</SelectItem>)}
-                  </SelectContent>
+                  <SelectContent>{COUNTRIES.map(c => <SelectItem key={c} value={c}>{c === "none" ? "— None —" : c}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
             </div>
@@ -457,10 +520,46 @@ export default function OrganisationsPage() {
               <Label className="text-xs">Organisation Size</Label>
               <Select value={editDraft.size ?? "none"} onValueChange={v => setEditDraft(d => ({ ...d, size: v }))}>
                 <SelectTrigger className="mt-0.5 text-sm"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {ORG_SIZES.map(s => <SelectItem key={s} value={s}>{s === "none" ? "— None —" : `${s} employees`}</SelectItem>)}
-                </SelectContent>
+                <SelectContent>{ORG_SIZES.map(s => <SelectItem key={s} value={s}>{s === "none" ? "— None —" : `${s} employees`}</SelectItem>)}</SelectContent>
               </Select>
+            </div>
+
+            <Separator />
+            <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+              <User className="h-3.5 w-3.5" />Primary Contact
+            </p>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label className="text-xs">Name</Label>
+                <Input value={editDraft.primaryContactName ?? ""} onChange={e => setEditDraft(d => ({ ...d, primaryContactName: e.target.value }))} placeholder="Jane Smith" className="mt-0.5" />
+              </div>
+              <div>
+                <Label className="text-xs">Role / Title</Label>
+                <Input value={editDraft.primaryContactRole ?? ""} onChange={e => setEditDraft(d => ({ ...d, primaryContactRole: e.target.value }))} placeholder="Operations Director" className="mt-0.5" />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label className="text-xs flex items-center gap-1"><Mail className="h-3 w-3" />Email</Label>
+                <Input value={editDraft.primaryContactEmail ?? ""} onChange={e => setEditDraft(d => ({ ...d, primaryContactEmail: e.target.value }))} type="email" placeholder="jane@example.com" className="mt-0.5" />
+              </div>
+              <div>
+                <Label className="text-xs flex items-center gap-1"><Phone className="h-3 w-3" />Phone</Label>
+                <Input value={editDraft.primaryContactPhone ?? ""} onChange={e => setEditDraft(d => ({ ...d, primaryContactPhone: e.target.value }))} placeholder="+44 7700 000000" className="mt-0.5" />
+              </div>
+            </div>
+
+            <Separator />
+            <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+              <StickyNote className="h-3.5 w-3.5" />Relationship Notes
+            </p>
+            <div>
+              <Label className="text-xs">Relationship notes</Label>
+              <Textarea value={editDraft.relationshipNotes ?? ""} onChange={e => setEditDraft(d => ({ ...d, relationshipNotes: e.target.value }))} placeholder="Key context about this client relationship..." className="mt-0.5 text-sm" rows={2} />
+            </div>
+            <div>
+              <Label className="text-xs">Next action</Label>
+              <Input value={editDraft.nextActionNote ?? ""} onChange={e => setEditDraft(d => ({ ...d, nextActionNote: e.target.value }))} placeholder="e.g. Send renewal proposal by end of month" className="mt-0.5" />
             </div>
           </div>
           <DialogFooter>

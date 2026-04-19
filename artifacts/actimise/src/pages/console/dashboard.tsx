@@ -1,11 +1,14 @@
+import { useState, useEffect } from "react";
 import { useLocation } from "wouter";
 import { useGetEngagementsDashboard, useGetEngagements } from "@workspace/api-client-react";
 import { ConsoleLayout } from "@/components/ConsoleLayout";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Plus, TrendingUp, Briefcase, Building2, CheckCircle, Bell, ArrowRight, Clock, Activity, AlertTriangle, Star } from "lucide-react";
+import { Plus, TrendingUp, Briefcase, Building2, CheckCircle, Bell, ArrowRight, Clock, Activity, AlertTriangle, Star, FlaskConical } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { apiFetch } from "@/lib/api";
+import { useAuth } from "@/hooks/use-auth";
 
 const PHASE_NAMES = ["", "Discovery", "Capture", "Diagnose", "Design", "Plan", "Enable", "Implement", "Measure"];
 const STATUS_COLORS: Record<string, string> = {
@@ -28,10 +31,25 @@ function timeAgo(ts: string) {
 
 export default function ConsoleDashboard() {
   const [, setLocation] = useLocation();
+  const { token } = useAuth();
   const { data: dashboard, isLoading: dashLoading } = useGetEngagementsDashboard();
   const { data: engagements, isLoading: engLoading } = useGetEngagements();
 
   const isLoading = dashLoading || engLoading;
+
+  // Pipeline stat
+  const [pipelineCount, setPipelineCount] = useState<number | null>(null);
+  // Eval quality
+  const [evalScore, setEvalScore] = useState<number | null | undefined>(undefined); // undefined = loading
+
+  useEffect(() => {
+    apiFetch<any[]>("/pipeline", token).then(data => {
+      setPipelineCount(data.filter((p: any) => p.stage !== "lost").length);
+    }).catch(() => setPipelineCount(null));
+    apiFetch<any[]>("/eval/runs?limit=1", token).then(data => {
+      setEvalScore(Array.isArray(data) && data.length > 0 ? (data[0].overallScore ?? null) : null);
+    }).catch(() => setEvalScore(null));
+  }, [token]);
 
   const pendingReviews = ((engagements as any[]) ?? []).filter(
     (e) => e.phaseReviewRequestedAt && e.status === "active"
@@ -173,15 +191,38 @@ export default function ConsoleDashboard() {
           </div>
         )}
 
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+        {/* Eval quality warning */}
+        {evalScore !== undefined && (evalScore === null || evalScore < 80) && (
+          <div className={cn(
+            "rounded-xl border px-4 py-3 flex items-center justify-between gap-3",
+            evalScore === null
+              ? "border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/40"
+              : "border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10"
+          )}>
+            <div className="flex items-center gap-2.5">
+              <FlaskConical className={cn("h-4 w-4 shrink-0", evalScore === null ? "text-slate-500" : "text-amber-600 dark:text-amber-400")} />
+              <p className={cn("text-sm font-medium", evalScore === null ? "text-slate-700 dark:text-slate-300" : "text-amber-800 dark:text-amber-300")}>
+                {evalScore === null
+                  ? "AI evaluation has never been run — consider running a check to verify classification quality."
+                  : `AI classification score is ${evalScore}% — below the 80% quality threshold.`}
+              </p>
+            </div>
+            <Button variant="outline" size="sm" className="shrink-0 text-xs" onClick={() => setLocation("/console/eval")}>
+              Go to Eval
+            </Button>
+          </div>
+        )}
+
+        <div className="grid grid-cols-2 md:grid-cols-6 gap-4">
           {[
-            { label: "Total", value: dashboard?.totalEngagements, icon: Briefcase, color: "bg-primary/10 text-primary" },
-            { label: "Active", value: dashboard?.activeEngagements, icon: TrendingUp, color: "bg-green-100 text-green-600" },
-            { label: "Complete", value: dashboard?.completedEngagements, icon: CheckCircle, color: "bg-blue-100 text-blue-600" },
-            { label: "Clients", value: dashboard?.totalOrganisations, icon: Building2, color: "bg-purple-100 text-purple-600" },
-            { label: "Active this month", value: isLoading ? undefined : activeThisMonth, icon: Activity, color: "bg-amber-100 text-amber-600" },
+            { label: "Total", value: dashboard?.totalEngagements, icon: Briefcase, color: "bg-primary/10 text-primary", onClick: undefined },
+            { label: "Active", value: dashboard?.activeEngagements, icon: TrendingUp, color: "bg-green-100 text-green-600", onClick: undefined },
+            { label: "Complete", value: dashboard?.completedEngagements, icon: CheckCircle, color: "bg-blue-100 text-blue-600", onClick: undefined },
+            { label: "Clients", value: dashboard?.totalOrganisations, icon: Building2, color: "bg-purple-100 text-purple-600", onClick: undefined },
+            { label: "Active this month", value: isLoading ? undefined : activeThisMonth, icon: Activity, color: "bg-amber-100 text-amber-600", onClick: undefined },
+            { label: "Pipeline", value: pipelineCount ?? 0, icon: TrendingUp, color: "bg-teal-100 text-teal-600", onClick: () => setLocation("/console/pipeline") },
           ].map(stat => (
-            <Card key={stat.label}>
+            <Card key={stat.label} className={stat.onClick ? "cursor-pointer hover:shadow-md transition-shadow" : ""} onClick={stat.onClick}>
               <CardContent className="pt-4">
                 <div className="flex items-center gap-3">
                   <div className={cn("h-10 w-10 rounded-lg flex items-center justify-center", stat.color)}>

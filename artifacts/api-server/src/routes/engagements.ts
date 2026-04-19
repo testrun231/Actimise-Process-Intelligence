@@ -1457,6 +1457,45 @@ Write in a professional but human tone — like a letter from a senior consultan
   }
 });
 
+// ── POST /engagements/:engId/suggest-followon ──────────────────────────────
+router.post("/engagements/:engId/suggest-followon", requireConsultant, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+
+  const [eng] = await db.select().from(engagementsTable).where(eq(engagementsTable.id, engId));
+  if (!eng) { res.status(404).json({ error: "Not found" }); return; }
+
+  const CTX_FIELDS_LOCAL = ["problemStatement","targetProcess","painPoints","scopeOutOfScope","businessCaseReadiness"] as const;
+  const RC_FIELDS_LOCAL = ["title","description"] as const;
+  const [rawCtx] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const ctx = rawCtx ? decryptFields(rawCtx, CTX_FIELDS_LOCAL) : null;
+  const rawRCs = await db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId));
+  const rcs = decryptMany(rawRCs, RC_FIELDS_LOCAL);
+
+  const unresolvedRCs = rawRCs.filter((rc: any) => rc.confidenceLevel !== "proven" || rcs.length === 0);
+  const rcSummary = rcs.slice(0, 6).map((rc: any, i: number) => `${i + 1}. ${rc.title}: ${rc.description}`).join("\n");
+
+  const prompt = `You are a senior consulting business development director. Based on this completed process improvement engagement, suggest ONE specific follow-on engagement opportunity for this client. Name the specific process or problem area, explain why it is a natural next step from what was just completed, and state the headline business case in one sentence. Write 2–3 sentences as a briefing for the consultant — not a sales pitch. Use British English.
+
+Engagement title: ${eng.title}
+Process/problem: ${(ctx as any)?.targetProcess ?? "Not specified"}
+Original pain points: ${(ctx as any)?.painPoints ?? "Not specified"}
+Out-of-scope areas (potential candidates): ${(ctx as any)?.scopeOutOfScope ?? "None documented"}
+Root causes identified (${rcs.length}):
+${rcSummary || "None documented"}
+Unresolved/hypothesis root causes: ${unresolvedRCs.length}`;
+
+  try {
+    const suggestion = await generateText(
+      "You are a senior consulting business development director. Use British English.",
+      prompt,
+      300
+    );
+    res.json({ suggestion: suggestion.trim() });
+  } catch {
+    res.status(500).json({ error: "Failed to generate suggestion" });
+  }
+});
+
 router.get("/engagements/:engId/post-diagnostic-proposal", requireConsultant, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
   const [proposal] = await db.select().from(postDiagnosticProposalsTable).where(eq(postDiagnosticProposalsTable.engagementId, engId));

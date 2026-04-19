@@ -15,7 +15,7 @@ import {
   RefreshCw, BarChart2, AlertCircle, CheckCircle2,
   Zap, TrendingDown, DollarSign, BarChart, FlaskConical,
   FileText, Search, Layers, ChevronDown, ChevronUp,
-  HelpCircle, AlertTriangle, Target, Info,
+  HelpCircle, AlertTriangle, Target, Info, Download,
 } from "lucide-react";
 import { PageSectionNav } from "@/components/PageSectionNav";
 import { MarkdownContent } from "@/components/MarkdownContent";
@@ -722,6 +722,36 @@ export default function PortalAnalysisPage({ params }: Props) {
   const result = data?.result;
   const rootCauses: any[] = data?.rootCauses ?? [];
 
+  const [exportingPdf, setExportingPdf] = useState(false);
+  const handleExportPdf = async () => {
+    if (!result) return;
+    setExportingPdf(true);
+    try {
+      const { jsPDF } = await import("jspdf");
+      const doc = new jsPDF({ orientation: "p", unit: "mm", format: "a4" });
+      const w = doc.internal.pageSize.getWidth();
+      let y = 20;
+      const line = (txt: string, size = 10, bold = false, extra = 6) => {
+        doc.setFontSize(size); doc.setFont("helvetica", bold ? "bold" : "normal");
+        const lines = doc.splitTextToSize(txt, w - 30);
+        doc.text(lines, 15, y); y += lines.length * (size * 0.45) + extra;
+        if (y > 270) { doc.addPage(); y = 20; }
+      };
+      line("Process Diagnostic Report", 18, true, 8);
+      line(`Inefficiency Score: ${result.inefficiencyScore ?? "—"}/100`, 12, false, 6);
+      if (result.whatWeFoundSummary) { line("Summary", 13, true, 4); line(result.whatWeFoundSummary, 10); }
+      if (result.topOpportunities) { line("Top Opportunities", 13, true, 4); line(result.topOpportunities, 10); }
+      if (rootCauses.length > 0) {
+        line("Root Causes", 13, true, 4);
+        rootCauses.slice(0, 10).forEach(rc => line(`• ${rc.description ?? ""}`, 10, false, 4));
+      }
+      doc.save(`process-diagnostic-report.pdf`);
+      toast({ title: "PDF downloaded" });
+    } catch (err: any) {
+      toast({ title: "PDF export failed", description: err.message, variant: "destructive" });
+    } finally { setExportingPdf(false); }
+  };
+
   if (loading) return (
     <PortalEngagementLayout engagementId={engId} phaseKey="analysis">
       <div className="space-y-4">{[1, 2, 3].map(i => <Skeleton key={i} className="h-32 w-full" />)}</div>
@@ -742,15 +772,28 @@ export default function PortalAnalysisPage({ params }: Props) {
               A structured review of your current process — identifying what's working, what isn't, and where the greatest opportunities for improvement lie.
             </p>
           </div>
-          <Button
-            onClick={runAnalysis}
-            disabled={analysing}
-            variant={result ? "outline" : "default"}
-            className="shrink-0"
-          >
-            <RefreshCw className={cn("h-4 w-4 mr-2", analysing && "animate-spin")} />
-            {analysing ? "Analysing…" : result ? "Re-run analysis" : "Run Analysis"}
-          </Button>
+          <div className="flex items-center gap-2 flex-wrap">
+            {result && (
+              <Button
+                variant="outline"
+                className="shrink-0 gap-2"
+                onClick={handleExportPdf}
+                disabled={exportingPdf}
+              >
+                <Download className="h-4 w-4" />
+                {exportingPdf ? "Exporting…" : "Download PDF"}
+              </Button>
+            )}
+            <Button
+              onClick={runAnalysis}
+              disabled={analysing}
+              variant={result ? "outline" : "default"}
+              className="shrink-0"
+            >
+              <RefreshCw className={cn("h-4 w-4 mr-2", analysing && "animate-spin")} />
+              {analysing ? "Analysing…" : result ? "Re-run analysis" : "Run Analysis"}
+            </Button>
+          </div>
         </div>
 
         {/* Data quality notice */}

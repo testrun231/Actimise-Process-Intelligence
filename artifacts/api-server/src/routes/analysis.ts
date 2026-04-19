@@ -36,7 +36,7 @@ const router = Router();
 router.use(requireAuth);
 router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next));
 
-const ANALYSIS_FIELDS = ["inefficiencyExplanation","keyObservations","automationOpportunities","businessCaseEstimate","benchmarkComparison","clientVsBenchmark","dataQualityWarning","technicalDetail","whatWeFoundSummary"] as const;
+const ANALYSIS_FIELDS = ["inefficiencyExplanation","keyObservations","automationOpportunities","businessCaseEstimate","benchmarkComparison","clientVsBenchmark","dataQualityWarning","technicalDetail","whatWeFoundSummary","dataQualityGaps"] as const;
 const RC_FIELDS = ["title","description","whyChain","linkedSteps","linkedStepNames","impactedKpi","opportunitySize","symptomDescription","rootCauseCategory","expectedKpiEffect"] as const;
 const PROC_CTX_FIELDS = ["processName","caseObject","processTrigger","endState","teamsInvolved","systemsInUse","normalPathSummary","exceptionPathSummary","accountableOwner","currentKPIs","scopeBoundaries","inScope","outOfScope","businessArea","rolesInvolved","targetKPIs","complianceRequirements","evidenceGaps","manualToolsUsed","supportingDocuments","approversReviewers","secondaryObjects","objectRelationships","missingRolesToInterview","missingSystemsToCapture","missingDocumentsToCollect"] as const;
 const CTX_FIELDS = [
@@ -501,6 +501,7 @@ Return valid JSON with this exact structure. All text must be clean British busi
     technicalDetail: technicalDetailStr,
     whatWeFoundSummary: (analysisData.whatWeFoundSummary as string) ?? null,
     isDraft: true,
+    dataQualityGaps: null, // populated after root causes saved below
   };
 
   const resultValues = encryptFields(plainValues as any, ANALYSIS_FIELDS);
@@ -543,6 +544,31 @@ Return valid JSON with this exact structure. All text must be clean British busi
       linkedCanonicalStepKeys: linkedCanonicalStepKeys as any,
       sortOrder: typeof rc.sortOrder === "number" ? rc.sortOrder : i,
     }, RC_FIELDS));
+  }
+
+  // Compute data quality gaps from saved root causes
+  const insertedRCs = await db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId));
+  const hypothesisRCs = insertedRCs.filter((rc: any) => rc.confidenceLevel === "hypothesis");
+  const stepsNoTiming = asisSteps.filter(s => !s.handleTimeMinutes && !s.waitTimeMinutes);
+  const stepsNoOwner = asisSteps.filter(s => !(s as any).ownerRole && !(s as any).swimlane);
+  const analysisGaps: string[] = [];
+  if (hypothesisRCs.length > 0) {
+    const affectedSteps = [...new Set(
+      hypothesisRCs.flatMap((rc: any) => (rc.linkedStepNames ?? "").split(",").map((s: string) => s.trim()).filter(Boolean))
+    )].slice(0, 4);
+    analysisGaps.push(`${hypothesisRCs.length} root cause${hypothesisRCs.length > 1 ? "s are" : " is"} hypothesis-grade — additional evidence needed${affectedSteps.length > 0 ? ` for: ${affectedSteps.join(", ")}` : ""}`);
+  }
+  if (stepsNoTiming.length > 3) {
+    analysisGaps.push(`${stepsNoTiming.length} steps have no timing data — adding handle/wait time estimates would enable a quantified business case`);
+  }
+  if (stepsNoOwner.length > 2) {
+    analysisGaps.push(`${stepsNoOwner.length} steps have no owner or swimlane — assigning ownership strengthens governance recommendations`);
+  }
+  const dataQualityGapsStr = analysisGaps.length > 0 ? JSON.stringify(analysisGaps) : null;
+  if (dataQualityGapsStr !== null) {
+    const gapEncrypted = encryptFields({ dataQualityGaps: dataQualityGapsStr } as any, ["dataQualityGaps"] as any);
+    await db.update(analysisResultsTable).set(gapEncrypted).where(eq(analysisResultsTable.engagementId, engId));
+    result = { ...result, dataQualityGaps: dataQualityGapsStr } as any;
   }
 
   res.json(decryptFields(result, ANALYSIS_FIELDS));

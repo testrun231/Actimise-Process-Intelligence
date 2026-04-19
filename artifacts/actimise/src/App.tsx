@@ -34,6 +34,7 @@ const ProposalPage = lazy(() => import("@/pages/console/proposal"));
 const SearchPage = lazy(() => import("@/pages/console/search"));
 const TeamCapacityPage = lazy(() => import("@/pages/console/team-capacity"));
 const EngagementRequestsPage = lazy(() => import("@/pages/console/engagement-requests"));
+const PipelinePage = lazy(() => import("@/pages/console/pipeline"));
 
 // Console phase pages (heaviest — each may be 2000–5000 lines compiled)
 const DiscoveryPage = lazy(() => import("@/pages/console/phases/discovery"));
@@ -124,6 +125,7 @@ function Router() {
         <ProtectedRoute path="/console/search" component={SearchPage} allowedRoles={CONSULTANT_ROLES} />
         <ProtectedRoute path="/console/team-capacity" component={TeamCapacityPage} allowedRoles={CONSULTANT_ROLES} />
         <ProtectedRoute path="/console/engagement-requests" component={EngagementRequestsPage} allowedRoles={CONSULTANT_ROLES} />
+        <ProtectedRoute path="/console/pipeline" component={PipelinePage} allowedRoles={CONSULTANT_ROLES} />
         <ProtectedRoute path="/console/demo" component={DemoPage} allowedRoles={["actimise_admin"]} />
 
         {/* Console phase routes */}
