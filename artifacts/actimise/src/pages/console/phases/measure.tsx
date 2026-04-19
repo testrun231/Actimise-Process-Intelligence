@@ -17,7 +17,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
-import { Play, TrendingUp, FileBarChart, Plus, AlertTriangle, Send, RotateCcw, CheckCircle2, ShieldCheck, Star, ClipboardList, X } from "lucide-react";
+import { Play, TrendingUp, FileBarChart, Plus, AlertTriangle, Send, RotateCcw, CheckCircle2, ShieldCheck, Star, ClipboardList, X, EyeOff, Loader2, Users, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ProgrammeApproach, type ApproachType } from "@/components/ProgrammeApproach";
 
@@ -59,6 +59,8 @@ export default function MeasurePage({ params }: Props) {
   const [savingApproach, setSavingApproach] = useState(false);
   const [reportDelivered, setReportDelivered] = useState(false);
   const [deliveringReport, setDeliveringReport] = useState(false);
+  const [revoking, setRevoking] = useState(false);
+  const { data: engagement } = useGetEngagement(engId);
 
   useEffect(() => {
     apiFetch<any>(`/design/${engId}/selected-approach`, token)
@@ -86,6 +88,16 @@ export default function MeasurePage({ params }: Props) {
     } finally {
       setDeliveringReport(false);
     }
+  };
+
+  const revokeFromClient = async () => {
+    setRevoking(true);
+    try {
+      await apiFetch(`/engagements/${engId}/revoke-phase-from-client`, token, { method: "POST" });
+      toast({ title: "Phase pulled back", description: "Measure phase is no longer visible to the client." });
+    } catch (err: any) {
+      toast({ title: "Failed to pull back", description: err.message, variant: "destructive" });
+    } finally { setRevoking(false); }
   };
 
   const revokeReport = async () => {
@@ -756,6 +768,36 @@ export default function MeasurePage({ params }: Props) {
             )}
           </TabsContent>
         </Tabs>
+
+        <div className="flex items-center justify-between pt-4 border-t gap-3">
+          <div className="flex items-center gap-2">
+            <Button variant="outline" className="gap-2"
+              disabled={(engagement as any)?.clientVisiblePhase >= (engagement as any)?.currentPhase}
+              onClick={async () => {
+                try {
+                  await apiFetch(`/engagements/${engId}/release-phase-to-client`, token, { method: "POST" });
+                  toast({ title: "Phase released", description: "Measure phase is now visible to the client." });
+                } catch (err: any) {
+                  toast({ title: err.message || "Already released", variant: "destructive" });
+                }
+              }}>
+              <Users className="h-4 w-4" />
+              {(engagement as any)?.clientVisiblePhase >= (engagement as any)?.currentPhase ? "Released to client" : "Release to Client"}
+            </Button>
+            {(engagement as any)?.clientVisiblePhase >= (engagement as any)?.currentPhase && (
+              <span className="text-xs text-muted-foreground flex items-center gap-1">
+                <CheckCircle2 className="h-3.5 w-3.5 text-green-500" />Client can see this phase
+              </span>
+            )}
+            {(engagement as any)?.clientVisiblePhase >= (engagement as any)?.currentPhase && (
+              <Button variant="outline" size="sm" onClick={revokeFromClient} disabled={revoking} className="gap-1.5 text-destructive border-destructive/30 hover:bg-destructive/10">
+                {revoking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <EyeOff className="h-3.5 w-3.5" />}
+                Pull back
+              </Button>
+            )}
+          </div>
+          <span className="text-xs text-muted-foreground">Measure is the final phase</span>
+        </div>
       </div>
     </EngagementLayout>
   );

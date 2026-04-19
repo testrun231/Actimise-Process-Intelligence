@@ -6,7 +6,7 @@ import { SmartNextStep } from "@/components/SmartNextStep";
 import { StalenessAlert } from "@/components/StalenessAlert";
 import { ProgrammeApproach, type ApproachType } from "@/components/ProgrammeApproach";
 import { AnnotationButton } from "@/components/AnnotationButton";
-import { Layers } from "lucide-react";
+import { Layers, EyeOff, Loader2 } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -63,6 +63,7 @@ export default function PlanPage({ params }: Props) {
   const [advancing, setAdvancing] = useState(false);
   const [gateError, setGateError] = useState<{ reasons: string[]; actions: string[] } | null>(null);
   const [releasing, setReleasing] = useState(false);
+  const [revoking, setRevoking] = useState(false);
   const [selectedApproach, setSelectedApproach] = useState<ApproachType | null>(null);
   const [generatedWithApproach, setGeneratedWithApproach] = useState<ApproachType | null>(null);
   const [savingApproach, setSavingApproach] = useState(false);
@@ -198,6 +199,17 @@ export default function PlanPage({ params }: Props) {
     } catch (err: any) {
       toast({ title: err.message || "Already released", variant: "destructive" });
     } finally { setReleasing(false); }
+  };
+
+  const revokeFromClient = async () => {
+    setRevoking(true);
+    try {
+      await apiFetch(`/engagements/${engId}/revoke-phase-from-client`, token, { method: "POST" });
+      toast({ title: "Phase pulled back", description: "Plan is no longer visible to the client." });
+      await refetch();
+    } catch (err: any) {
+      toast({ title: "Failed to pull back", description: err.message, variant: "destructive" });
+    } finally { setRevoking(false); }
   };
 
   if (isLoading) return (
@@ -566,6 +578,12 @@ export default function PlanPage({ params }: Props) {
               <span className="text-xs text-muted-foreground flex items-center gap-1">
                 <CheckCircle2 className="h-3.5 w-3.5 text-green-500" />Client can see this phase
               </span>
+            )}
+            {(engagement as any)?.clientVisiblePhase >= (engagement as any)?.currentPhase && (
+              <Button variant="outline" size="sm" onClick={revokeFromClient} disabled={revoking} className="gap-1.5 text-destructive border-destructive/30 hover:bg-destructive/10">
+                {revoking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <EyeOff className="h-3.5 w-3.5" />}
+                Pull back
+              </Button>
             )}
           </div>
           <Button onClick={() => advancePhase()} disabled={advancing || (engagement as any)?.currentPhase > 5}>

@@ -14,7 +14,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
-import { ChevronRight, CheckCircle2, Circle, Clock, AlertCircle, Plus, Zap, TrendingUp, Milestone, Layers, AlertTriangle, XCircle, Users } from "lucide-react";
+import { ChevronRight, CheckCircle2, Circle, Clock, AlertCircle, Plus, Zap, TrendingUp, Milestone, Layers, AlertTriangle, XCircle, Users, EyeOff, Loader2 } from "lucide-react";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
 import { ProgrammeApproach, type ApproachType } from "@/components/ProgrammeApproach";
@@ -40,6 +40,7 @@ export default function ImplementPage({ params }: Props) {
   const [advancing, setAdvancing] = useState(false);
   const [gateError, setGateError] = useState<{ reasons: string[]; actions: string[] } | null>(null);
   const [releasing, setReleasing] = useState(false);
+  const [revoking, setRevoking] = useState(false);
   const [updatingId, setUpdatingId] = useState<number | null>(null);
   const [selectedApproach, setSelectedApproach] = useState<ApproachType | null>(null);
   const [savingApproach, setSavingApproach] = useState(false);
@@ -123,6 +124,17 @@ export default function ImplementPage({ params }: Props) {
     } catch (err: any) {
       toast({ title: err.message || "Already released", variant: "destructive" });
     } finally { setReleasing(false); }
+  };
+
+  const revokeFromClient = async () => {
+    setRevoking(true);
+    try {
+      await apiFetch(`/engagements/${engId}/revoke-phase-from-client`, token, { method: "POST" });
+      toast({ title: "Phase pulled back", description: "Implement phase is no longer visible to the client." });
+      await refetch();
+    } catch (err: any) {
+      toast({ title: "Failed to pull back", description: err.message, variant: "destructive" });
+    } finally { setRevoking(false); }
   };
 
   if (isLoading) return (
@@ -376,6 +388,12 @@ export default function ImplementPage({ params }: Props) {
                 <span className="text-xs text-muted-foreground flex items-center gap-1">
                   <CheckCircle2 className="h-3.5 w-3.5 text-green-500" />Client can see this phase
                 </span>
+              )}
+              {(engagement as any)?.clientVisiblePhase >= (engagement as any)?.currentPhase && (
+                <Button variant="outline" size="sm" onClick={revokeFromClient} disabled={revoking} className="gap-1.5 text-destructive border-destructive/30 hover:bg-destructive/10">
+                  {revoking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <EyeOff className="h-3.5 w-3.5" />}
+                  Pull back
+                </Button>
               )}
             </div>
             <Button onClick={() => advancePhase()} disabled={advancing || (engagement as any)?.currentPhase > 7}>
