@@ -17,7 +17,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
 import {
   CheckCircle2, Clock, AlertCircle, Plus, Rocket,
-  Zap, TrendingUp, Milestone
+  Zap, TrendingUp, Milestone, CalendarDays,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PageSectionNav } from "@/components/PageSectionNav";
@@ -68,11 +68,16 @@ export default function PortalImplementPage({ params }: Props) {
   const [savingIssue, setSavingIssue] = useState(false);
   const [selectedApproach, setSelectedApproach] = useState<ApproachType | null>(null);
   const [savingApproach, setSavingApproach] = useState(false);
+  const [weeklyUpdates, setWeeklyUpdates] = useState<any[]>([]);
 
   const load = async () => {
     try {
-      const d = await apiFetch<any>(`/implement/${engId}`, token);
+      const [d, updates] = await Promise.all([
+        apiFetch<any>(`/implement/${engId}`, token),
+        apiFetch<any[]>(`/implement/${engId}/weekly-updates`, token).catch(() => []),
+      ]);
       setData(d);
+      setWeeklyUpdates(updates ?? []);
     } catch { } finally { setLoading(false); }
   };
 
@@ -170,6 +175,43 @@ export default function PortalImplementPage({ params }: Props) {
           <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground px-0.5">Programme Approach</p>
           <ProgrammeApproach phase="implement" selectedApproach={selectedApproach} onSelect={selectApproach} saving={savingApproach} />
         </div>
+
+        {/* ── Latest Weekly Update ── */}
+        {weeklyUpdates.length > 0 && (() => {
+          const latest = weeklyUpdates[0];
+          return (
+            <Card className="border-l-4 border-l-primary/60">
+              <CardHeader className="pb-2">
+                <div className="flex items-center gap-2">
+                  <CalendarDays className="h-4 w-4 text-primary" />
+                  <CardTitle className="text-sm font-semibold text-primary">
+                    Latest Update — W/C {new Date(latest.weekStarting).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}
+                  </CardTitle>
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-3 pb-4">
+                {latest.completedThisWeek && (
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground mb-1">Completed this week</p>
+                    <p className="text-sm whitespace-pre-line">{latest.completedThisWeek}</p>
+                  </div>
+                )}
+                {latest.nextWeek && (
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground mb-1">Planned for next week</p>
+                    <p className="text-sm whitespace-pre-line">{latest.nextWeek}</p>
+                  </div>
+                )}
+                {latest.blockers && (
+                  <div className="rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 p-2.5">
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-amber-700 dark:text-amber-400 mb-1">Blockers</p>
+                    <p className="text-sm text-amber-800 dark:text-amber-300 whitespace-pre-line">{latest.blockers}</p>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          );
+        })()}
 
         {roadmap.length === 0 ? (
           <Card>

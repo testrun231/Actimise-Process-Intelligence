@@ -12,6 +12,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Textarea } from "@/components/ui/textarea";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { useAnalytics } from "@/hooks/use-analytics";
@@ -367,6 +370,60 @@ export default function AnalysisPage({ params }: Props) {
   const [evidenceData, setEvidenceData] = useState<Record<number, { linkedSources: any[]; availableSources: any[]; linkedIds: number[] }>>({});
   const [loadingEvidenceIds, setLoadingEvidenceIds] = useState<Set<number>>(new Set());
   const [linkingEvidenceId, setLinkingEvidenceId] = useState<number | null>(null);
+
+  // Root cause inline editing
+  const [editingRc, setEditingRc] = useState<any | null>(null);
+  const [editRcForm, setEditRcForm] = useState<Record<string, string>>({});
+  const [savingRc, setSavingRc] = useState(false);
+  const [showAddRcDialog, setShowAddRcDialog] = useState(false);
+  const [addRcForm, setAddRcForm] = useState({ title: "", description: "", severity: "medium", confidenceLevel: "hypothesis", category: "" });
+  const [savingNewRc, setSavingNewRc] = useState(false);
+
+  const openEditRc = (rc: any, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setEditingRc(rc);
+    setEditRcForm({ title: rc.title ?? "", description: rc.description ?? "", severity: rc.severity ?? "", confidenceLevel: rc.confidenceLevel ?? "", category: rc.category ?? "", impactedKpi: rc.impactedKpi ?? "", opportunitySize: rc.opportunitySize ?? "" });
+  };
+
+  const saveEditRc = async () => {
+    if (!editingRc) return;
+    setSavingRc(true);
+    try {
+      await apiFetch(`/analysis/${engId}/root-causes/${editingRc.id}`, token, {
+        method: "PATCH", body: JSON.stringify(editRcForm),
+      });
+      toast({ title: "Root cause updated" });
+      setEditingRc(null);
+      await refetch();
+    } catch (err: any) {
+      toast({ title: "Failed to save", description: err.message, variant: "destructive" });
+    } finally { setSavingRc(false); }
+  };
+
+  const deleteRc = async (id: number, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!confirm("Delete this root cause?")) return;
+    try {
+      await apiFetch(`/analysis/${engId}/root-causes/${id}`, token, { method: "DELETE" });
+      await refetch();
+    } catch { toast({ title: "Failed", variant: "destructive" }); }
+  };
+
+  const saveNewRc = async () => {
+    if (!addRcForm.title.trim()) return;
+    setSavingNewRc(true);
+    try {
+      await apiFetch(`/analysis/${engId}/root-causes`, token, {
+        method: "POST", body: JSON.stringify(addRcForm),
+      });
+      toast({ title: "Root cause added" });
+      setShowAddRcDialog(false);
+      setAddRcForm({ title: "", description: "", severity: "medium", confidenceLevel: "hypothesis", category: "" });
+      await refetch();
+    } catch (err: any) {
+      toast({ title: "Failed", description: err.message, variant: "destructive" });
+    } finally { setSavingNewRc(false); }
+  };
 
   const { data: stepsData } = useGetProcessSteps(engId, { layer: "asis" });
   const asisSteps: any[] = (stepsData as any) ?? [];
@@ -1265,9 +1322,14 @@ export default function AnalysisPage({ params }: Props) {
             {rootCauses.length > 0 && (
               <Card>
                 <CardHeader className="pb-2">
-                  <div className="flex items-center gap-2">
-                    <Layers className="h-4 w-4 text-muted-foreground" />
-                    <CardTitle className="text-base">Root Causes ({rootCauses.length})</CardTitle>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Layers className="h-4 w-4 text-muted-foreground" />
+                      <CardTitle className="text-base">Root Causes ({rootCauses.length})</CardTitle>
+                    </div>
+                    <Button size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={() => setShowAddRcDialog(true)}>
+                      <Plus className="h-3.5 w-3.5" />Add Root Cause
+                    </Button>
                   </div>
                   <CardDescription>Ranked by evidence strength — confidence level and opportunity sizing shown on each finding</CardDescription>
                 </CardHeader>
@@ -1294,37 +1356,47 @@ export default function AnalysisPage({ params }: Props) {
 
                       return (
                         <div key={rc.id} className={cn("border rounded-lg overflow-hidden", style.bg)}>
-                          <button
-                            className="w-full flex items-start gap-3 p-3 text-left"
-                            onClick={() => toggleExpand(rc.id)}
-                          >
-                            <ConfIcon className={cn("h-4 w-4 shrink-0 mt-0.5", style.color)} />
-                            <div className="flex-1 min-w-0">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <SeverityBadge severity={rc.severity} />
-                                <span className="text-sm font-medium">{i + 1}. {rc.title}</span>
+                          <div className="flex items-start">
+                            <button
+                              className="flex-1 flex items-start gap-3 p-3 text-left min-w-0"
+                              onClick={() => toggleExpand(rc.id)}
+                            >
+                              <ConfIcon className={cn("h-4 w-4 shrink-0 mt-0.5", style.color)} />
+                              <div className="flex-1 min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <SeverityBadge severity={rc.severity} />
+                                  <span className="text-sm font-medium">{i + 1}. {rc.title}</span>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                                  {rc.category && (
+                                    <span className={cn("text-xs px-1.5 py-0.5 rounded-full capitalize", categoryColors[rc.category] ?? "bg-gray-100 text-gray-800")}>
+                                      {rc.category}
+                                    </span>
+                                  )}
+                                  {rc.impactedKpi && (
+                                    <span className="inline-flex items-center gap-1 text-xs text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-700/50 border border-slate-200 dark:border-slate-600 px-2 py-0.5 rounded-full">
+                                      <TrendingDown className="h-3 w-3" /> {rc.impactedKpi}
+                                    </span>
+                                  )}
+                                  {rc.confidenceLevel
+                                    ? <EvidenceLevelPill confidenceLevel={rc.confidenceLevel} />
+                                    : <ConfidencePill level={level} />
+                                  }
+                                </div>
                               </div>
-                              <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                                {rc.category && (
-                                  <span className={cn("text-xs px-1.5 py-0.5 rounded-full capitalize", categoryColors[rc.category] ?? "bg-gray-100 text-gray-800")}>
-                                    {rc.category}
-                                  </span>
-                                )}
-                                {rc.impactedKpi && (
-                                  <span className="inline-flex items-center gap-1 text-xs text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-700/50 border border-slate-200 dark:border-slate-600 px-2 py-0.5 rounded-full">
-                                    <TrendingDown className="h-3 w-3" /> {rc.impactedKpi}
-                                  </span>
-                                )}
-                                {rc.confidenceLevel
-                                  ? <EvidenceLevelPill confidenceLevel={rc.confidenceLevel} />
-                                  : <ConfidencePill level={level} />
-                                }
+                              <div className="shrink-0 mt-0.5">
+                                {isExpanded ? <EyeOff className="h-3.5 w-3.5 text-muted-foreground" /> : <Eye className="h-3.5 w-3.5 text-muted-foreground" />}
                               </div>
+                            </button>
+                            <div className="flex items-center gap-0.5 p-2 shrink-0 mt-1">
+                              <button onClick={(e) => openEditRc(rc, e)} className="h-6 w-6 flex items-center justify-center rounded hover:bg-black/10 text-muted-foreground hover:text-foreground" title="Edit root cause">
+                                <Pencil className="h-3.5 w-3.5" />
+                              </button>
+                              <button onClick={(e) => deleteRc(rc.id, e)} className="h-6 w-6 flex items-center justify-center rounded hover:bg-red-50 dark:hover:bg-red-500/10 text-muted-foreground hover:text-red-600" title="Delete root cause">
+                                <X className="h-3.5 w-3.5" />
+                              </button>
                             </div>
-                            <div className="shrink-0 mt-0.5">
-                              {isExpanded ? <EyeOff className="h-3.5 w-3.5 text-muted-foreground" /> : <Eye className="h-3.5 w-3.5 text-muted-foreground" />}
-                            </div>
-                          </button>
+                          </div>
 
                           {isExpanded && (
                             <div className="px-4 pb-4 pt-2 border-t border-current/10 space-y-3">
@@ -1769,6 +1841,106 @@ export default function AnalysisPage({ params }: Props) {
             <Button variant="ghost" onClick={() => setGateBlocked(null)}>Go Back</Button>
             <Button variant="destructive" onClick={overrideGate} disabled={overriding || advancing}>
               {overriding ? "Overriding…" : "Override Gate & Advance"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Edit Root Cause Dialog */}
+      <Dialog open={!!editingRc} onOpenChange={(open) => { if (!open) setEditingRc(null); }}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Edit Root Cause</DialogTitle>
+            <DialogDescription>Update the details for this root cause finding.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-1">
+            <div>
+              <Label className="text-xs font-medium">Title</Label>
+              <Input className="mt-1" value={editRcForm.title} onChange={e => setEditRcForm(f => ({ ...f, title: e.target.value }))} />
+            </div>
+            <div>
+              <Label className="text-xs font-medium">Description</Label>
+              <Textarea className="mt-1 min-h-[80px]" value={editRcForm.description} onChange={e => setEditRcForm(f => ({ ...f, description: e.target.value }))} />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label className="text-xs font-medium">Severity</Label>
+                <Select value={editRcForm.severity} onValueChange={v => setEditRcForm(f => ({ ...f, severity: v }))}>
+                  <SelectTrigger className="mt-1 h-8 text-xs"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {["critical","high","medium","low"].map(s => <SelectItem key={s} value={s} className="text-xs capitalize">{s}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Label className="text-xs font-medium">Category</Label>
+                <Select value={editRcForm.category} onValueChange={v => setEditRcForm(f => ({ ...f, category: v }))}>
+                  <SelectTrigger className="mt-1 h-8 text-xs"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {["process","people","technology","data","governance","other"].map(c => <SelectItem key={c} value={c} className="text-xs capitalize">{c}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div>
+              <Label className="text-xs font-medium">Impacted KPI</Label>
+              <Input className="mt-1" value={editRcForm.impactedKpi} onChange={e => setEditRcForm(f => ({ ...f, impactedKpi: e.target.value }))} />
+            </div>
+          </div>
+          <DialogFooter className="gap-2">
+            <Button variant="ghost" onClick={() => setEditingRc(null)}>Cancel</Button>
+            <Button onClick={saveEditRc} disabled={savingRc}>
+              {savingRc ? <><Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />Saving…</> : "Save Changes"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Add Root Cause Dialog */}
+      <Dialog open={showAddRcDialog} onOpenChange={setShowAddRcDialog}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Add Root Cause</DialogTitle>
+            <DialogDescription>Manually add a new root cause finding to this analysis.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-1">
+            <div>
+              <Label className="text-xs font-medium">Title <span className="text-red-500">*</span></Label>
+              <Input className="mt-1" placeholder="e.g. Manual handoff delays between teams" value={addRcForm.title} onChange={e => setAddRcForm(f => ({ ...f, title: e.target.value }))} />
+            </div>
+            <div>
+              <Label className="text-xs font-medium">Description</Label>
+              <Textarea className="mt-1 min-h-[70px]" placeholder="Describe the root cause in detail…" value={addRcForm.description} onChange={e => setAddRcForm(f => ({ ...f, description: e.target.value }))} />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label className="text-xs font-medium">Severity</Label>
+                <Select value={addRcForm.severity} onValueChange={v => setAddRcForm(f => ({ ...f, severity: v }))}>
+                  <SelectTrigger className="mt-1 h-8 text-xs"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {["critical","high","medium","low"].map(s => <SelectItem key={s} value={s} className="text-xs capitalize">{s}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Label className="text-xs font-medium">Category</Label>
+                <Select value={addRcForm.category} onValueChange={v => setAddRcForm(f => ({ ...f, category: v }))}>
+                  <SelectTrigger className="mt-1 h-8 text-xs"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {["process","people","technology","data","governance","other"].map(c => <SelectItem key={c} value={c} className="text-xs capitalize">{c}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div>
+              <Label className="text-xs font-medium">Impacted KPI</Label>
+              <Input className="mt-1" placeholder="e.g. Cycle time" value={addRcForm.impactedKpi} onChange={e => setAddRcForm(f => ({ ...f, impactedKpi: e.target.value }))} />
+            </div>
+          </div>
+          <DialogFooter className="gap-2">
+            <Button variant="ghost" onClick={() => setShowAddRcDialog(false)}>Cancel</Button>
+            <Button onClick={saveNewRc} disabled={savingRc || !addRcForm.title.trim()}>
+              {savingRc ? <><Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />Adding…</> : "Add Root Cause"}
             </Button>
           </DialogFooter>
         </DialogContent>

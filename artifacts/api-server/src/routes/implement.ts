@@ -1,9 +1,8 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
-import { issuesTable, roadmapItemsTable } from "@workspace/db";
+import { issuesTable, roadmapItemsTable, implementWeeklyUpdatesTable, clientDocumentsTable } from "@workspace/db";
 import { eq, asc, desc } from "drizzle-orm";
 import { requireAuth, requireEngagementAccess } from "../lib/auth";
-import { CreateIssueBody } from "@workspace/api-zod";
 import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
 
 const router = Router();
@@ -12,7 +11,7 @@ const router = Router();
 router.use(requireAuth);
 router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next));
 
-const ISSUE_FIELDS = ["title","description","owner"] as const;
+const ISSUE_FIELDS = ["title","description","owner","assignee","resolutionNote"] as const;
 const ROADMAP_FIELDS = ["description","owner","timeline","dependencies"] as const;
 
 router.get("/implement/:engId", requireAuth, async (req, res): Promise<void> => {
@@ -21,6 +20,7 @@ router.get("/implement/:engId", requireAuth, async (req, res): Promise<void> => 
   const roadmap = decryptMany(rawRoadmap, ROADMAP_FIELDS);
   const rawIssues = await db.select().from(issuesTable).where(eq(issuesTable.engagementId, engId)).orderBy(desc(issuesTable.createdAt));
   const issues = decryptMany(rawIssues, ISSUE_FIELDS);
+  const weeklyUpdates = await db.select().from(implementWeeklyUpdatesTable).where(eq(implementWeeklyUpdatesTable.engagementId, engId)).orderBy(desc(implementWeeklyUpdatesTable.weekStarting));
   const byStatus: Record<string, number> = {};
   roadmap.forEach(r => { byStatus[r.status] = (byStatus[r.status] || 0) + 1; });
   const total = roadmap.length;
@@ -28,7 +28,7 @@ router.get("/implement/:engId", requireAuth, async (req, res): Promise<void> => 
   const inProgress = byStatus["in_progress"] ?? 0;
   const planned = byStatus["planned"] ?? 0;
   const progress = total > 0 ? Math.round((complete / total) * 100) : 0;
-  res.json({ roadmap, issues, summary: { total, complete, inProgress, planned, progress } });
+  res.json({ roadmap, issues, weeklyUpdates, summary: { total, complete, inProgress, planned, progress } });
 });
 
 router.patch("/implement/:engId/roadmap/:id/status", requireAuth, async (req, res): Promise<void> => {
@@ -47,21 +47,27 @@ router.get("/implement/:engId/issues", requireAuth, async (req, res): Promise<vo
 
 router.post("/implement/:engId/issues", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
-  const parsed = CreateIssueBody.safeParse(req.body);
-  if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
-  const [issue] = await db.insert(issuesTable).values(encryptFields({ engagementId: engId, ...parsed.data } as any, ISSUE_FIELDS)).returning();
+  const { title, description, owner, priority, assignee, dueDate } = req.body;
+  if (!title?.trim()) { res.status(400).json({ error: "Title required" }); return; }
+  const [issue] = await db.insert(issuesTable).values(
+    encryptFields({ engagementId: engId, title, description: description || "", owner, priority: priority || "medium", assignee, dueDate } as any, ISSUE_FIELDS)
+  ).returning();
   res.status(201).json(decryptFields(issue, ISSUE_FIELDS));
 });
 
 router.patch("/implement/:engId/issues/:id", requireAuth, async (req, res): Promise<void> => {
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
-  const { title, description, status, owner, linkedRoadmapItemId } = req.body;
+  const { title, description, status, owner, linkedRoadmapItemId, priority, assignee, dueDate, resolutionNote } = req.body;
   const updates: Record<string, unknown> = {};
   if (title !== undefined) updates.title = title;
   if (description !== undefined) updates.description = description;
   if (status !== undefined) updates.status = status;
   if (owner !== undefined) updates.owner = owner;
   if (linkedRoadmapItemId !== undefined) updates.linkedRoadmapItemId = linkedRoadmapItemId;
+  if (priority !== undefined) updates.priority = priority;
+  if (assignee !== undefined) updates.assignee = assignee;
+  if (dueDate !== undefined) updates.dueDate = dueDate;
+  if (resolutionNote !== undefined) updates.resolutionNote = resolutionNote;
   const [issue] = await db.update(issuesTable).set(encryptFields(updates as any, ISSUE_FIELDS)).where(eq(issuesTable.id, id)).returning();
   if (!issue) { res.status(404).json({ error: "Not found" }); return; }
   res.json(decryptFields(issue, ISSUE_FIELDS));
@@ -70,6 +76,68 @@ router.patch("/implement/:engId/issues/:id", requireAuth, async (req, res): Prom
 router.delete("/implement/:engId/issues/:id", requireAuth, async (req, res): Promise<void> => {
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
   await db.delete(issuesTable).where(eq(issuesTable.id, id));
+  res.sendStatus(204);
+});
+
+// ── Weekly Updates ─────────────────────────────────────────────────────────────
+
+router.get("/implement/:engId/weekly-updates", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const updates = await db.select().from(implementWeeklyUpdatesTable).where(eq(implementWeeklyUpdatesTable.engagementId, engId)).orderBy(desc(implementWeeklyUpdatesTable.weekStarting));
+  res.json(updates);
+});
+
+router.post("/implement/:engId/weekly-updates", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const { weekStarting, completedThisWeek, nextWeek, blockers } = req.body;
+  if (!weekStarting) { res.status(400).json({ error: "weekStarting required" }); return; }
+  const userId = (req as any).user?.id ?? null;
+  const [update] = await db.insert(implementWeeklyUpdatesTable).values({
+    engagementId: engId, weekStarting, completedThisWeek, nextWeek, blockers, createdBy: userId,
+  }).returning();
+  res.status(201).json(update);
+});
+
+router.patch("/implement/:engId/weekly-updates/:id", requireAuth, async (req, res): Promise<void> => {
+  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  const { completedThisWeek, nextWeek, blockers } = req.body;
+  const updates: Record<string, unknown> = {};
+  if (completedThisWeek !== undefined) updates.completedThisWeek = completedThisWeek;
+  if (nextWeek !== undefined) updates.nextWeek = nextWeek;
+  if (blockers !== undefined) updates.blockers = blockers;
+  const [update] = await db.update(implementWeeklyUpdatesTable).set(updates).where(eq(implementWeeklyUpdatesTable.id, id)).returning();
+  if (!update) { res.status(404).json({ error: "Not found" }); return; }
+  res.json(update);
+});
+
+router.delete("/implement/:engId/weekly-updates/:id", requireAuth, async (req, res): Promise<void> => {
+  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  await db.delete(implementWeeklyUpdatesTable).where(eq(implementWeeklyUpdatesTable.id, id));
+  res.sendStatus(204);
+});
+
+// ── Client Documents ───────────────────────────────────────────────────────────
+
+router.get("/implement/:engId/client-documents", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const docs = await db.select().from(clientDocumentsTable).where(eq(clientDocumentsTable.engagementId, engId)).orderBy(desc(clientDocumentsTable.uploadedAt));
+  res.json(docs.map(d => ({ ...d, content: undefined })));
+});
+
+router.post("/implement/:engId/client-documents", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const { fileName, fileType, fileSizeBytes, description, content } = req.body;
+  if (!fileName || !content) { res.status(400).json({ error: "fileName and content required" }); return; }
+  const userId = (req as any).user?.id ?? null;
+  const [doc] = await db.insert(clientDocumentsTable).values({
+    engagementId: engId, fileName, fileType: fileType || "application/octet-stream", fileSizeBytes: fileSizeBytes || 0, description, content, uploadedBy: userId,
+  }).returning();
+  res.status(201).json({ ...doc, content: undefined });
+});
+
+router.delete("/implement/:engId/client-documents/:id", requireAuth, async (req, res): Promise<void> => {
+  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  await db.delete(clientDocumentsTable).where(eq(clientDocumentsTable.id, id));
   res.sendStatus(204);
 });
 

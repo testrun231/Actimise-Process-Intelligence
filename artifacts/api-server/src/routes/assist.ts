@@ -10,7 +10,7 @@ import {
 } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { requireAuth, requireEngagementAccess } from "../lib/auth";
-import { openai } from "@workspace/integrations-openai-ai-server";
+import { openai } from "../lib/ai";
 import { decryptFields, decryptMany } from "../lib/crypto";
 
 const router = Router();

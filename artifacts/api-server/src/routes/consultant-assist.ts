@@ -16,7 +16,7 @@ import {
 } from "@workspace/db";
 import { eq, asc, and } from "drizzle-orm";
 import { requireAuth, requireEngagementAccess, requireConsultant } from "../lib/auth";
-import { generateText } from "../lib/ai";
+import { generateText, openai } from "../lib/ai";
 import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
 import { checkAiRateLimit } from "../lib/ai-rate-limit";
 
@@ -162,7 +162,6 @@ When a consultant asks you to draft an email to a client, write a meeting agenda
       content: h.content,
     }));
 
-    const { openai } = await import("@workspace/integrations-openai-ai-server");
     const response = await openai.chat.completions.create({
       model: "gpt-4o",
       messages: [

@@ -12,7 +12,7 @@ import {
 import { eq, asc, and } from "drizzle-orm";
 import { requireAuth, requireEngagementAccess, requireConsultant } from "../lib/auth";
 import { generateText, streamText } from "../lib/ai";
-import { textToSpeech, speechToText, ensureCompatibleFormat } from "@workspace/integrations-openai-ai-server/audio";
+import { textToSpeech, speechToText, ensureCompatibleFormat } from "../lib/audio";
 import {
   CreateStakeholderBody,
   CreateBaselineMetricBody,

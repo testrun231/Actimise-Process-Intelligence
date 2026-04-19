@@ -14,6 +14,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
@@ -48,7 +50,7 @@ function ProcedureSteps({ text }: { text: string }) {
   );
 }
 
-function SopDocument({ sop }: { sop: any }) {
+function SopDocument({ sop, onEdit }: { sop: any; onEdit?: (sop: any) => void }) {
   const [expanded, setExpanded] = useState(false);
   const sections = [
     { label: "Purpose", icon: <Target className="h-3.5 w-3.5" />, value: sop.purpose },
@@ -69,12 +71,9 @@ function SopDocument({ sop }: { sop: any }) {
 
   return (
     <Card className="border-l-4 border-l-slate-700">
-      <CardHeader
-        className="cursor-pointer pb-3"
-        onClick={() => setExpanded(!expanded)}
-      >
+      <CardHeader className="pb-3">
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
+          <button className="flex items-center gap-3 flex-1 text-left cursor-pointer" onClick={() => setExpanded(!expanded)}>
             <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-muted/50 flex items-center justify-center flex-shrink-0">
               <FileText className="h-4 w-4 text-slate-600" />
             </div>
@@ -82,8 +81,17 @@ function SopDocument({ sop }: { sop: any }) {
               <CardTitle className="text-sm font-semibold">{sop.stepName}</CardTitle>
               {sop.isDraft && <Badge variant="outline" className="text-xs bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-500/30 mt-0.5">Draft</Badge>}
             </div>
+          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            {onEdit && (
+              <button onClick={(e) => { e.stopPropagation(); onEdit(sop); }} className="h-6 w-6 flex items-center justify-center rounded hover:bg-black/10 text-muted-foreground hover:text-foreground" title="Edit SOP">
+                <Pencil className="h-3.5 w-3.5" />
+              </button>
+            )}
+            <button onClick={() => setExpanded(!expanded)} className="h-6 w-6 flex items-center justify-center">
+              <ChevronDown className={cn("h-4 w-4 text-muted-foreground transition-transform", expanded && "rotate-180")} />
+            </button>
           </div>
-          <ChevronDown className={cn("h-4 w-4 text-muted-foreground transition-transform", expanded && "rotate-180")} />
         </div>
       </CardHeader>
 
@@ -332,6 +340,36 @@ export default function EnablePage({ params }: Props) {
   const [editingChangePlan, setEditingChangePlan] = useState(false);
   const [editChangePlanDraft, setEditChangePlanDraft] = useState("");
   const [savingChangePlan, setSavingChangePlan] = useState(false);
+  const [editingSop, setEditingSop] = useState<any | null>(null);
+  const [editSopForm, setEditSopForm] = useState<Record<string, string>>({});
+  const [savingSop, setSavingSop] = useState(false);
+
+  const openEditSop = (sop: any) => {
+    setEditSopForm({
+      stepName: sop.stepName ?? "",
+      purpose: sop.purpose ?? "",
+      scope: sop.scope ?? "",
+      rolesAndResponsibilities: sop.rolesAndResponsibilities ?? "",
+      trigger: sop.trigger ?? "",
+      requiredInputs: sop.requiredInputs ?? "",
+      procedure: sop.procedure ?? "",
+      decisionRules: sop.decisionRules ?? "",
+      qualityChecks: sop.qualityChecks ?? "",
+      approvalRules: sop.approvalRules ?? "",
+      exceptionHandling: sop.exceptionHandling ?? "",
+      escalationPath: sop.escalationPath ?? "",
+    });
+    setEditingSop(sop);
+  };
+  const saveEditSop = async () => {
+    if (!editingSop) return;
+    setSavingSop(true);
+    try {
+      await apiFetch(`/enable/${engId}/sops/${editingSop.id}`, token, { method: "PATCH", body: JSON.stringify(editSopForm) });
+      setEditingSop(null);
+      refetch();
+    } finally { setSavingSop(false); }
+  };
 
   useEffect(() => {
     apiFetch<any>(`/design/${engId}/selected-approach`, token)
@@ -638,7 +676,7 @@ export default function EnablePage({ params }: Props) {
             ) : (
               <div className="space-y-3">
                 <AiDraftBanner message="AI-drafted SOPs — review accuracy before client handover. Click each SOP to expand the full procedure." />
-                {sops.map((sop: any) => <SopDocument key={sop.id} sop={sop} />)}
+                {sops.map((sop: any) => <SopDocument key={sop.id} sop={sop} onEdit={openEditSop} />)}
               </div>
             )}
           </TabsContent>
@@ -963,6 +1001,44 @@ export default function EnablePage({ params }: Props) {
           </div>
         </div>
       </div>
+      {/* Edit SOP Dialog */}
+      <Dialog open={!!editingSop} onOpenChange={(open) => { if (!open) setEditingSop(null); }}>
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Edit SOP — {editingSop?.stepName}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 py-1">
+            <div>
+              <Label className="text-xs font-medium">SOP Name</Label>
+              <Input className="mt-1" value={editSopForm.stepName} onChange={e => setEditSopForm(f => ({ ...f, stepName: e.target.value }))} />
+            </div>
+            {[
+              { key: "purpose", label: "Purpose" },
+              { key: "scope", label: "Scope" },
+              { key: "rolesAndResponsibilities", label: "Roles & Responsibilities" },
+              { key: "trigger", label: "Trigger" },
+              { key: "requiredInputs", label: "Required Inputs" },
+              { key: "procedure", label: "Procedure (numbered steps)" },
+              { key: "decisionRules", label: "Decision Rules" },
+              { key: "qualityChecks", label: "Quality Checks" },
+              { key: "approvalRules", label: "Approval Rules" },
+              { key: "exceptionHandling", label: "Exception Handling" },
+              { key: "escalationPath", label: "Escalation Path" },
+            ].map(({ key, label }) => (
+              <div key={key}>
+                <Label className="text-xs font-medium">{label}</Label>
+                <Textarea className="mt-1 min-h-[60px]" value={editSopForm[key]} onChange={e => setEditSopForm(f => ({ ...f, [key]: e.target.value }))} />
+              </div>
+            ))}
+          </div>
+          <DialogFooter className="gap-2 sticky bottom-0 bg-background pt-2">
+            <Button variant="ghost" onClick={() => setEditingSop(null)}>Cancel</Button>
+            <Button onClick={saveEditSop} disabled={savingSop}>
+              {savingSop ? <><Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />Saving…</> : "Save Changes"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </EngagementLayout>
   );
 }

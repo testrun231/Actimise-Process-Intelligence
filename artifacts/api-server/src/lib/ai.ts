@@ -1,4 +1,5 @@
 import { openai } from "@workspace/integrations-openai-ai-server";
+export { openai };
 
 /**
  * Strip markdown code fences (```json ... ```) from an AI response,

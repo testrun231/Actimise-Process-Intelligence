@@ -26,7 +26,7 @@ import {
 import { eq, and, asc } from "drizzle-orm";
 import { requireAuth, requireEngagementAccess } from "../lib/auth";
 import { sql } from "drizzle-orm";
-import { generateText } from "../lib/ai";
+import { generateText, openai } from "../lib/ai";
 import { fetchSelectedApproach, buildApproachBlock, buildTobeMapApproachBlock } from "../lib/approach";
 import { z } from "zod";
 import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
@@ -441,7 +441,6 @@ Return valid JSON (no markdown):
     });
   }
 
-  const { openai } = await import("@workspace/integrations-openai-ai-server");
   const response = await openai.chat.completions.create({
     model: "gpt-4o",
     store: false,
@@ -575,7 +574,6 @@ Return ONLY valid JSON (no markdown, no prose):
     });
   }
 
-  const { openai } = await import("@workspace/integrations-openai-ai-server");
   const response = await openai.chat.completions.create({
     model: "gpt-4o",
     store: false,
@@ -806,7 +804,6 @@ router.post("/capture/:engId/market-research/generate", requireAuth, async (req,
   const automationCandidates = steps.filter(s => s.isAutomationCandidate).map(s => s.stepName).join(", ");
   const systemsFound = [...new Set(steps.filter(s => s.systemTool).map(s => s.systemTool))].join(", ");
 
-  const { openai } = await import("@workspace/integrations-openai-ai-server");
   let webResearchText = "";
 
   try {

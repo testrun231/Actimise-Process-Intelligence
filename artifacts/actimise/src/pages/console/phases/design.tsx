@@ -12,6 +12,9 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
@@ -118,6 +121,40 @@ export default function DesignPage({ params }: Props) {
   const [addingTobeStep, setAddingTobeStep] = useState(false);
   const [deletingTobeStepId, setDeletingTobeStepId] = useState<number | null>(null);
   const [syncingAi, setSyncingAi] = useState(false);
+  const [editingRec, setEditingRec] = useState<any | null>(null);
+  const [editRecForm, setEditRecForm] = useState<Record<string, string>>({});
+  const [savingRec, setSavingRec] = useState(false);
+  const [showAddRecDialog, setShowAddRecDialog] = useState(false);
+  const [addRecForm, setAddRecForm] = useState({ title: "", description: "", priority: "medium", effort: "medium", impact: "medium", expectedBenefit: "" });
+
+  const openEditRec = (r: any) => {
+    setEditRecForm({ title: r.title ?? "", description: r.description ?? "", priority: r.priority ?? "medium", effort: r.effort ?? "medium", impact: r.impact ?? "medium", expectedBenefit: r.expectedBenefit ?? "" });
+    setEditingRec(r);
+  };
+  const saveEditRec = async () => {
+    if (!editingRec) return;
+    setSavingRec(true);
+    try {
+      await apiFetch(`/design/${engId}/recommendations/${editingRec.id}`, token, { method: "PATCH", body: JSON.stringify(editRecForm) });
+      setEditingRec(null);
+      loadAll();
+    } finally { setSavingRec(false); }
+  };
+  const deleteRec = async (id: number) => {
+    if (!confirm("Delete this recommendation?")) return;
+    await apiFetch(`/design/${engId}/recommendations/${id}`, token, { method: "DELETE" });
+    loadAll();
+  };
+  const saveNewRec = async () => {
+    if (!addRecForm.title.trim()) return;
+    setSavingRec(true);
+    try {
+      await apiFetch(`/design/${engId}/recommendations`, token, { method: "POST", body: JSON.stringify(addRecForm) });
+      setShowAddRecDialog(false);
+      setAddRecForm({ title: "", description: "", priority: "medium", effort: "medium", impact: "medium", expectedBenefit: "" });
+      loadAll();
+    } finally { setSavingRec(false); }
+  };
 
   const loadAll = async () => {
     try {
@@ -461,12 +498,17 @@ export default function DesignPage({ params }: Props) {
 
           {/* ── RECOMMENDATIONS ─────────────────────────────────────────────── */}
           <TabsContent value="recommendations" className="mt-4 space-y-4">
-            <div className="flex justify-between items-center">
+            <div className="flex justify-between items-center gap-2">
               <p className="text-sm text-muted-foreground">AI-generated process improvement recommendations</p>
-              <Button size="sm" onClick={() => generate("recommendations")} disabled={!!generating}>
-                <Play className={cn("h-4 w-4 mr-2", generating === "recommendations" && "animate-pulse")} />
-                {generating === "recommendations" ? "Generating..." : recommendations.length ? "Regenerate" : "Generate Recommendations"}
-              </Button>
+              <div className="flex gap-2 shrink-0">
+                <Button size="sm" variant="outline" className="h-8 text-xs gap-1" onClick={() => setShowAddRecDialog(true)}>
+                  <Plus className="h-3.5 w-3.5" />Add
+                </Button>
+                <Button size="sm" onClick={() => generate("recommendations")} disabled={!!generating}>
+                  <Play className={cn("h-4 w-4 mr-2", generating === "recommendations" && "animate-pulse")} />
+                  {generating === "recommendations" ? "Generating..." : recommendations.length ? "Regenerate" : "Generate"}
+                </Button>
+              </div>
             </div>
             {recommendations.length === 0 ? (
               <div className="text-center py-12 border-2 border-dashed rounded-lg text-muted-foreground">
@@ -560,8 +602,16 @@ export default function DesignPage({ params }: Props) {
                                     </div>
                                   </div>
                                 </div>
-                                <div className="flex justify-end mt-2">
+                                <div className="flex justify-between items-center mt-2">
                                   <AnnotationButton engId={engId} targetType="recommendation" targetId={r.id} />
+                                  <div className="flex gap-1">
+                                    <button onClick={() => openEditRec(r)} className="h-6 w-6 flex items-center justify-center rounded hover:bg-black/10 text-muted-foreground hover:text-foreground" title="Edit recommendation">
+                                      <Pencil className="h-3.5 w-3.5" />
+                                    </button>
+                                    <button onClick={() => deleteRec(r.id)} className="h-6 w-6 flex items-center justify-center rounded hover:bg-red-50 dark:hover:bg-red-500/10 text-muted-foreground hover:text-red-600" title="Delete recommendation">
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </button>
+                                  </div>
                                 </div>
                               </CardContent>
                             </Card>
@@ -1569,6 +1619,124 @@ export default function DesignPage({ params }: Props) {
             <Button variant="ghost" onClick={() => setGateBlocked(null)}>Go Back</Button>
             <Button variant="destructive" onClick={overrideGate} disabled={overriding || advancing}>
               {overriding ? "Overriding…" : "Override Gate & Advance"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Edit Recommendation Dialog */}
+      <Dialog open={!!editingRec} onOpenChange={(open) => { if (!open) setEditingRec(null); }}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Edit Recommendation</DialogTitle>
+            <DialogDescription>Update the details for this recommendation.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-1">
+            <div>
+              <Label className="text-xs font-medium">Title</Label>
+              <Input className="mt-1" value={editRecForm.title} onChange={e => setEditRecForm(f => ({ ...f, title: e.target.value }))} />
+            </div>
+            <div>
+              <Label className="text-xs font-medium">Description</Label>
+              <Textarea className="mt-1 min-h-[80px]" value={editRecForm.description} onChange={e => setEditRecForm(f => ({ ...f, description: e.target.value }))} />
+            </div>
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <Label className="text-xs font-medium">Priority</Label>
+                <Select value={editRecForm.priority} onValueChange={v => setEditRecForm(f => ({ ...f, priority: v }))}>
+                  <SelectTrigger className="mt-1 h-8 text-xs"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {["high","medium","low"].map(p => <SelectItem key={p} value={p} className="text-xs capitalize">{p}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Label className="text-xs font-medium">Effort</Label>
+                <Select value={editRecForm.effort} onValueChange={v => setEditRecForm(f => ({ ...f, effort: v }))}>
+                  <SelectTrigger className="mt-1 h-8 text-xs"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {["low","medium","high"].map(p => <SelectItem key={p} value={p} className="text-xs capitalize">{p}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Label className="text-xs font-medium">Impact</Label>
+                <Select value={editRecForm.impact} onValueChange={v => setEditRecForm(f => ({ ...f, impact: v }))}>
+                  <SelectTrigger className="mt-1 h-8 text-xs"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {["low","medium","high"].map(p => <SelectItem key={p} value={p} className="text-xs capitalize">{p}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div>
+              <Label className="text-xs font-medium">Expected Benefit</Label>
+              <Input className="mt-1" placeholder="e.g. 30% reduction in processing time" value={editRecForm.expectedBenefit} onChange={e => setEditRecForm(f => ({ ...f, expectedBenefit: e.target.value }))} />
+            </div>
+          </div>
+          <DialogFooter className="gap-2">
+            <Button variant="ghost" onClick={() => setEditingRec(null)}>Cancel</Button>
+            <Button onClick={saveEditRec} disabled={savingRec}>
+              {savingRec ? <><Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />Saving…</> : "Save Changes"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Add Recommendation Dialog */}
+      <Dialog open={showAddRecDialog} onOpenChange={setShowAddRecDialog}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Add Recommendation</DialogTitle>
+            <DialogDescription>Manually add a new improvement recommendation.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-1">
+            <div>
+              <Label className="text-xs font-medium">Title <span className="text-red-500">*</span></Label>
+              <Input className="mt-1" placeholder="e.g. Automate approval notifications" value={addRecForm.title} onChange={e => setAddRecForm(f => ({ ...f, title: e.target.value }))} />
+            </div>
+            <div>
+              <Label className="text-xs font-medium">Description</Label>
+              <Textarea className="mt-1 min-h-[70px]" placeholder="Describe the recommendation…" value={addRecForm.description} onChange={e => setAddRecForm(f => ({ ...f, description: e.target.value }))} />
+            </div>
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <Label className="text-xs font-medium">Priority</Label>
+                <Select value={addRecForm.priority} onValueChange={v => setAddRecForm(f => ({ ...f, priority: v }))}>
+                  <SelectTrigger className="mt-1 h-8 text-xs"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {["high","medium","low"].map(p => <SelectItem key={p} value={p} className="text-xs capitalize">{p}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Label className="text-xs font-medium">Effort</Label>
+                <Select value={addRecForm.effort} onValueChange={v => setAddRecForm(f => ({ ...f, effort: v }))}>
+                  <SelectTrigger className="mt-1 h-8 text-xs"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {["low","medium","high"].map(p => <SelectItem key={p} value={p} className="text-xs capitalize">{p}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Label className="text-xs font-medium">Impact</Label>
+                <Select value={addRecForm.impact} onValueChange={v => setAddRecForm(f => ({ ...f, impact: v }))}>
+                  <SelectTrigger className="mt-1 h-8 text-xs"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {["low","medium","high"].map(p => <SelectItem key={p} value={p} className="text-xs capitalize">{p}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div>
+              <Label className="text-xs font-medium">Expected Benefit</Label>
+              <Input className="mt-1" placeholder="e.g. 30% reduction in processing time" value={addRecForm.expectedBenefit} onChange={e => setAddRecForm(f => ({ ...f, expectedBenefit: e.target.value }))} />
+            </div>
+          </div>
+          <DialogFooter className="gap-2">
+            <Button variant="ghost" onClick={() => setShowAddRecDialog(false)}>Cancel</Button>
+            <Button onClick={saveNewRec} disabled={savingRec || !addRecForm.title.trim()}>
+              {savingRec ? <><Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />Adding…</> : "Add Recommendation"}
             </Button>
           </DialogFooter>
         </DialogContent>
