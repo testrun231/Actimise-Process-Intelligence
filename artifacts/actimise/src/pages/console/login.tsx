@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
-import { ArrowRight, Loader2, BarChart3, Users2, Layers, MonitorPlay, Copy, Check } from "lucide-react";
+import { ArrowRight, Loader2, BarChart3, Users2, Layers, MonitorPlay, Copy, Check, ShieldCheck } from "lucide-react";
 
 const DEMO_EMAIL = "fhtfc7@gmail.com";
 const DEMO_PASSWORD = "actimise2024";
@@ -17,6 +17,7 @@ export default function ConsoleLogin() {
   const { toast } = useToast();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [rememberMe, setRememberMe] = useState(false);
   const [loading, setLoading] = useState(false);
   const [showcaseMode, setShowcaseMode] = useState(false);
   const [copiedField, setCopiedField] = useState<"email" | "password" | null>(null);
@@ -50,7 +51,7 @@ export default function ConsoleLogin() {
         null,
         {
           method: "POST",
-          body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
+          body: JSON.stringify({ email: email.trim().toLowerCase(), password, rememberMe }),
         }
       );
       if (!response.user.role.startsWith("actimise_")) {
@@ -217,6 +218,17 @@ export default function ConsoleLogin() {
                 className="h-10 bg-white text-slate-900 border-slate-200 placeholder:text-slate-400"
               />
             </div>
+
+            <label className="flex items-center gap-2.5 cursor-pointer select-none group">
+              <div
+                className={`w-4 h-4 rounded border-2 flex items-center justify-center transition-all flex-shrink-0 ${rememberMe ? "bg-primary border-primary" : "border-slate-300 bg-white group-hover:border-slate-400"}`}
+                onClick={() => setRememberMe(v => !v)}
+              >
+                {rememberMe && <ShieldCheck className="h-3 w-3 text-primary-foreground" />}
+              </div>
+              <input type="checkbox" className="sr-only" checked={rememberMe} onChange={e => setRememberMe(e.target.checked)} />
+              <span className="text-xs text-slate-500">Keep me signed in for 7 days</span>
+            </label>
 
             <Button
               type="submit"

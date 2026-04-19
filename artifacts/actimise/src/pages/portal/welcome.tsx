@@ -28,32 +28,31 @@ const BENEFITS = [
 ];
 
 export default function WelcomePage() {
-  const { user, token, updateUser } = useAuth();
+  const { user, updateUser } = useAuth();
   const [, setLocation] = useLocation();
   const [activePhase, setActivePhase] = useState(0);
   const [marking, setMarking] = useState(false);
+  const [userPicked, setUserPicked] = useState(false);
 
   useEffect(() => {
+    if (userPicked) return;
     const timer = setInterval(() => {
       setActivePhase(p => (p + 1) % PHASES.length);
     }, 2400);
     return () => clearInterval(timer);
-  }, []);
+  }, [userPicked]);
 
   const handleGetStarted = async () => {
     if (marking) return;
     setMarking(true);
-    // Mark onboarded locally immediately so the dashboard doesn't redirect back
+    // Mark onboarded locally so the dashboard doesn't redirect back optimistically
     updateUser({ onboarded: true } as any);
-    // Fire-and-forget API call — use raw fetch with token from localStorage
-    const t = token || localStorage.getItem("actimise_token");
-    if (t) {
-      const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
-      fetch(`${BASE}/api/users/me/onboard`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${t}` },
-      }).catch(() => {});
-    }
+    // Persist to DB — cookie is sent automatically, no bearer token needed
+    const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
+    fetch(`${BASE}/api/users/me/onboard`, {
+      method: "PATCH",
+      credentials: "include",
+    }).catch(() => {});
     setLocation("/portal");
   };
 
@@ -122,7 +121,7 @@ export default function WelcomePage() {
             return (
               <button
                 key={p.key}
-                onClick={() => setActivePhase(i)}
+                onClick={() => { setActivePhase(i); setUserPicked(true); }}
                 className={cn(
                   "flex flex-col items-center gap-1.5 px-3.5 py-3 rounded-xl border transition-all duration-200 min-w-[76px] cursor-pointer",
                   isActive

@@ -260,6 +260,11 @@ router.post("/users/change-password", requireAuth, async (req, res): Promise<voi
   res.json({ success: true });
 });
 
+router.patch("/users/me/onboard", requireAuth, async (req, res): Promise<void> => {
+  await db.update(usersTable).set({ onboarded: true } as any).where(eq(usersTable.id, req.user!.userId));
+  res.json({ ok: true });
+});
+
 router.delete("/users/:id", requireConsultant, async (req, res): Promise<void> => {
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
 

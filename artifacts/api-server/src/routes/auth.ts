@@ -11,14 +11,15 @@ import { sendPasswordResetEmail } from "../lib/email";
 const router = Router();
 
 const COOKIE_NAME = "actimise_token";
-const COOKIE_MAX_AGE = 7 * 24 * 60 * 60 * 1000; // 7 days
+const COOKIE_MAX_AGE_7D = 7 * 24 * 60 * 60 * 1000; // 7 days
 
-function setAuthCookie(res: any, token: string) {
+function setAuthCookie(res: any, token: string, remember: boolean) {
   res.cookie(COOKIE_NAME, token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: process.env.NODE_ENV === "production" ? "strict" : "lax",
-    maxAge: COOKIE_MAX_AGE,
+    // remember=true → persistent 7-day cookie; false → session cookie (cleared on browser close)
+    ...(remember ? { maxAge: COOKIE_MAX_AGE_7D } : {}),
     path: "/",
   });
 }
@@ -39,7 +40,7 @@ router.post("/auth/login", loginLimiter, async (req, res): Promise<void> => {
     res.status(400).json({ error: parsed.error.message });
     return;
   }
-  const { email: rawEmail, password } = parsed.data;
+  const { email: rawEmail, password, rememberMe } = parsed.data as any;
   const email = rawEmail.trim().toLowerCase();
   const [user] = await db.select().from(usersTable).where(eq(usersTable.email, email));
   if (!user) {
@@ -62,7 +63,7 @@ router.post("/auth/login", loginLimiter, async (req, res): Promise<void> => {
   });
 
   // Set httpOnly cookie — token is NOT returned in the response body to avoid XSS exposure.
-  setAuthCookie(res, token);
+  setAuthCookie(res, token, !!rememberMe);
 
   res.json({
     user: { id: user.id, email: user.email, name: user.name, role: user.role, organisationId: user.organisationId, jobTitle: user.jobTitle, onboarded: user.onboarded, createdAt: user.createdAt },

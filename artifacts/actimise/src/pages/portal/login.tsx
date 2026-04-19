@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
-import { Loader2, Mail, Lock, ArrowRight, MonitorPlay, Copy, Check, ChevronLeft } from "lucide-react";
+import { Loader2, Mail, Lock, ArrowRight, MonitorPlay, Copy, Check, ChevronLeft, ShieldCheck } from "lucide-react";
 
 const BRAND_NAVY = "hsl(217 57% 12%)";
 const BRAND_NAVY_MID = "hsl(217 54% 18%)";
@@ -21,6 +21,7 @@ export default function PortalLogin() {
   const { toast } = useToast();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [rememberMe, setRememberMe] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showcaseMode, setShowcaseMode] = useState(false);
@@ -60,7 +61,7 @@ export default function PortalLogin() {
     try {
       const response = await apiFetch<{ user: any }>("/auth/login", null, {
         method: "POST",
-        body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
+        body: JSON.stringify({ email: email.trim().toLowerCase(), password, rememberMe }),
       });
       const user = response?.user;
       if (!user) {
@@ -355,6 +356,17 @@ export default function PortalLogin() {
                     <span>{error}</span>
                   </div>
                 )}
+
+                <label className="flex items-center gap-2.5 cursor-pointer select-none group">
+                  <div
+                    className={`w-4 h-4 rounded border-2 flex items-center justify-center transition-all flex-shrink-0 ${rememberMe ? "border-[#ffd427] bg-[#ffd427]/20" : "border-white/20 bg-white/5 group-hover:border-white/35"}`}
+                    onClick={() => setRememberMe(v => !v)}
+                  >
+                    {rememberMe && <ShieldCheck className="h-3 w-3 text-[#ffd427]" />}
+                  </div>
+                  <input type="checkbox" className="sr-only" checked={rememberMe} onChange={e => setRememberMe(e.target.checked)} />
+                  <span className="text-xs text-white/40">Keep me signed in for 7 days</span>
+                </label>
 
                 <div className="pt-1">
                   <Button
