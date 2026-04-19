@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useGetAnalysis, useGetEngagement, useGetProcessSteps } from "@workspace/api-client-react";
 import { EngagementLayout } from "@/components/EngagementLayout";
 import { SmartNextStep } from "@/components/SmartNextStep";
@@ -19,7 +19,7 @@ import {
   HelpCircle, Target, Layers, ArrowRight, Info, Eye, EyeOff, AlertCircle,
   Link2, Unlink, Database, FileText, User, Search, ChevronDown, ChevronUp,
   Loader2, Tag, GitMerge, LayoutList, Clock, Activity, Route, ArrowUpDown,
-  Repeat, Settings, ShieldCheck, XCircle, BarChart3, Users
+  Repeat, Settings, ShieldCheck, XCircle, BarChart3, Users, Copy, Send, BookOpen
 } from "lucide-react";
 import { TraceabilityChainPanel } from "@/components/TraceabilityChainPanel";
 import { AnnotationButton } from "@/components/AnnotationButton";
@@ -320,6 +320,11 @@ export default function AnalysisPage({ params }: Props) {
   const [overriding, setOverriding] = useState(false);
   const [expandedIds, setExpandedIds] = useState<Set<number>>(new Set());
 
+  // Proposal state (Part 10C)
+  const [proposal, setProposal] = useState<any>(null);
+  const [generatingProposal, setGeneratingProposal] = useState(false);
+  const [showProposalModal, setShowProposalModal] = useState(false);
+
   // Evidence drilldown state (per root cause id)
   const [evidencePanelIds, setEvidencePanelIds] = useState<Set<number>>(new Set());
   const [evidenceData, setEvidenceData] = useState<Record<number, { linkedSources: any[]; availableSources: any[]; linkedIds: number[] }>>({});
@@ -384,6 +389,24 @@ export default function AnalysisPage({ params }: Props) {
       setEvidenceData(prev => ({ ...prev, [rcId]: r }));
     } catch {}
     setLinkingEvidenceId(null);
+  };
+
+  useEffect(() => {
+    apiFetch<any>(`/engagements/${engId}/post-diagnostic-proposal`, token)
+      .then(r => { if (r) setProposal(r); })
+      .catch(() => {});
+  }, [engId, token]);
+
+  const generateProposal = async () => {
+    setGeneratingProposal(true);
+    try {
+      const result = await apiFetch<any>(`/engagements/${engId}/post-diagnostic-proposal/generate`, token, { method: "POST" });
+      setProposal(result);
+      setShowProposalModal(true);
+      toast({ title: "Proposal generated" });
+    } catch (err: any) {
+      toast({ title: "Failed to generate proposal", description: err.message, variant: "destructive" });
+    } finally { setGeneratingProposal(false); }
   };
 
   const runAnalysis = async () => {
@@ -503,12 +526,20 @@ export default function AnalysisPage({ params }: Props) {
           ]}
         />
 
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
           <p className="text-muted-foreground text-sm">Evidence-backed analysis of captured process data</p>
-          <Button onClick={runAnalysis} disabled={running}>
-            <Play className={cn("h-4 w-4 mr-2", running && "animate-pulse")} />
-            {running ? "Analysing…" : result ? "Re-run Analysis" : "Run Analysis"}
-          </Button>
+          <div className="flex items-center gap-2">
+            {result && (
+              <Button variant="outline" onClick={() => proposal ? setShowProposalModal(true) : generateProposal()} disabled={generatingProposal} className="gap-2">
+                <BookOpen className={cn("h-4 w-4", generatingProposal && "animate-pulse")} />
+                {generatingProposal ? "Generating…" : proposal ? "View Proposal" : "Generate Proposal"}
+              </Button>
+            )}
+            <Button onClick={runAnalysis} disabled={running}>
+              <Play className={cn("h-4 w-4 mr-2", running && "animate-pulse")} />
+              {running ? "Analysing…" : result ? "Re-run Analysis" : "Run Analysis"}
+            </Button>
+          </div>
         </div>
 
         {running && (
@@ -532,6 +563,34 @@ export default function AnalysisPage({ params }: Props) {
         {result && !running && (
           <div className="space-y-4">
             <AiDraftBanner />
+
+            {/* What We Found — Client Summary (Part 1D) */}
+            {result.whatWeFoundSummary && (
+              <Card className="border-blue-200 dark:border-blue-500/30 bg-blue-50/50 dark:bg-blue-500/5">
+                <CardHeader className="pb-2 pt-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <BookOpen className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                      <CardTitle className="text-base text-blue-800 dark:text-blue-300">What We Found — Client Summary</CardTitle>
+                    </div>
+                    <div className="flex gap-1.5 shrink-0">
+                      <Button size="sm" variant="ghost" className="h-7 gap-1.5 text-xs text-blue-700 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-500/20"
+                        onClick={() => navigator.clipboard?.writeText(result.whatWeFoundSummary).then(() => toast({ title: "Copied to clipboard" }))}>
+                        <Copy className="h-3 w-3" /> Copy
+                      </Button>
+                      <Button size="sm" variant="ghost" className="h-7 gap-1.5 text-xs text-blue-700 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-500/20"
+                        onClick={() => proposal ? setShowProposalModal(true) : generateProposal()} disabled={generatingProposal}>
+                        <Send className="h-3 w-3" /> {generatingProposal ? "Generating…" : proposal ? "View Proposal" : "Generate Proposal"}
+                      </Button>
+                    </div>
+                  </div>
+                  <CardDescription>Plain-English summary written for the client — visible in their portal view</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <p className="text-sm leading-relaxed whitespace-pre-line text-blue-900 dark:text-blue-200">{result.whatWeFoundSummary}</p>
+                </CardContent>
+              </Card>
+            )}
 
             {result.dataQualityWarning && (
               <div className="flex items-start gap-2 p-3 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-lg text-sm text-amber-800 dark:text-amber-300">
@@ -1399,6 +1458,65 @@ export default function AnalysisPage({ params }: Props) {
           </Button>
         </div>
       </div>
+
+      {/* Post-Diagnostic Proposal Modal (Part 10C) */}
+      <Dialog open={showProposalModal} onOpenChange={setShowProposalModal}>
+        <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <BookOpen className="h-5 w-5 text-primary" />
+              Post-Diagnostic Proposal
+            </DialogTitle>
+            <DialogDescription>
+              AI-drafted proposal document for the client — review, edit in your word processor, then mark as sent.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            {proposal?.content ? (
+              <div className="rounded-lg border border-border bg-muted/20 p-5">
+                <p className="text-sm leading-relaxed whitespace-pre-line font-serif">{proposal.content}</p>
+              </div>
+            ) : (
+              <div className="text-center py-8 text-muted-foreground">
+                <p>No proposal content yet — generate one using the button above.</p>
+              </div>
+            )}
+            {proposal?.markedSentAt && (
+              <div className="flex items-center gap-2 text-xs text-green-700 dark:text-green-400 bg-green-50 dark:bg-green-500/10 border border-green-200 dark:border-green-500/30 rounded-lg px-3 py-2">
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                Marked as sent on {new Date(proposal.markedSentAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}
+              </div>
+            )}
+          </div>
+          <DialogFooter className="gap-2 flex-wrap">
+            <Button variant="outline" onClick={generateProposal} disabled={generatingProposal} className="gap-2">
+              <Play className={cn("h-4 w-4", generatingProposal && "animate-pulse")} />
+              {generatingProposal ? "Regenerating…" : "Regenerate"}
+            </Button>
+            {proposal?.content && (
+              <Button variant="outline" onClick={() => navigator.clipboard?.writeText(proposal.content).then(() => toast({ title: "Copied to clipboard" }))} className="gap-2">
+                <Copy className="h-4 w-4" /> Copy Text
+              </Button>
+            )}
+            {proposal && !proposal.markedSentAt && (
+              <Button onClick={async () => {
+                try {
+                  const result = await apiFetch<any>(`/engagements/${engId}/post-diagnostic-proposal`, token, {
+                    method: "PATCH",
+                    body: JSON.stringify({ markedSentAt: new Date().toISOString(), isDraft: false }),
+                  });
+                  setProposal(result);
+                  toast({ title: "Marked as sent" });
+                } catch (err: any) {
+                  toast({ title: "Failed", description: err.message, variant: "destructive" });
+                }
+              }} className="gap-2">
+                <Send className="h-4 w-4" /> Mark as Sent
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Phase Gate Blocker Dialog */}
       <Dialog open={!!gateBlocked} onOpenChange={open => { if (!open) setGateBlocked(null); }}>

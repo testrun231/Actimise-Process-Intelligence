@@ -19,6 +19,7 @@ import {
   evidenceSourcesTable,
   evidenceConflictsTable,
   artefactReleasesTable,
+  postDiagnosticProposalsTable,
 } from "@workspace/db";
 import { eq, asc } from "drizzle-orm";
 import { requireAuth, requireEngagementAccess } from "../lib/auth";
@@ -34,7 +35,7 @@ const router = Router();
 router.use(requireAuth);
 router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next));
 
-const ANALYSIS_FIELDS = ["inefficiencyExplanation","keyObservations","automationOpportunities","businessCaseEstimate","benchmarkComparison","clientVsBenchmark","dataQualityWarning","technicalDetail"] as const;
+const ANALYSIS_FIELDS = ["inefficiencyExplanation","keyObservations","automationOpportunities","businessCaseEstimate","benchmarkComparison","clientVsBenchmark","dataQualityWarning","technicalDetail","whatWeFoundSummary"] as const;
 const RC_FIELDS = ["title","description","whyChain","linkedSteps","linkedStepNames","impactedKpi","opportunitySize","symptomDescription","rootCauseCategory","expectedKpiEffect"] as const;
 const PROC_CTX_FIELDS = ["processName","caseObject","processTrigger","endState","teamsInvolved","systemsInUse","normalPathSummary","exceptionPathSummary","accountableOwner","currentKPIs","scopeBoundaries","inScope","outOfScope","businessArea","rolesInvolved","targetKPIs","complianceRequirements","evidenceGaps","manualToolsUsed","supportingDocuments","approversReviewers","secondaryObjects","objectRelationships","missingRolesToInterview","missingSystemsToCapture","missingDocumentsToCollect"] as const;
 const CTX_FIELDS = [
@@ -338,10 +339,18 @@ ${procCtx ? (
 ) : "No process context — evidence gaps not captured"}
 NOTE: Any root cause that depends on data from the above missing sources must be classified as confidenceLevel: "hypothesis". Root causes fully supported by available steps and evidence may be "proven" or "likely".
 
+CAPTURE QUALITY INDICATORS:
+Capture readiness score: ${(procCtx as any)?.captureStrengthScore ?? "Not assessed"}
+Capture readiness label: ${(procCtx as any)?.captureStrengthLabel ?? "Unknown"}
+${(procCtx as any)?.captureStrengthDetail ? `Detail: ${(procCtx as any).captureStrengthDetail}` : ""}
+
+NOTE: Use the capture quality indicators above to calibrate root cause confidence levels. If the capture readiness score is low or the label indicates incomplete evidence, any root cause relying on step data should be classified as 'likely' at most, not 'proven'. Root causes supported only by the transcript or discovery data (not confirmed in Capture) should be 'hypothesis'.
+
 IMPORTANT: The inefficiencyScore has been pre-calculated deterministically from the process metrics as ${deterministicScore}/100. Use exactly this value — do NOT modify it. Your task is to explain it, not recalculate it.
 
 Return valid JSON with this exact structure. All text must be clean British business English:
 {
+  "whatWeFoundSummary": "<3-4 paragraphs written DIRECTLY TO THE CLIENT in plain English — no jargon, no field names, no JSON. Written as a senior consultant would explain findings verbally. Paragraph 1: what we found overall (reference the inefficiency score in plain language and what it means). Paragraph 2: the most important root cause and its real-world impact on their operation. Paragraph 3: what the data tells us about the cost or scale of the problem. Paragraph 4: what this means for what comes next. Write in second person ('your process', 'your team'). Use British English. Never reference technical terms like 'manualStepRatio' or 'reworkCount'. Write as if handing this to the client at the end of a meeting.>",
   "inefficiencyScore": ${deterministicScore},
   "inefficiencyExplanation": "<2-3 plain sentences explaining the score — cite specific step names, no field names>",
   "keyObservations": [
@@ -475,6 +484,7 @@ Return valid JSON with this exact structure. All text must be clean British busi
     reworkCount,
     dataQualityWarning,
     technicalDetail: technicalDetailStr,
+    whatWeFoundSummary: (analysisData.whatWeFoundSummary as string) ?? null,
     isDraft: true,
   };
 

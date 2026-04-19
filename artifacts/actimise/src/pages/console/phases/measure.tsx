@@ -103,7 +103,7 @@ export default function MeasurePage({ params }: Props) {
   const reports = (data as any)?.reports ?? [];
 
   const [reviewForm, setReviewForm] = useState({
-    reviewPeriod: "", reviewDate: "", actualMetrics: "", whatIsWorking: "", whatIsNotWorking: "", adjustmentsRequired: "", implementationFeedback: "",
+    reviewType: "30-day", reviewPeriod: "", reviewDate: "", actualMetrics: "", whatIsWorking: "", whatIsNotWorking: "", adjustmentsRequired: "", implementationFeedback: "", overallSatisfactionRating: "" as string, rootCauseResolutionNotes: "",
   });
 
   const [roiForm, setRoiForm] = useState({ implementationCost: "", engagementCost: "" });
@@ -116,7 +116,7 @@ export default function MeasurePage({ params }: Props) {
     try {
       await apiFetch(`/measure/${engId}/reviews`, token, { method: "POST", body: JSON.stringify(reviewForm) });
       setAddingReview(false);
-      setReviewForm({ reviewPeriod: "", reviewDate: "", actualMetrics: "", whatIsWorking: "", whatIsNotWorking: "", adjustmentsRequired: "", implementationFeedback: "" });
+      setReviewForm({ reviewType: "30-day", reviewPeriod: "", reviewDate: "", actualMetrics: "", whatIsWorking: "", whatIsNotWorking: "", adjustmentsRequired: "", implementationFeedback: "", overallSatisfactionRating: "", rootCauseResolutionNotes: "" });
       toast({ title: "Review added" });
       await refetch();
     } catch (err: any) {
@@ -240,19 +240,53 @@ export default function MeasurePage({ params }: Props) {
               <Card>
                 <CardHeader><CardTitle className="text-base">New Post-Implementation Review</CardTitle></CardHeader>
                 <CardContent className="space-y-4">
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div>
-                      <Label>Review Period</Label>
-                      <Input value={reviewForm.reviewPeriod} onChange={e => setReviewForm(f => ({ ...f, reviewPeriod: e.target.value }))} className="mt-1" placeholder="e.g. 30 days" />
+                      <Label>Review Type</Label>
+                      <select
+                        value={reviewForm.reviewType}
+                        onChange={e => setReviewForm(f => ({ ...f, reviewType: e.target.value, reviewPeriod: e.target.value }))}
+                        className="mt-1 w-full border border-input bg-background rounded-md px-3 py-2 text-sm"
+                      >
+                        <option value="30-day">30-Day Check-in</option>
+                        <option value="60-day">60-Day Review</option>
+                        <option value="90-day">90-Day Review</option>
+                        <option value="final">Final Sign-off Review</option>
+                      </select>
                     </div>
                     <div>
                       <Label>Review Date</Label>
                       <Input type="date" value={reviewForm.reviewDate} onChange={e => setReviewForm(f => ({ ...f, reviewDate: e.target.value }))} className="mt-1" />
                     </div>
+                    <div>
+                      <Label>Client Satisfaction (1–5)</Label>
+                      <div className="flex gap-1.5 mt-2">
+                        {[1, 2, 3, 4, 5].map(n => (
+                          <button
+                            key={n}
+                            type="button"
+                            onClick={() => setReviewForm(f => ({ ...f, overallSatisfactionRating: String(n) }))}
+                            className={cn(
+                              "w-8 h-8 rounded-full text-sm font-semibold border transition-colors",
+                              reviewForm.overallSatisfactionRating === String(n)
+                                ? "bg-primary text-primary-foreground border-primary"
+                                : "bg-background border-border hover:bg-muted"
+                            )}
+                          >
+                            {n}
+                          </button>
+                        ))}
+                        {reviewForm.overallSatisfactionRating && (
+                          <span className="text-xs text-muted-foreground self-center ml-1">
+                            {["", "Poor", "Below expectations", "Met expectations", "Good", "Excellent"][parseInt(reviewForm.overallSatisfactionRating)]}
+                          </span>
+                        )}
+                      </div>
+                    </div>
                   </div>
                   <div>
                     <Label>Actual Metrics Measured</Label>
-                    <Textarea value={reviewForm.actualMetrics} onChange={e => setReviewForm(f => ({ ...f, actualMetrics: e.target.value }))} className="mt-1" rows={2} placeholder="What were the actual measured improvements?" />
+                    <Textarea value={reviewForm.actualMetrics} onChange={e => setReviewForm(f => ({ ...f, actualMetrics: e.target.value }))} className="mt-1" rows={2} placeholder="What were the actual measured improvements? Compare to your baseline where possible." />
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div>
@@ -267,6 +301,10 @@ export default function MeasurePage({ params }: Props) {
                       <Label>Adjustments Required</Label>
                       <Textarea value={reviewForm.adjustmentsRequired} onChange={e => setReviewForm(f => ({ ...f, adjustmentsRequired: e.target.value }))} className="mt-1" rows={3} />
                     </div>
+                  </div>
+                  <div>
+                    <Label>Root Cause Resolution Status</Label>
+                    <Textarea value={reviewForm.rootCauseResolutionNotes} onChange={e => setReviewForm(f => ({ ...f, rootCauseResolutionNotes: e.target.value }))} className="mt-1" rows={2} placeholder="For each root cause identified in the Diagnose phase, note whether it has been resolved, partially resolved, or remains open." />
                   </div>
                   <div className="flex gap-2">
                     <Button onClick={addReview}>Save Review</Button>

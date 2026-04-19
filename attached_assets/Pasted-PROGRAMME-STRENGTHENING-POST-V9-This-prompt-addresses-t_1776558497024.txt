@@ -1,0 +1,289 @@
+PROGRAMME STRENGTHENING — POST-V9
+
+This prompt addresses the 10 remaining gaps identified across the full methodology. Each part strengthens a different layer of the programme. Do not change any security logic, auth middleware, artefact release system, or the approach system in approach.ts unless explicitly instructed.
+
+---
+
+PART 1 — "What We Found" client-facing summary
+
+The analysis currently produces technical fields (root causes, scores, observations) but no plain-English narrative written directly to the client explaining what was found and why it matters.
+
+A) Add a new field whatWeFoundSummary (text, nullable) to analysisResultsTable in lib/db/src/schema/analysis.ts.
+
+Add "whatWeFoundSummary" to ANALYSIS_FIELDS in analysis.ts.
+
+B) In the analysis AI prompt, add a new top-level field to the JSON response schema:
+
+"whatWeFoundSummary": "<3-4 paragraphs written DIRECTLY TO THE CLIENT in plain English — no jargon, no field names, no JSON. Written as a senior consultant would explain findings verbally. Paragraph 1: what we found overall (reference the inefficiency score in plain language and what it means). Paragraph 2: the most important root cause and its real-world impact on their operation. Paragraph 3: what the data tells us about the cost or scale of the problem. Paragraph 4: what this means for what comes next. Write in second person ('your process', 'your team'). Use British English. Never reference technical terms like 'manualStepRatio' or 'reworkCount'. Write as if handing this to the client at the end of a meeting.>"
+
+C) In the portal Diagnose page, show whatWeFoundSummary as the FIRST thing the client sees — before the root cause cards, before the score. Style it as a prominent card with a consultant avatar icon and the heading "What We Found". This is what makes clients feel understood.
+
+D) In the consultant console analysis page, show whatWeFoundSummary in a "Client Summary" card that can be copied or printed.
+
+---
+
+PART 2 — Capture evidence quality passed to analysis
+
+The analysis currently has no knowledge of what happened during Capture — who was in sessions, how many sessions ran, or what the capture readiness score was.
+
+A) In analysis.ts POST /analysis/:engId/run, after fetching process steps, add:
+
+Fetch the processContextTable for this engagement (already done for procCtx).
+Extract: captureStrengthScore, captureStrengthLabel, captureStrengthDetail if they exist on processContextTable.
+
+B) Add to the analysis prompt after the EVIDENCE GAPS section:
+
+CAPTURE QUALITY INDICATORS:
+Capture readiness score: ${(procCtx as any)?.captureStrengthScore ?? "Not assessed"}
+Capture readiness label: ${(procCtx as any)?.captureStrengthLabel ?? "Unknown"}
+${(procCtx as any)?.captureStrengthDetail ? `Detail: ${(procCtx as any).captureStrengthDetail}` : ""}
+
+NOTE: Use the capture quality indicators above to calibrate root cause confidence levels. If the capture readiness score is low or the label indicates incomplete evidence, any root cause relying on step data should be classified as 'likely' at most, not 'proven'. Root causes supported only by the transcript or discovery data (not confirmed in Capture) should be 'hypothesis'.
+
+---
+
+PART 3 — Richer recommendation fields for implementation planning
+
+Recommendations currently have priority, effort, impact. Add three fields that make implementation planning significantly more defensible.
+
+A) Add these columns to recommendationsTable in the schema (all text or boolean, nullable):
+
+implementationCategory: text — one of: "process_only" | "requires_system_config" | "requires_new_technology" | "requires_org_change"
+changeManagementRisk: text — one of: "low" | "medium" | "high"
+quickWinEligible: boolean — default false
+
+B) In design.ts recommendations generation prompt, add these three fields to the JSON schema:
+
+"implementationCategory": "<one of: process_only (just changing how people work), requires_system_config (existing system needs reconfiguration), requires_new_technology (new tool procurement needed), requires_org_change (role, authority, or structure change)>",
+"changeManagementRisk": "<low (easy to adopt, no resistance expected) | medium (some retraining or role adjustment needed) | high (significant behavioural change, known resistors, or authority changes required)>",
+"quickWinEligible": <true if this can be done in under 2 weeks with no procurement required, false otherwise>
+
+C) Map these fields in the insert block and add to REC_FIELDS in design.ts.
+
+D) In the console Design page, show implementationCategory as a coloured tag on each recommendation card:
+- "process_only" → green "No tech needed"
+- "requires_system_config" → blue "Config change"
+- "requires_new_technology" → amber "New procurement"
+- "requires_org_change" → red "Org change"
+
+Show quickWinEligible as a ⚡ "Quick win" badge on eligible recommendations.
+
+---
+
+PART 4 — Structured post-implementation reviews
+
+The current post-implementation review is a free-text record. The ROI calculation tries to extract figures from prose, which is unreliable.
+
+A) Add these columns to postImplReviewsTable in the schema:
+
+reviewType: text — one of: "30_day" | "60_day" | "90_day" | "custom"
+metricActuals: text nullable — JSON array: [{ metricName, baselineValue, currentValue, unit, improvement }]
+rootCauseResolutions: text nullable — JSON array: [{ rootCauseTitle, status: "resolved"|"partially_resolved"|"not_yet", evidence }]
+overallSatisfactionRating: integer nullable — 1-5
+consultantNotes: text nullable
+
+B) Update the POST /measure/:engId/reviews endpoint to accept and save these new fields.
+
+C) In measure.ts ROI calculation, update the prompt to use the structured data:
+
+Instead of: POST-IMPLEMENTATION REVIEWS: ${JSON.stringify(reviews)}
+
+Use:
+POST-IMPLEMENTATION REVIEWS (STRUCTURED):
+${reviews.map((r: any) => {
+  const metricActuals = r.metricActuals ? JSON.parse(r.metricActuals) : [];
+  const rcResolutions = r.rootCauseResolutions ? JSON.parse(r.rootCauseResolutions) : [];
+  return `${r.reviewType?.replace("_", "-")} review:
+  Metric actuals: ${metricActuals.map((m: any) => `${m.metricName}: was ${m.baselineValue}, now ${m.currentValue} ${m.unit ?? ""}`).join("; ") || "Not recorded"}
+  Root cause resolutions: ${rcResolutions.map((rc: any) => `${rc.rootCauseTitle}: ${rc.status} — ${rc.evidence}`).join("; ") || "Not recorded"}
+  Satisfaction: ${r.overallSatisfactionRating ? `${r.overallSatisfactionRating}/5` : "Not rated"}`;
+}).join("\n\n") || "No reviews recorded"}
+
+D) In the console Measure page, replace the current free-text review form with a structured form:
+- Review type dropdown (30-day / 60-day / 90-day / Custom)
+- For each baseline metric that exists on the engagement: a row showing the baseline value and an input for the current actual value
+- For each root cause: a row with the root cause title, a status dropdown (Resolved / Partially resolved / Not yet), and a short evidence text field
+- Overall satisfaction: a 1-5 star rating
+- Consultant notes: free text textarea
+
+---
+
+PART 5 — Stakeholder change management plan
+
+The Enable phase produces SOPs and training materials but no change management communication plan. For Practical and Optimal engagements this is a significant gap.
+
+A) Add a new table changeManagementPlanTable in the schema:
+id, engagementId, approach (text), planContent (text — encrypted), generatedAt (timestamp), isDraft (boolean)
+
+B) Add POST /enable/:engId/change-management/generate (requireConsultant) to enable.ts:
+
+Fetches: stakeholders, clientContext (including knownResistors, programSponsor, accountableOwner), root causes, recommendations, selectedApproach.
+
+Only generates for practical and optimal approaches (for lean, return a simple one-paragraph communication note).
+
+Prompt:
+"You are a change management specialist. Generate a stakeholder communication plan for this process improvement programme.
+
+APPROACH: ${selectedApproach}
+CLIENT CONTEXT: ${JSON.stringify(context)}
+STAKEHOLDERS: ${JSON.stringify(stakeholders)}
+KNOWN RESISTORS: ${(context as any)?.knownResistors ?? "None identified"}
+PROGRAMME SPONSOR: ${(context as any)?.programSponsor ?? "Not identified"}
+ACCOUNTABLE OWNER: ${(context as any)?.accountableOwner ?? "Not identified"}
+ROOT CAUSES: ${JSON.stringify(rootCauses.map(rc => ({ title: rc.title, severity: (rc as any).severity })))}
+KEY RECOMMENDATIONS: ${JSON.stringify(recommendations.map(r => ({ title: r.title, category: (r as any).category, changeManagementRisk: (r as any).changeManagementRisk })))}
+
+Generate a change management communication plan. For LEAN: produce a 1-page communication note covering: who to brief, what to tell them, and when. For PRACTICAL/OPTIMAL: produce a structured plan covering:
+1. Stakeholder communication sequence — who to tell first, second, third, and why
+2. Key messages for each stakeholder group (especially sceptics and blockers — address their specific concerns)
+3. Communication timeline aligned to the implementation roadmap
+4. Resistance management — specific approaches for each known resistor
+5. Success signals — what behaviours and reactions indicate change is landing well
+
+Return as plain prose with clear headings. Use British English. Write it as a document the consultant can hand to the programme sponsor."
+
+C) Show the change management plan in the console Enable page as a new "Change Management" section below the SOPs.
+
+D) In the portal Enable page, show a simplified version: "Communication Plan" card showing the key messages for client users (omitting internal resistance management notes).
+
+---
+
+PART 6 — Governance uses named individuals from Discovery
+
+The governance model generation currently produces generic role titles rather than the named individuals captured in Discovery.
+
+In enable.ts, in the governance generation prompt, add before the prompt:
+
+const sponsorRef = (context as any)?.programSponsor ? `Programme Sponsor: ${(context as any).programSponsor}` : null;
+const ownerRef = (context as any)?.accountableOwner ? `Accountable Process Owner: ${(context as any).accountableOwner}` : null;
+
+Add to the governance prompt:
+${sponsorRef ? `\nNAMED INDIVIDUALS FROM DISCOVERY:\n${sponsorRef}${ownerRef ? "\n" + ownerRef : ""}\n\nCRITICAL: The processOwner field in your response MUST use the exact name and role from the Accountable Process Owner above if provided. Do not invent a generic title if a real name has been provided. The programme sponsor should be named in the escalation and steering governance where relevant.` : ""}
+
+${(context as any)?.regulatoryContext ? `\nREGULATORY ESCALATION: The regulatory context for this engagement is: ${(context as any).regulatoryContext}. The escalationRoutes field must include a compliance/regulatory escalation path specifically referencing this context.` : ""}
+
+---
+
+PART 7 — Approach selection moved to Discovery completion
+
+Currently the approach is selected as part of processContext in the Capture phase. For consultant-led delivery, the approach should be agreed at the end of Discovery when scope and constraints are known.
+
+A) Add selectedApproach (text, nullable) to clientContextTable in the discovery schema — in addition to the existing column on processContextTable. This allows approach to be captured early in Discovery and then confirmed/moved to processContext at Capture start.
+
+B) In the console Discovery page session tab, add an "Approach" selector below the session type:
+Three cards: Lean / Practical / Optimal — each with a one-sentence description:
+- Lean: "Fix governance and clarity using existing systems only. 2–4 weeks."
+- Practical: "Targeted redesign with selective new tooling. 6–12 weeks."
+- Optimal: "Full transformation to best-practice future state. 3–6 months."
+
+Save the selection to clientContext.selectedApproach.
+
+C) When the phase gate advances Discovery→Capture, if clientContext.selectedApproach is set, automatically copy it to processContextTable.selectedApproach (so the existing approach system continues to work unchanged).
+
+D) In the readiness score logic (GET /discovery/:engId/readiness-score), add 5 points to processDefinition component if clientContext.selectedApproach is set — approach agreement is a meaningful readiness signal.
+
+E) In the console Discovery readiness banner, add "Approach selected: [Lean/Practical/Optimal]" as a green chip when set, or an amber nudge "Agree programme approach before Capture" when not set.
+
+---
+
+PART 8 — Technology recommendations validated for financial services procurement
+
+The tech recommendations prompt generates real product names but does not account for procurement complexity in regulated sectors.
+
+In design.ts tech recommendations prompt, add these two fields to the JSON schema:
+
+"procurementComplexity": "<simple (no approval needed, SaaS month-to-month) | moderate (standard procurement, security review needed) | complex (vendor due diligence, DPA required, possible regulatory notification) — assess based on client sector and whether this tool processes regulated data>",
+"regulatoryNote": "<null if no regulatory implications, otherwise 1 sentence: what the regulated nature of this engagement means for procuring this tool — e.g. 'As a regulated FCA firm, the client will need to conduct a vendor due diligence review and ensure a Data Processing Agreement is in place before deployment.'>"
+
+Also add to the tech prompt — after CLIENT CONTEXT:
+${(context as any)?.regulatoryContext ? `\nREGULATORY PROCUREMENT NOTE: This client operates in a regulated environment: ${(context as any).regulatoryContext}. Any technology recommendation that would process client data or regulated information must include a note about vendor due diligence, DPA requirements, and FCA notification obligations where relevant.` : ""}
+
+Show procurementComplexity as a badge on tech recommendation cards in the portal: "Simple" (green), "Moderate" (amber), "Complex" (red) — so the client immediately understands the procurement effort for each tool.
+
+---
+
+PART 9 — Engagement completion checklist (Measure phase gate)
+
+Currently an engagement can be marked "complete" regardless of whether all deliverables exist.
+
+In the engagement completion flow (POST /engagements/:id/complete in engagements.ts), add a pre-completion check:
+
+Before marking status = "complete", verify:
+1. At least one post-implementation review exists (check postImplReviewsTable)
+2. ROI has been calculated (check roiSummaryTable — must exist and not have null for both costAvoided and roiNarrative)
+3. A final report exists (check measureReportsTable — must have at least one record with isDraft = false)
+4. A 30-day review exists (reviewType = "30_day" in postImplReviewsTable)
+
+If any check fails, return HTTP 422 with:
+{
+  blocked: true,
+  missing: ["<plain English description of what is missing>"],
+  message: "Engagement cannot be marked complete until all delivery requirements are met."
+}
+
+Consultants can override with { override: true } in the request body — same pattern as phase gates.
+
+In the console Measure page, show a "Programme completion checklist" card:
+- ✓/✗ 30-day post-implementation review completed
+- ✓/✗ ROI calculated
+- ✓/✗ Final report generated and published (isDraft = false)
+- ✓/✗ Client satisfaction rating recorded
+
+The "Complete Programme" button is disabled until all four are checked. Show the count: "3/4 completion requirements met".
+
+---
+
+PART 10 — Post-diagnostic proposal generator
+
+After the Diagnose phase, the consultant needs a document to send to the client proposing the full implementation engagement. This is the key commercial document that converts a Process Health Check into a full programme.
+
+A) Add a new endpoint POST /engagements/:engId/post-diagnostic-proposal/generate (requireConsultant) in a new section of the engagements route or a separate file.
+
+Fetches: clientContext, root causes, analysis result (inefficiencyScore, whatWeFoundSummary, businessCaseEstimate), recommendations (if they exist), selectedApproach (if set).
+
+Prompt:
+"You are a senior management consultant. Write a post-diagnostic proposal — a concise document sent to the client after the diagnostic phase to propose the full implementation engagement.
+
+EVIDENCE INTEGRITY: Use only figures and findings from the data below. Do not invent statistics.
+
+CLIENT CONTEXT: ${JSON.stringify(context)}
+INEFFICIENCY SCORE: ${analysis?.inefficiencyScore ?? "Not yet calculated"}/100
+WHAT WE FOUND: ${(analysis as any)?.whatWeFoundSummary ?? "Diagnostic not yet complete"}
+ROOT CAUSES IDENTIFIED: ${JSON.stringify(rootCauses.map(rc => ({ title: rc.title, severity: (rc as any).severity, opportunitySize: (rc as any).opportunitySize })))}
+BUSINESS CASE ESTIMATE: ${JSON.stringify(analysis?.businessCaseEstimate ?? "Not yet calculated")}
+PROPOSED APPROACH: ${selectedApproach ?? "To be agreed"}
+
+Write a 600-900 word proposal document covering:
+1. What We Found (3-4 sentences: the headline finding, written directly to the client)
+2. The Root Causes (brief summary of the 2-3 most significant root causes in plain English)
+3. What We Propose (the recommended approach and why it fits their situation)
+4. Expected Outcomes (the quantified or directional benefits — use exact language from the business case estimate, no invented figures)
+5. Our Proposed Next Steps (practical next steps: Capture sessions, timeline, what they need to make available)
+6. Investment (placeholder text: 'The fee for this engagement is [TO BE CONFIRMED]. We will confirm the exact scope and fee within [X] working days.')
+
+Write in a professional but human tone — like a letter from a senior consultant, not a marketing brochure. Use British English. Address the client directly ('your organisation', 'your team'). Do not use consultant jargon."
+
+Store the proposal content in a new table postDiagnosticProposalsTable with: id, engagementId, content (text, encrypted), generatedAt, isDraft (boolean default true).
+
+B) Add GET /engagements/:engId/post-diagnostic-proposal to retrieve it.
+Add PATCH to manually edit the content.
+
+C) In the console Diagnose page, add a "Generate Proposal" button in the page header that calls the generate endpoint. Show the generated proposal in a modal or drawer with:
+- A "Copy to clipboard" button
+- A "Mark as sent" toggle
+- A rich text editor for manual edits
+
+This is the document that converts a £5,000 diagnostic into a £20,000 programme.
+
+---
+
+After completing all parts:
+1. pnpm run typecheck — must pass with zero errors
+2. Verify whatWeFoundSummary appears first in the portal Diagnose page
+3. Verify the structured review form captures per-metric actuals and per-root-cause resolution status
+4. Verify governance uses the exact name from accountableOwner when set
+5. Verify approach selector in Discovery session tab copies to processContext on phase advance
+6. Verify engagement completion is blocked if the checklist items are not met
+7. Verify the post-diagnostic proposal generates correctly from the analysis data
+8. Verify the change management plan generates for practical and optimal approaches
+9. Verify implementationCategory and quickWinEligible appear on recommendation cards in the console

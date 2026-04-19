@@ -119,6 +119,8 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
   const [processingNotes, setProcessingNotes] = useState(false);
   const [sessionCompleted, setSessionCompleted] = useState(false);
   const [sessionCompletedAt, setSessionCompletedAt] = useState<string | null>(null);
+  const [discoveryApproach, setDiscoveryApproach] = useState<string>("");
+  const [savingApproach, setSavingApproach] = useState(false);
 
   // Manually locked fields (Part 4)
   const [lockedFields, setLockedFields] = useState<Set<string>>(new Set());
@@ -168,6 +170,7 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
       setSessionType((context as any).consultantSessionType ?? "");
       setSessionNotes((context as any).consultantSessionNotes ?? "");
       setConsultantResearchNotes((context as any).consultantResearchNotes ?? "");
+      setDiscoveryApproach((context as any).selectedApproach ?? "");
       const lockedRaw = (context as any).manuallyLockedFields;
       if (lockedRaw) {
         try { const arr = JSON.parse(lockedRaw); setLockedFields(new Set(Array.isArray(arr) ? arr : [])); }
@@ -392,6 +395,21 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
   };
 
   // Session preparation handlers (Parts 2, 7)
+  const saveApproach = async (approach: string) => {
+    setSavingApproach(true);
+    setDiscoveryApproach(approach);
+    try {
+      await apiFetch(`/discovery/${engId}/session-type`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ selectedApproach: approach }),
+      });
+      toast({ title: "Approach saved" });
+      loadReadinessScore();
+    } catch (err: any) {
+      toast({ title: "Failed to save approach", description: err.message, variant: "destructive" });
+    } finally { setSavingApproach(false); }
+  };
+
   const saveSession = async (markCompleted?: boolean) => {
     setSavingSession(true);
     try {
@@ -668,6 +686,79 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                       </SelectContent>
                     </Select>
                   </div>
+
+                  {/* Part 7B — Programme Approach Selector */}
+                  <div className="space-y-2">
+                    <Label>Programme Approach</Label>
+                    <p className="text-xs text-muted-foreground">Select the delivery approach before Discovery ends — this shapes recommendations and resource planning throughout the programme. You can change it later.</p>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-1">
+                      {([
+                        {
+                          id: "lean-tactical",
+                          label: "Lean / Tactical",
+                          icon: "⚡",
+                          desc: "Quick wins and targeted fixes. Minimal disruption. Typically 4–8 weeks.",
+                          color: "border-green-300 dark:border-green-500/40 bg-green-50 dark:bg-green-500/10",
+                          activeColor: "border-green-500 dark:border-green-400 ring-2 ring-green-400",
+                          badge: "bg-green-100 text-green-700 dark:text-green-400",
+                        },
+                        {
+                          id: "practical-improvement",
+                          label: "Practical Improvement",
+                          icon: "🔧",
+                          desc: "Structured redesign with moderate change. Balanced pace. Typically 8–16 weeks.",
+                          color: "border-blue-300 dark:border-blue-500/40 bg-blue-50 dark:bg-blue-500/10",
+                          activeColor: "border-blue-500 dark:border-blue-400 ring-2 ring-blue-400",
+                          badge: "bg-blue-100 text-blue-700 dark:text-blue-400",
+                        },
+                        {
+                          id: "optimal-redesign",
+                          label: "Optimal Redesign",
+                          icon: "🏗️",
+                          desc: "Full process transformation with technology. Highest impact. Typically 12–24 weeks.",
+                          color: "border-purple-300 dark:border-purple-500/40 bg-purple-50 dark:bg-purple-500/10",
+                          activeColor: "border-purple-500 dark:border-purple-400 ring-2 ring-purple-400",
+                          badge: "bg-purple-100 text-purple-700 dark:text-purple-400",
+                        },
+                      ] as const).map(a => {
+                        const isSelected = discoveryApproach === a.id;
+                        return (
+                          <button
+                            key={a.id}
+                            type="button"
+                            disabled={savingApproach}
+                            onClick={() => saveApproach(a.id)}
+                            className={cn(
+                              "w-full text-left rounded-xl border-2 p-3 transition-all",
+                              isSelected ? a.activeColor : cn(a.color, "hover:border-opacity-70")
+                            )}
+                          >
+                            <div className="flex items-center gap-2 mb-1.5">
+                              <span className="text-base">{a.icon}</span>
+                              <span className="text-sm font-semibold">{a.label}</span>
+                              {isSelected && (
+                                <span className={cn("ml-auto text-[10px] font-bold px-1.5 py-0.5 rounded-full", a.badge)}>
+                                  Selected
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs text-muted-foreground leading-relaxed">{a.desc}</p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {discoveryApproach && (
+                      <p className="text-xs text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
+                        ✓ Approach selected — this unlocks +5 readiness points and is carried through the programme
+                      </p>
+                    )}
+                    {!discoveryApproach && (
+                      <p className="text-xs text-amber-600 dark:text-amber-400 flex items-center gap-1">
+                        Select an approach above before advancing to Capture
+                      </p>
+                    )}
+                  </div>
+
                   <div className="space-y-1.5">
                     <Label>Pre-session notes</Label>
                     <p className="text-xs text-muted-foreground">What do you already know? Include any context from the sales stage, previous conversations, or desk research. AI will extract structured fields from this.</p>

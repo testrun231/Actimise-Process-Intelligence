@@ -400,6 +400,30 @@ export default function DesignPage({ params }: Props) {
                                       <span className={cn("text-xs px-2 py-0.5 rounded-full font-medium flex items-center gap-1", IMPACT_COLORS[r.impact] ?? "bg-gray-100 text-gray-700")}>
                                         <TrendingUp className="h-3 w-3" /> {r.impact ?? "?"} impact
                                       </span>
+                                      {r.implementationCategory && (() => {
+                                        const implCatColors: Record<string, string> = {
+                                          quick_fix: "bg-green-100 text-green-700 dark:text-green-400",
+                                          restructure: "bg-blue-100 text-blue-700 dark:text-blue-400",
+                                          technology_change: "bg-purple-100 text-purple-700 dark:text-purple-400",
+                                          governance_change: "bg-amber-100 text-amber-700 dark:text-amber-400",
+                                        };
+                                        const implCatLabels: Record<string, string> = {
+                                          quick_fix: "Quick Fix",
+                                          restructure: "Restructure",
+                                          technology_change: "Tech Change",
+                                          governance_change: "Governance",
+                                        };
+                                        return (
+                                          <span className={cn("text-xs px-2 py-0.5 rounded-full font-medium", implCatColors[r.implementationCategory] ?? "bg-gray-100 text-gray-700")}>
+                                            {implCatLabels[r.implementationCategory] ?? r.implementationCategory}
+                                          </span>
+                                        );
+                                      })()}
+                                      {r.quickWinEligible && (
+                                        <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-emerald-100 text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
+                                          ⚡ Quick Win
+                                        </span>
+                                      )}
                                     </div>
                                     {/* Traceability: Finding → Decision → Benefit */}
                                     <div className="mt-3 border border-slate-200 dark:border-slate-700 rounded-lg overflow-hidden text-xs">
@@ -477,6 +501,25 @@ export default function DesignPage({ params }: Props) {
                                   {t.priceTier}
                                 </span>
                               )}
+                              {t.procurementComplexity && (() => {
+                                const procColor: Record<string, string> = {
+                                  standard: "bg-green-100 text-green-700 dark:text-green-400",
+                                  tender_required: "bg-amber-100 text-amber-700 dark:text-amber-400",
+                                  framework_agreement: "bg-blue-100 text-blue-700 dark:text-blue-400",
+                                  board_approval: "bg-red-100 text-red-700 dark:text-red-400",
+                                };
+                                const procLabel: Record<string, string> = {
+                                  standard: "Standard procurement",
+                                  tender_required: "Tender required",
+                                  framework_agreement: "Framework agreement",
+                                  board_approval: "Board approval needed",
+                                };
+                                return (
+                                  <span className={cn("text-xs px-2 py-0.5 rounded-full font-medium", procColor[t.procurementComplexity] ?? "bg-gray-100 text-gray-700")}>
+                                    {procLabel[t.procurementComplexity] ?? t.procurementComplexity}
+                                  </span>
+                                );
+                              })()}
                             </div>
                           </div>
                         </CardHeader>
@@ -513,6 +556,15 @@ export default function DesignPage({ params }: Props) {
                             <div className="rounded-md bg-slate-50 dark:bg-muted/30 border border-slate-100 dark:border-slate-800 px-3 py-2">
                               <p className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-0.5">Alternatives to consider</p>
                               <p className="text-xs text-slate-600 dark:text-slate-400">{t.alternatives}</p>
+                            </div>
+                          )}
+                          {t.regulatoryNote && (
+                            <div className="rounded-md bg-blue-50 dark:bg-blue-500/10 border border-blue-100 dark:border-blue-500/20 px-3 py-2 flex items-start gap-2">
+                              <span className="text-xs font-bold text-blue-700 dark:text-blue-400 shrink-0 mt-0.5">⚖</span>
+                              <div>
+                                <p className="text-xs font-semibold text-blue-700 dark:text-blue-400 mb-0.5">Regulatory / Compliance Note</p>
+                                <p className="text-xs text-blue-600 dark:text-blue-300">{t.regulatoryNote}</p>
+                              </div>
                             </div>
                           )}
                         </CardContent>

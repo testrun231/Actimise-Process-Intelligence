@@ -2440,6 +2440,11 @@ export const CreatePostImplReviewBody = zod.object({
   whatIsNotWorking: zod.string().optional(),
   adjustmentsRequired: zod.string().optional(),
   implementationFeedback: zod.string().optional(),
+  reviewType: zod.string().optional(),
+  metricActuals: zod.string().optional(),
+  rootCauseResolutions: zod.string().optional(),
+  overallSatisfactionRating: zod.number().int().min(1).max(5).optional(),
+  consultantNotes: zod.string().optional(),
 });
 
 /**

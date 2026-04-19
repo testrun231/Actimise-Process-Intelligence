@@ -13,6 +13,11 @@ export const postImplReviewsTable = pgTable("post_impl_reviews", {
   whatIsNotWorking: text("what_is_not_working"),
   adjustmentsRequired: text("adjustments_required"),
   implementationFeedback: text("implementation_feedback"),
+  reviewType: text("review_type"),                    // 30_day | 60_day | 90_day | custom
+  metricActuals: text("metric_actuals"),              // JSON array: [{ metricName, baselineValue, currentValue, unit, improvement }]
+  rootCauseResolutions: text("root_cause_resolutions"), // JSON array: [{ rootCauseTitle, status, evidence }]
+  overallSatisfactionRating: integer("overall_satisfaction_rating"), // 1-5
+  consultantNotes: text("consultant_notes"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });

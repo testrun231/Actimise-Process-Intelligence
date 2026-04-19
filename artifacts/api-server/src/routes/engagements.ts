@@ -10,8 +10,9 @@ import {
   roadmapItemsTable, sopDocumentsTable, governanceModelTable, trainingMaterialsTable,
   sopEntriesTable, postImplReviewsTable, roiSummaryTable, measureReportsTable,
   recommendationsTable, techRecommendationsTable,
+  postDiagnosticProposalsTable,
 } from "@workspace/db";
-import { decryptMany, decryptFields } from "../lib/crypto";
+import { decryptMany, decryptFields, encryptFields } from "../lib/crypto";
 import { eq, and, sql, desc, inArray, gt } from "drizzle-orm";
 import { requireAuth, requireConsultant, incrementTokenVersion } from "../lib/auth";
 import { checkAiRateLimit } from "../lib/ai-rate-limit";
@@ -20,6 +21,7 @@ import { sendPhaseAdvancedNotification, sendEngagementCompleteNotification } fro
 import { postToSlack, getNotifySettings } from "../lib/slack";
 import { CreateEngagementBody, UpdateEngagementBody, SetEngagementPhaseBody, AddEngagementAccessBody } from "@workspace/api-zod";
 import { generateText } from "../lib/ai";
+import { fetchSelectedApproach } from "../lib/approach";
 import { z } from "zod";
 
 const router = Router();
@@ -618,6 +620,19 @@ router.post("/engagements/:id/advance-phase", requireConsultant, async (req, res
     .set({ currentPhase: newPhase, phaseReviewRequestedAt: null, phaseReviewRequestedBy: null })
     .where(eq(engagementsTable.id, id));
 
+  // Part 7C: When advancing Discovery → Capture (phase 1 → 2), copy clientContext.selectedApproach to processContext
+  if (eng.currentPhase === 1) {
+    const [clientCtx] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, id));
+    if ((clientCtx as any)?.selectedApproach) {
+      const [existingProcCtx] = await db.select().from(processContextTable).where(eq(processContextTable.engagementId, id));
+      if (existingProcCtx) {
+        await db.update(processContextTable).set({ selectedApproach: (clientCtx as any).selectedApproach } as any).where(eq(processContextTable.engagementId, id));
+      } else {
+        await db.insert(processContextTable).values({ engagementId: id, selectedApproach: (clientCtx as any).selectedApproach } as any);
+      }
+    }
+  }
+
   const user = req.user!;
   const [userRow] = await db.select({ name: usersTable.name }).from(usersTable).where(eq(usersTable.id, user.userId));
   await logActivity({
@@ -1075,6 +1090,27 @@ router.post("/engagements/:engId/complete", requireConsultant, async (req, res):
     if (!engagement) { res.status(404).json({ error: "Engagement not found" }); return; }
     if (engagement.status !== "active") { res.status(400).json({ error: "Engagement is not active" }); return; }
 
+    const { override = false } = (req.body ?? {}) as { override?: boolean; completionSummary?: string };
+
+    if (!override) {
+      const [reviews, roiSummaryRows, finalReports, thirtyDayReviews] = await Promise.all([
+        db.select().from(postImplReviewsTable).where(eq(postImplReviewsTable.engagementId, engId)),
+        db.select().from(roiSummaryTable).where(eq(roiSummaryTable.engagementId, engId)),
+        db.select().from(measureReportsTable).where(and(eq(measureReportsTable.engagementId, engId), eq(measureReportsTable.isDraft, false))),
+        db.select().from(postImplReviewsTable).where(and(eq(postImplReviewsTable.engagementId, engId), eq(postImplReviewsTable.reviewType, "30_day"))),
+      ]);
+      const roi = roiSummaryRows[0];
+      const missing: string[] = [];
+      if (reviews.length === 0) missing.push("At least one post-implementation review must be completed");
+      if (!roi || (!roi.costAvoided && !roi.roiNarrative)) missing.push("ROI must be calculated — open the Measure phase and run the ROI calculation");
+      if (finalReports.length === 0) missing.push("A final report must be generated and published (mark as final in the Measure phase)");
+      if (thirtyDayReviews.length === 0) missing.push("A 30-day post-implementation review must be recorded");
+      if (missing.length > 0) {
+        res.status(422).json({ blocked: true, missing, message: "Engagement cannot be marked complete until all delivery requirements are met." });
+        return;
+      }
+    }
+
     const [clientCtx] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
     const [processCtx] = await db.select().from(processContextTable).where(eq(processContextTable.engagementId, engId));
 
@@ -1271,6 +1307,104 @@ router.get("/engagements/:engId/feedback-summary", requireConsultant, async (req
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
+});
+
+// ── Post-diagnostic proposal ─────────────────────────────────────────────────
+const PROPOSAL_CONTENT_FIELDS = ["content"] as const;
+const DIAG_CTX_FIELDS = [
+  "businessDescription","sector","companySize","geography","targetProcess","problemStatement",
+  "systemsInUse","previousAttempts","constraints","successCriteria","painPoints","processObject",
+  "programSponsor","accountableOwner","regulatoryContext","scopeInScope","scopeOutOfScope",
+] as const;
+const DIAG_RC_FIELDS = ["title","description","opportunitySize","expectedKpiEffect"] as const;
+const DIAG_ANALYSIS_FIELDS = ["inefficiencyExplanation","businessCaseEstimate","whatWeFoundSummary"] as const;
+
+router.post("/engagements/:engId/post-diagnostic-proposal/generate", requireConsultant, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  if (!checkAiRateLimit(engId, req.user!.userId)) {
+    res.status(429).json({ error: "Too many AI generations. Please wait before generating again." });
+    return;
+  }
+  try {
+    const [selectedApproach, rawCtx, rawRootCauses, rawAnalysis, rawRecs] = await Promise.all([
+      fetchSelectedApproach(engId),
+      db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId)),
+      db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId)),
+      db.select().from(analysisResultsTable).where(eq(analysisResultsTable.engagementId, engId)),
+      db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId)),
+    ]);
+    const context = rawCtx[0] ? decryptFields(rawCtx[0], DIAG_CTX_FIELDS) : null;
+    const rootCauses = decryptMany(rawRootCauses, DIAG_RC_FIELDS);
+    const analysis = rawAnalysis[0] ? decryptFields(rawAnalysis[0], DIAG_ANALYSIS_FIELDS) : null;
+    const recommendations = decryptMany(rawRecs, ["title","description","expectedBenefit"] as any);
+
+    const prompt = `You are a senior management consultant. Write a post-diagnostic proposal — a concise document sent to the client after the diagnostic phase to propose the full implementation engagement.
+
+EVIDENCE INTEGRITY: Use only figures and findings from the data below. Do not invent statistics.
+
+CLIENT CONTEXT: ${JSON.stringify(context)}
+INEFFICIENCY SCORE: ${(rawAnalysis[0] as any)?.inefficiencyScore ?? "Not yet calculated"}/100
+WHAT WE FOUND: ${(analysis as any)?.whatWeFoundSummary ?? "Diagnostic not yet complete"}
+ROOT CAUSES IDENTIFIED: ${JSON.stringify(rootCauses.map(rc => ({ title: rc.title, severity: (rc as any).severity, opportunitySize: (rc as any).opportunitySize })))}
+BUSINESS CASE ESTIMATE: ${JSON.stringify((analysis as any)?.businessCaseEstimate ?? "Not yet calculated")}
+RECOMMENDATIONS (if generated): ${recommendations.length > 0 ? JSON.stringify(recommendations.map(r => ({ title: r.title, expectedBenefit: (r as any).expectedBenefit }))) : "Design phase not yet complete"}
+PROPOSED APPROACH: ${selectedApproach ?? "To be agreed"}
+
+Write a 600-900 word proposal document covering:
+1. What We Found (3-4 sentences: the headline finding, written directly to the client)
+2. The Root Causes (brief summary of the 2-3 most significant root causes in plain English)
+3. What We Propose (the recommended approach and why it fits their situation)
+4. Expected Outcomes (the quantified or directional benefits — use exact language from the business case estimate, no invented figures)
+5. Our Proposed Next Steps (practical next steps: Capture sessions, timeline, what they need to make available)
+6. Investment (placeholder text: 'The fee for this engagement is [TO BE CONFIRMED]. We will confirm the exact scope and fee within [X] working days.')
+
+Write in a professional but human tone — like a letter from a senior consultant, not a marketing brochure. Use British English. Address the client directly ('your organisation', 'your team'). Do not use consultant jargon.`;
+
+    const content = await generateText("You are a senior management consultant writing a client-facing proposal.", prompt, 2048);
+
+    const existing = await db.select().from(postDiagnosticProposalsTable).where(eq(postDiagnosticProposalsTable.engagementId, engId));
+    let result;
+    if (existing[0]) {
+      [result] = await db.update(postDiagnosticProposalsTable)
+        .set(encryptFields({ content, isDraft: true } as any, PROPOSAL_CONTENT_FIELDS))
+        .where(eq(postDiagnosticProposalsTable.engagementId, engId)).returning();
+    } else {
+      [result] = await db.insert(postDiagnosticProposalsTable)
+        .values(encryptFields({ engagementId: engId, content, isDraft: true } as any, PROPOSAL_CONTENT_FIELDS))
+        .returning();
+    }
+    res.json(decryptFields(result, PROPOSAL_CONTENT_FIELDS));
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.get("/engagements/:engId/post-diagnostic-proposal", requireConsultant, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const [proposal] = await db.select().from(postDiagnosticProposalsTable).where(eq(postDiagnosticProposalsTable.engagementId, engId));
+  if (!proposal) { res.json(null); return; }
+  res.json(decryptFields(proposal, PROPOSAL_CONTENT_FIELDS));
+});
+
+router.patch("/engagements/:engId/post-diagnostic-proposal", requireConsultant, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const { content, markedSentAt, isDraft } = req.body as { content?: string; markedSentAt?: string; isDraft?: boolean };
+  const existing = await db.select().from(postDiagnosticProposalsTable).where(eq(postDiagnosticProposalsTable.engagementId, engId));
+  const updateData: Record<string, unknown> = {};
+  if (content !== undefined) updateData.content = content;
+  if (markedSentAt !== undefined) updateData.markedSentAt = markedSentAt ? new Date(markedSentAt) : null;
+  if (isDraft !== undefined) updateData.isDraft = isDraft;
+  let result;
+  if (existing[0]) {
+    [result] = await db.update(postDiagnosticProposalsTable)
+      .set(encryptFields(updateData as any, PROPOSAL_CONTENT_FIELDS))
+      .where(eq(postDiagnosticProposalsTable.engagementId, engId)).returning();
+  } else {
+    [result] = await db.insert(postDiagnosticProposalsTable)
+      .values(encryptFields({ engagementId: engId, ...updateData } as any, PROPOSAL_CONTENT_FIELDS))
+      .returning();
+  }
+  res.json(decryptFields(result!, PROPOSAL_CONTENT_FIELDS));
 });
 
 export default router;

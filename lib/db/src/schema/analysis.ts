@@ -22,6 +22,7 @@ export const analysisResultsTable = pgTable("analysis_results", {
   reworkCount: integer("rework_count"),
   dataQualityWarning: text("data_quality_warning"),
   technicalDetail: text("technical_detail"),
+  whatWeFoundSummary: text("what_we_found_summary"),
   isDraft: boolean("is_draft").notNull().default(true),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });
@@ -88,9 +89,20 @@ export const asisSnapshotTable = pgTable("asis_snapshot", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });
 
+export const postDiagnosticProposalsTable = pgTable("post_diagnostic_proposals", {
+  id: serial("id").primaryKey(),
+  engagementId: integer("engagement_id").notNull().references(() => engagementsTable.id).unique(),
+  content: text("content"),
+  isDraft: boolean("is_draft").notNull().default(true),
+  markedSentAt: timestamp("marked_sent_at", { withTimezone: true }),
+  generatedAt: timestamp("generated_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
+});
+
 export type AsisSnapshot = typeof asisSnapshotTable.$inferSelect;
 export type AnalysisResult = typeof analysisResultsTable.$inferSelect;
 export type RootCause = typeof rootCausesTable.$inferSelect;
+export type PostDiagnosticProposal = typeof postDiagnosticProposalsTable.$inferSelect;
 
 export const insertRootCauseSchema = createInsertSchema(rootCausesTable).omit({ id: true, createdAt: true, updatedAt: true });
 export type InsertRootCause = z.infer<typeof insertRootCauseSchema>;

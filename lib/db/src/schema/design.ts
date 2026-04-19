@@ -27,6 +27,9 @@ export const recommendationsTable = pgTable("recommendations", {
   linkedEvidenceIds: jsonb("linked_evidence_ids"),       // number[] — evidence items that support this recommendation
   linkedToBeStepIds: jsonb("linked_tobe_step_ids"),      // string[] — TO-BE step names/keys this recommendation produces
   linkedSopIds: jsonb("linked_sop_ids"),                 // number[] — SOP entries that operationalise this recommendation
+  implementationCategory: text("implementation_category"), // process_only | requires_system_config | requires_new_technology | requires_org_change
+  changeManagementRisk: text("change_management_risk"),    // low | medium | high
+  quickWinEligible: boolean("quick_win_eligible").notNull().default(false),
   isDraft: boolean("is_draft").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
@@ -45,6 +48,8 @@ export const techRecommendationsTable = pgTable("tech_recommendations", {
   businessRelevance: text("business_relevance"),
   keyFeatures: text("key_features"),
   isClientSelected: boolean("is_client_selected").notNull().default(false),
+  procurementComplexity: text("procurement_complexity"), // simple | moderate | complex
+  regulatoryNote: text("regulatory_note"),
   isDraft: boolean("is_draft").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),

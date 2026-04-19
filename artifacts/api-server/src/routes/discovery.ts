@@ -525,7 +525,7 @@ router.patch("/discovery/:engId/context", requireConsultant, async (req, res): P
 // PART 7 — PATCH session-type: set session type, notes, and mark completed
 router.patch("/discovery/:engId/session-type", requireConsultant, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
-  const { sessionType, sessionNotes, completed } = req.body as { sessionType?: string; sessionNotes?: string; completed?: boolean };
+  const { sessionType, sessionNotes, completed, selectedApproach } = req.body as { sessionType?: string; sessionNotes?: string; completed?: boolean; selectedApproach?: string };
 
   const existingRows = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
   const existingRow = existingRows[0] ?? null;
@@ -535,6 +535,7 @@ router.patch("/discovery/:engId/session-type", requireConsultant, async (req, re
   if (sessionNotes !== undefined) updatePayload.consultantSessionNotes = encrypt(sessionNotes);
   if (completed === true) updatePayload.consultantSessionCompletedAt = new Date();
   if (completed === false) updatePayload.consultantSessionCompletedAt = null;
+  if (selectedApproach !== undefined) updatePayload.selectedApproach = selectedApproach ? encrypt(selectedApproach) : null;
 
   let result;
   if (existingRow) {
@@ -681,6 +682,7 @@ router.get("/discovery/:engId/readiness-score", requireAuth, async (req, res): P
   if ((ctx as any)?.processEndState) processDefinitionScore += 5;
   if (raw?.scopeAgreedAt) processDefinitionScore += 10;
   if (raw?.consultantSessionCompletedAt) processDefinitionScore = Math.min(processDefinitionScore + 5, 35);
+  if ((raw as any)?.selectedApproach) processDefinitionScore = Math.min(processDefinitionScore + 5, 40);
 
   // STAKEHOLDER GOVERNANCE (25 pts max)
   let stakeholderGovernanceScore = 0;
@@ -702,7 +704,7 @@ router.get("/discovery/:engId/readiness-score", requireAuth, async (req, res): P
   res.json({
     total,
     businessCase: { score: businessCaseScore, max: 40 },
-    processDefinition: { score: processDefinitionScore, max: 35 },
+    processDefinition: { score: processDefinitionScore, max: 40 },
     stakeholderGovernance: { score: stakeholderGovernanceScore, max: 25 },
     status,
     readyForCapture: total >= 50,

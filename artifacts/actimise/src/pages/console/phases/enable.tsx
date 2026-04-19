@@ -324,6 +324,8 @@ export default function EnablePage({ params }: Props) {
   const [selectedApproach, setSelectedApproach] = useState<ApproachType | null>(null);
   const [generatedWithApproach, setGeneratedWithApproach] = useState<ApproachType | null>(null);
   const [savingApproach, setSavingApproach] = useState(false);
+  const [changePlan, setChangePlan] = useState<any>(null);
+  const [generatingChangePlan, setGeneratingChangePlan] = useState(false);
 
   useEffect(() => {
     apiFetch<any>(`/design/${engId}/selected-approach`, token)
@@ -332,7 +334,21 @@ export default function EnablePage({ params }: Props) {
         if (r?.enableGeneratedWithApproach) setGeneratedWithApproach(r.enableGeneratedWithApproach as ApproachType);
       })
       .catch(() => {});
+    apiFetch<any>(`/enable/${engId}/change-management`, token)
+      .then(r => { if (r) setChangePlan(r); })
+      .catch(() => {});
   }, [engId, token]);
+
+  const generateChangePlan = async () => {
+    setGeneratingChangePlan(true);
+    try {
+      const result = await apiFetch<any>(`/enable/${engId}/change-management/generate`, token, { method: "POST" });
+      setChangePlan(result);
+      toast({ title: "Change management plan generated" });
+    } catch (err: any) {
+      toast({ title: "Failed to generate plan", description: err.message, variant: "destructive" });
+    } finally { setGeneratingChangePlan(false); }
+  };
 
   useEffect(() => {
     if (genActive(genKey)) {
@@ -787,6 +803,46 @@ export default function EnablePage({ params }: Props) {
             })()}
           </TabsContent>
         </Tabs>
+
+        {/* Part 5C — Change Management Plan */}
+        <Card>
+          <CardHeader className="pb-3">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <ClipboardCheck className="h-4 w-4 text-primary" />
+                  <CardTitle className="text-base">Change Management Plan</CardTitle>
+                </div>
+                <p className="text-xs text-muted-foreground mt-1">Stakeholder communications, resistance management, and adoption actions</p>
+              </div>
+              <Button size="sm" variant="outline" onClick={generateChangePlan} disabled={generatingChangePlan} className="shrink-0">
+                <Play className={cn("h-4 w-4 mr-2", generatingChangePlan && "animate-pulse")} />
+                {generatingChangePlan ? "Generating…" : changePlan ? "Regenerate Plan" : "Generate Plan"}
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent>
+            {!changePlan ? (
+              <div className="text-center py-8 border-2 border-dashed rounded-lg text-muted-foreground">
+                <ClipboardCheck className="h-8 w-8 mx-auto mb-2 opacity-40" />
+                <p className="text-sm font-medium">No change management plan yet</p>
+                <p className="text-xs mt-1">Generate a plan covering stakeholder engagement, communication, and adoption risk</p>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <AiDraftBanner message="AI Draft — Review and edit this plan with the client before using it." />
+                {changePlan.planContent && (
+                  <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-muted/20 p-4">
+                    <p className="text-sm whitespace-pre-line leading-relaxed">{changePlan.planContent}</p>
+                  </div>
+                )}
+                {changePlan.updatedAt && (
+                  <p className="text-xs text-muted-foreground">Last generated: {new Date(changePlan.updatedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</p>
+                )}
+              </div>
+            )}
+          </CardContent>
+        </Card>
 
         <div className="flex justify-end pt-4 border-t">
           {/* Gate Error Dialog */}

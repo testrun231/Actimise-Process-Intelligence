@@ -33,7 +33,7 @@ const router = Router();
 router.use(requireAuth);
 router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next));
 
-const REVIEW_FIELDS = ["actualMetrics","whatIsWorking","whatIsNotWorking","adjustmentsRequired","implementationFeedback"] as const;
+const REVIEW_FIELDS = ["actualMetrics","whatIsWorking","whatIsNotWorking","adjustmentsRequired","implementationFeedback","metricActuals","rootCauseResolutions","consultantNotes"] as const;
 const ROI_FIELDS = ["actualImprovementAchieved","roiNarrative","rootCauseResolutionSummary"] as const;
 const RC_FIELDS = ["title","description","opportunitySize","expectedKpiEffect","severity","rootCauseCategory"] as const;
 const ANALYSIS_FIELDS = ["inefficiencyExplanation","businessCaseEstimate","benchmarkComparison","totalCycleTimeMinutes","totalHandleTimeMinutes","manualStepRatio","bottleneckCount","reworkCount"] as const;
@@ -164,8 +164,17 @@ ${JSON.stringify(analysisResult ?? "Not available")}
 
 ${rootCauseBlock}
 
-POST-IMPLEMENTATION REVIEWS:
-${JSON.stringify(reviews)}
+POST-IMPLEMENTATION REVIEWS (STRUCTURED):
+${rawReviews.length > 0 ? rawReviews.map((r: any) => {
+  const metricActuals = r.metricActuals ? (() => { try { return JSON.parse(r.metricActuals); } catch { return []; } })() : [];
+  const rcResolutions = r.rootCauseResolutions ? (() => { try { return JSON.parse(r.rootCauseResolutions); } catch { return []; } })() : [];
+  return `${(r.reviewType ?? r.reviewPeriod ?? "Review").replace("_", "-")} review (${r.reviewDate}):
+  Metric actuals: ${metricActuals.map((m: any) => `${m.metricName}: was ${m.baselineValue}, now ${m.currentValue} ${m.unit ?? ""}`).join("; ") || "Not recorded"}
+  Root cause resolutions: ${rcResolutions.map((rc: any) => `${rc.rootCauseTitle}: ${rc.status} — ${rc.evidence}`).join("; ") || "Not recorded"}
+  Satisfaction: ${r.overallSatisfactionRating ? `${r.overallSatisfactionRating}/5` : "Not rated"}
+  What is working: ${r.whatIsWorking ?? "Not recorded"}
+  Adjustments required: ${r.adjustmentsRequired ?? "None noted"}`;
+}).join("\n\n") : "No reviews recorded"}
 
 IMPLEMENTED CHANGES (roadmap items marked complete):
 ${JSON.stringify(roadmap.filter(r => r.status === "complete"))}

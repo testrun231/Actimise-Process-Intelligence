@@ -11,9 +11,11 @@ import {
   rootCausesTable,
   engagementsTable,
   artefactReleasesTable,
+  changeManagementPlanTable,
+  stakeholdersTable,
 } from "@workspace/db";
 import { eq, asc } from "drizzle-orm";
-import { requireAuth, requireEngagementAccess } from "../lib/auth";
+import { requireAuth, requireEngagementAccess, requireConsultant } from "../lib/auth";
 import { generateText, extractJsonObject, extractJsonArray } from "../lib/ai";
 import { fetchSelectedApproach, buildApproachBlock, buildSopApproachBlock, markPhaseGeneratedApproach } from "../lib/approach";
 import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
@@ -408,11 +410,16 @@ router.post("/enable/:engId/governance/generate", requireAuth, async (req, res):
   const { buildSopApproachBlock } = await import("../lib/approach");
   const enableApproachBlock = selectedApproach ? buildSopApproachBlock(selectedApproach) : "";
 
+  const sponsorRef = (context as any)?.programSponsor ? `Programme Sponsor: ${(context as any).programSponsor}` : null;
+  const ownerRef = (context as any)?.accountableOwner ? `Accountable Process Owner: ${(context as any).accountableOwner}` : null;
+
   const prompt = `Generate a governance model calibrated to the programme approach specified below. The governance structure, review cadence, and KPI depth MUST match the approach.
 ${enableApproachBlock}
 
 CLIENT CONTEXT:
 ${JSON.stringify(context ?? "Not available")}
+${sponsorRef ? `\nNAMED INDIVIDUALS FROM DISCOVERY:\n${sponsorRef}${ownerRef ? "\n" + ownerRef : ""}\n\nCRITICAL: The processOwner field in your response MUST use the exact name and role from the Accountable Process Owner above if provided. Do not invent a generic title if a real name has been provided. The programme sponsor should be named in the escalation and steering governance where relevant.` : ""}
+${(context as any)?.regulatoryContext ? `\nREGULATORY ESCALATION: The regulatory context for this engagement is: ${(context as any).regulatoryContext}. The escalationRoutes field must include a compliance/regulatory escalation path specifically referencing this context.` : ""}
 
 IMPLEMENTED CHANGES:
 ${JSON.stringify(recommendations)}
@@ -529,6 +536,88 @@ router.patch("/enable/:engId/training/:id", requireAuth, async (req, res): Promi
   const [m] = await db.update(trainingMaterialsTable).set(encryptFields(req.body as any, TRAINING_FIELDS)).where(eq(trainingMaterialsTable.id, id)).returning();
   if (!m) { res.status(404).json({ error: "Not found" }); return; }
   res.json(decryptFields(m, TRAINING_FIELDS));
+});
+
+// Change Management Plan
+const PLAN_FIELDS = ["planContent"] as const;
+
+router.post("/enable/:engId/change-management/generate", requireConsultant, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  if (!checkAiRateLimit(engId, req.user!.userId)) {
+    res.status(429).json({ error: "Too many AI generations. Please wait before generating again." });
+    return;
+  }
+
+  const [selectedApproach, rawContext, rawRecs, rawRootCauses, rawStakeholders] = await Promise.all([
+    fetchSelectedApproach(engId),
+    db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId)),
+    db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId)),
+    db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId)),
+    db.select().from(stakeholdersTable).where(eq(stakeholdersTable.engagementId, engId)),
+  ]);
+  const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
+  const recommendations = decryptMany(rawRecs, REC_FIELDS);
+  const rootCauses = decryptMany(rawRootCauses, RC_FIELDS);
+  const stakeholders = rawStakeholders;
+
+  const prompt = `You are a change management specialist. Generate a stakeholder communication plan for this process improvement programme.
+
+APPROACH: ${selectedApproach ?? "Not specified"}
+CLIENT CONTEXT: ${JSON.stringify(context)}
+STAKEHOLDERS: ${JSON.stringify(stakeholders)}
+KNOWN RESISTORS: ${(context as any)?.knownResistors ?? "None identified"}
+PROGRAMME SPONSOR: ${(context as any)?.programSponsor ?? "Not identified"}
+ACCOUNTABLE OWNER: ${(context as any)?.accountableOwner ?? "Not identified"}
+ROOT CAUSES: ${JSON.stringify(rootCauses.map(rc => ({ title: rc.title, severity: (rc as any).severity })))}
+KEY RECOMMENDATIONS: ${JSON.stringify(recommendations.map(r => ({ title: r.title, category: (r as any).category, changeManagementRisk: (r as any).changeManagementRisk })))}
+
+Generate a change management communication plan. For LEAN: produce a 1-page communication note covering: who to brief, what to tell them, and when. For PRACTICAL/OPTIMAL: produce a structured plan covering:
+1. Stakeholder communication sequence — who to tell first, second, third, and why
+2. Key messages for each stakeholder group (especially sceptics and blockers — address their specific concerns)
+3. Communication timeline aligned to the implementation roadmap
+4. Resistance management — specific approaches for each known resistor
+5. Success signals — what behaviours and reactions indicate change is landing well
+
+Return as plain prose with clear headings. Use British English. Write it as a document the consultant can hand to the programme sponsor.`;
+
+  const planContent = await generateText("You are a change management specialist.", prompt, 2048);
+
+  const existing = await db.select().from(changeManagementPlanTable).where(eq(changeManagementPlanTable.engagementId, engId));
+  let result;
+  if (existing[0]) {
+    [result] = await db.update(changeManagementPlanTable)
+      .set(encryptFields({ planContent, approach: selectedApproach, isDraft: true } as any, PLAN_FIELDS))
+      .where(eq(changeManagementPlanTable.engagementId, engId)).returning();
+  } else {
+    [result] = await db.insert(changeManagementPlanTable)
+      .values(encryptFields({ engagementId: engId, planContent, approach: selectedApproach, isDraft: true } as any, PLAN_FIELDS))
+      .returning();
+  }
+  res.json(decryptFields(result, PLAN_FIELDS));
+});
+
+router.get("/enable/:engId/change-management", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const [plan] = await db.select().from(changeManagementPlanTable).where(eq(changeManagementPlanTable.engagementId, engId));
+  if (!plan) { res.json(null); return; }
+  res.json(decryptFields(plan, PLAN_FIELDS));
+});
+
+router.patch("/enable/:engId/change-management", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const { planContent } = req.body as { planContent?: string };
+  const existing = await db.select().from(changeManagementPlanTable).where(eq(changeManagementPlanTable.engagementId, engId));
+  let result;
+  if (existing[0]) {
+    [result] = await db.update(changeManagementPlanTable)
+      .set(encryptFields({ planContent, isDraft: false } as any, PLAN_FIELDS))
+      .where(eq(changeManagementPlanTable.engagementId, engId)).returning();
+  } else {
+    [result] = await db.insert(changeManagementPlanTable)
+      .values(encryptFields({ engagementId: engId, planContent, isDraft: false } as any, PLAN_FIELDS))
+      .returning();
+  }
+  res.json(decryptFields(result!, PLAN_FIELDS));
 });
 
 export default router;

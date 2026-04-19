@@ -37,8 +37,8 @@ const router = Router();
 router.use(requireAuth);
 router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next));
 
-const REC_FIELDS = ["title","description","expectedBenefit","affectedSteps","linkedRootCauseRationale"] as const;
-const TECH_FIELDS = ["productName","problemSolved","integrationConsiderations","alternatives","businessRelevance","keyFeatures"] as const;
+const REC_FIELDS = ["title","description","expectedBenefit","affectedSteps","linkedRootCauseRationale","implementationCategory","changeManagementRisk"] as const;
+const TECH_FIELDS = ["productName","problemSolved","integrationConsiderations","alternatives","businessRelevance","keyFeatures","regulatoryNote"] as const;
 const RACI_FIELDS = ["processStep","responsible","accountable","consulted","informed"] as const;
 const CI_FIELDS = ["area","description","affectedRoles","mitigationActions"] as const;
 const MI_FIELDS = ["industryContext","benchmarks","competitorPractices","bestPractices","gaps"] as const;
@@ -291,7 +291,10 @@ Generate 6-9 specific, actionable recommendations. Return ONLY a valid JSON arra
     "effort": "high|medium|low",
     "impact": "high|medium|low",
     "expectedBenefit": "Expected benefit — use the opportunitySize or expectedKpiEffect from the root cause data above. If those use directional language ('Likely material reduction…'), mirror that directional language here. Only use quantified figures if they appear in the root cause data. Do not invent percentages.",
-    "affectedSteps": "Comma-separated names of specific process steps this addresses — use names from linkedStepNames in root cause data"
+    "affectedSteps": "Comma-separated names of specific process steps this addresses — use names from linkedStepNames in root cause data",
+    "implementationCategory": "<one of: process_only (just changing how people work), requires_system_config (existing system needs reconfiguration), requires_new_technology (new tool procurement needed), requires_org_change (role, authority, or structure change)>",
+    "changeManagementRisk": "<low (easy to adopt, no resistance expected) | medium (some retraining or role adjustment needed) | high (significant behavioural change, known resistors, or authority changes required)>",
+    "quickWinEligible": <true if this can be done in under 2 weeks with no procurement required, false otherwise>
   }
 ]
 
@@ -336,6 +339,9 @@ Rules:
       linkedRootCauseRationale: (r.linkedRootCauseRationale as string) ?? null,
       expectedKpiEffect: inheritedKpiEffect,
       linkedEvidenceIds: inheritedEvidenceIds,
+      implementationCategory: (r.implementationCategory as string) ?? null,
+      changeManagementRisk: (r.changeManagementRisk as string) ?? null,
+      quickWinEligible: r.quickWinEligible === true,
       isDraft: true,
     };
     const [rec] = await db.insert(recommendationsTable).values(encryptFields(plainRec as any, REC_FIELDS)).returning();
@@ -394,6 +400,7 @@ ${techApproachBlock}
 
 CLIENT CONTEXT:
 ${JSON.stringify(context ?? "Not available")}
+${(context as any)?.regulatoryContext ? `\nREGULATORY PROCUREMENT NOTE: This client operates in a regulated environment: ${(context as any).regulatoryContext}. Any technology recommendation that would process client data or regulated information must include a note about vendor due diligence, DPA requirements, and FCA notification obligations where relevant.` : ""}
 
 ROOT CAUSES IDENTIFIED:
 ${rootCauses.map(rc => `[ID:${rc.id}] ${rc.title}: ${rc.description}`).join("\n")}
@@ -426,7 +433,9 @@ Return valid JSON array only:
     "implementationComplexity": "<high|medium|low>",
     "priceTier": "<enterprise|mid-market|low-cost|open-source>",
     "integrationConsiderations": "<data migration, APIs, SSO, legacy constraints>",
-    "alternatives": "<Alt 1 (differentiator); Alt 2 (differentiator)>"
+    "alternatives": "<Alt 1 (differentiator); Alt 2 (differentiator)>",
+    "procurementComplexity": "<simple (no approval needed, SaaS month-to-month) | moderate (standard procurement, security review needed) | complex (vendor due diligence, DPA required, possible regulatory notification) — assess based on client sector and whether this tool processes regulated data>",
+    "regulatoryNote": "<null if no regulatory implications, otherwise 1 sentence: what the regulated nature of this engagement means for procuring this tool — e.g. 'As a regulated FCA firm, the client will need to conduct a vendor due diligence review and ensure a Data Processing Agreement is in place before deployment.'>"
   }
 ]`;
 
@@ -455,6 +464,8 @@ Return valid JSON array only:
       priceTier: (t.priceTier as string) ?? null,
       integrationConsiderations: (t.integrationConsiderations as string) ?? null,
       alternatives: (t.alternatives as string) ?? null,
+      procurementComplexity: (t.procurementComplexity as string) ?? null,
+      regulatoryNote: (t.regulatoryNote as string) ?? null,
       isDraft: true,
     };
     const [rec] = await db.insert(techRecommendationsTable).values(encryptFields(plainTech as any, TECH_FIELDS)).returning();

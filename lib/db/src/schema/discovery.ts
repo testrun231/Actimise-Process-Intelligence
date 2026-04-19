@@ -58,6 +58,7 @@ export const clientContextTable = pgTable("client_context", {
   consultantSessionCompletedAt: timestamp("consultant_session_completed_at", { withTimezone: true }),
   manuallyLockedFields: text("manually_locked_fields"),
   consultantResearchNotes: text("consultant_research_notes"),
+  selectedApproach: text("selected_approach"),        // lean | practical | optimal — agreed during Discovery
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });
 
