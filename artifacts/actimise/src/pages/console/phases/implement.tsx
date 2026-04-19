@@ -3,6 +3,7 @@ import { SmartNextStep } from "@/components/SmartNextStep";
 import { StalenessAlert } from "@/components/StalenessAlert";
 import { useGetImplement, useGetEngagement } from "@workspace/api-client-react";
 import { EngagementLayout } from "@/components/EngagementLayout";
+import { PhaseClientVisibilityPanel } from "@/components/PhaseClientVisibilityPanel";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
@@ -347,6 +348,8 @@ export default function ImplementPage({ params }: Props) {
             )}
           </TabsContent>
         </Tabs>
+
+        <PhaseClientVisibilityPanel phase="implement" engId={engId} />
 
         <div className="flex justify-end pt-4 border-t">
           {/* Gate Error Dialog */}

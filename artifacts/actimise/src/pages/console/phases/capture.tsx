@@ -2,6 +2,7 @@ import { useState, useRef, useCallback, useEffect } from "react";
 import { useRecorder, type RecordMode } from "@/hooks/use-recorder";
 import { useGetCapture, useGetEngagement } from "@workspace/api-client-react";
 import { EngagementLayout } from "@/components/EngagementLayout";
+import { PhaseClientVisibilityPanel } from "@/components/PhaseClientVisibilityPanel";
 import { SmartNextStep } from "@/components/SmartNextStep";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
 import { ProcessMapDiagram } from "@/components/ProcessMapDiagram";
@@ -2671,6 +2672,13 @@ export default function CapturePage({ params }: Props) {
 
           {/* ── MAP ──────────────────────────────────────────────────────────── */}
           <TabsContent value="map" className="mt-4 space-y-4">
+            <div className="flex items-center gap-2 rounded-md bg-blue-50 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-800 px-3 py-2 text-xs text-blue-800 dark:text-blue-300">
+              <Pencil className="h-3.5 w-3.5 shrink-0" />
+              To rename, re-describe or re-order individual steps, switch to the <button
+                className="underline font-semibold ml-0.5"
+                onClick={() => (document.querySelector('[data-radix-tabs-trigger][data-value="steps"]') as HTMLElement)?.click?.()}
+              >Steps tab</button>.
+            </div>
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h3 className="font-medium">AS-IS Process Map</h3>
@@ -4182,6 +4190,8 @@ export default function CapturePage({ params }: Props) {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+
+        <PhaseClientVisibilityPanel phase="capture" engId={engId} />
 
         <div className="flex items-center justify-between pt-4 border-t gap-3">
           <div className="flex items-center gap-2">

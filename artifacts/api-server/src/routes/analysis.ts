@@ -23,7 +23,7 @@ import {
   benchmarkDataTable,
 } from "@workspace/db";
 import { eq, asc } from "drizzle-orm";
-import { requireAuth, requireEngagementAccess } from "../lib/auth";
+import { requireAuth, requireEngagementAccess, requireConsultant } from "../lib/auth";
 import { isClientVisible } from "../lib/release-policy";
 import { generateText, extractJsonObject } from "../lib/ai";
 import { CreateRootCauseBody, UpdateRootCauseBody } from "@workspace/api-zod";

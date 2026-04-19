@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useGetAnalysis, useGetEngagement, useGetProcessSteps } from "@workspace/api-client-react";
 import { EngagementLayout } from "@/components/EngagementLayout";
+import { PhaseClientVisibilityPanel } from "@/components/PhaseClientVisibilityPanel";
 import { SmartNextStep } from "@/components/SmartNextStep";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
 import { StalenessAlert } from "@/components/StalenessAlert";
@@ -1611,6 +1612,8 @@ export default function AnalysisPage({ params }: Props) {
             <TraceabilityChainPanel engId={engId} />
           </CardContent>
         </Card>
+
+        <PhaseClientVisibilityPanel phase="analysis" engId={engId} />
 
         <div className="flex items-center justify-between pt-4 border-t gap-3">
           <div className="flex items-center gap-2">

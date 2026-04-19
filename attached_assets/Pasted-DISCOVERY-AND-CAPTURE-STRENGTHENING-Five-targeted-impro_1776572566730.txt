@@ -1,0 +1,231 @@
+DISCOVERY AND CAPTURE STRENGTHENING
+
+Five targeted improvements to make Discovery and Capture more rigorous and more useful for consultant-led delivery. Do not change security logic, auth middleware, artefact release system, or approach system.
+
+---
+
+PART 1 — Alex persists key numbers mid-interview
+
+When Alex receives a clear quantitative answer during the interview — a volume figure, cycle time, error rate, or cost — the number should be persisted to clientContext immediately, not just left in the transcript for extract-context to find later.
+
+A) In the session message endpoint (POST /discovery/:engId/session/:sessionId/message), after the assistant reply is saved, add a lightweight background extraction pass:
+
+After saving the assistant message, check the last 2 user messages for quantitative signals using a small focused prompt:
+
+const quantPrompt = `Read this user message and extract ONLY explicitly stated quantitative facts. Return JSON with null for anything not clearly stated as a number or rate. Do not infer or estimate.
+{
+  "processVolume": "<stated volume e.g. '~200 per month' — null if not stated>",
+  "estimatedCycleTime": "<stated duration e.g. '8-10 working days' — null if not stated>",
+  "errorOrReworkRate": "<stated rate e.g. '1 in 5 go back' — null if not stated>",
+  "estimatedCostImpact": "<stated cost e.g. '2 FTE hours per case' — null if not stated>",
+  "programSponsor": "<name and role if explicitly stated — null if not stated>",
+  "accountableOwner": "<name and role if explicitly stated — null if not stated>"
+}
+
+USER MESSAGE: "${lastUserMessage}"`;
+
+Run this as a fast, low-token call (max_tokens: 200). Parse the result. For each non-null field:
+- Fetch existing clientContext for this engagement
+- If the field is currently null or empty AND not in manuallyLockedFields: update it with the new value
+- If the field already has a value: do NOT overwrite (the full extract-context does that properly at the end)
+
+This is fire-and-forget — if it fails, log and continue. It should never block the chat response.
+
+B) In the portal Discovery interview page, when a message is sent and a response received, silently re-fetch the context tab data (call GET /discovery/:engId and update the context state). The consultant watching the console tab will see fields populating in real time as the client answers questions.
+
+C) Add a visual indicator in the portal interview — when a key field gets populated from the conversation, briefly show a small "✓ Volume captured" / "✓ Cycle time noted" confirmation pill near the input area (green, fades after 2 seconds). This reassures the client that the information is being recorded.
+
+---
+
+PART 2 — Capture sessions have pre-session agendas and outcomes
+
+Sessions exist in captureSessionsTable but carry no intelligence about what should be covered or what was actually covered.
+
+A) Add these columns to captureSessionsTable schema:
+- agendaItems: text nullable — JSON array of agenda items for this session
+- outcomeSummary: text nullable — consultant's summary of what was covered and what was learned
+- outcomeSavedAt: timestamp nullable
+- missingAfterSession: text nullable — what still needs to be established after this session
+
+B) Add PATCH /capture/:engId/sessions/:sessionId to update these fields (requireConsultant).
+
+C) Add POST /capture/:engId/sessions/:sessionId/generate-agenda (requireConsultant):
+
+This generates a focused agenda for the specific session based on what's already captured and what's still missing.
+
+Fetches: processContext, existing steps (with their roles/swimlanes), captureStrengthBreakdown, discovery context (captureSessionCandidates, regulatoryContext, knownResistors), and the session record (name, type, participants if stored).
+
+Prompt:
+"You are a senior BA preparing the agenda for a process capture session. Based on what has already been captured and what is still missing, generate a focused 45-60 minute capture session agenda.
+
+WHAT IS ALREADY CAPTURED:
+Process steps mapped: ${steps.length} (roles covered: ${uniqueRoles.join(', ')})
+PDP completeness: ${pdpSummary}
+Evidence gaps: ${gapSummary}
+Still missing: ${missingFields}
+
+SESSION DETAILS:
+Session name: ${session.name}
+Session type: ${session.type}
+Participants noted: ${discoveryCtx?.captureSessionCandidates ?? 'Not specified'}
+
+Generate a specific, ordered agenda. Each item should be:
+- Time-boxed (e.g. '10 mins')
+- Named with a clear objective
+- Include 2-3 specific questions to ask
+
+Focus on filling the highest-priority gaps first. Regulatory items come early if regulatoryContext is set. Exception paths should be covered if not yet captured.
+
+Return JSON:
+{
+  \"agendaItems\": [
+    {
+      \"timeMinutes\": 10,
+      \"title\": \"Opening — confirm process scope\",
+      \"objective\": \"Verify the trigger and end state match what was captured in Discovery\",
+      \"questions\": [\"What specifically triggers this process to start?\", \"...\"]
+    }
+  ],
+  \"prepNotes\": \"<2-3 sentences: what the consultant should prepare before the session — e.g. specific system screenshots to request, documents to ask for, prior session conflicts to resolve>\"
+}"
+
+Save the generated agenda to agendaItems on the session record.
+
+D) In the console Capture page, Sessions tab — on each session card:
+- Show a "Generate agenda" button (calls the new endpoint)
+- Show the agenda items as a compact checklist when expanded — consultant can check them off manually (store checked state in localStorage per sessionId)
+- After the session: show an "Add session outcome" button that opens a textarea for outcomeSummary + a "What's still missing after this session?" textarea for missingAfterSession
+- Show outcomeSummary as a quoted block on the session card when saved
+
+---
+
+PART 3 — Step classification reasoning surfaced in the UI
+
+When a step is flagged as isBottleneck, isRework, or isAutomationCandidate, the consultant currently has no visibility into why. If the AI classification is wrong, the error propagates silently into the inefficiency score.
+
+A) Add a classificationReason column to processStepsTable (text, nullable) — a plain English explanation of why this step was classified the way it was.
+
+B) In the transcript extraction prompt (POST /capture/:engId/process-from-transcript) and the data source import prompt, add classificationReason to the step schema:
+
+"classificationReason": "<1 sentence explaining the specific signals that led to this classification — e.g. 'Marked as bottleneck because the transcript mentions cases wait here for approval', or 'Automation candidate because the step is described as manual data copying between two named systems'>. Null for start/end steps."
+
+Map this field in buildStepInsertValues and buildClassifiedStepInsert in capture-helpers.ts.
+
+C) In the capture step card UI (SortableStepRow.tsx), in the existing "Why?" evidence panel, add a "Classification reasoning" section:
+
+If classificationReason is set: show it in italics with a small Bot icon — "AI flagged this because: [reason]"
+If isBottleneck / isRework / isAutomationCandidate is true but classificationReason is null: show "Classification reason not recorded — added manually or from older extraction"
+
+Add a small "Dispute" link next to each flag (isBottleneck, isRework, isAutomationCandidate). Clicking "Dispute" opens a 1-line inline text input: "Why should this flag be removed?" On save, clears the flag, saves the dispute reason to a new field classificationDisputed (boolean) + classificationDisputeNote (text nullable), and adds the step to manuallyLockedFields equivalent for that flag. This means re-running extraction won't re-apply the disputed flag.
+
+D) In the analysis prompt (analysis.ts), add a note when disputed steps are present:
+
+Filter asisSteps for any where classificationDisputed is true. If any exist, add to the prompt:
+"NOTE: The following steps have had their AI classification manually disputed by the consultant — treat their flags as consultant-verified negatives: ${disputedSteps.map(s => s.stepName).join(', ')}"
+
+---
+
+PART 4 — Gap tracking across sessions (gaps have lifecycle)
+
+The gap analysis runs and produces a list. That list is stored but never updated. Gaps have no lifecycle — they can't be marked resolved, partially addressed, or newly discovered.
+
+A) Add a new table captureGapsTable:
+id, engagementId, area (text), severity (text), gapDescription (text — encrypted), questionsToAsk (text — encrypted, JSON array), status (text: "open" | "addressed" | "accepted_risk" | "not_applicable"), addressedAt (timestamp nullable), addressedNote (text nullable), discoveredAt (timestamp), discoveredFrom (text: "discovery_gap_analysis" | "capture_gap_analysis" | "consultant_manual"), sortOrder (integer)
+
+B) When POST /discovery/:engId/analyse-gaps runs, instead of saving to knownGaps blob: upsert into captureGapsTable (match on area + engagementId — if a gap with this area already exists, update description/severity, otherwise insert). Set discoveredFrom = "discovery_gap_analysis".
+
+When POST /consultant-assist/:engId/capture-gaps runs, do the same: upsert gaps into captureGapsTable with discoveredFrom = "capture_gap_analysis".
+
+C) Add CRUD endpoints for captureGapsTable:
+GET /capture/:engId/gaps — list all gaps with status
+PATCH /capture/:engId/gaps/:id — update status, addressedNote
+POST /capture/:engId/gaps — manually add a gap (requireConsultant)
+DELETE /capture/:engId/gaps/:id (requireConsultant)
+
+D) In the console Capture page, Gaps tab:
+
+Replace the existing gap list (which just shows the last AI run) with a live gap board sourced from GET /capture/:engId/gaps.
+
+Show gaps in two columns: "Open gaps" | "Addressed"
+
+For each open gap:
+- Area name, severity badge, description
+- "Questions to ask" chips (existing format)
+- "Mark addressed" button → opens small dialog: "How was this addressed?" textarea → calls PATCH to set status = "addressed"
+- "Accept as risk" button → sets status = "accepted_risk" with a note
+
+For addressed gaps: show in a collapsed "Addressed (X)" section with the addressedNote shown.
+
+At the top: "X critical gaps open | Y addressed | Z accepted as risk"
+
+E) In the analysis prompt, pass the open gaps as context:
+
+const openGaps = await db.select().from(captureGapsTable)
+  .where(and(eq(captureGapsTable.engagementId, engId), eq(captureGapsTable.status, "open")));
+
+Add to the analysis prompt after EVIDENCE GAPS:
+KNOWN OPEN CAPTURE GAPS (tracked by consultant — these represent acknowledged evidence limitations):
+${openGaps.length > 0 ? openGaps.map(g => `[${g.severity?.toUpperCase()}] ${g.area}: ${g.gapDescription}`).join('\n') : "None recorded"}
+
+NOTE: Any root cause that depends on information in these open gaps must use confidenceLevel: "hypothesis". Do not present findings as proven if the underlying evidence was flagged as missing.
+
+---
+
+PART 5 — Process variants marked as designed vs unintended
+
+The variantsTable exists but all variants are treated equivalently. A consultant needs to distinguish between designed process branches and workarounds.
+
+A) Add these columns to variantsTable:
+variantIntent: text nullable — one of: "designed" | "workaround" | "exception_handled" | "system_limitation" | "unknown"
+variantNote: text nullable — consultant's explanation of why this variant exists
+isKnownToManagement: boolean nullable — does the process owner know this variant exists?
+shouldBeEliminated: boolean nullable — consultant's view on whether this variant should be designed out
+
+B) Add PATCH /capture/:engId/variants/:id to update these fields (requireConsultant).
+
+C) In the console Capture page, Variants section: on each variant card add an inline classification row:
+
+Label: "Why does this variant exist?"
+Dropdown: "Designed branch" | "Workaround" | "Exception handling" | "System limitation" | "Unknown"
+
+If "Workaround" or "System limitation" is selected: show a "Known to management?" toggle.
+Show a "Should be eliminated?" toggle for Workaround and System limitation variants.
+Show a "Notes" single-line text field.
+
+Save via PATCH on change.
+
+D) In the analysis prompt, pass variant intent data:
+
+Update the variants block in the analysis prompt (in analysis.ts, where variants/traces are passed) to include variant intent:
+
+const variantsWithIntent = rawVariants.map(v => ({
+  name: v.name,
+  description: v.description,
+  frequency: v.frequency,
+  variantIntent: (v as any).variantIntent ?? "unknown",
+  shouldBeEliminated: (v as any).shouldBeEliminated ?? null,
+  isKnownToManagement: (v as any).isKnownToManagement ?? null,
+}));
+
+Add to the analysis prompt:
+PROCESS VARIANTS (with consultant-classified intent):
+${variantsWithIntent.map(v => `- ${v.name}: ${v.description ?? ''} [Intent: ${v.variantIntent}${v.shouldBeEliminated ? ' — SHOULD BE ELIMINATED' : ''}${v.isKnownToManagement === false ? ' — NOT KNOWN TO MANAGEMENT' : ''}]`).join('\n') || 'None recorded'}
+
+NOTE: Variants classified as 'workaround' or 'system_limitation' that are NOT known to management represent hidden process complexity — these should be prioritised as root cause candidates. Variants classified as 'designed' are expected branches and should not be flagged as inefficiencies.
+
+E) In the TO-BE generation prompt (in the TO-BE map generation route in capture.ts/design route), pass variant intent so the AI can specifically target workaround variants for elimination:
+
+Add to the TO-BE prompt:
+VARIANTS FLAGGED FOR ELIMINATION (consultant-marked as workarounds or system limitations):
+${variantsToEliminate.map(v => `- ${v.name}: ${v.description ?? ''}`).join('\n') || 'None — eliminate general inefficiencies identified in root causes'}
+
+---
+
+After completing all parts:
+1. pnpm run typecheck — must pass with zero errors
+2. Verify a quantitative answer in the interview (e.g. "about 200 per month") causes processVolume to populate in clientContext within 2 messages
+3. Verify "Generate agenda" produces a time-boxed agenda for a session based on current capture gaps
+4. Verify classification reasoning appears in the step card "Why?" panel for AI-extracted steps
+5. Verify gap analysis results write to captureGapsTable and the Gaps tab shows the lifecycle board
+6. Verify marking a gap "addressed" moves it to the addressed column and it no longer appears in the analysis prompt's open gaps list
+7. Verify variants with variantIntent = "workaround" and shouldBeEliminated = true appear in the TO-BE generation prompt as explicit elimination targets

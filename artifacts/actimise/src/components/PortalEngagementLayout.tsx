@@ -14,7 +14,7 @@ import {
   ChevronRight, Shield, AlertTriangle, X, History,
   Users, Clock, UserCircle2, ArrowRightLeft, FileText, Flag, Loader2,
   UserPlus, Mail, Copy, Check, MailCheck, MailX, Sun, Moon, Zap, Star,
-  Download,
+  Download, Eye,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Logo } from "@/components/Logo";
@@ -372,7 +372,9 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
   };
 
   const consultantPhase = engagement?.currentPhase ?? 1;
-  const isClientRole = ["client_owner", "client_viewer", "client"].includes(user?.role ?? "");
+  const isConsultantRole = ["actimise_admin", "actimise_consultant"].includes(user?.role ?? "");
+  const isPreviewMode = isConsultantRole && new URLSearchParams(window.location.search).get("preview") === "1";
+  const isClientRole = isPreviewMode || ["client_owner", "client_viewer", "client"].includes(user?.role ?? "");
   const isReviewedMode = engagement?.deliveryMode === "reviewed" || engagement?.deliveryMode == null;
   // In reviewed mode, clients see up to clientVisiblePhase; otherwise up to consultantPhase
   const clientVisiblePhase = engagement?.clientVisiblePhase ?? 1;
@@ -429,6 +431,19 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
         }}
         loading={disclaimerSigning}
       />
+
+      {isPreviewMode && (
+        <div className="bg-amber-500 text-white text-center py-2 px-4 text-sm font-medium flex items-center justify-center gap-2 sticky top-0 z-50">
+          <Eye className="h-4 w-4 shrink-0" />
+          <span>Consultant preview — you are viewing this page exactly as your client would see it</span>
+          <button
+            onClick={() => window.close()}
+            className="ml-3 underline text-white/90 hover:text-white text-xs"
+          >
+            Close preview
+          </button>
+        </div>
+      )}
 
       {/* Top header */}
       <header className="border-b bg-card sticky top-0 z-40">

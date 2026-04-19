@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useGeneration } from "@/context/generation";
 import { EngagementLayout } from "@/components/EngagementLayout";
+import { PhaseClientVisibilityPanel } from "@/components/PhaseClientVisibilityPanel";
 import { SmartNextStep } from "@/components/SmartNextStep";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
 import { StalenessAlert } from "@/components/StalenessAlert";
@@ -1211,7 +1212,7 @@ export default function DesignPage({ params }: Props) {
                                     {step.description && <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">{step.description}</p>}
                                     {step.isAutomationCandidate && <span className="inline-flex items-center gap-1 text-[10px] text-purple-600 font-medium mt-1"><Zap className="h-3 w-3" /> Automation candidate</span>}
                                   </div>
-                                  <Button size="sm" variant="ghost" className="h-7 w-7 p-0 opacity-0 group-hover:opacity-100 transition-opacity shrink-0"
+                                  <Button size="sm" variant="ghost" className="h-7 w-7 p-0 shrink-0 text-muted-foreground hover:text-foreground"
                                     onClick={() => { setTobeStepDraft({ stepName: step.stepName ?? "", description: step.description ?? "" }); setEditingTobeStep(step.id); }}>
                                     <Pencil className="h-3.5 w-3.5" />
                                   </Button>
@@ -1403,6 +1404,8 @@ export default function DesignPage({ params }: Props) {
                 </Card>
           </TabsContent>
         </Tabs>
+
+        <PhaseClientVisibilityPanel phase="design" engId={engId} />
 
         <div className="flex items-center justify-between pt-4 border-t gap-3">
           <div className="flex items-center gap-2">

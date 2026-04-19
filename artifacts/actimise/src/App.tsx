@@ -93,6 +93,7 @@ function PageLoader() {
 
 const CONSULTANT_ROLES = ["actimise_admin", "actimise_consultant"];
 const CLIENT_ROLES = ["client_owner", "client_viewer", "client"];
+const PREVIEW_ROLES = [...CLIENT_ROLES, ...CONSULTANT_ROLES];
 
 function Router() {
   return (
@@ -142,16 +143,16 @@ function Router() {
         <ProtectedRoute path="/portal/welcome" component={PortalWelcomePage} allowedRoles={CLIENT_ROLES} />
         <ProtectedRoute path="/portal" component={PortalDashboard} allowedRoles={CLIENT_ROLES} />
 
-        {/* Portal phase routes */}
-        <ProtectedRoute path="/portal/engagement/:engId/discovery" component={PortalDiscoveryPage} allowedRoles={CLIENT_ROLES} />
-        <ProtectedRoute path="/portal/engagement/:engId/capture" component={PortalCapturePage} allowedRoles={CLIENT_ROLES} />
-        <ProtectedRoute path="/portal/engagement/:engId/analysis" component={PortalAnalysisPage} allowedRoles={CLIENT_ROLES} />
-        <ProtectedRoute path="/portal/engagement/:engId/design" component={PortalDesignPage} allowedRoles={CLIENT_ROLES} />
-        <ProtectedRoute path="/portal/engagement/:engId/report" component={PortalReportPage} allowedRoles={CLIENT_ROLES} />
-        <ProtectedRoute path="/portal/engagement/:engId/plan" component={PortalPlanPage} allowedRoles={CLIENT_ROLES} />
-        <ProtectedRoute path="/portal/engagement/:engId/enable" component={PortalEnablePage} allowedRoles={CLIENT_ROLES} />
-        <ProtectedRoute path="/portal/engagement/:engId/implement" component={PortalImplementPage} allowedRoles={CLIENT_ROLES} />
-        <ProtectedRoute path="/portal/engagement/:engId/measure" component={PortalMeasurePage} allowedRoles={CLIENT_ROLES} />
+        {/* Portal phase routes — PREVIEW_ROLES allows consultants to preview client view */}
+        <ProtectedRoute path="/portal/engagement/:engId/discovery" component={PortalDiscoveryPage} allowedRoles={PREVIEW_ROLES} />
+        <ProtectedRoute path="/portal/engagement/:engId/capture" component={PortalCapturePage} allowedRoles={PREVIEW_ROLES} />
+        <ProtectedRoute path="/portal/engagement/:engId/analysis" component={PortalAnalysisPage} allowedRoles={PREVIEW_ROLES} />
+        <ProtectedRoute path="/portal/engagement/:engId/design" component={PortalDesignPage} allowedRoles={PREVIEW_ROLES} />
+        <ProtectedRoute path="/portal/engagement/:engId/report" component={PortalReportPage} allowedRoles={PREVIEW_ROLES} />
+        <ProtectedRoute path="/portal/engagement/:engId/plan" component={PortalPlanPage} allowedRoles={PREVIEW_ROLES} />
+        <ProtectedRoute path="/portal/engagement/:engId/enable" component={PortalEnablePage} allowedRoles={PREVIEW_ROLES} />
+        <ProtectedRoute path="/portal/engagement/:engId/implement" component={PortalImplementPage} allowedRoles={PREVIEW_ROLES} />
+        <ProtectedRoute path="/portal/engagement/:engId/measure" component={PortalMeasurePage} allowedRoles={PREVIEW_ROLES} />
         <ProtectedRoute path="/portal/engagement/:engId/assist" component={PortalAssistPage} allowedRoles={CLIENT_ROLES} />
         <ProtectedRoute path="/portal/engagement/:engId/automate" component={PortalAutomatePage} allowedRoles={CLIENT_ROLES} />
         <ProtectedRoute path="/portal/engagement/:engId/ci" component={PortalCIPage} allowedRoles={CLIENT_ROLES} />

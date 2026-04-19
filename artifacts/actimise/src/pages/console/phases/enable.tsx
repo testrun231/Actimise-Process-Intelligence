@@ -4,6 +4,7 @@ import { SmartNextStep } from "@/components/SmartNextStep";
 import { StalenessAlert } from "@/components/StalenessAlert";
 import { useGetEnable, useGetEngagement } from "@workspace/api-client-react";
 import { EngagementLayout } from "@/components/EngagementLayout";
+import { PhaseClientVisibilityPanel } from "@/components/PhaseClientVisibilityPanel";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
 import { MarkdownContent } from "@/components/MarkdownContent";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -902,6 +903,8 @@ export default function EnablePage({ params }: Props) {
             )}
           </CardContent>
         </Card>
+
+        <PhaseClientVisibilityPanel phase="enable" engId={engId} />
 
         <div className="flex justify-end pt-4 border-t">
           {/* Gate Error Dialog */}

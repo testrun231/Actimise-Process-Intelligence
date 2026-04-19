@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { useGeneration } from "@/context/generation";
 import { useGetPlan, useGetEngagement } from "@workspace/api-client-react";
 import { EngagementLayout } from "@/components/EngagementLayout";
+import { PhaseClientVisibilityPanel } from "@/components/PhaseClientVisibilityPanel";
 import { SmartNextStep } from "@/components/SmartNextStep";
 import { StalenessAlert } from "@/components/StalenessAlert";
 import { ProgrammeApproach, type ApproachType } from "@/components/ProgrammeApproach";
@@ -565,6 +566,8 @@ export default function PlanPage({ params }: Props) {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+
+        <PhaseClientVisibilityPanel phase="plan" engId={engId} />
 
         <div className="flex items-center justify-between pt-4 border-t gap-3">
           <div className="flex items-center gap-2">
