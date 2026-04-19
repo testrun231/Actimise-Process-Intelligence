@@ -115,6 +115,54 @@ const PHASE_NARRATIVES: Record<number, { headline: string; body: string; action:
   },
 };
 
+function isFinancialServices(eng: Engagement): boolean {
+  const sector = (eng.organisationSector ?? "").toLowerCase();
+  return /financial|wealth|invest|insurance|mortgage|bank|ifa|fund|asset|lending|fintech|broker/.test(sector);
+}
+
+const FS_PHASE_NARRATIVES: Record<number, { headline: string; body: string; action: string }> = {
+  1: {
+    headline: "Getting started — defining the scope",
+    body: "Your consultant is learning about your organisation, the process you want to improve, and the regulatory context it operates in. For FCA-regulated firms, the Discovery questionnaire also establishes Consumer Duty obligations, SMCR accountability, and any compliance considerations that will shape the programme.",
+    action: "Complete the Discovery questionnaire and flag any regulatory constraints or recent audit findings.",
+  },
+  2: {
+    headline: "Mapping your process in detail",
+    body: "Capture sessions are underway, documenting every step, decision point, system, and handoff. For regulated firms, this phase also surfaces where compliance obligations sit within the process — including approval gates, documentation requirements, and FCA-auditable decision points.",
+    action: "Attend scheduled Capture sessions and confirm which steps have compliance or regulatory significance.",
+  },
+  3: {
+    headline: "Analysing what was captured",
+    body: "Your process data is being analysed. For regulated firms, Actimise's analysis includes a regulatory translation layer — each root cause is assessed not just for operational impact but for its implications under relevant FCA rules, including Consumer Duty, SMCR, and applicable sourcebooks.",
+    action: "Review the Diagnose findings. For each root cause, confirm both the operational pain and whether the regulatory dimension resonates.",
+  },
+  4: {
+    headline: "Designing a better way of working",
+    body: "The analysis is complete. Your consultant is designing the future-state process — improvements that are both operationally efficient and compliant by design. For regulated firms, this means building audit trails, clear ownership, and defensible decision logic into the new process from the start.",
+    action: "Review the proposed improvements and confirm they meet your compliance and operational requirements.",
+  },
+  5: {
+    headline: "Building the implementation roadmap",
+    body: "The future-state design has been agreed. The Plan phase sequences changes, assigns SMCR-aligned ownership, and sets timelines. For regulated firms, the roadmap includes compliance sign-off milestones and identifies any process changes that require regulatory notification or policy updates.",
+    action: "Review the implementation plan. Confirm resource availability and identify any changes requiring Compliance approval.",
+  },
+  6: {
+    headline: "Preparing your team for change",
+    body: "The roadmap is ready. This phase covers training, tool setup, updated procedures, and governance documentation. For regulated firms, this includes updating any policies, T&Cs, or documented controls that reference the process being changed.",
+    action: "Review the enablement checklist. Flag any procedure updates that require sign-off by your Compliance or Risk function.",
+  },
+  7: {
+    headline: "Rolling out the changes",
+    body: "Changes are being implemented according to the agreed plan. Your consultant is monitoring progress and clearing blockers. For regulated firms, the implementation log provides an auditable record of what changed, when, and who authorised it.",
+    action: "Track implementation progress. Escalate blockers promptly and confirm that the implementation log is being maintained.",
+  },
+  8: {
+    headline: "Measuring the impact",
+    body: "The new process is live. This final phase validates whether improvements are delivering expected benefits — tracking KPIs, capturing feedback, and confirming that the process is operating within its compliance parameters. For regulated firms, the measurement outputs can be used to evidence good outcomes under Consumer Duty.",
+    action: "Review measurement results. Confirm benefits are being realised and that the process is meeting its compliance obligations in its new form.",
+  },
+};
+
 const PHASES = [
   {
     num: 1, key: "discovery", name: "Discovery",
@@ -173,6 +221,7 @@ interface Engagement {
   status: string;
   currentPhase: number;
   organisationName: string | null;
+  organisationSector: string | null;
   leadConsultantName: string | null;
   completionSummary: string | null;
   parentEngagementId: number | null;
@@ -458,6 +507,7 @@ export default function PortalDashboard() {
                 const renderEng = (eng: Engagement, isSubEng = false) => {
                 const progressPct = Math.round(((eng.currentPhase - 1) / 7) * 100);
                 const currentPhaseName = PHASE_NAMES[eng.currentPhase] ?? "Discovery";
+                const narratives = isFinancialServices(eng) ? FS_PHASE_NARRATIVES : PHASE_NARRATIVES;
 
                 return (
                   <Card
@@ -515,18 +565,18 @@ export default function PortalDashboard() {
                       )}
 
                       {/* Progress narrative */}
-                      {PHASE_NARRATIVES[eng.currentPhase] && eng.status !== "complete" && (
+                      {narratives[eng.currentPhase] && eng.status !== "complete" && (
                         <div className="mb-4 rounded-xl border bg-slate-50 dark:bg-muted/30 px-4 py-3 space-y-2">
                           <p className="text-xs font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">
-                            {PHASE_NARRATIVES[eng.currentPhase].headline}
+                            {narratives[eng.currentPhase].headline}
                           </p>
                           <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
-                            {PHASE_NARRATIVES[eng.currentPhase].body}
+                            {narratives[eng.currentPhase].body}
                           </p>
                           <div className="flex items-start gap-2 pt-1">
                             <div className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0 mt-1.5" />
                             <p className="text-xs font-medium text-slate-600 dark:text-slate-400">
-                              {PHASE_NARRATIVES[eng.currentPhase].action}
+                              {narratives[eng.currentPhase].action}
                             </p>
                           </div>
                         </div>
@@ -572,14 +622,14 @@ export default function PortalDashboard() {
                         <div className="flex gap-2 text-xs mt-1">
                           <div className="flex-[3] min-w-0">
                             <span className="font-medium text-foreground">Now: </span>
-                            <span className="text-muted-foreground">{PHASE_NARRATIVES[eng.currentPhase]?.headline ?? "Programme in progress"}</span>
+                            <span className="text-muted-foreground">{narratives[eng.currentPhase]?.headline ?? "Programme in progress"}</span>
                           </div>
-                          {PHASE_NARRATIVES[eng.currentPhase + 1] && (
+                          {narratives[eng.currentPhase + 1] && (
                             <div className="flex-[2] min-w-0 text-right">
-                              <span className="text-muted-foreground/60">Next: {PHASE_NARRATIVES[eng.currentPhase + 1].headline}</span>
+                              <span className="text-muted-foreground/60">Next: {narratives[eng.currentPhase + 1].headline}</span>
                             </div>
                           )}
-                          {!PHASE_NARRATIVES[eng.currentPhase + 1] && (
+                          {!narratives[eng.currentPhase + 1] && (
                             <div className="flex-[2] min-w-0 text-right">
                               <span className="text-muted-foreground/60">Next: Programme complete</span>
                             </div>

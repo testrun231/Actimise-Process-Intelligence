@@ -35,10 +35,10 @@ import {
   Pencil, Scissors, Sparkles, User, Plus, Trash2, ChevronDown, ChevronUp,
   Users, FolderOpen, Eye, EyeOff, LayoutList, Settings2, Upload, ImagePlus, X,
   Database, FileText, Link2, FileSpreadsheet, TrendingUp, ClipboardList, Info,
-  Layers, ShieldAlert, Brain, MessageSquare, Search, GitBranch, HelpCircle,
+  Layers, ShieldAlert, ShieldCheck, Brain, MessageSquare, Search, GitBranch, HelpCircle,
   List, ScanSearch, Wand2, ArrowRight, ExternalLink, Shield,
   Tag, BookMarked, Target, Zap, Clock, Flag, CheckSquare, XCircle,
-  BarChart3, Activity, MapPin, Library, Lightbulb, Save
+  BarChart3, Activity, MapPin, Library, Lightbulb, Save, Building2, Home
 } from "lucide-react";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
@@ -1736,6 +1736,11 @@ export default function CapturePage({ params }: Props) {
                 { id: "support_ticket", label: "Support Tickets", icon: <MessageSquare className="h-4 w-4" />, color: "border-violet-200 hover:border-violet-400", activeColor: "border-violet-500 bg-violet-50" },
                 { id: "recruitment", label: "Recruitment", icon: <User className="h-4 w-4" />, color: "border-amber-200 dark:border-amber-500/30 hover:border-amber-400", activeColor: "border-amber-500 bg-amber-50 dark:bg-amber-500/10" },
                 { id: "case_intake", label: "Case / Matter Intake", icon: <BookMarked className="h-4 w-4" />, color: "border-teal-200 hover:border-teal-400", activeColor: "border-teal-500 bg-teal-50 dark:bg-teal-500/10" },
+                { id: "wealth_management_onboarding", label: "Wealth Management Onboarding", icon: <Building2 className="h-4 w-4" />, color: "border-indigo-200 dark:border-indigo-500/30 hover:border-indigo-400", activeColor: "border-indigo-500 bg-indigo-50 dark:bg-indigo-500/10" },
+                { id: "ifa_complaint_handling", label: "IFA Complaint Handling", icon: <ShieldAlert className="h-4 w-4" />, color: "border-rose-200 dark:border-rose-500/30 hover:border-rose-400", activeColor: "border-rose-500 bg-rose-50 dark:bg-rose-500/10" },
+                { id: "kyc_periodic_review", label: "KYC Periodic Review", icon: <Search className="h-4 w-4" />, color: "border-cyan-200 dark:border-cyan-500/30 hover:border-cyan-400", activeColor: "border-cyan-500 bg-cyan-50 dark:bg-cyan-500/10" },
+                { id: "insurance_complaint_handling", label: "Insurance Complaint Handling", icon: <ShieldCheck className="h-4 w-4" />, color: "border-orange-200 dark:border-orange-500/30 hover:border-orange-400", activeColor: "border-orange-500 bg-orange-50 dark:bg-orange-500/10" },
+                { id: "mortgage_broker_application", label: "Mortgage Application", icon: <Home className="h-4 w-4" />, color: "border-emerald-200 dark:border-emerald-500/30 hover:border-emerald-400", activeColor: "border-emerald-500 bg-emerald-50 dark:bg-emerald-500/10" },
               ];
               const cd = contextDraft;
               const setField = (k: keyof ProcessContext, v: any) => setContextDraft(prev => ({ ...prev, [k]: v }));

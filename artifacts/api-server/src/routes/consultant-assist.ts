@@ -116,7 +116,18 @@ Scope in scope: ${(context as any)?.scopeInScope ?? "⚠️ Not defined"}
 Business case readiness: ${(context as any)?.businessCaseReadiness ?? "Unknown"}
 ${(context as any)?.consultantSessionNotes ? `Consultant session notes (treat as authoritative):\n${(context as any).consultantSessionNotes}` : ""}
 ${(context as any)?.consultantResearchNotes ? `Consultant research notes (treat as authoritative):\n${(context as any).consultantResearchNotes}` : ""}
+${(context as any)?.sector && /financial|wealth|invest|insurance|mortgage|bank|ifa|fund|asset|lending|fintech|broker/i.test((context as any).sector ?? "") ? `
+REGULATORY CONTEXT — FINANCIAL SERVICES:
+This engagement is for an FCA-regulated firm. When answering consultant questions, apply UK financial services regulatory knowledge. Key frameworks relevant to operational processes in this sector:
+- FCA Consumer Duty (PS22/9): firms must demonstrate good outcomes across four areas; consumer support is directly relevant to onboarding and complaint processes
+- FCA DISP sourcebook: complaint handling SLAs (3-day acknowledgement, 8-week resolution)
+- SMCR: named Senior Managers are personally accountable for process quality in their area
+- FCA Operational Resilience: Important Business Services must be mapped and tested
+- Money Laundering Regulations 2017: CDD/EDD obligations for KYC processes
+- COBS 9: suitability documentation obligations for advice processes
 
+When the consultant asks questions about gaps, risks, or what to establish, frame answers in terms of what would be defensible in an FCA supervisory visit or what a Head of Compliance would want to see documented.
+` : ""}
 --- DISCOVERY CONTEXT ---
 ${context ? JSON.stringify(context, null, 2) : "Not yet captured"}
 

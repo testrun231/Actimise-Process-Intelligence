@@ -36,6 +36,7 @@ function baseQuery() {
       currentPhase: engagementsTable.currentPhase,
       organisationId: engagementsTable.organisationId,
       organisationName: organisationsTable.name,
+      organisationSector: organisationsTable.sector,
       leadConsultantId: engagementsTable.leadConsultantId,
       leadConsultantName: usersTable.name,
       parentEngagementId: engagementsTable.parentEngagementId,
