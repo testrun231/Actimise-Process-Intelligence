@@ -47,6 +47,10 @@ export default function TimePage() {
   const [loading, setLoading] = useState(true);
   const [editingId, setEditingId] = useState<number | null>(null);
 
+  const [quotedFee, setQuotedFee] = useState<number | null>(null);
+  const [quotedFeeInput, setQuotedFeeInput] = useState("");
+  const [savingFee, setSavingFee] = useState(false);
+
   const [date, setDate] = useState(new Date().toISOString().split("T")[0]);
   const [hours, setHours] = useState("");
   const [description, setDescription] = useState("");
@@ -63,16 +67,40 @@ export default function TimePage() {
 
   const load = async () => {
     try {
-      const [e, s] = await Promise.all([
+      const [e, s, eng] = await Promise.all([
         apiFetch<TimeEntry[]>(`/engagements/${engagementId}/time-entries`, token),
         apiFetch<TimeSummary>(`/engagements/${engagementId}/time-summary`, token),
+        apiFetch<any>(`/engagements/${engagementId}`, token),
       ]);
       setEntries(e);
       setSummary(s);
+      const fee = eng?.quotedFee ?? null;
+      setQuotedFee(fee);
+      setQuotedFeeInput(fee != null ? String(Math.round(fee / 100)) : "");
     } catch {
       /* silent */
     } finally {
       setLoading(false);
+    }
+  };
+
+  const saveQuotedFee = async () => {
+    const val = quotedFeeInput.trim() === "" ? null : parseInt(quotedFeeInput, 10);
+    if (val !== null && (isNaN(val) || val <= 0)) {
+      toast({ title: "Enter a valid fee amount", variant: "destructive" }); return;
+    }
+    setSavingFee(true);
+    try {
+      await apiFetch(`/engagements/${engagementId}`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ quotedFee: val !== null ? val * 100 : null }),
+      });
+      setQuotedFee(val !== null ? val * 100 : null);
+      toast({ title: "Quoted fee saved" });
+    } catch (err: any) {
+      toast({ title: "Failed to save fee", description: err.message, variant: "destructive" });
+    } finally {
+      setSavingFee(false);
     }
   };
 
@@ -146,6 +174,66 @@ export default function TimePage() {
         </div>
       ) : (
         <div className="space-y-6">
+          {/* Financials card */}
+          {(() => {
+            const hourlyRatePence = summary?.hourlyRate != null ? summary.hourlyRate * 100 : null;
+            const timeAtRatePence = hourlyRatePence != null && summary != null ? Math.round(summary.billableHours * hourlyRatePence) : null;
+            const margin = quotedFee != null && timeAtRatePence != null && quotedFee > 0
+              ? Math.round(((quotedFee - timeAtRatePence) / quotedFee) * 100)
+              : null;
+            const marginColor = margin == null ? "" : margin >= 40 ? "bg-green-100 text-green-800 dark:bg-green-500/20 dark:text-green-300" : margin >= 20 ? "bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300" : "bg-red-100 text-red-800 dark:bg-red-500/20 dark:text-red-300";
+            const marginLabel = margin == null ? "" : margin >= 40 ? "Healthy" : margin >= 20 ? "Watch" : "At risk";
+            return (
+              <Card className="border-2">
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-sm flex items-center gap-2">
+                    <PoundSterling className="h-4 w-4 text-amber-600" /> Financials
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="flex flex-wrap gap-4 items-end">
+                    <div className="flex-1 min-w-40">
+                      <label className="text-xs text-muted-foreground mb-1 block">Quoted fee (£)</label>
+                      <div className="flex gap-2">
+                        <Input
+                          type="number"
+                          placeholder="e.g. 8500"
+                          value={quotedFeeInput}
+                          onChange={e => setQuotedFeeInput(e.target.value)}
+                          className="max-w-40"
+                        />
+                        <Button size="sm" variant="outline" onClick={saveQuotedFee} disabled={savingFee}>
+                          {savingFee ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Save"}
+                        </Button>
+                      </div>
+                    </div>
+                    {timeAtRatePence != null && (
+                      <div className="shrink-0">
+                        <p className="text-xs text-muted-foreground mb-0.5">Time cost</p>
+                        <p className="font-semibold text-sm">£{(timeAtRatePence / 100).toLocaleString("en-GB", { minimumFractionDigits: 0 })}</p>
+                      </div>
+                    )}
+                    {margin != null && (
+                      <div className="shrink-0">
+                        <p className="text-xs text-muted-foreground mb-0.5">Implied margin</p>
+                        <div className="flex items-center gap-2">
+                          <p className="font-bold text-lg">{margin}%</p>
+                          <span className={cn("text-xs px-2 py-0.5 rounded-full font-medium", marginColor)}>{marginLabel}</span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                  {quotedFee == null ? (
+                    <p className="text-xs text-amber-600 dark:text-amber-400">Set a quoted fee to track margin</p>
+                  ) : timeAtRatePence == null ? (
+                    <p className="text-xs text-muted-foreground">Set your hourly rate in Settings to calculate margin</p>
+                  ) : null}
+                  <p className="text-xs text-muted-foreground border-t pt-2">Internal estimate based on logged hours and your hourly rate. Not visible to clients.</p>
+                </CardContent>
+              </Card>
+            );
+          })()}
+
           {/* Summary cards */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <Card>

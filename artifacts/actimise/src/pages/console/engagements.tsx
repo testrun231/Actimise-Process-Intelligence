@@ -25,8 +25,13 @@ import { cn } from "@/lib/utils";
 const PHASE_NAMES = ["", "Discovery", "Capture", "Diagnose", "Design", "Plan", "Enable", "Implement", "Measure"];
 const PHASE_COLORS = ["", "bg-slate-100 dark:bg-muted/50", "bg-blue-100", "bg-amber-100", "bg-violet-100", "bg-green-100", "bg-orange-100", "bg-rose-100", "bg-emerald-100"];
 
-function engHealth(eng: { status: string; updatedAt: string }): { dot: string; chip: string; label: string; showChip: boolean } | null {
+function engHealth(eng: { status: string; updatedAt: string; feedbackAvg?: number | null }): { dot: string; chip: string; label: string; showChip: boolean } | null {
   if (eng.status !== "active") return null;
+  const { feedbackAvg } = eng;
+  if (feedbackAvg !== null && feedbackAvg !== undefined) {
+    if (feedbackAvg < 3.0) return { dot: "bg-red-500", chip: `${feedbackAvg}★`, label: `Client satisfaction at risk — ${feedbackAvg}/5`, showChip: true };
+    if (feedbackAvg < 3.5) return { dot: "bg-amber-400", chip: `${feedbackAvg}★`, label: `Low satisfaction — ${feedbackAvg}/5`, showChip: true };
+  }
   const days = (Date.now() - new Date(eng.updatedAt).getTime()) / 86400000;
   if (days <= 14) return { dot: "bg-green-500", chip: "", label: "On track — active within the last 14 days", showChip: false };
   if (days <= 21) return {

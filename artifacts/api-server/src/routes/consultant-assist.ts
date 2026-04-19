@@ -104,6 +104,18 @@ YOUR ROLE:
 - Be concise, direct, and actionable — you are talking to a professional consultant, not the client
 
 ENGAGEMENT DATA AVAILABLE TO YOU:
+--- ENGAGEMENT CONTEXT ---
+Process volume: ${(context as any)?.processVolume ?? "Not captured"}
+Estimated cycle time: ${(context as any)?.estimatedCycleTime ?? "Not captured"}
+Error/rework rate: ${(context as any)?.errorOrReworkRate ?? "Not captured"}
+Regulatory context: ${(context as any)?.regulatoryContext ?? "Not captured"}
+Programme sponsor: ${(context as any)?.programSponsor ?? "⚠️ Not identified"}
+Process owner: ${(context as any)?.accountableOwner ?? "Not identified"}
+Scope in scope: ${(context as any)?.scopeInScope ?? "⚠️ Not defined"}
+Business case readiness: ${(context as any)?.businessCaseReadiness ?? "Unknown"}
+${(context as any)?.consultantSessionNotes ? `Consultant session notes (treat as authoritative):\n${(context as any).consultantSessionNotes}` : ""}
+${(context as any)?.consultantResearchNotes ? `Consultant research notes (treat as authoritative):\n${(context as any).consultantResearchNotes}` : ""}
+
 --- DISCOVERY CONTEXT ---
 ${context ? JSON.stringify(context, null, 2) : "Not yet captured"}
 

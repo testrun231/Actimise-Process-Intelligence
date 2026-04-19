@@ -13,7 +13,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
 import {
   Settings, Save, Loader2, Bot, Slack, Bell, ShieldCheck, AlertTriangle,
-  CheckCircle2, Info, Zap, Send, Palette, Copy, Mail
+  CheckCircle2, Info, Zap, Send, Palette, Copy, Mail, Database, RefreshCw
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -79,6 +79,11 @@ export default function SettingsPage() {
   const [nudgeAnalysisEnabled, setNudgeAnalysisEnabled] = useState(true);
   const [nudgePhaseStallEnabled, setNudgePhaseStallEnabled] = useState(true);
 
+  // Benchmark data (admin only)
+  const [benchmarks, setBenchmarks] = useState<any[]>([]);
+  const [benchmarkLoading, setBenchmarkLoading] = useState(false);
+  const [benchmarkRebuilding, setBenchmarkRebuilding] = useState(false);
+
   // Branding
   const [brandPrimaryColour, setBrandPrimaryColour] = useState("#1c3967");
   const [brandAccentColour, setBrandAccentColour] = useState("#ffd427");
@@ -121,6 +126,28 @@ export default function SettingsPage() {
   };
 
   useEffect(() => { load(); }, []);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    setBenchmarkLoading(true);
+    apiFetch<any[]>("/benchmarks", token).then(data => {
+      setBenchmarks(data ?? []);
+    }).catch(() => {}).finally(() => setBenchmarkLoading(false));
+  }, [isAdmin]);
+
+  const handleRebuildBenchmarks = async () => {
+    setBenchmarkRebuilding(true);
+    try {
+      const result = await apiFetch<any>("/admin/benchmarks/update", token, { method: "POST" });
+      toast({ title: `Rebuilt ${result.recordsUpdated} record${result.recordsUpdated !== 1 ? "s" : ""} from ${result.engagementsProcessed} completed engagement${result.engagementsProcessed !== 1 ? "s" : ""}` });
+      const data = await apiFetch<any[]>("/benchmarks", token);
+      setBenchmarks(data ?? []);
+    } catch (err: any) {
+      toast({ title: "Rebuild failed", description: err.message, variant: "destructive" });
+    } finally {
+      setBenchmarkRebuilding(false);
+    }
+  };
 
   const handleSave = async () => {
     setSaving(true);
@@ -557,6 +584,73 @@ export default function SettingsPage() {
             ))}
           </CardContent>
         </Card>
+
+        {/* Benchmark Database — admin only */}
+        {isAdmin && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Database className="h-4 w-4 text-primary" />
+                Benchmark Database
+              </CardTitle>
+              <CardDescription>
+                Aggregated anonymised data from completed engagements used to calibrate diagnostic analysis.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {benchmarkLoading ? (
+                <p className="text-sm text-muted-foreground">Loading...</p>
+              ) : (
+                <>
+                  <p className="text-sm text-muted-foreground">
+                    {benchmarks.length} record{benchmarks.length !== 1 ? "s" : ""} across{" "}
+                    {new Set(benchmarks.map(b => b.sector)).size} sector{new Set(benchmarks.map(b => b.sector)).size !== 1 ? "s" : ""}.
+                    {benchmarks.length > 0 && (() => {
+                      const latest = benchmarks.reduce((a, b) => (new Date(a.lastUpdated) > new Date(b.lastUpdated) ? a : b), benchmarks[0]);
+                      return ` Last updated ${new Date(latest.lastUpdated).toLocaleDateString("en-GB")}.`;
+                    })()}
+                  </p>
+                  {benchmarks.length > 0 && (
+                    <div className="border rounded-lg overflow-hidden">
+                      <table className="w-full text-xs">
+                        <thead className="bg-muted/50">
+                          <tr>
+                            <th className="text-left px-3 py-2 font-medium">Sector</th>
+                            <th className="text-left px-3 py-2 font-medium">Process type</th>
+                            <th className="text-right px-3 py-2 font-medium">Sample</th>
+                            <th className="text-right px-3 py-2 font-medium">Avg score</th>
+                            <th className="text-right px-3 py-2 font-medium">Updated</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {[...benchmarks]
+                            .sort((a, b) => new Date(b.lastUpdated).getTime() - new Date(a.lastUpdated).getTime())
+                            .slice(0, 10)
+                            .map((b, i) => (
+                              <tr key={i} className="border-t">
+                                <td className="px-3 py-2 text-foreground">{b.sector}</td>
+                                <td className="px-3 py-2 text-muted-foreground truncate max-w-32">{b.processType}</td>
+                                <td className="px-3 py-2 text-right">{b.sampleSize}</td>
+                                <td className="px-3 py-2 text-right">{b.avgInefficiencyScore ?? "—"}</td>
+                                <td className="px-3 py-2 text-right text-muted-foreground">{new Date(b.lastUpdated).toLocaleDateString("en-GB")}</td>
+                              </tr>
+                            ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                  <div className="flex items-center gap-3">
+                    <Button variant="outline" size="sm" className="gap-2" onClick={handleRebuildBenchmarks} disabled={benchmarkRebuilding}>
+                      {benchmarkRebuilding ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+                      Rebuild from completed engagements
+                    </Button>
+                    <p className="text-xs text-muted-foreground">Rebuilt automatically when an engagement is marked complete.</p>
+                  </div>
+                </>
+              )}
+            </CardContent>
+          </Card>
+        )}
 
         <div className="flex justify-end">
           <Button onClick={handleSave} disabled={saving || !isAdmin} className="gap-2">

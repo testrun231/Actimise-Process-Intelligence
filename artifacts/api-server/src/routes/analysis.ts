@@ -20,6 +20,7 @@ import {
   evidenceConflictsTable,
   artefactReleasesTable,
   postDiagnosticProposalsTable,
+  benchmarkDataTable,
 } from "@workspace/db";
 import { eq, asc } from "drizzle-orm";
 import { requireAuth, requireEngagementAccess } from "../lib/auth";
@@ -116,6 +117,12 @@ router.post("/analysis/:engId/run", requireAuth, async (req, res): Promise<void>
 
   const rawProcCtx = await db.select().from(processContextTable).where(eq(processContextTable.engagementId, engId));
   const procCtx = rawProcCtx[0] ? decryptFields(rawProcCtx[0], PROC_CTX_FIELDS) : null;
+
+  // Part 2A: Fetch Actimise benchmark data for this sector
+  const benchmarkRows = (context as any)?.sector
+    ? await db.select().from(benchmarkDataTable).where(eq(benchmarkDataTable.sector, (context as any).sector)).limit(3)
+    : [];
+  const sectorBenchmark = benchmarkRows[0] ?? null;
 
   let totalCycleTime = 0;
   let totalHandleTime = 0;
@@ -314,6 +321,14 @@ ${research?.disclaimer ? `IMPORTANT: ${research.disclaimer}` : ""}
 MARKET RESEARCH (VERIFIED EXTERNAL DATA):
 ${hasResearchData ? JSON.stringify(research, null, 2) : "NOT PROVIDED — no external benchmark data has been supplied for this engagement. Do NOT invent sector statistics, benchmark figures, or competitor examples. Benchmark fields must reflect this absence."}
 
+ACTIMISE BENCHMARK DATABASE (real anonymised data from completed engagements):
+${sectorBenchmark
+  ? `Sector: ${sectorBenchmark.sector} | Sample: ${sectorBenchmark.sampleSize} engagement(s)
+Avg inefficiency score: ${sectorBenchmark.avgInefficiencyScore ?? "n/a"}/100 | Avg steps: ${sectorBenchmark.avgStepCount ?? "n/a"}
+Avg cycle time: ${sectorBenchmark.avgCycleTimeMinutes ? Math.round(sectorBenchmark.avgCycleTimeMinutes/60*10)/10+"h" : "n/a"} | Avg bottlenecks: ${sectorBenchmark.avgBottleneckCount ?? "n/a"} | Avg rework: ${sectorBenchmark.avgReworkCount ?? "n/a"}
+Use these in clientVsBenchmark. Label benchmarkSource as "Actimise benchmark database (${sectorBenchmark.sampleSize} engagement${sectorBenchmark.sampleSize !== 1 ? "s" : ""})"`
+  : "No Actimise benchmark data for this sector yet."}
+
 CONSULTANT RESEARCH VALIDATION NOTES (manually verified by the lead consultant — treat as authoritative corrections to AI-generated market research):
 ${(context as any)?.consultantResearchNotes ? (context as any).consultantResearchNotes : "None provided"}
 
@@ -350,7 +365,7 @@ IMPORTANT: The inefficiencyScore has been pre-calculated deterministically from 
 
 Return valid JSON with this exact structure. All text must be clean British business English:
 {
-  "whatWeFoundSummary": "<3-4 paragraphs written DIRECTLY TO THE CLIENT in plain English — no jargon, no field names, no JSON. Written as a senior consultant would explain findings verbally. Paragraph 1: what we found overall (reference the inefficiency score in plain language and what it means). Paragraph 2: the most important root cause and its real-world impact on their operation. Paragraph 3: what the data tells us about the cost or scale of the problem. Paragraph 4: what this means for what comes next. Write in second person ('your process', 'your team'). Use British English. Never reference technical terms like 'manualStepRatio' or 'reworkCount'. Write as if handing this to the client at the end of a meeting.>",
+  "whatWeFoundSummary": "<3-4 paragraphs DIRECTLY TO THE CLIENT. Rules: second person ('your process', 'your team'). Name specific steps from the AS-IS list above — never generic. No jargon: never write optimise/leverage/streamline/synergy/stakeholder alignment. Never write 'our analysis has identified' — state the finding directly. British English. BAD: 'Our analysis identified elevated manual step ratios indicating automation opportunity.' GOOD: 'The biggest problem we found is that nobody owns the handoff between your compliance team and operations. Cases sit waiting for someone to pick them up with no formal trigger, and that single gap accounts for the majority of your delays.' Structure: Para 1: Single most important finding — name the specific step or gap causing the most pain. Para 2: What the numbers show — use processVolume/estimatedCycleTime/score in plain English. Para 3: Second most important finding — one that will surprise the client. Para 4: One sentence on what the Design phase will address.>",
   "inefficiencyScore": ${deterministicScore},
   "inefficiencyExplanation": "<2-3 plain sentences explaining the score — cite specific step names, no field names>",
   "keyObservations": [

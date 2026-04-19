@@ -4,7 +4,7 @@ import { ConsoleLayout } from "@/components/ConsoleLayout";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Plus, TrendingUp, Briefcase, Building2, CheckCircle, Bell, ArrowRight, Clock } from "lucide-react";
+import { Plus, TrendingUp, Briefcase, Building2, CheckCircle, Bell, ArrowRight, Clock, Activity, AlertTriangle, Star } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const PHASE_NAMES = ["", "Discovery", "Capture", "Diagnose", "Design", "Plan", "Enable", "Implement", "Measure"];
@@ -37,6 +37,29 @@ export default function ConsoleDashboard() {
     (e) => e.phaseReviewRequestedAt && e.status === "active"
   );
 
+  const activeEngagements = ((engagements as any[]) ?? []).filter(e => e.status === "active");
+
+  // Compute "Needs attention" items
+  interface AttentionItem { id: number; title: string; org: string; priority: "high" | "medium"; reason: string; icon: any }
+  const attentionItems: AttentionItem[] = [];
+  ((engagements as any[]) ?? []).forEach((e) => {
+    if (e.status !== "active") return;
+    const daysSince = (Date.now() - new Date(e.updatedAt).getTime()) / 86400000;
+    if (e.phaseReviewRequestedAt) {
+      attentionItems.push({ id: e.id, title: e.title, org: e.organisationName ?? "", priority: "high", reason: "Phase review requested", icon: Bell });
+    } else if (e.feedbackAvg !== null && e.feedbackAvg !== undefined && e.feedbackAvg < 3.5) {
+      attentionItems.push({ id: e.id, title: e.title, org: e.organisationName ?? "", priority: "high", reason: `Client satisfaction ${e.feedbackAvg}/5`, icon: Star });
+    } else if (daysSince > 21) {
+      attentionItems.push({ id: e.id, title: e.title, org: e.organisationName ?? "", priority: "high", reason: `No activity for ${Math.round(daysSince)}d`, icon: AlertTriangle });
+    } else if (daysSince > 14) {
+      attentionItems.push({ id: e.id, title: e.title, org: e.organisationName ?? "", priority: "medium", reason: `Stalled for ${Math.round(daysSince)}d`, icon: Clock });
+    }
+  });
+
+  // "Active this month" — active engagements updated in last 30 days
+  const thirtyDaysAgo = Date.now() - 30 * 86400000;
+  const activeThisMonth = activeEngagements.filter(e => new Date(e.updatedAt).getTime() > thirtyDaysAgo).length;
+
   return (
     <ConsoleLayout>
       <div className="space-y-6">
@@ -50,6 +73,53 @@ export default function ConsoleDashboard() {
             New Engagement
           </Button>
         </div>
+
+        {/* Needs attention section */}
+        {!isLoading && (
+          attentionItems.length === 0 ? (
+            <div className="rounded-xl border border-green-200 dark:border-green-500/30 bg-green-50 dark:bg-green-500/5 px-4 py-3 flex items-center gap-3">
+              <CheckCircle className="h-5 w-5 text-green-600 dark:text-green-400 shrink-0" />
+              <p className="text-sm font-medium text-green-800 dark:text-green-300">All engagements on track</p>
+            </div>
+          ) : (
+            <div className="rounded-xl border-2 border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/5 p-4 space-y-3">
+              <div className="flex items-center gap-2 mb-1">
+                <AlertTriangle className="h-4 w-4 text-red-600 dark:text-red-400" />
+                <p className="text-sm font-semibold text-red-900 dark:text-red-200">
+                  {attentionItems.length === 1 ? "1 engagement needs attention" : `${attentionItems.length} engagements need attention`}
+                </p>
+              </div>
+              {attentionItems.map(item => (
+                <button
+                  key={`${item.id}-${item.reason}`}
+                  onClick={() => setLocation(`/console/engagement/${item.id}/discovery`)}
+                  className={cn(
+                    "w-full text-left flex items-center justify-between p-3 rounded-lg border transition-colors group",
+                    item.priority === "high"
+                      ? "bg-white dark:bg-red-500/5 border-red-200 dark:border-red-500/20 hover:bg-red-50 dark:hover:bg-red-500/10"
+                      : "bg-white dark:bg-amber-500/5 border-amber-200 dark:border-amber-500/20 hover:bg-amber-50 dark:hover:bg-amber-500/10"
+                  )}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className={cn("w-7 h-7 rounded-full flex items-center justify-center shrink-0", item.priority === "high" ? "bg-red-100 dark:bg-red-500/20" : "bg-amber-100 dark:bg-amber-500/20")}>
+                      <item.icon className={cn("h-3.5 w-3.5", item.priority === "high" ? "text-red-600 dark:text-red-400" : "text-amber-600 dark:text-amber-400")} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-medium text-sm truncate">{item.title}</p>
+                      <p className="text-xs text-muted-foreground">{item.org} · {item.reason}</p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0 ml-2">
+                    <span className={cn("text-xs px-2 py-0.5 rounded-full font-medium", item.priority === "high" ? "bg-red-100 dark:bg-red-500/20 text-red-700 dark:text-red-300" : "bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300")}>
+                      {item.priority === "high" ? "High" : "Medium"}
+                    </span>
+                    <ArrowRight className="h-4 w-4 text-muted-foreground group-hover:translate-x-0.5 transition-transform" />
+                  </div>
+                </button>
+              ))}
+            </div>
+          )
+        )}
 
         {/* Pending phase review alert */}
         {!isLoading && pendingReviews.length > 0 && (
@@ -103,12 +173,13 @@ export default function ConsoleDashboard() {
           </div>
         )}
 
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
           {[
             { label: "Total", value: dashboard?.totalEngagements, icon: Briefcase, color: "bg-primary/10 text-primary" },
             { label: "Active", value: dashboard?.activeEngagements, icon: TrendingUp, color: "bg-green-100 text-green-600" },
             { label: "Complete", value: dashboard?.completedEngagements, icon: CheckCircle, color: "bg-blue-100 text-blue-600" },
             { label: "Clients", value: dashboard?.totalOrganisations, icon: Building2, color: "bg-purple-100 text-purple-600" },
+            { label: "Active this month", value: isLoading ? undefined : activeThisMonth, icon: Activity, color: "bg-amber-100 text-amber-600" },
           ].map(stat => (
             <Card key={stat.label}>
               <CardContent className="pt-4">

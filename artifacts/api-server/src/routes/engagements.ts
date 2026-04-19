@@ -10,7 +10,7 @@ import {
   roadmapItemsTable, sopDocumentsTable, governanceModelTable, trainingMaterialsTable,
   sopEntriesTable, postImplReviewsTable, roiSummaryTable, measureReportsTable,
   recommendationsTable, techRecommendationsTable,
-  postDiagnosticProposalsTable,
+  postDiagnosticProposalsTable, risksTable, clientIssuesTable,
 } from "@workspace/db";
 import { decryptMany, decryptFields, encryptFields } from "../lib/crypto";
 import { eq, and, sql, desc, inArray, gt } from "drizzle-orm";
@@ -47,8 +47,10 @@ function baseQuery() {
       deliveryModePreviousValue: engagementsTable.deliveryModePreviousValue,
       phaseReviewRequestedAt: engagementsTable.phaseReviewRequestedAt,
       phaseReviewRequestedBy: engagementsTable.phaseReviewRequestedBy,
+      quotedFee: engagementsTable.quotedFee,
       createdAt: engagementsTable.createdAt,
       updatedAt: engagementsTable.updatedAt,
+      feedbackAvg: sql<number | null>`(SELECT ROUND(AVG(rating)::numeric, 1) FROM phase_feedback WHERE engagement_id = ${engagementsTable.id})`,
     })
     .from(engagementsTable)
     .leftJoin(organisationsTable, eq(engagementsTable.organisationId, organisationsTable.id))
@@ -301,6 +303,7 @@ router.patch("/engagements/:id", requireConsultant, async (req, res): Promise<vo
     clientCanAdvancePhase: z.boolean().optional(),
     deliveryMode: z.enum(["reviewed", "live"]).optional(),
     autoReleaseEnabled: z.boolean().optional(),
+    quotedFee: z.number().int().positive().nullable().optional(),
   }).safeParse(req.body);
   if (!body.success) { res.status(400).json({ error: body.error.message }); return; }
 
@@ -319,6 +322,7 @@ router.patch("/engagements/:id", requireConsultant, async (req, res): Promise<vo
     deliveryModeChangedAt?: Date;
     deliveryModeChangedBy?: number;
     deliveryModePreviousValue?: string;
+    quotedFee?: number | null;
   };
   const updatePayload: UpdatePayload = { ...rest };
   if (deliveryMode !== undefined) {
@@ -592,6 +596,71 @@ async function checkPhaseGate(engId: number, fromPhase: number): Promise<{ block
         reasons.push("No implementation reasoning is present in the design — at least one delta dimension (waits reduced, handoffs reduced, or steps automated) must be quantified");
         actions.push("In the Design tab, regenerate the TO-BE design to ensure delta metrics are computed before advancing to planning");
       }
+    }
+  }
+
+  if (fromPhase === 5) {
+    // Plan → Enable
+    const [roadmapItems, risks] = await Promise.all([
+      db.select().from(roadmapItemsTable).where(eq(roadmapItemsTable.engagementId, engId)),
+      db.select().from(risksTable).where(eq(risksTable.engagementId, engId)),
+    ]);
+    if (roadmapItems.length < 6) {
+      reasons.push(`Only ${roadmapItems.length} roadmap item${roadmapItems.length !== 1 ? "s" : ""} — at least 6 are required before enabling the programme with the client`);
+      actions.push("Open the Plan phase and add roadmap items until you have at least 6, covering all key workstreams");
+    }
+    const hasQuickWin = roadmapItems.some(i => (i as any).phase === "quick_wins");
+    if (!hasQuickWin) {
+      reasons.push("No quick-win items in the roadmap — at least one item must be tagged to the quick_wins phase to give the client early momentum");
+      actions.push("In the Plan phase, mark at least one roadmap item as a quick win to demonstrate early value");
+    }
+    if (risks.length < 2) {
+      reasons.push(`Only ${risks.length} risk${risks.length !== 1 ? "s" : ""} documented — at least 2 risks must be captured before starting the Enable phase`);
+      actions.push("In the Plan phase, document at least 2 risks (including mitigations) before progressing to Enable");
+    }
+  }
+
+  if (fromPhase === 6) {
+    // Enable → Implement
+    const [sopEntries, [governance]] = await Promise.all([
+      db.select().from(sopEntriesTable).where(eq(sopEntriesTable.engagementId, engId)),
+      db.select().from(governanceModelTable).where(eq(governanceModelTable.engagementId, engId)),
+    ]);
+    if (sopEntries.length < 2) {
+      reasons.push(`Only ${sopEntries.length} SOP${sopEntries.length !== 1 ? "s" : ""} — at least 2 SOPs must be written before implementation begins`);
+      actions.push("In the Enable phase, create at least 2 SOPs covering the key changed processes");
+    }
+    const [eng] = await db.select({ deliveryMode: engagementsTable.deliveryMode }).from(engagementsTable).where(eq(engagementsTable.id, engId));
+    if (eng?.deliveryMode === "reviewed") {
+      const releasedSops = sopEntries.filter(s => s.isDraft === false);
+      if (releasedSops.length === 0) {
+        reasons.push("No SOPs have been released to the client — in reviewed mode, at least one SOP must be published before implementation starts");
+        actions.push("In the Enable phase, publish at least one SOP to the client portal before advancing to Implement");
+      }
+    }
+    if (!governance) {
+      reasons.push("No governance model has been defined — a governance model must exist before implementation begins");
+      actions.push("In the Enable phase, generate or complete the governance model before progressing to Implement");
+    }
+  }
+
+  if (fromPhase === 7) {
+    // Implement → Measure
+    const [roadmapItems, issues] = await Promise.all([
+      db.select().from(roadmapItemsTable).where(eq(roadmapItemsTable.engagementId, engId)),
+      db.select().from(clientIssuesTable).where(eq(clientIssuesTable.engagementId, engId)),
+    ]);
+    if (roadmapItems.length > 0) {
+      const completedCount = roadmapItems.filter(i => (i as any).status === "complete").length;
+      const pctComplete = Math.round((completedCount / roadmapItems.length) * 100);
+      if (pctComplete < 60) {
+        reasons.push(`Only ${pctComplete}% of roadmap items are complete — minimum 60% required before moving to Measure`);
+        actions.push(`Complete at least ${Math.ceil(roadmapItems.length * 0.6) - completedCount} more roadmap item${Math.ceil(roadmapItems.length * 0.6) - completedCount !== 1 ? "s" : ""} before progressing to the Measure phase`);
+      }
+    }
+    if (issues.length === 0) {
+      reasons.push("No implementation issues have been logged — add at least one issue to confirm active management of the implementation");
+      actions.push("In the Implement phase, log at least one issue (even if resolved) to confirm the implementation is being actively managed");
     }
   }
 
@@ -1138,6 +1207,15 @@ Summarise: what was delivered, primary improvements made, and headline outcomes 
     await logActivity(engId, req.user!.userId, req.user!.name ?? req.user!.email, "engagement_completed", `Engagement marked complete by ${req.user!.name ?? req.user!.email}`);
 
     res.json({ ...updated, completionSummary });
+
+    // Fire-and-forget: rebuild benchmark database from completed engagement
+    fetch(`${process.env.API_BASE_URL ?? "http://localhost:8080"}/api/admin/benchmarks/update`, {
+      method: "POST",
+      headers: {
+        authorization: req.headers.authorization ?? "",
+        cookie: req.headers.cookie ?? "",
+      },
+    }).catch(() => {});
 
     // Fire-and-forget: send completion emails to all portal users
     const portalBase = process.env.APP_URL ?? "https://actimise.replit.app";

@@ -1,0 +1,182 @@
+FINAL PLATFORM IMPROVEMENTS — POST V9
+
+9 parts. Work through all of them. Do not change security logic, auth middleware, or artefact release system.
+
+PART 1 — CRITICAL: Phase gates for phases 5, 6, 7
+
+checkPhaseGate in engagements.ts has no checks for fromPhase 5, 6, 7. Add:
+
+fromPhase === 5 (Plan → Enable):
+- At least 6 roadmap items must exist (roadmapItemsTable)
+- At least one must have phase === "quick_wins"
+- At least 2 risks documented (risksTable)
+If any fail: push appropriate reason and action string.
+
+fromPhase === 6 (Enable → Implement):
+- At least 2 SOPs must exist (sopEntriesTable)
+- If deliveryMode is "reviewed" AND no SOPs have isDraft === false: block with "No SOPs released to client"
+- A governance model must exist (governanceModelTable)
+
+fromPhase === 7 (Implement → Measure):
+- At least 60% of roadmapItemsTable records must have status === "complete". Block if pctComplete < 60 with "Only X% of roadmap items complete — minimum 60% required"
+- At least 1 record in clientIssuesTable for this engagement (confirms active management). Block with "No implementation issues logged — add at least one issue to confirm active management"
+
+All gates overridable with { override: true } as per existing pattern.
+
+---
+
+PART 2 — Benchmark database feeds into analysis
+
+A) In analysis.ts POST /analysis/:engId/run, after fetching research, query:
+const benchmarkRows = (context as any)?.sector
+  ? await db.select().from(benchmarkDataTable).where(eq(benchmarkDataTable.sector, (context as any).sector)).limit(3)
+  : [];
+const sectorBenchmark = benchmarkRows[0] ?? null;
+
+B) Add to analysis prompt after MARKET RESEARCH section:
+ACTIMISE BENCHMARK DATABASE (real anonymised data from completed engagements):
+${sectorBenchmark
+  ? `Sector: ${sectorBenchmark.sector} | Sample: ${sectorBenchmark.sampleSize} engagement(s)
+Avg inefficiency score: ${sectorBenchmark.avgInefficiencyScore ?? "n/a"}/100 | Avg steps: ${sectorBenchmark.avgStepCount ?? "n/a"}
+Avg cycle time: ${sectorBenchmark.avgCycleTimeMinutes ? Math.round(sectorBenchmark.avgCycleTimeMinutes/60*10)/10+"h" : "n/a"} | Avg bottlenecks: ${sectorBenchmark.avgBottleneckCount ?? "n/a"} | Avg rework: ${sectorBenchmark.avgReworkCount ?? "n/a"}
+Use these in clientVsBenchmark. Label benchmarkSource as "Actimise benchmark database (${sectorBenchmark.sampleSize} engagement${sectorBenchmark.sampleSize !== 1 ? "s" : ""})"` 
+  : "No Actimise benchmark data for this sector yet."}
+
+C) In POST /engagements/:id/complete, after marking complete, fire-and-forget:
+fetch(`${process.env.API_BASE_URL ?? "http://localhost:8080"}/api/admin/benchmarks/update`, {
+  method: "POST", headers: { authorization: req.headers.authorization ?? "", cookie: req.headers.cookie ?? "" }
+}).catch(() => {});
+
+---
+
+PART 3 — Console dashboard: actionable intelligence
+
+In console/dashboard.tsx, add a "Needs your attention" section above the stat cards.
+
+Compute from engagements list:
+- phaseReviewRequestedAt is set → priority "high", reason "Phase review requested"
+- daysSinceUpdate > 21 → priority "high", reason "No activity for Xd"
+- daysSinceUpdate 14-21 → priority "medium", reason "Stalled for Xd"
+- feedbackAvg < 3.5 (if available) → priority "high", reason "Client satisfaction X/5"
+
+Show as clickable rows. If empty: green "All engagements on track" banner.
+
+Add a 5th stat card: "Active this month" — count of engagements where updatedAt is within 30 days and status is "active".
+
+---
+
+PART 4 — Engagement financial summary
+
+A) Add quotedFee (integer, nullable, in pence) to engagementsTable. Extend PATCH /engagements/:id to accept it.
+
+B) In console/time.tsx, add a "Financials" card at the top:
+- Quoted fee: editable £ input, saves via PATCH /engagements/:id
+- Time cost: billableHours × hourlyRate (from settings)
+- Implied margin: Math.round(((quotedFee - timeAtRatePence) / quotedFee) * 100)%
+- Status badge: ≥40% green "Healthy", 20-39% amber "Watch", <20% red "At risk"
+- If quotedFee not set: amber nudge "Set a quoted fee to track margin"
+- Disclaimer: "Internal estimate based on logged hours and your hourly rate."
+
+---
+
+PART 5 — Portal: phase timeline
+
+In portal/dashboard.tsx, below the existing progress bar on each engagement card:
+
+Add a horizontal row of 8 numbered phase chips:
+- < currentPhase: filled navy (bg-primary text-white), checkmark icon
+- === currentPhase: yellow (bg-amber-400 text-primary font-bold), pulsing ring
+- > currentPhase: outlined grey (border border-muted text-muted-foreground)
+Mobile: show currentPhase-1, currentPhase, currentPhase+1 only with "..." for rest.
+
+Below chips, two-column row:
+Left 60%: "Now: [PHASE_NARRATIVES[currentPhase].headline]" in normal text
+Right 40%: "Next: [PHASE_NARRATIVES[currentPhase+1]?.headline ?? 'Programme complete']" in muted text
+
+If clientCanAdvancePhase === true AND currentPhase is 3, 4, or 5: show inline "Approve Phase X" button on the dashboard card. On click, POST /engagements/:engId/approve-phase with { approvalNote: "Approved from dashboard" }.
+
+---
+
+PART 6 — Strengthen "What We Found" summary voice
+
+After the v9 improvements prompt adds whatWeFoundSummary, update the field instruction in analysis.ts:
+
+"whatWeFoundSummary": "<3-4 paragraphs directly to the client. Rules:
+- Second person: 'your process', 'your team'
+- Name specific steps from the AS-IS list above — never generic
+- No jargon: never write optimise/leverage/streamline/synergy/stakeholder alignment
+- Never write 'our analysis has identified' — state the finding directly
+- British English
+
+BAD: 'Our analysis identified elevated manual step ratios indicating automation opportunity.'
+GOOD: 'The biggest problem we found is that nobody owns the handoff between your compliance team and operations. Cases sit waiting for someone to pick them up with no formal trigger, and that single gap accounts for the majority of your delays.'
+
+Structure:
+Para 1: Single most important finding — name the specific step or gap causing the most pain
+Para 2: What the numbers show — use processVolume/estimatedCycleTime/score in plain English
+Para 3: Second most important finding — one that will surprise the client
+Para 4: One sentence on what the Design phase will address>"
+
+---
+
+PART 7 — Admin: benchmark database UI
+
+In console/settings.tsx, add "Benchmark Database" section (admin only — show when user.role === "actimise_admin"):
+
+Fetch GET /benchmarks on load.
+
+Show:
+- "X records across Y sectors — last updated [date]"
+- Table: sector, processType, sampleSize, avgInefficiencyScore, lastUpdated (top 10 rows by lastUpdated desc)
+- "Rebuild from completed engagements" button → POST /admin/benchmarks/update → toast "Rebuilt X records"
+- Note in muted text: "Rebuilt automatically when an engagement is marked complete."
+
+---
+
+PART 8 — Satisfaction wired into engagement health
+
+A) Add feedbackAvg to GET /engagements list response. Compute via subquery:
+feedbackAvg: sql<number | null>`(SELECT ROUND(AVG(rating)::numeric, 1) FROM engagement_feedback WHERE engagement_id = ${engagementsTable.id})`
+(Use the correct table name from your feedback schema.)
+
+B) In engHealth() in console/engagements.tsx, extend signature to accept feedbackAvg?: number | null.
+Add before staleness checks:
+if (feedbackAvg !== null && feedbackAvg !== undefined) {
+  if (feedbackAvg < 3.0) return { dot: "bg-red-500", chip: `${feedbackAvg}★`, label: `Client satisfaction at risk — ${feedbackAvg}/5`, showChip: true };
+  if (feedbackAvg < 3.5) return { dot: "bg-amber-400", chip: `${feedbackAvg}★`, label: `Low satisfaction — ${feedbackAvg}/5`, showChip: true };
+}
+
+Pass eng.feedbackAvg wherever engHealth(eng) is called.
+
+C) In dashboard "Needs attention" section (Part 3), add feedbackAvg < 3.5 check.
+
+---
+
+PART 9 — Consultant-assist system prompt
+
+In consultant-assist.ts, extend the ENGAGEMENT CONTEXT block in the system prompt to explicitly surface:
+
+Process volume: ${(context as any)?.processVolume ?? "Not captured"}
+Estimated cycle time: ${(context as any)?.estimatedCycleTime ?? "Not captured"}
+Error/rework rate: ${(context as any)?.errorOrReworkRate ?? "Not captured"}
+Regulatory context: ${(context as any)?.regulatoryContext ?? "Not captured"}
+Programme sponsor: ${(context as any)?.programSponsor ?? "⚠️ Not identified"}
+Process owner: ${(context as any)?.accountableOwner ?? "Not identified"}
+Scope in scope: ${(context as any)?.scopeInScope ?? "⚠️ Not defined"}
+Business case readiness: ${(context as any)?.businessCaseReadiness ?? "Unknown"}
+${(context as any)?.consultantSessionNotes ? `Consultant session notes (treat as authoritative):\n${(context as any).consultantSessionNotes}` : ""}
+${(context as any)?.consultantResearchNotes ? `Consultant research notes (treat as authoritative):\n${(context as any).consultantResearchNotes}` : ""}
+
+---
+
+After completing:
+1. pnpm run typecheck — zero errors
+2. Verify Plan→Enable blocked with < 6 roadmap items
+3. Verify Enable→Implement blocked with < 2 SOPs
+4. Verify Implement→Measure blocked when < 60% roadmap complete
+5. Verify analysis prompt includes benchmark data when sector matches
+6. Verify benchmark auto-rebuilds on engagement completion
+7. Verify dashboard shows needs-attention items
+8. Verify portal shows 8-phase chip timeline
+9. Verify financial margin card shows on time.tsx when quotedFee is set
+10. Verify whatWeFoundSummary output names specific steps not generic language

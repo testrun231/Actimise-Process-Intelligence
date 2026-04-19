@@ -176,6 +176,7 @@ interface Engagement {
   leadConsultantName: string | null;
   completionSummary: string | null;
   parentEngagementId: number | null;
+  clientCanAdvancePhase: boolean;
 }
 
 const MAX_ENGAGEMENTS = 10;
@@ -531,36 +532,89 @@ export default function PortalDashboard() {
                         </div>
                       )}
 
-                      <div className="flex gap-1.5 flex-wrap">
-                        {PHASE_NAMES.slice(1).map((phase, idx) => {
+                      {/* Phase chip timeline */}
+                      <div className="flex gap-1 flex-wrap sm:flex-nowrap overflow-x-auto pb-1">
+                        {PHASE_NAMES.slice(1).map((phaseName, idx) => {
                           const phaseNum = idx + 1;
-                          const isComplete = phaseNum < eng.currentPhase;
+                          const isDone = phaseNum < eng.currentPhase;
                           const isCurrent = phaseNum === eng.currentPhase;
+                          const isUpcoming = phaseNum > eng.currentPhase;
+                          // Mobile: hide chips far from current phase
+                          const isHiddenOnMobile = Math.abs(phaseNum - eng.currentPhase) > 1;
                           return (
                             <button
-                              key={phase}
+                              key={phaseName}
                               onClick={(e) => {
                                 e.stopPropagation();
-                                if (phaseNum <= eng.currentPhase) {
+                                if (!isUpcoming) {
                                   setLocation(`/portal/engagement/${eng.id}/${PHASE_KEYS[phaseNum]}`);
                                 }
                               }}
-                              disabled={phaseNum > eng.currentPhase}
+                              disabled={isUpcoming}
                               className={cn(
-                                "text-xs px-2.5 py-1 rounded-full flex items-center gap-1 transition-colors",
-                                isComplete
-                                  ? "bg-primary/10 text-primary hover:bg-primary/20 cursor-pointer"
-                                  : isCurrent
-                                  ? "bg-primary text-primary-foreground"
-                                  : "bg-muted text-muted-foreground cursor-not-allowed opacity-50"
+                                "relative text-xs px-2.5 py-1 rounded-full flex items-center gap-1 shrink-0 transition-colors",
+                                isDone && "bg-primary text-white hover:bg-primary/90 cursor-pointer",
+                                isCurrent && "bg-amber-400 text-primary font-bold ring-2 ring-amber-400 ring-offset-1 animate-pulse",
+                                isUpcoming && "border border-muted text-muted-foreground cursor-not-allowed",
+                                isHiddenOnMobile && "hidden sm:flex"
                               )}
                             >
-                              {isComplete && <CheckCircle2 className="h-3 w-3" />}
-                              {phase}
+                              {isDone && <CheckCircle2 className="h-3 w-3" />}
+                              <span>{phaseNum}</span>
+                              <span className="hidden md:inline">{phaseName}</span>
                             </button>
                           );
                         })}
                       </div>
+
+                      {/* Now / Next narrative */}
+                      {eng.status !== "complete" && (
+                        <div className="flex gap-2 text-xs mt-1">
+                          <div className="flex-[3] min-w-0">
+                            <span className="font-medium text-foreground">Now: </span>
+                            <span className="text-muted-foreground">{PHASE_NARRATIVES[eng.currentPhase]?.headline ?? "Programme in progress"}</span>
+                          </div>
+                          {PHASE_NARRATIVES[eng.currentPhase + 1] && (
+                            <div className="flex-[2] min-w-0 text-right">
+                              <span className="text-muted-foreground/60">Next: {PHASE_NARRATIVES[eng.currentPhase + 1].headline}</span>
+                            </div>
+                          )}
+                          {!PHASE_NARRATIVES[eng.currentPhase + 1] && (
+                            <div className="flex-[2] min-w-0 text-right">
+                              <span className="text-muted-foreground/60">Next: Programme complete</span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Approve phase button — for phases 3, 4, 5 when client can advance */}
+                      {eng.clientCanAdvancePhase && [3, 4, 5].includes(eng.currentPhase) && eng.status === "active" && (() => {
+                        const [approving, setApproving] = [false, () => {}]; // local ref workaround — use dataset
+                        return (
+                          <button
+                            className="mt-2 text-xs px-3 py-1.5 rounded-lg font-semibold border-2 border-amber-400 text-primary bg-amber-50 dark:bg-amber-400/10 hover:bg-amber-100 dark:hover:bg-amber-400/20 transition-colors"
+                            onClick={async (e) => {
+                              e.stopPropagation();
+                              const btn = e.currentTarget;
+                              btn.disabled = true;
+                              btn.textContent = "Approving...";
+                              try {
+                                await apiFetch(`/engagements/${eng.id}/approve-phase`, token, {
+                                  method: "POST",
+                                  body: JSON.stringify({ approvalNote: "Approved from dashboard" }),
+                                });
+                                btn.textContent = "Approved ✓";
+                                setTimeout(() => window.location.reload(), 800);
+                              } catch {
+                                btn.disabled = false;
+                                btn.textContent = `Approve Phase ${eng.currentPhase}`;
+                              }
+                            }}
+                          >
+                            Approve Phase {eng.currentPhase}
+                          </button>
+                        );
+                      })()}
 
                       {/* Recent Activity (if loaded) */}
                       {activityMap[eng.id] && activityMap[eng.id].length > 0 && (
