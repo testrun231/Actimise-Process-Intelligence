@@ -16,120 +16,120 @@ const PHASES = [
     color: "bg-slate-500", lightColor: "bg-slate-50 dark:bg-slate-500/10", borderColor: "border-slate-200 dark:border-slate-500/30", textColor: "text-slate-700 dark:text-slate-300",
     icon: Search,
     events: [
-      "Stakeholder interviews scheduled with 6 participants",
-      "Current-state process map created (43 steps identified)",
-      "Process owner: Sarah Chen, Operations Director",
-      "Engagement scope defined: Purchase-to-Pay workflow",
-      "3 pain point categories identified",
-      "Documentation baseline captured",
+      "Stakeholder interviews with 4 key participants (Head of Ops, Compliance, KYC, IT)",
+      "Engagement scope defined: Retail Client Onboarding — enquiry to account activation",
+      "Baseline measured: 7.4 day average onboarding time (benchmark: 5 days)",
+      "38% of applications arrive with missing documents — manual chase process identified",
+      "KYC first-pass rate: 61% — 39% require manual escalation",
+      "5 baseline metrics captured; discovery approach set to Practical",
     ],
-    metrics: [{ label: "Steps mapped", value: 43 }, { label: "Stakeholders", value: 6 }, { label: "Pain points", value: 3 }],
-    summary: "Full process landscape mapped across 6 departments",
+    metrics: [{ label: "Baseline days", value: 7.4 }, { label: "Stakeholders", value: 4 }, { label: "Drop-off rate", value: "38%" }],
+    summary: "Engagement scoped — 7.4 day onboarding vs 5-day benchmark confirmed",
   },
   {
     num: 2, key: "capture", label: "Capture",
     color: "bg-blue-500", lightColor: "bg-blue-50 dark:bg-blue-500/10", borderColor: "border-blue-200 dark:border-blue-500/30", textColor: "text-blue-700 dark:text-blue-300",
     icon: FileText,
     events: [
-      "Transaction data extracted: 12 months, 8,400 records",
-      "Average cycle time: 14.2 days (target: 5 days)",
-      "Manual touch-points: 18 of 43 steps require manual action",
-      "Error rate: 4.7% of invoices require rework",
-      "Cost per transaction: £67.40",
-      "Bottleneck identified at approval gateway (Step 21)",
+      "Two-hour workshop with Head of Client Operations and Senior KYC Analyst",
+      "AS-IS process mapped: 10 steps, 4 bottlenecks, 2 rework loops identified",
+      "Manual data re-entry at 7 of 10 steps — 25 min per application in Finacle",
+      "KYC manual polling: analysts check SmartSearch every 2–4 hours for results",
+      "TO-BE process designed: 10 steps, all bottlenecks removed via automation",
+      "Value-add ratio: 41% (59% of cycle time is non-value-adding waste)",
     ],
-    metrics: [{ label: "Records", value: 8400 }, { label: "Avg days", value: 14.2 }, { label: "Error rate", value: "4.7%" }],
-    summary: "12 months of transactional data captured and profiled",
+    metrics: [{ label: "AS-IS steps", value: 10 }, { label: "Bottlenecks", value: 4 }, { label: "Value-add", value: "41%" }],
+    summary: "10-step process mapped — 59% of cycle time is non-value-adding",
   },
   {
     num: 3, key: "diagnose", label: "Diagnose",
     color: "bg-amber-500", lightColor: "bg-amber-50 dark:bg-amber-500/10", borderColor: "border-amber-200 dark:border-amber-500/30", textColor: "text-amber-700 dark:text-amber-300",
     icon: AlertTriangle,
     events: [
-      "Root cause analysis: Approval bottleneck = no delegation rules",
-      "Rework loop identified at data validation (Step 8–12)",
-      "System mismatch: ERP vs procurement tool (duplicate entry)",
-      "Missing SLA enforcement at 3 gateway points",
-      "AI analysis flagged 2 redundant approval steps",
-      "Waste quantified: 34% of cycle time is non-value-adding",
+      "Inefficiency score: 68/100 — driven by system fragmentation and rework",
+      "RC1: No integration between Salesforce, DocuSign, and Finacle (critical)",
+      "RC2: Document submission has no real-time completeness enforcement (high)",
+      "RC3: KYC results polled manually — no webhook from SmartSearch (high)",
+      "RC4: Compliance sign-off single-threaded through one manager (medium)",
+      "Post-diagnostic proposal prepared and sent to Thornfield — signed off 20 Dec",
     ],
-    metrics: [{ label: "Root causes", value: 4 }, { label: "Waste %", value: "34%" }, { label: "Redundant steps", value: 7 }],
-    summary: "4 root causes isolated — approval bottleneck is primary driver",
+    metrics: [{ label: "Root causes", value: 4 }, { label: "Inefficiency score", value: "68/100" }, { label: "Waste %", value: "59%" }],
+    summary: "4 root causes confirmed — 3 fixable without replacing core banking system",
   },
   {
     num: 4, key: "design", label: "Design",
     color: "bg-violet-500", lightColor: "bg-violet-50 dark:bg-violet-500/10", borderColor: "border-violet-200 dark:border-violet-500/30", textColor: "text-violet-700 dark:text-violet-300",
     icon: Lightbulb,
     events: [
-      "Future-state process designed: 28 steps (vs 43 current)",
-      "Automated approval routing for invoices < £5,000",
-      "3-tier delegation matrix defined and approved",
-      "ERP integration blueprint created — single data entry point",
-      "Real-time exception dashboard designed",
-      "Target cycle time: 3.8 days (−73% improvement)",
+      "5 recommendations designed — 3 quick wins, 2 structural changes",
+      "Quick win ⚡: SmartSearch KYC webhook (low effort, high impact)",
+      "Quick win ⚡: Automated document chase in Salesforce CRM",
+      "Quick win ⚡: Digital compliance sign-off workflow with delegation rules",
+      "Structural: MuleSoft CRM-to-Finacle API integration (tech change — complex procurement)",
+      "Structural: Digital document collection portal — FCA/GDPR review flagged for MuleSoft",
     ],
-    metrics: [{ label: "New steps", value: 28 }, { label: "Target days", value: 3.8 }, { label: "Auto-routed %", value: "64%" }],
-    summary: "Future-state design cuts cycle time by 73% and 15 manual steps",
+    metrics: [{ label: "Recommendations", value: 5 }, { label: "Quick wins", value: 3 }, { label: "Tech recs", value: 2 }],
+    summary: "Practical approach confirmed — 3 quick wins deliverable before IT freeze",
   },
   {
     num: 5, key: "plan", label: "Plan",
     color: "bg-green-500", lightColor: "bg-green-50 dark:bg-green-500/10", borderColor: "border-green-200 dark:border-green-500/30", textColor: "text-green-700 dark:text-green-300",
     icon: Target,
     events: [
-      "12-week implementation roadmap approved",
-      "Phase 1: Delegation matrix + SLA rules (weeks 1–3)",
-      "Phase 2: ERP-procurement integration (weeks 4–8)",
-      "Phase 3: Automation + dashboard go-live (weeks 9–12)",
-      "Change management plan: 22 staff to train",
-      "Benefits case signed off: £340K annualised saving",
+      "6-item roadmap approved: quick wins (Weeks 1–10), structural (Months 3–9)",
+      "Risk: IT Q4 freeze delays MuleSoft — James Hargreaves engagement risk flagged",
+      "5 success metrics defined — cycle time, drop-off rate, KYC rate, NPS, error rate",
+      "Investment: £353k total (£285k implementation + £68k engagement)",
+      "Projected annual benefit: £220k–£280k p.a. — payback Month 14–18",
+      "Phase 1 kick-off scheduled: 6 January 2025",
     ],
-    metrics: [{ label: "Weeks", value: 12 }, { label: "Staff trained", value: 22 }, { label: "Annual saving", value: "£340K" }],
-    summary: "12-week roadmap with £340K annualised benefit signed off",
+    metrics: [{ label: "Roadmap items", value: 6 }, { label: "Investment", value: "£353k" }, { label: "Payback", value: "~15 mo" }],
+    summary: "9-month phased roadmap approved — quick wins start January 2025",
   },
   {
     num: 6, key: "enable", label: "Enable",
     color: "bg-orange-500", lightColor: "bg-orange-50 dark:bg-orange-500/10", borderColor: "border-orange-200 dark:border-orange-500/30", textColor: "text-orange-700 dark:text-orange-300",
     icon: Users,
     events: [
-      "22 staff trained on new process and approval rules",
-      "Training completion rate: 100% (week 2)",
-      "Process documentation published to intranet",
-      "Super-user network established (4 champions)",
-      "SLA dashboards live and communicated to finance team",
-      "Parallel run initiated — new process alongside old",
+      "Change management plan created — 2-wave delivery structure (Practical approach)",
+      "KYC Analysts: 90-min Salesforce compliance workflow training (Week 1)",
+      "Client Services Advisors: 30-min 'what's new' briefing — role shift framing",
+      "2 SOPs published: digital document portal guide, KYC escalation workflow",
+      "Governance model set: Sarah Thompson as process owner, monthly KPI reviews",
+      "Super-user: Priya Mehta (Senior KYC Analyst) designated as Wave 1 champion",
     ],
-    metrics: [{ label: "Trained", value: 22 }, { label: "Champions", value: 4 }, { label: "Completion", value: "100%" }],
-    summary: "Full team trained, champions in place, parallel run begun",
+    metrics: [{ label: "Staff briefed", value: 30 }, { label: "SOPs", value: 2 }, { label: "Champions", value: 1 }],
+    summary: "Team ready — training complete, SOPs live, governance structure in place",
   },
   {
     num: 7, key: "implement", label: "Implement",
     color: "bg-rose-500", lightColor: "bg-rose-50 dark:bg-rose-500/10", borderColor: "border-rose-200 dark:border-rose-500/30", textColor: "text-rose-700 dark:text-rose-300",
     icon: Hammer,
     events: [
-      "Week 1: Delegation rules live — approval time −58%",
-      "Week 4: ERP integration deployed — no duplicate entries",
-      "Week 6: Exception dashboard adopted by 100% of approvers",
-      "Week 9: Automation routing handling 61% of invoices",
-      "Cutover complete — old process retired",
-      "Live cycle time: 4.1 days (target was 3.8, 71% improvement)",
+      "Week 4: SmartSearch KYC webhook live — SSL issue resolved on Day 3",
+      "Week 6: Automated document chase active — abandonment rate drops from 12% to 7%",
+      "Week 10: Compliance sign-off dashboard live — queue from 30+ to average 8",
+      "Month 4: Digital document portal in phased rollout (40% adoption)",
+      "Issue open: iOS Safari upload failure — affects ~23% of client base",
+      "MuleSoft delayed to Month 9 due to IT Q4 freeze — risk managed",
     ],
-    metrics: [{ label: "Cycle days", value: 4.1 }, { label: "Auto-routed", value: "61%" }, { label: "Improvement", value: "71%" }],
-    summary: "Process live — 71% cycle time reduction achieved in week 10",
+    metrics: [{ label: "KYC stage", value: "6 hrs" }, { label: "Issues open", value: 1 }, { label: "Portal adoption", value: "40%" }],
+    summary: "3 quick wins live — KYC time cut from 3.2 days to 6 hours",
   },
   {
     num: 8, key: "measure", label: "Measure",
     color: "bg-emerald-500", lightColor: "bg-emerald-50 dark:bg-emerald-500/10", borderColor: "border-emerald-200 dark:border-emerald-500/30", textColor: "text-emerald-700 dark:text-emerald-300",
     icon: BarChart3,
     events: [
-      "Month 1 post-go-live: Cycle time 4.1 days (vs 14.2 baseline)",
-      "Error rate: 0.9% (vs 4.7% baseline) — 81% reduction",
-      "Cost per transaction: £31.20 (vs £67.40 baseline) — 54% down",
-      "Annualised saving on track: £322K (vs £340K forecast)",
-      "Staff satisfaction: 8.4/10 — process is clear and faster",
-      "Continuous improvement log opened — 3 ideas submitted",
+      "Day 90 review logged — client satisfaction rated 4/5 (Good)",
+      "Onboarding time: 5.8 days (↓ from 7.4) — on trajectory to ≤5 day target",
+      "KYC first-pass rate: 78% (↑ from 61%) — on trajectory to >80% target",
+      "Document drop-off: 22% (↓ from 38%) — portal rollout to accelerate",
+      "Cost avoided: £237k annualised — ROI projected at 34% over 2 years",
+      "Root cause resolution: 2 of 4 fully resolved, 2 partially resolved",
     ],
-    metrics: [{ label: "Cycle days", value: 4.1 }, { label: "Error rate", value: "0.9%" }, { label: "Cost/tx", value: "£31.20" }],
-    summary: "Engagement complete — £322K run-rate saving delivered",
+    metrics: [{ label: "Cost avoided", value: "£237k" }, { label: "Satisfaction", value: "4/5" }, { label: "2-yr ROI", value: "34%" }],
+    summary: "Day 90: £237k cost avoided — programme on track, iOS fix and MuleSoft remaining",
   },
 ];
 
@@ -277,12 +277,12 @@ export default function DemoPage() {
             <Activity className="h-5 w-5 text-primary" />
           </div>
           <div className="flex-1 min-w-0">
-            <p className="font-semibold">Acme Manufacturing Ltd — Purchase-to-Pay Process Improvement</p>
-            <p className="text-sm text-muted-foreground mt-0.5">Finance Operations · Lead consultant: James Whitfield · 12-week engagement</p>
+            <p className="font-semibold">Thornfield Financial Services — Client Onboarding Process Improvement</p>
+            <p className="text-sm text-muted-foreground mt-0.5">Retail Banking · Lead: Actimise Process Intelligence · 9-month engagement</p>
             <div className="flex items-center gap-4 mt-2 flex-wrap">
-              <span className="text-xs text-muted-foreground flex items-center gap-1"><Users className="h-3 w-3" />22 stakeholders</span>
-              <span className="text-xs text-muted-foreground flex items-center gap-1"><TrendingUp className="h-3 w-3" />£340K target saving</span>
-              <span className="text-xs text-muted-foreground flex items-center gap-1"><Zap className="h-3 w-3" />73% cycle time reduction goal</span>
+              <span className="text-xs text-muted-foreground flex items-center gap-1"><Users className="h-3 w-3" />4 stakeholders</span>
+              <span className="text-xs text-muted-foreground flex items-center gap-1"><TrendingUp className="h-3 w-3" />£237K cost avoided</span>
+              <span className="text-xs text-muted-foreground flex items-center gap-1"><Zap className="h-3 w-3" />KYC: 3.2 days → 6 hours</span>
             </div>
           </div>
           <Badge className={cn(
@@ -410,16 +410,16 @@ export default function DemoPage() {
                 <CheckCircle2 className="h-6 w-6 text-emerald-600 dark:text-emerald-400" />
               </div>
               <div className="flex-1">
-                <p className="font-bold text-lg text-emerald-900 dark:text-emerald-200 mb-1">Engagement complete — outstanding results</p>
+                <p className="font-bold text-lg text-emerald-900 dark:text-emerald-200 mb-1">Engagement complete — strong early results</p>
                 <p className="text-sm text-emerald-800 dark:text-emerald-300 mb-4">
-                  Acme Manufacturing's Purchase-to-Pay process has been transformed across all 8 phases of the Actimise methodology.
+                  Thornfield Financial Services' client onboarding process has been transformed across all 8 phases of the Actimise methodology.
                 </p>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   {[
-                    { label: "Cycle time", before: "14.2 days", after: "4.1 days", delta: "−71%" },
-                    { label: "Error rate", before: "4.7%", after: "0.9%", delta: "−81%" },
-                    { label: "Cost/tx", before: "£67.40", after: "£31.20", delta: "−54%" },
-                    { label: "Annual saving", before: "—", after: "£322K", delta: "on track" },
+                    { label: "Onboarding time", before: "7.4 days", after: "5.8 days", delta: "−22%" },
+                    { label: "KYC stage", before: "3.2 days", after: "6 hours", delta: "−81%" },
+                    { label: "Cost avoided", before: "—", after: "£237K", delta: "p.a." },
+                    { label: "2-year ROI", before: "—", after: "+34%", delta: "on track" },
                   ].map(stat => (
                     <div key={stat.label} className="bg-white dark:bg-emerald-900/20 rounded-lg p-3 border border-emerald-200 dark:border-emerald-500/30">
                       <p className="text-xs text-emerald-700 dark:text-emerald-400 font-medium">{stat.label}</p>

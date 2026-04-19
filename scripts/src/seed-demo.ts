@@ -21,13 +21,13 @@ import {
   // Phase 2 – Capture
   processContextTable, captureSessionsTable, processStepsTable,
   // Phase 3 – Diagnose
-  analysisResultsTable, rootCausesTable,
+  analysisResultsTable, rootCausesTable, postDiagnosticProposalsTable,
   // Phase 4 – Design
   recommendationsTable, techRecommendationsTable, changeImpactsTable,
   // Phase 5 – Plan
   roadmapItemsTable, risksTable, decisionsTable, successMetricsTable,
   // Phase 6 – Enable
-  sopEntriesTable, governanceModelTable, trainingMaterialsTable,
+  sopEntriesTable, governanceModelTable, trainingMaterialsTable, changeManagementPlanTable,
   // Phase 7 – Implement
   issuesTable,
   // Phase 8 – Measure
@@ -147,9 +147,15 @@ async function seed() {
       successCriteria: "Reduce onboarding time to ≤5 working days. Reduce document drop-off rate to <20%. Achieve KYC first-pass rate of >80%. Improve client NPS to ≥50 within 6 months of go-live.",
       painPoints: "Manual data re-entry between systems causing errors; KYC delays averaging 3.2 days; high application drop-off during document submission (38%); inconsistent communication to clients about status; no automated chase for missing documents.",
       knownGaps: "No digital document portal for clients. No automated SLA monitoring. No structured escalation workflow for KYC failures.",
+      selectedApproach: "practical",
     } as any);
     console.log("    ✓ Client context created");
-  } else { console.log("    → Already exists"); }
+  } else {
+    await db.update(clientContextTable)
+      .set({ selectedApproach: "practical" } as any)
+      .where(eq(clientContextTable.engagementId, eng.id));
+    console.log("    → Already exists (updated selectedApproach)");
+  }
 
   // Stakeholders
   console.log("  [4c] Stakeholders...");
@@ -305,6 +311,7 @@ async function seed() {
     await db.insert(analysisResultsTable).values({
       engagementId: eng.id,
       inefficiencyScore: 68,
+      whatWeFoundSummary: "Your onboarding process is taking 7.4 working days on average — significantly above the 5-day industry benchmark, and clients feel it. 38% of applications arrive with missing documents, and only 61% pass KYC on the first attempt. The core issue isn't your team's effort — it's the gaps between your systems. Data is being re-entered manually three times, your KYC provider isn't sending results automatically, and compliance sign-off flows through a single inbox with no backup. The encouraging news: three of the four root causes can be fixed through integration and better tooling, without touching Finacle. The biggest single win — connecting SmartSearch via webhook — could cut KYC delays from 3.2 days to under 4 hours and is achievable within weeks.",
       inefficiencyExplanation: "The onboarding process scores 68/100 on the Actimise Inefficiency Index. The primary drivers are duplicate data entry across three systems (Salesforce, DocuSign, Finacle), a 38% document incompleteness rate generating significant rework, and a sequential compliance review process that creates bottlenecks at the KYC and sign-off stages. The process contains 4 identified bottleneck steps and 2 rework loops.",
       keyObservations: "1. Manual data re-entry between Salesforce, DocuSign, and Finacle accounts for an estimated 35% of total cycle time and is the single largest source of errors.\n2. The document completeness problem is upstream — clients are not given clear, system-enforced guidance on what is required before submission.\n3. KYC first-pass rate of 61% suggests a data quality problem at point of submission rather than a compliance process problem.\n4. Compliance sign-off is serialised through a single manager with no backup process, creating a systemic bottleneck.\n5. The welcome communication process does not leverage existing CRM data for personalisation, contributing to a poor post-onboarding client experience.",
       automationOpportunities: "1. CRM-to-Finacle API integration — eliminates manual data entry (HIGH impact, MEDIUM effort)\n2. Automated document completeness check with real-time client feedback portal — removes 38% rework (HIGH impact, HIGH effort)\n3. SmartSearch KYC webhook integration — eliminates manual polling and enables near-real-time KYC results (HIGH impact, LOW effort)\n4. Automated chase workflow in CRM — removes manual advisor follow-up emails (MEDIUM impact, LOW effort)\n5. Auto-provisioning of accounts on compliance sign-off — removes manual trigger step (MEDIUM impact, LOW effort)",
@@ -320,7 +327,12 @@ async function seed() {
       isDraft: false,
     } as any);
     console.log("    ✓ Analysis results created");
-  } else { console.log("    → Already exists"); }
+  } else {
+    await db.update(analysisResultsTable)
+      .set({ whatWeFoundSummary: "Your onboarding process is taking 7.4 working days on average — significantly above the 5-day industry benchmark, and clients feel it. 38% of applications arrive with missing documents, and only 61% pass KYC on the first attempt. The core issue isn't your team's effort — it's the gaps between your systems. Data is being re-entered manually three times, your KYC provider isn't sending results automatically, and compliance sign-off flows through a single inbox with no backup. The encouraging news: three of the four root causes can be fixed through integration and better tooling, without touching Finacle. The biggest single win — connecting SmartSearch via webhook — could cut KYC delays from 3.2 days to under 4 hours and is achievable within weeks." } as any)
+      .where(eq(analysisResultsTable.engagementId, eng.id));
+    console.log("    → Already exists (updated whatWeFoundSummary)");
+  }
 
   console.log("  [6b] Root causes...");
   const existingRC = await db.select().from(rootCausesTable)
@@ -394,6 +406,67 @@ async function seed() {
     console.log(`    ✓ ${rootCauses.length} root causes created`);
   } else { console.log(`    → ${existingRC.length} root causes already exist`); }
 
+  console.log("  [6c] Post-diagnostic proposal...");
+  const [existingPDP] = await db.select().from(postDiagnosticProposalsTable)
+    .where(eq(postDiagnosticProposalsTable.engagementId, eng.id));
+  if (!existingPDP) {
+    await db.insert(postDiagnosticProposalsTable).values({
+      engagementId: eng.id,
+      status: "sent",
+      isDraft: false,
+      markedSentAt: new Date("2024-12-20"),
+      proposalContent: `# Proposal: Client Onboarding Improvement Programme
+**Prepared for:** Thornfield Financial Services  
+**Prepared by:** Actimise Process Intelligence  
+**Date:** 20 December 2024
+
+---
+
+## What We Found
+
+Your onboarding process is taking 7.4 working days on average — significantly above the 5-day industry benchmark. 38% of applications arrive with missing documents, and only 61% pass KYC on the first attempt. Four root causes have been confirmed:
+
+1. **No integration between Salesforce, DocuSign, and Finacle** — data is re-entered manually at each stage, adding 25 minutes per application and driving an 18% error rate
+2. **Document submission has no real-time completeness enforcement** — a static PDF checklist with no digital validation means 38% of applications arrive incomplete
+3. **KYC results are polled manually** — analysts check SmartSearch every 2–4 hours; there is no webhook to receive results automatically
+4. **Compliance sign-off is single-threaded** — all approvals route to one manager with no delegation or backup
+
+## Our Recommended Approach: Practical
+
+We recommend the **Practical — Sensible Redesign** approach: targeting the highest-impact changes using your existing systems where possible, with targeted technology investment where automation is clearly justified.
+
+## Phased Delivery Plan
+
+**Phase 1 — Quick Wins (Weeks 1–10, £45k)**
+- SmartSearch KYC webhook integration (Weeks 1–4) — cuts KYC delays from 3.2 days to under 4 hours
+- Automated document chase workflow in Salesforce (Weeks 3–6) — eliminates manual advisor chasing
+- Digital compliance sign-off workflow (Weeks 5–10) — structured approval with audit trail
+
+**Phase 2 — Structural Changes (Months 3–9, £240k)**
+- MuleSoft CRM-to-Finacle API integration — eliminates manual data re-entry entirely
+- Digital document collection portal — real-time completeness enforcement for clients
+
+**Phase 3 — Optimisation (Month 8, £15k)**
+- Personalised welcome automation and NPS survey trigger
+
+## Investment and Return
+
+| | |
+|---|---|
+| **Total Investment** | £353k (£285k implementation + £68k engagement) |
+| **Projected Annual Benefit** | £220k–£280k p.a. |
+| **Break-even** | Month 14–18 |
+| **2-Year ROI** | +34% |
+
+## Next Steps
+
+1. Sign off programme approach and phased plan
+2. Confirm budget allocation for Phase 1 quick wins
+3. Schedule Phase 1 kick-off — target 6 January 2025`,
+    } as any);
+    console.log("    ✓ Post-diagnostic proposal created");
+  } else { console.log("    → Already exists"); }
+
   // ═══════════════════════════════════════════════════════════════════════════
   // PHASE 4 — DESIGN
   // ═══════════════════════════════════════════════════════════════════════════
@@ -403,31 +476,31 @@ async function seed() {
     .where(eq(recommendationsTable.engagementId, eng.id));
   if (existingRecs.length === 0) {
     const recs = [
-      { title: "Implement CRM-to-Finacle API Integration", description: "Build a real-time API integration between Salesforce CRM and Finacle Core Banking to eliminate manual data re-entry. Client data validated in CRM is automatically provisioned in Finacle upon compliance sign-off.", priority: "high", effort: "high", impact: "high", category: "automation", expectedBenefit: "Eliminate 25 min of manual data entry per case; reduce data entry error rate from 18% to <3%; save ~315 FTE hours per year at current volume.", affectedSteps: "Data entry to core banking, Create account in core banking", isDraft: false },
-      { title: "Deploy a Digital Document Collection Portal", description: "Replace the static PDF application pack with a guided digital portal that enforces document completeness in real-time. Integration with DocuSign for e-signature. Pre-fill known CRM data to minimise client effort.", priority: "high", effort: "high", impact: "high", category: "digitise", expectedBenefit: "Reduce document drop-off from 38% to <15%; recover ~200 additional completions per year; reduce advisor time spent chasing documents by ~70%.", affectedSteps: "Receive completed application, Chase missing documents, Send application pack", isDraft: false },
-      { title: "Integrate SmartSearch KYC via Webhook API", description: "Replace manual SmartSearch polling with a server-side webhook integration. KYC results are automatically received and processed within minutes. Structured escalation workflow replaces email-based escalation.", priority: "high", effort: "low", impact: "high", category: "automation", expectedBenefit: "Reduce KYC stage duration from 3.2 days to <4 hours; eliminate manual polling (save 0.5 hr/analyst/day); enable structured audit trail for FCA compliance.", affectedSteps: "Submit KYC check, Review KYC result", isDraft: false },
-      { title: "Digitalise Compliance Sign-Off with Structured Workflow", description: "Implement a Salesforce-based compliance approval workflow with delegation rules, SLA monitoring, and automated escalation. Replaces email-based sign-off. Includes batch review dashboard for Compliance Manager.", priority: "medium", effort: "medium", impact: "medium", category: "governance", expectedBenefit: "Reduce compliance sign-off stage from avg 1.5 days to <4 hours; full audit trail for FCA; 60% reduction in compliance manager queue backlog.", affectedSteps: "Compliance manager sign-off", isDraft: false },
-      { title: "Automate Document Chase and Status Communications", description: "Implement automated CRM-driven chase workflow that sends personalised reminders at 24h, 48h, and 72h intervals. Client receives real-time status updates throughout onboarding. Automated NPS survey at Day 5.", priority: "medium", effort: "low", impact: "medium", category: "automation", expectedBenefit: "Eliminate manual chase process (save ~2 hrs/advisor/week); reduce drop-off rate; improve NPS from 32 to ≥50 through proactive communication.", affectedSteps: "Chase missing documents, Send welcome pack and activate", isDraft: false },
+      { title: "Implement CRM-to-Finacle API Integration", description: "Build a real-time API integration between Salesforce CRM and Finacle Core Banking to eliminate manual data re-entry. Client data validated in CRM is automatically provisioned in Finacle upon compliance sign-off.", priority: "high", effort: "high", impact: "high", category: "automation", expectedBenefit: "Eliminate 25 min of manual data entry per case; reduce data entry error rate from 18% to <3%; save ~315 FTE hours per year at current volume.", affectedSteps: "Data entry to core banking, Create account in core banking", implementationCategory: "requires_new_technology", changeManagementRisk: "medium", quickWinEligible: false, isDraft: false },
+      { title: "Deploy a Digital Document Collection Portal", description: "Replace the static PDF application pack with a guided digital portal that enforces document completeness in real-time. Integration with DocuSign for e-signature. Pre-fill known CRM data to minimise client effort.", priority: "high", effort: "high", impact: "high", category: "digitise", expectedBenefit: "Reduce document drop-off from 38% to <15%; recover ~200 additional completions per year; reduce advisor time spent chasing documents by ~70%.", affectedSteps: "Receive completed application, Chase missing documents, Send application pack", implementationCategory: "requires_new_technology", changeManagementRisk: "high", quickWinEligible: false, isDraft: false },
+      { title: "Integrate SmartSearch KYC via Webhook API", description: "Replace manual SmartSearch polling with a server-side webhook integration. KYC results are automatically received and processed within minutes. Structured escalation workflow replaces email-based escalation.", priority: "high", effort: "low", impact: "high", category: "automation", expectedBenefit: "Reduce KYC stage duration from 3.2 days to <4 hours; eliminate manual polling (save 0.5 hr/analyst/day); enable structured audit trail for FCA compliance.", affectedSteps: "Submit KYC check, Review KYC result", implementationCategory: "requires_system_config", changeManagementRisk: "low", quickWinEligible: true, isDraft: false },
+      { title: "Digitalise Compliance Sign-Off with Structured Workflow", description: "Implement a Salesforce-based compliance approval workflow with delegation rules, SLA monitoring, and automated escalation. Replaces email-based sign-off. Includes batch review dashboard for Compliance Manager.", priority: "medium", effort: "medium", impact: "medium", category: "governance", expectedBenefit: "Reduce compliance sign-off stage from avg 1.5 days to <4 hours; full audit trail for FCA; 60% reduction in compliance manager queue backlog.", affectedSteps: "Compliance manager sign-off", implementationCategory: "requires_system_config", changeManagementRisk: "medium", quickWinEligible: true, isDraft: false },
+      { title: "Automate Document Chase and Status Communications", description: "Implement automated CRM-driven chase workflow that sends personalised reminders at 24h, 48h, and 72h intervals. Client receives real-time status updates throughout onboarding. Automated NPS survey at Day 5.", priority: "medium", effort: "low", impact: "medium", category: "automation", expectedBenefit: "Eliminate manual chase process (save ~2 hrs/advisor/week); reduce drop-off rate; improve NPS from 32 to ≥50 through proactive communication.", affectedSteps: "Chase missing documents, Send welcome pack and activate", implementationCategory: "requires_system_config", changeManagementRisk: "low", quickWinEligible: true, isDraft: false },
     ];
     for (const r of recs) {
       await db.insert(recommendationsTable).values({ engagementId: eng.id, ...r } as any);
     }
     console.log(`    ✓ ${recs.length} recommendations created`);
-  } else { console.log(`    → ${existingRecs.length} recommendations already exist`); }
+  } else { console.log(`    → ${existingRecs.length} recommendations already exist (run with --force to update)`); }
 
   console.log("  [7b] Tech recommendations...");
   const existingTech = await db.select().from(techRecommendationsTable)
     .where(eq(techRecommendationsTable.engagementId, eng.id));
   if (existingTech.length === 0) {
     const tech = [
-      { productName: "MuleSoft Anypoint Platform", problemSolved: "API integration between Salesforce, Finacle, SmartSearch, and DocuSign. Provides pre-built Finacle and Salesforce connectors, reducing custom development time by 40–60%.", implementationComplexity: "high", priceTier: "enterprise", integrationConsiderations: "Requires Finacle API licencing. MuleSoft has a pre-built Finacle connector but configuration will require specialist resource (2–3 months). Existing Salesforce integration may need refactoring.", alternatives: "Boomi (lower cost, less Salesforce-native); Azure Integration Services (preferred if Azure-first strategy); Custom middleware (higher long-term maintenance risk)", businessRelevance: "Directly addresses the single largest inefficiency driver — fragmented system landscape. Estimated ROI payback within 16 months.", isDraft: false },
-      { productName: "Encompass for SmartSearch Integration", problemSolved: "Automated KYC submission and real-time result webhook integration with SmartSearch. Includes structured escalation workflow and compliance audit trail reporting.", implementationComplexity: "low", priceTier: "mid", integrationConsiderations: "SmartSearch already in use — Encompass has native integration. FCA compliance reporting built-in. GDPR-compliant data handling certified.", alternatives: "Direct SmartSearch API webhook (lower cost but requires internal development); ComplyAdvantage (broader AML coverage but higher switching cost)", businessRelevance: "Addresses KYC bottleneck directly. Quick-win opportunity — can be deployed in 4–8 weeks. Immediate reduction in KYC stage duration.", isDraft: false },
+      { productName: "MuleSoft Anypoint Platform", problemSolved: "API integration between Salesforce, Finacle, SmartSearch, and DocuSign. Provides pre-built Finacle and Salesforce connectors, reducing custom development time by 40–60%.", implementationComplexity: "high", priceTier: "enterprise", integrationConsiderations: "Requires Finacle API licencing. MuleSoft has a pre-built Finacle connector but configuration will require specialist resource (2–3 months). Existing Salesforce integration may need refactoring.", alternatives: "Boomi (lower cost, less Salesforce-native); Azure Integration Services (preferred if Azure-first strategy); Custom middleware (higher long-term maintenance risk)", businessRelevance: "Directly addresses the single largest inefficiency driver — fragmented system landscape. Estimated ROI payback within 16 months.", procurementComplexity: "complex", regulatoryNote: "Finacle API licencing requires a separate commercial agreement with Infosys. MuleSoft processes personal banking data — a Data Processing Agreement (DPA) under UK GDPR Article 28 is required before any client data flows through the integration. If MuleSoft is deployed in a public cloud environment, this constitutes a material outsourcing arrangement and must be notified to the FCA in advance under SS2/21 requirements. Compliance and Legal review recommended before procurement.", isDraft: false },
+      { productName: "Encompass for SmartSearch Integration", problemSolved: "Automated KYC submission and real-time result webhook integration with SmartSearch. Includes structured escalation workflow and compliance audit trail reporting.", implementationComplexity: "low", priceTier: "mid", integrationConsiderations: "SmartSearch already in use — Encompass has native integration. FCA compliance reporting built-in. GDPR-compliant data handling certified.", alternatives: "Direct SmartSearch API webhook (lower cost but requires internal development); ComplyAdvantage (broader AML coverage but higher switching cost)", businessRelevance: "Addresses KYC bottleneck directly. Quick-win opportunity — can be deployed in 4–8 weeks. Immediate reduction in KYC stage duration.", procurementComplexity: "standard", regulatoryNote: "Encompass is FCA-compliant and holds ISO 27001 certification. A Data Processing Agreement is required as Encompass handles client PII during KYC processing. Because Thornfield already holds a SmartSearch contract, Encompass deployment extends the existing relationship — no new material outsourcing notification to FCA is required. Standard vendor due diligence and DPA signature sufficient.", isDraft: false },
     ];
     for (const t of tech) {
       await db.insert(techRecommendationsTable).values({ engagementId: eng.id, ...t } as any);
     }
     console.log(`    ✓ ${tech.length} tech recommendations created`);
-  } else { console.log(`    → ${existingTech.length} already exist`); }
+  } else { console.log(`    → ${existingTech.length} already exist (run with --force to update)`); }
 
   console.log("  [7c] Change impacts...");
   const existingCI = await db.select().from(changeImpactsTable)
@@ -601,6 +674,104 @@ async function seed() {
     console.log(`    ✓ ${training.length} training materials created`);
   } else { console.log(`    → ${existingTM.length} already exist`); }
 
+  console.log("  [9d] Change management plan...");
+  const [existingCMP] = await db.select().from(changeManagementPlanTable)
+    .where(eq(changeManagementPlanTable.engagementId, eng.id));
+  if (!existingCMP) {
+    await db.insert(changeManagementPlanTable).values({
+      engagementId: eng.id,
+      approach: "practical",
+      isDraft: false,
+      planContent: `# Change Management Plan — Client Onboarding Improvement Programme
+**Organisation:** Thornfield Financial Services  
+**Programme Approach:** Practical — Sensible Redesign  
+**Plan Date:** January 2025
+
+---
+
+## Overview
+
+This change management plan covers the transition from the current manual, email-based onboarding process to a digitally-enabled, partially automated process. The Practical approach targets the highest-impact changes whilst preserving existing system investments where possible.
+
+Three distinct waves of change affect different staff groups at different points in the programme. This plan sequences communications, training, and support to ensure each group is prepared before their wave goes live.
+
+---
+
+## Stakeholder Impact Summary
+
+| Group | Size | Impact | Wave | Primary Concern |
+|---|---|---|---|---|
+| Client Services Advisors | 24 FTE | High | Wave 1 + Wave 2 | Role shift from data entry to exception management |
+| KYC Analysts | 6 FTE | Medium | Wave 1 | New Salesforce compliance workflow replaces email |
+| Compliance Manager | 1 | Medium | Wave 1 | Dashboard adoption; delegation policy sign-off |
+| IT Department | 3–4 | High | Wave 2 | MuleSoft delivery workload; resource planning |
+| Clients (external) | ~180,000 | Medium | Wave 2 | Digital portal adoption; mobile experience |
+
+---
+
+## Wave 1 — Quick Wins (Weeks 1–10)
+
+**Changes going live:** KYC webhook, automated document chase, compliance sign-off workflow
+
+### Communications
+- **Week 0:** All-hands briefing from Sarah Thompson — "what's changing and why". Positive framing: advisors freed from manual work, not replaced by it.
+- **Week 1:** Email to KYC team and Compliance Manager with detailed workflow guide (prepared by Actimise)
+- **Week 2:** Go-live announcement with link to quick reference guides
+
+### Training
+- KYC Analysts: 90-minute Salesforce compliance workflow training (live session, Week 1)
+- Client Services Advisors: 30-minute "what's new" briefing (Week 2)
+- Compliance Manager: 1-hour dashboard walkthrough with IT (Week 1)
+
+### Support
+- Actimise on-site support for first 2 weeks post go-live
+- Super-user: Priya Mehta (Senior KYC Analyst) — first point of contact for KYC workflow questions
+- Escalation: Sarah Thompson for any process blockers
+
+---
+
+## Wave 2 — Structural Changes (Months 3–9)
+
+**Changes going live:** Digital document portal, MuleSoft CRM-Finacle integration
+
+### Communications
+- **Month 2:** Client portal pilot announced to Client Services team; volunteers recruited for pilot
+- **Month 3:** Client communications: email to all active onboarding clients about the new portal (Actimise to provide template)
+- **Month 4:** MuleSoft integration — internal briefing to advisors: "data entry is ending"
+
+### Training
+- Client Services Advisors: 2-hour portal management training (live session, Month 3)
+- IT: MuleSoft administrator training (vendor-provided, Month 3)
+- Super-user network expanded: 4 portal champions identified from CS team
+
+### Resistance Management
+- **James Hargreaves (Compliance Manager):** Engage in compliance workflow design from Month 1. Share FCA audit trail improvements early. Monthly update on programme compliance status.
+- **Advisor change fatigue:** Monitor via fortnightly pulse check. Two additional coaching sessions if reversion to manual processes detected.
+- **IT capacity:** Agree resource plan with David Chen by end Month 2. Confirm MuleSoft SI partner and SOW before IT change freeze.
+
+---
+
+## Measures of Change Readiness
+
+| Checkpoint | Measure | Target |
+|---|---|---|
+| Day 30 | Advisor training completion | >90% |
+| Day 30 | KYC workflow adoption | 100% |
+| Day 60 | Compliance dashboard daily active use | >95% |
+| Month 6 | Client portal adoption | >90% of new onboardings |
+| Month 6 | Advisor reversion rate (manual comms) | <5% |
+
+---
+
+## Governance
+
+**Change lead:** Sarah Thompson (Head of Client Operations)  
+**Change support:** Actimise engagement team (Months 1–9)  
+**Escalation:** Head of Client Operations → CEO (for material resistance or blockers)`,
+    } as any);
+    console.log("    ✓ Change management plan created");
+  } else { console.log("    → Already exists"); }
+
   // ═══════════════════════════════════════════════════════════════════════════
   // PHASE 7 — IMPLEMENT
   // ═══════════════════════════════════════════════════════════════════════════
@@ -630,16 +801,28 @@ async function seed() {
   if (existingPIR.length === 0) {
     await db.insert(postImplReviewsTable).values({
       engagementId: eng.id,
-      reviewPeriod: "Day 90 Review",
+      reviewType: "90-day",
+      reviewPeriod: "90-day",
       reviewDate: "2025-03-15",
+      overallSatisfactionRating: "4",
       actualMetrics: "End-to-end onboarding time: 5.8 days (↓ from 7.4; target ≤5 — not yet achieved, tracking towards target)\nKYC first-pass rate: 78% (↑ from 61%; target >80% — on trajectory)\nDocument drop-off rate: 22% (↓ from 38%; target <15% — digital portal still in phased rollout)\nClient NPS: 44 (↑ from 32; target ≥50 — improving)\nData entry error rate: 14% (↓ from 18%; CRM-Finacle integration not yet live — improvement from process discipline)",
       whatIsWorking: "1. KYC webhook integration has been transformative — analysts report >90% time saving on result monitoring. KYC stage duration down from 3.2 days to 6 hours average.\n2. Automated document chase workflow has significantly reduced advisor manual workload. Abandonment rate reduced as clients now receive timely reminders.\n3. Salesforce compliance sign-off dashboard has improved Compliance Manager visibility and reduced sign-off queue from 30+ to an average of 8.\n4. Client feedback on digital portal (where deployed) is strongly positive — portal completeness rate 89% vs 62% for legacy PDF process.",
       whatIsNotWorking: "1. iOS Safari document upload issue (Issue #3) — affecting mobile users. Workaround in place but creating advisor overhead.\n2. MuleSoft integration delayed to Month 9 due to IT change freeze. Data entry error rate improving more slowly than projected.\n3. Document portal not yet fully rolled out — only 40% of onboardings using digital portal. Remaining 60% on legacy PDF process.\n4. Some Client Services advisors reverting to manual email for client communications — additional change management support needed.",
       adjustmentsRequired: "1. Prioritise iOS Safari fix (Issue #3) — target resolution by Week 2.\n2. Increase digital portal rollout pace — target 90% adoption by end of Month 6.\n3. Additional advisor coaching sessions (2 × half-day) to address manual email reversion.\n4. Re-forecast MuleSoft timeline — align with IT Q1 resource availability.",
+      rootCauseResolutionNotes: "RC1 — Fragmented system landscape (CRM/Finacle): PARTIALLY RESOLVED. MuleSoft integration contracted but not yet live (Month 9 target). Data entry error rate reduced from 18% to 14% through process discipline — full resolution pending integration go-live.\n\nRC2 — Document submission failure: PARTIALLY RESOLVED. Digital portal live for 40% of onboardings. Drop-off rate reduced from 38% to 22%. Full resolution requires portal rollout to 90%+ and iOS Safari fix.\n\nRC3 — KYC manual polling: RESOLVED. SmartSearch webhook live since Week 4. KYC stage duration reduced from 3.2 days to 6 hours. First-pass rate 78% (target >80%) — on trajectory.\n\nRC4 — Single-threaded compliance sign-off: RESOLVED. Salesforce workflow live with delegation rules. Sign-off queue reduced from 30+ to average 8. Full audit trail operational.",
       implementationFeedback: "Sarah Thompson: 'The KYC improvement has been the standout success — analysts are visibly less stressed. I'm satisfied with the direction, but we need to push harder on portal adoption and fix the mobile issue quickly.' James Hargreaves: 'The compliance dashboard has given me much better oversight. I'm satisfied that the audit trail is FCA-compliant.' David Chen: 'The iOS issue is a priority — my team is on it. MuleSoft will start in January.'",
     } as any);
     console.log("    ✓ Post-implementation review created");
-  } else { console.log("    → Already exists"); }
+  } else {
+    await db.update(postImplReviewsTable)
+      .set({
+        reviewType: "90-day",
+        overallSatisfactionRating: "4",
+        rootCauseResolutionNotes: "RC1 — Fragmented system landscape (CRM/Finacle): PARTIALLY RESOLVED. MuleSoft integration contracted but not yet live (Month 9 target). Data entry error rate reduced from 18% to 14% through process discipline — full resolution pending integration go-live.\n\nRC2 — Document submission failure: PARTIALLY RESOLVED. Digital portal live for 40% of onboardings. Drop-off rate reduced from 38% to 22%. Full resolution requires portal rollout to 90%+ and iOS Safari fix.\n\nRC3 — KYC manual polling: RESOLVED. SmartSearch webhook live since Week 4. KYC stage duration reduced from 3.2 days to 6 hours. First-pass rate 78% (target >80%) — on trajectory.\n\nRC4 — Single-threaded compliance sign-off: RESOLVED. Salesforce workflow live with delegation rules. Sign-off queue reduced from 30+ to average 8. Full audit trail operational.",
+      } as any)
+      .where(eq(postImplReviewsTable.engagementId, eng.id));
+    console.log("    → Already exists (updated reviewType, rating, rootCauseResolutionNotes)");
+  }
 
   console.log("  [11b] ROI summary...");
   const [existingROI] = await db.select().from(roiSummaryTable)
@@ -745,14 +928,14 @@ The portal is live and processing 40% of new onboarding applications. Portal com
   console.log("  Organisation:  Thornfield Financial Services");
   console.log("  Engagement:    \"Client Onboarding Process Improvement\" (Phase 8 — all phases populated)\n");
   console.log("  Phases seeded:");
-  console.log("    Phase 1 — Discovery:   discovery session, client context, 4 stakeholders, 5 baseline metrics");
+  console.log("    Phase 1 — Discovery:   discovery session, client context (selectedApproach: practical), 4 stakeholders, 5 baseline metrics");
   console.log("    Phase 2 — Capture:     process context, 1 session, 10 AS-IS steps, 10 TO-BE steps");
-  console.log("    Phase 3 — Diagnose:    analysis results, 4 root causes");
-  console.log("    Phase 4 — Design:      5 recommendations, 2 tech recs, 3 change impacts");
+  console.log("    Phase 3 — Diagnose:    analysis results (whatWeFoundSummary), 4 root causes, 1 post-diagnostic proposal (status: sent)");
+  console.log("    Phase 4 — Design:      5 recommendations (implementationCategory, quickWin, changeManagementRisk), 2 tech recs (procurementComplexity, regulatoryNote), 3 change impacts");
   console.log("    Phase 5 — Plan:        6 roadmap items, 3 risks, 2 decisions, 5 success metrics");
-  console.log("    Phase 6 — Enable:      2 SOP entries, governance model, 2 training materials");
+  console.log("    Phase 6 — Enable:      2 SOP entries, governance model, 2 training materials, 1 change management plan");
   console.log("    Phase 7 — Implement:   3 implementation issues");
-  console.log("    Phase 8 — Measure:     post-impl review, ROI summary, measure report\n");
+  console.log("    Phase 8 — Measure:     90-day review (rating: 4/5, rootCauseResolutionNotes), ROI summary, measure report\n");
 
   await pool.end();
 }
