@@ -29,6 +29,12 @@ interface Prospect {
   lostReason: string | null;
   notes: string | null;
   createdAt: string;
+  organisationId: number | null;
+}
+
+interface Organisation {
+  id: number;
+  name: string;
 }
 
 const STAGES = [
@@ -69,6 +75,7 @@ export default function PipelinePage() {
   const [, setLocation] = useLocation();
 
   const [prospects, setProspects] = useState<Prospect[]>([]);
+  const [organisations, setOrganisations] = useState<Organisation[]>([]);
   const [loading, setLoading] = useState(true);
 
   // Create dialog
@@ -80,6 +87,7 @@ export default function PipelinePage() {
   const [newSector, setNewSector] = useState("none");
   const [newValue, setNewValue] = useState("");
   const [newNotes, setNewNotes] = useState("");
+  const [newOrgId, setNewOrgId] = useState("none");
 
   // Move dialog
   const [moveProspect, setMoveProspect] = useState<Prospect | null>(null);
@@ -93,8 +101,12 @@ export default function PipelinePage() {
   const load = async () => {
     setLoading(true);
     try {
-      const data = await apiFetch<Prospect[]>("/pipeline", token);
+      const [data, orgs] = await Promise.all([
+        apiFetch<Prospect[]>("/pipeline", token),
+        apiFetch<any[]>("/organisations", token).catch(() => []),
+      ]);
       setProspects(data);
+      setOrganisations(Array.isArray(orgs) ? orgs.map((o: any) => ({ id: o.id, name: o.name })) : []);
     } catch (err: any) {
       toast({ title: "Failed to load pipeline", description: err.message, variant: "destructive" });
     } finally {
@@ -117,12 +129,13 @@ export default function PipelinePage() {
           sector: newSector === "none" ? undefined : newSector,
           estimatedValue: newValue ? Math.round(parseFloat(newValue) * 100) : undefined,
           notes: newNotes.trim() || undefined,
+          organisationId: newOrgId !== "none" ? parseInt(newOrgId) : undefined,
         }),
       });
       setProspects(prev => [p, ...prev]);
       toast({ title: `${p.companyName} added to pipeline` });
       setShowCreate(false);
-      setNewCompany(""); setNewContact(""); setNewEmail(""); setNewSector("none"); setNewValue(""); setNewNotes("");
+      setNewCompany(""); setNewContact(""); setNewEmail(""); setNewSector("none"); setNewValue(""); setNewNotes(""); setNewOrgId("none");
     } catch (err: any) {
       toast({ title: "Failed to add prospect", description: err.message, variant: "destructive" });
     } finally {
@@ -229,6 +242,14 @@ export default function PipelinePage() {
                             <User className="h-3 w-3" />{p.contactName}
                           </p>
                         )}
+                        {p.organisationId && (() => {
+                          const org = organisations.find(o => o.id === p.organisationId);
+                          return org ? (
+                            <p className="text-xs text-muted-foreground flex items-center gap-1">
+                              <Building2 className="h-3 w-3" />{org.name}
+                            </p>
+                          ) : null;
+                        })()}
                         {p.sector && (
                           <Badge variant="outline" className="text-[10px] px-1.5 py-0">{p.sector}</Badge>
                         )}
@@ -312,6 +333,18 @@ export default function PipelinePage() {
                 <Label>Notes</Label>
                 <Input value={newNotes} onChange={e => setNewNotes(e.target.value)} placeholder="Key context..." className="mt-1" />
               </div>
+              {organisations.length > 0 && (
+                <div>
+                  <Label>Link to existing organisation</Label>
+                  <Select value={newOrgId} onValueChange={setNewOrgId}>
+                    <SelectTrigger className="mt-1"><SelectValue placeholder="None (create new)" /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">None</SelectItem>
+                      {organisations.map(o => <SelectItem key={o.id} value={String(o.id)}>{o.name}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setShowCreate(false)}>Cancel</Button>

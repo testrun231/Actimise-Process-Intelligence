@@ -1,0 +1,81 @@
+FINAL SMALL FIXES — V10
+
+Three targeted fixes. Do not change any AI prompts, security logic, or methodology routes.
+
+---
+
+FIX 1 — Structured post-implementation review form in portal
+
+The postImplReviewsTable schema already has reviewType, metricActuals, rootCauseResolutions, overallSatisfactionRating, consultantNotes columns. But the portal Measure page still shows a free-text review form. Replace it with a structured form.
+
+In artifacts/actimise/src/pages/portal/engagement/measure.tsx:
+
+A) The review creation form should be replaced with a structured form:
+
+Step 1 — Review type selector:
+"30-day check-in" | "60-day check-in" | "90-day review" | "Custom"
+
+Step 2 — For each baseline metric that exists on this engagement (fetch from GET /discovery/:engId/baseline-metrics):
+Show a row: [metric name] [baseline value] → [input field for current actual value] [unit]
+Label: "What is the current value of this metric?"
+If no baseline metrics: show a text area "Describe the improvements measured so far"
+
+Step 3 — For each root cause from the engagement (fetch from GET /analysis/:engId, use rootCauses):
+Show a row: [root cause title (truncated to 60 chars)] + status dropdown: "Fully resolved" | "Partially resolved" | "Not yet addressed"
+Below each: optional 1-line text field "Evidence or notes"
+
+Step 4 — Overall satisfaction: 1-5 star rating (click to select)
+
+Step 5 — Consultant notes: textarea (optional)
+
+"Submit review" saves to POST /measure/:engId/reviews with:
+{
+  reviewType: selectedType,
+  metricActuals: JSON.stringify(metricRows.map(m => ({ metricName: m.name, baselineValue: m.baseline, currentValue: m.current, unit: m.unit }))),
+  rootCauseResolutions: JSON.stringify(rcRows.map(rc => ({ rootCauseTitle: rc.title, status: rc.status, evidence: rc.notes }))),
+  overallSatisfactionRating: starRating,
+  consultantNotes: notes
+}
+
+B) In the review display (existing review cards), parse and show metricActuals and rootCauseResolutions as structured data instead of raw text. For each metric actual: show "metric name: X → Y (unit)". For each root cause: show a coloured status chip (green/amber/red for resolved/partial/not yet).
+
+C) Update the console Measure page with the same structured review form for consultants.
+
+---
+
+FIX 2 — Pipeline linked to organisations
+
+When creating a pipeline prospect, allow linking to an existing organisation record. When converting a prospect to an engagement, auto-attach it to the linked organisation.
+
+A) In the pipeline creation dialog (console/pipeline.tsx), add an optional "Link to existing organisation" dropdown. Fetch GET /organisations and show as a searchable select. If selected, store organisationId on the prospect record (already in pipelineProspectsTable schema — confirm it exists, if not add it as integer nullable FK).
+
+B) In POST /pipeline/:id/convert, when creating the engagement, if the prospect has an organisationId set, include it in the engagement creation:
+{ ..., organisationId: prospect.organisationId ?? null }
+
+C) In the pipeline kanban, on each prospect card that has an organisationId, show the organisation name in small muted text below the company name.
+
+---
+
+FIX 3 — "Last analysis run" warning on console Diagnose page
+
+In artifacts/actimise/src/pages/console/phases/analysis.tsx:
+
+A) Compute whether any process step has been modified after the last analysis run:
+- The analysis result has a createdAt or updatedAt timestamp
+- Fetch the steps (already loaded) and find the latest updatedAt among AS-IS steps
+- If latestStepUpdate > analysisRunAt: show an amber banner at the top of the page
+
+Banner text: "⚠ Process steps have been updated since the last analysis run — consider re-running to reflect the latest captured data."
+
+Show a "Re-run analysis" button inline on the banner.
+
+B) Below the analysis header, show "Analysis last run: X days ago" in small muted text.
+If no analysis has been run: show "Analysis not yet run" in amber.
+
+---
+
+After completing:
+1. pnpm run typecheck — zero errors
+2. Verify structured review form shows baseline metrics and root causes from the engagement
+3. Verify pipeline convert creates engagement with organisationId when linked
+4. Verify "steps modified since analysis" banner appears correctly when steps updated post-analysis

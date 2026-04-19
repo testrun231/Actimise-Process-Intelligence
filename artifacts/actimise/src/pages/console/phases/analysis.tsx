@@ -506,10 +506,39 @@ export default function AnalysisPage({ params }: Props) {
     low:    { icon: AlertTriangle, color: "text-red-500",  bg: "bg-red-50 dark:bg-red-500/10 border-red-200 dark:border-red-500/30" },
   }[level]);
 
+  const analysisRunAt: Date | null = result?.updatedAt
+    ? new Date(result.updatedAt)
+    : result?.createdAt
+    ? new Date(result.createdAt)
+    : null;
+
+  const latestStepUpdate: Date | null = asisSteps.length > 0
+    ? new Date(Math.max(...asisSteps.map((s: any) => new Date(s.updatedAt ?? s.createdAt ?? 0).getTime())))
+    : null;
+
+  const stepsModifiedSinceAnalysis = !!(analysisRunAt && latestStepUpdate && latestStepUpdate > analysisRunAt);
+
+  const daysAgoAnalysis = analysisRunAt
+    ? Math.floor((Date.now() - analysisRunAt.getTime()) / (1000 * 60 * 60 * 24))
+    : null;
+
   return (
     <EngagementLayout engagementId={engId} phaseName="Phase 3: Diagnose" phaseKey="analysis">
       <div className="space-y-4">
         <StalenessAlert engagementId={engId} phase="analysis" onRerun={runAnalysis} rerunLabel="Re-run diagnostic analysis" />
+
+        {stepsModifiedSinceAnalysis && (
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3">
+            <div className="flex items-center gap-2 text-sm text-amber-700 dark:text-amber-400">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              Process steps have been updated since the last analysis run — consider re-running to reflect the latest captured data.
+            </div>
+            <Button size="sm" variant="outline" onClick={runAnalysis} disabled={running} className="shrink-0 border-amber-400/50 text-amber-700 dark:text-amber-400 hover:bg-amber-500/10">
+              Re-run analysis
+            </Button>
+          </div>
+        )}
+
         <SmartNextStep
           phaseKey="analysis"
           steps={[
@@ -542,7 +571,14 @@ export default function AnalysisPage({ params }: Props) {
         />
 
         <div className="flex items-center justify-between gap-3 flex-wrap">
-          <p className="text-muted-foreground text-sm">Evidence-backed analysis of captured process data</p>
+          <div className="flex flex-col gap-0.5">
+            <p className="text-muted-foreground text-sm">Evidence-backed analysis of captured process data</p>
+            {analysisRunAt !== null ? (
+              <p className="text-xs text-muted-foreground">Analysis last run: {daysAgoAnalysis === 0 ? "today" : `${daysAgoAnalysis} day${daysAgoAnalysis === 1 ? "" : "s"} ago`}</p>
+            ) : (
+              <p className="text-xs text-amber-600 dark:text-amber-400">Analysis not yet run</p>
+            )}
+          </div>
           <div className="flex items-center gap-2">
             {result && (
               <Button variant="outline" onClick={() => proposal ? setShowProposalModal(true) : generateProposal()} disabled={generatingProposal} className="gap-2">

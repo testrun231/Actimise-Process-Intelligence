@@ -18,7 +18,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
 import { MarkdownContent } from "@/components/MarkdownContent";
-import { RefreshCw, TrendingUp, BarChart2, CheckCircle2, AlertCircle, AlertTriangle, Clock, Plus, Star, CheckSquare, Activity, Target, Download } from "lucide-react";
+import { RefreshCw, TrendingUp, BarChart2, CheckCircle2, AlertCircle, AlertTriangle, Clock, Plus, Star, CheckSquare, Activity, Target, Download, ShieldCheck } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ProgrammeApproach, type ApproachType } from "@/components/ProgrammeApproach";
 
@@ -63,15 +63,14 @@ export default function PortalMeasurePage({ params }: Props) {
   const genKey = `portal:${engId}:measure`;
   const generating = genActive(genKey);
   const [showReview, setShowReview] = useState(false);
-  const [reviewForm, setReviewForm] = useState({
-    reviewPeriod: "30-day",
-    reviewDate: new Date().toISOString().split("T")[0],
-    actualMetrics: "",
-    whatIsWorking: "",
-    whatIsNotWorking: "",
-    adjustmentsRequired: "",
-    implementationFeedback: "",
-  });
+  const [reviewType, setReviewType] = useState("30-day");
+  const [reviewDate, setReviewDate] = useState(new Date().toISOString().split("T")[0]);
+  const [starRating, setStarRating] = useState(0);
+  const [consultantNotes, setConsultantNotes] = useState("");
+  const [metricActualRows, setMetricActualRows] = useState<Array<{ metricName: string; baselineValue: string; unit: string; currentValue: string }>>([]);
+  const [rcResolutionRows, setRcResolutionRows] = useState<Array<{ rootCauseTitle: string; status: string; evidence: string }>>([]);
+  const [formBaselineMetrics, setFormBaselineMetrics] = useState<any[]>([]);
+  const [formRootCauses, setFormRootCauses] = useState<any[]>([]);
   const [savingReview, setSavingReview] = useState(false);
   const [selectedApproach, setSelectedApproach] = useState<ApproachType | null>(null);
   const [generatedWithApproach, setGeneratedWithApproach] = useState<ApproachType | null>(null);
@@ -157,28 +156,50 @@ export default function PortalMeasurePage({ params }: Props) {
     } finally { genFinish(genKey); }
   };
 
+  const openReviewDialog = async () => {
+    setShowReview(true);
+    try {
+      const [bm, analysis] = await Promise.all([
+        apiFetch<any>(`/discovery/${engId}/baseline-metrics`, token).catch(() => []),
+        apiFetch<any>(`/analysis/${engId}`, token).catch(() => null),
+      ]);
+      const metrics: any[] = Array.isArray(bm) ? bm : (bm?.metrics ?? []);
+      const rcs: any[] = analysis?.rootCauses ?? [];
+      setFormBaselineMetrics(metrics);
+      setFormRootCauses(rcs);
+      setMetricActualRows(metrics.map((m: any) => ({ metricName: m.metricName ?? "", baselineValue: m.currentValue ?? "", unit: m.unit ?? "", currentValue: "" })));
+      setRcResolutionRows(rcs.map((rc: any) => ({ rootCauseTitle: (rc.title ?? "").slice(0, 60), status: "not_yet", evidence: "" })));
+    } catch {}
+  };
+
   const submitReview = async () => {
-    if (!reviewForm.reviewPeriod || !reviewForm.reviewDate) {
-      toast({ title: "Review period and date are required", variant: "destructive" });
+    if (!reviewType || !reviewDate) {
+      toast({ title: "Review type and date are required", variant: "destructive" });
       return;
     }
     setSavingReview(true);
     try {
+      const filledMetrics = metricActualRows.filter(r => r.currentValue);
       await apiFetch(`/measure/${engId}/reviews`, token, {
         method: "POST",
-        body: JSON.stringify(reviewForm),
+        body: JSON.stringify({
+          reviewType,
+          reviewPeriod: reviewType,
+          reviewDate,
+          overallSatisfactionRating: starRating > 0 ? String(starRating) : undefined,
+          consultantNotes: consultantNotes || undefined,
+          metricActuals: filledMetrics.length > 0 ? JSON.stringify(filledMetrics.map(r => ({ metricName: r.metricName, baselineValue: r.baselineValue, currentValue: r.currentValue, unit: r.unit }))) : undefined,
+          rootCauseResolutions: rcResolutionRows.length > 0 ? JSON.stringify(rcResolutionRows.map(r => ({ rootCauseTitle: r.rootCauseTitle, status: r.status, evidence: r.evidence }))) : undefined,
+        }),
       });
       toast({ title: "Review submitted", description: "Thank you for your feedback." });
       setShowReview(false);
-      setReviewForm({
-        reviewPeriod: "30-day",
-        reviewDate: new Date().toISOString().split("T")[0],
-        actualMetrics: "",
-        whatIsWorking: "",
-        whatIsNotWorking: "",
-        adjustmentsRequired: "",
-        implementationFeedback: "",
-      });
+      setReviewType("30-day");
+      setReviewDate(new Date().toISOString().split("T")[0]);
+      setStarRating(0);
+      setConsultantNotes("");
+      setMetricActualRows([]);
+      setRcResolutionRows([]);
       await load();
     } catch (err: any) {
       toast({ title: "Failed", description: err.message, variant: "destructive" });
@@ -218,7 +239,7 @@ export default function PortalMeasurePage({ params }: Props) {
             </p>
           </div>
           <div className="flex gap-2 shrink-0 flex-wrap">
-            <Button variant="outline" onClick={() => setShowReview(true)}>
+            <Button variant="outline" onClick={openReviewDialog}>
               <Plus className="h-4 w-4 mr-2" /> Add Check-in
             </Button>
             {roiSummary && (
@@ -473,48 +494,88 @@ export default function PortalMeasurePage({ params }: Props) {
                 <CardTitle className="flex items-center gap-2"><Star className="h-5 w-5 text-amber-500" /> Check-in Reviews</CardTitle>
                 <CardDescription>30 / 60 / 90-day post-implementation snapshots</CardDescription>
               </div>
-              <Button variant="outline" size="sm" onClick={() => setShowReview(true)}><Plus className="h-4 w-4 mr-1" /> Add</Button>
+              <Button variant="outline" size="sm" onClick={openReviewDialog}><Plus className="h-4 w-4 mr-1" /> Add</Button>
             </CardHeader>
             <CardContent className="space-y-3">
-              {reviews.map((r: any) => (
-                <div key={r.id} className="p-4 border rounded-lg space-y-3">
-                  <p className="font-semibold text-base">
-                    <ReviewTitle period={r.reviewPeriod} /> — {r.reviewDate}
-                  </p>
-                  {r.actualMetrics && (
-                    <div>
-                      <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">Actual metrics measured</p>
-                      <FormattedText text={r.actualMetrics} className="text-sm leading-relaxed" />
+              {reviews.map((r: any) => {
+                const REVIEW_TYPE_META: Record<string, { label: string; colorClass: string }> = {
+                  "30-day":  { label: "30-Day Check-in", colorClass: "bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300" },
+                  "60-day":  { label: "60-Day Review",   colorClass: "bg-violet-100 text-violet-700 dark:bg-violet-500/20 dark:text-violet-300" },
+                  "90-day":  { label: "90-Day Review",   colorClass: "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300" },
+                  "custom":  { label: "Custom Review",   colorClass: "bg-slate-100 text-slate-700 dark:bg-slate-500/20 dark:text-slate-300" },
+                };
+                const STATUS_META: Record<string, { label: string; cls: string }> = {
+                  resolved:           { label: "Fully resolved",      cls: "bg-green-100 text-green-800 dark:bg-green-500/20 dark:text-green-300" },
+                  partially_resolved: { label: "Partially resolved",  cls: "bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300" },
+                  not_yet:            { label: "Not yet addressed",    cls: "bg-red-100 text-red-800 dark:bg-red-500/20 dark:text-red-300" },
+                };
+                const typeMeta = REVIEW_TYPE_META[r.reviewType ?? r.reviewPeriod] ?? { label: r.reviewPeriod ?? "Review", colorClass: "bg-muted text-muted-foreground" };
+                const rating = r.overallSatisfactionRating ? parseInt(r.overallSatisfactionRating) : null;
+                let metricRows: any[] = [];
+                try { if (r.metricActuals) metricRows = JSON.parse(r.metricActuals); } catch {}
+                let rcRows: any[] = [];
+                try { if (r.rootCauseResolutions) rcRows = JSON.parse(r.rootCauseResolutions); } catch {}
+                return (
+                  <div key={r.id} className="p-4 border rounded-lg space-y-3">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className={cn("inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold", typeMeta.colorClass)}>{typeMeta.label}</span>
+                      {r.reviewDate && <span className="text-xs text-muted-foreground">{r.reviewDate}</span>}
+                      {rating !== null && !isNaN(rating) && rating > 0 && (
+                        <div className="flex items-center gap-0.5 ml-1">
+                          {[1,2,3,4,5].map(n => (
+                            <svg key={n} className={cn("h-3.5 w-3.5", n <= rating ? "fill-amber-400 text-amber-400" : "fill-muted text-muted")} viewBox="0 0 20 20">
+                              <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
+                            </svg>
+                          ))}
+                        </div>
+                      )}
                     </div>
-                  )}
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                    {r.whatIsWorking && (
-                      <div className="p-3 bg-green-50 dark:bg-green-950/30 rounded border border-green-100 dark:border-green-900/40">
-                        <p className="text-xs font-semibold text-green-800 dark:text-green-400 mb-2">Working well</p>
-                        <FormattedText text={r.whatIsWorking} className="text-xs text-green-700 dark:text-green-300" />
+                    {metricRows.length > 0 ? (
+                      <div>
+                        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">Metric Actuals</p>
+                        <div className="space-y-1 rounded-lg border bg-muted/20 p-3">
+                          {metricRows.map((m: any, i: number) => (
+                            <div key={i} className="flex items-center gap-3 text-sm">
+                              <span className="font-medium flex-1 min-w-0">{m.metricName}{m.unit ? ` (${m.unit})` : ""}</span>
+                              <span className="text-muted-foreground shrink-0">{m.baselineValue || "—"} →</span>
+                              <span className="text-primary font-semibold shrink-0">{m.currentValue}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ) : r.actualMetrics ? (
+                      <div>
+                        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">Metrics measured</p>
+                        <FormattedText text={r.actualMetrics} className="text-sm leading-relaxed" />
+                      </div>
+                    ) : null}
+                    {rcRows.length > 0 && (
+                      <div>
+                        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1.5 flex items-center gap-1"><ShieldCheck className="h-3 w-3" /> Root Cause Resolution</p>
+                        <div className="space-y-1.5">
+                          {rcRows.map((rc: any, i: number) => {
+                            const meta = STATUS_META[rc.status] ?? STATUS_META.not_yet;
+                            return (
+                              <div key={i} className="flex items-start gap-2 rounded-lg border bg-muted/10 p-2.5">
+                                <span className={cn("shrink-0 px-2 py-0.5 rounded-full text-xs font-semibold", meta.cls)}>{meta.label}</span>
+                                <div className="min-w-0">
+                                  <p className="text-sm font-medium leading-snug">{rc.rootCauseTitle}</p>
+                                  {rc.evidence && <p className="text-xs text-muted-foreground mt-0.5">{rc.evidence}</p>}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
                       </div>
                     )}
-                    {r.whatIsNotWorking && (
-                      <div className="p-3 bg-red-50 dark:bg-red-950/30 rounded border border-red-100 dark:border-red-900/40">
-                        <p className="text-xs font-semibold text-red-700 dark:text-red-400 mb-2">Still a problem</p>
-                        <FormattedText text={r.whatIsNotWorking} className="text-xs text-red-700 dark:text-red-300" />
-                      </div>
-                    )}
-                    {r.adjustmentsRequired && (
-                      <div className="p-3 bg-amber-50 dark:bg-amber-950/30 rounded border border-amber-100 dark:border-amber-900/40">
-                        <p className="text-xs font-semibold text-amber-800 dark:text-amber-400 mb-2">Adjustments needed</p>
-                        <FormattedText text={r.adjustmentsRequired} className="text-xs text-amber-700 dark:text-amber-300" />
+                    {r.consultantNotes && (
+                      <div className="border-t pt-2">
+                        <p className="text-xs text-muted-foreground italic">{r.consultantNotes}</p>
                       </div>
                     )}
                   </div>
-                  {r.implementationFeedback && (
-                    <div className="border-t pt-3 space-y-1">
-                      <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">Stakeholder feedback</p>
-                      <FormattedText text={r.implementationFeedback} className="text-sm text-muted-foreground italic" />
-                    </div>
-                  )}
-                </div>
-              ))}
+                );
+              })}
             </CardContent>
           </Card>
         )}
@@ -522,80 +583,143 @@ export default function PortalMeasurePage({ params }: Props) {
 
         {/* Submit Review Dialog */}
         <Dialog open={showReview} onOpenChange={setShowReview}>
-          <DialogContent className="max-w-lg">
+          <DialogContent className="max-w-2xl">
             <DialogHeader>
               <DialogTitle>Post-Implementation Check-in</DialogTitle>
             </DialogHeader>
-            <div className="space-y-3 max-h-[60vh] overflow-y-auto pr-1">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <Label>Check-in period *</Label>
-                  <Select value={reviewForm.reviewPeriod} onValueChange={v => setReviewForm(f => ({ ...f, reviewPeriod: v }))}>
-                    <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="30-day">30-day</SelectItem>
-                      <SelectItem value="60-day">60-day</SelectItem>
-                      <SelectItem value="90-day">90-day</SelectItem>
-                      <SelectItem value="6-month">6-month</SelectItem>
-                      <SelectItem value="12-month">12-month</SelectItem>
-                    </SelectContent>
-                  </Select>
+            <div className="space-y-5 max-h-[65vh] overflow-y-auto pr-1">
+              {/* Step 1 — Review type + date */}
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">Step 1 — Review type</p>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <Label>Type *</Label>
+                    <Select value={reviewType} onValueChange={setReviewType}>
+                      <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="30-day">30-day check-in</SelectItem>
+                        <SelectItem value="60-day">60-day check-in</SelectItem>
+                        <SelectItem value="90-day">90-day review</SelectItem>
+                        <SelectItem value="custom">Custom</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div>
+                    <Label>Date *</Label>
+                    <Input type="date" value={reviewDate} onChange={e => setReviewDate(e.target.value)} className="mt-1" />
+                  </div>
                 </div>
+              </div>
+
+              {/* Step 2 — Metric actuals */}
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">Step 2 — Metric actuals</p>
+                {metricActualRows.length > 0 ? (
+                  <div className="rounded-lg border overflow-hidden">
+                    <table className="w-full text-sm">
+                      <thead className="bg-muted/50">
+                        <tr>
+                          <th className="text-left px-3 py-2 font-medium text-muted-foreground">Metric</th>
+                          <th className="text-left px-3 py-2 font-medium text-muted-foreground">Baseline</th>
+                          <th className="text-left px-3 py-2 font-medium text-muted-foreground">Current value</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {metricActualRows.map((row, i) => (
+                          <tr key={i} className="border-t">
+                            <td className="px-3 py-2 font-medium">{row.metricName}{row.unit ? ` (${row.unit})` : ""}</td>
+                            <td className="px-3 py-2 text-muted-foreground">{row.baselineValue || "—"}</td>
+                            <td className="px-3 py-2">
+                              <Input
+                                value={row.currentValue}
+                                onChange={e => setMetricActualRows(rows => rows.map((r, j) => j === i ? { ...r, currentValue: e.target.value } : r))}
+                                placeholder="Enter current value"
+                                className="h-8 text-sm"
+                              />
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div>
+                    <Label>Describe the improvements measured so far</Label>
+                    <Textarea placeholder="e.g. Processing time reduced from 4 hours to 1.5 hours." rows={3} className="mt-1 resize-none" />
+                  </div>
+                )}
+              </div>
+
+              {/* Step 3 — Root cause resolution */}
+              {rcResolutionRows.length > 0 && (
                 <div>
-                  <Label>Date *</Label>
-                  <Input type="date" value={reviewForm.reviewDate} onChange={e => setReviewForm(f => ({ ...f, reviewDate: e.target.value }))} className="mt-1" />
+                  <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">Step 3 — Root cause resolution</p>
+                  <div className="space-y-2">
+                    {rcResolutionRows.map((row, i) => (
+                      <div key={i} className="rounded-lg border p-3 space-y-2 bg-muted/20">
+                        <p className="text-sm font-medium">{row.rootCauseTitle}</p>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                          <select
+                            value={row.status}
+                            onChange={e => setRcResolutionRows(rows => rows.map((r, j) => j === i ? { ...r, status: e.target.value } : r))}
+                            className="border border-input bg-background rounded-md px-2 py-1.5 text-sm"
+                          >
+                            <option value="not_yet">Not yet addressed</option>
+                            <option value="partially_resolved">Partially resolved</option>
+                            <option value="resolved">Fully resolved</option>
+                          </select>
+                          <Input
+                            value={row.evidence}
+                            onChange={e => setRcResolutionRows(rows => rows.map((r, j) => j === i ? { ...r, evidence: e.target.value } : r))}
+                            placeholder="Evidence or notes (optional)"
+                            className="h-9 text-sm"
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Step 4 — Overall satisfaction */}
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">Step 4 — Overall satisfaction</p>
+                <div className="flex gap-2">
+                  {[1,2,3,4,5].map(n => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => setStarRating(n)}
+                      className={cn(
+                        "w-9 h-9 rounded-full text-sm font-semibold border transition-colors",
+                        starRating === n ? "bg-amber-400 text-white border-amber-400" : "bg-background border-border hover:bg-muted"
+                      )}
+                    >{n}</button>
+                  ))}
+                  {starRating > 0 && (
+                    <span className="text-xs text-muted-foreground self-center ml-1">
+                      {["","Poor","Below expectations","Met expectations","Good","Excellent"][starRating]}
+                    </span>
+                  )}
                 </div>
               </div>
+
+              {/* Step 5 — Consultant notes */}
               <div>
-                <Label>Actual metrics measured</Label>
+                <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">Step 5 — Notes (optional)</p>
                 <Textarea
-                  placeholder="e.g. Processing time reduced from 4 hours to 1.5 hours. Error rate dropped from 12% to 3%."
-                  value={reviewForm.actualMetrics}
-                  onChange={e => setReviewForm(f => ({ ...f, actualMetrics: e.target.value }))}
-                  rows={3} className="mt-1 resize-none"
-                />
-              </div>
-              <div>
-                <Label>What's working well</Label>
-                <Textarea
-                  placeholder="Which improvements have had the most positive impact?"
-                  value={reviewForm.whatIsWorking}
-                  onChange={e => setReviewForm(f => ({ ...f, whatIsWorking: e.target.value }))}
-                  rows={2} className="mt-1 resize-none"
-                />
-              </div>
-              <div>
-                <Label>What's still a problem</Label>
-                <Textarea
-                  placeholder="Any issues that haven't been fully resolved yet?"
-                  value={reviewForm.whatIsNotWorking}
-                  onChange={e => setReviewForm(f => ({ ...f, whatIsNotWorking: e.target.value }))}
-                  rows={2} className="mt-1 resize-none"
-                />
-              </div>
-              <div>
-                <Label>Adjustments required</Label>
-                <Textarea
-                  placeholder="Any tweaks or additional changes needed?"
-                  value={reviewForm.adjustmentsRequired}
-                  onChange={e => setReviewForm(f => ({ ...f, adjustmentsRequired: e.target.value }))}
-                  rows={2} className="mt-1 resize-none"
-                />
-              </div>
-              <div>
-                <Label>Overall feedback</Label>
-                <Textarea
-                  placeholder="Any general comments on how the improvement programme has gone?"
-                  value={reviewForm.implementationFeedback}
-                  onChange={e => setReviewForm(f => ({ ...f, implementationFeedback: e.target.value }))}
-                  rows={2} className="mt-1 resize-none"
+                  placeholder="Any additional observations or context..."
+                  value={consultantNotes}
+                  onChange={e => setConsultantNotes(e.target.value)}
+                  rows={2}
+                  className="resize-none"
                 />
               </div>
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setShowReview(false)}>Cancel</Button>
-              <Button onClick={submitReview} disabled={savingReview || !reviewForm.reviewPeriod || !reviewForm.reviewDate}>
-                {savingReview ? "Submitting..." : "Submit Check-in"}
+              <Button onClick={submitReview} disabled={savingReview || !reviewType || !reviewDate}>
+                {savingReview ? "Submitting..." : "Submit review"}
               </Button>
             </DialogFooter>
           </DialogContent>
