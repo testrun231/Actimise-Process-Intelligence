@@ -25,6 +25,10 @@ If any step is missed, the frontend will show a setup guidance screen listing ex
 
 Full-stack SaaS consulting platform. pnpm monorepo with TypeScript. Two React UIs: `/console` (Actimise consultants) and `/portal` (clients). 8 programme phases: Discovery, Capture, Diagnose, Design, Plan, Enable, Implement, Measure.
 
+## Capture Tab — Recordings Feature (April 2026)
+
+Object storage provisioned (GCS-backed). New `capture_recordings` DB table. New routes: `POST /recordings/:engId/request-url`, `GET /recordings/:engId`, `DELETE /recordings/:engId/:id`, `GET /recordings/:engId/stream/:id`. Security: MIME allowlist (video/audio only), extension check, 2 GB size limit enforced on both client and server. `useRecorder` hook enhanced with MediaRecorder to produce a real video/audio Blob. Record tab now: (1) "Save Recording" button after live recording, (2) file upload dropzone for pre-recorded files, (3) saved recordings list with inline playback.
+
 ## V8 Methodology Improvements (April 2026)
 
 - **CTX_FIELDS expanded to 29 fields** across all routes (analysis, plan, enable, design, measure, capture): covers process quantification, scope boundaries, regulatory context, known resistors, programme sponsor, and business case readiness

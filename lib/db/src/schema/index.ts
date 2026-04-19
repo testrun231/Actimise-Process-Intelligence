@@ -31,3 +31,4 @@ export * from "./phase-approvals";
 export * from "./artefact-releases";
 export * from "./engagement-requests";
 export * from "./pipeline";
+export * from "./recordings";

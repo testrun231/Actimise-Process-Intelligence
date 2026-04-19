@@ -18,7 +18,7 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, apiUrl } from "@/lib/api";
 import {
   Plus, Trash2, Pencil, AlertTriangle, Cpu, LayoutList,
   Monitor, Mic, Square, RefreshCw, Upload, GitMerge,
@@ -64,9 +64,12 @@ function useRecorder() {
   const [transcript, setTranscript] = useState("");
   const [duration, setDuration] = useState(0);
   const [screenshots, setScreenshots] = useState<string[]>([]);
+  const [blob, setBlob] = useState<Blob | null>(null);
   const recognitionRef = useRef<any>(null);
   const screenStreamRef = useRef<MediaStream | null>(null);
   const audioStreamRef = useRef<MediaStream | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaChunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const screenIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -91,8 +94,11 @@ function useRecorder() {
   }, []);
 
   const start = useCallback(async () => {
-    setTranscript(""); setScreenshots([]); setDuration(0); finalTranscriptRef.current = "";
+    setTranscript(""); setScreenshots([]); setDuration(0); setBlob(null); finalTranscriptRef.current = "";
+    mediaChunksRef.current = [];
     try {
+      let recStream: MediaStream | null = null;
+
       if (mode === "screen" || mode === "screen+audio") {
         const screenStream = await (navigator.mediaDevices as any).getDisplayMedia({
           video: { frameRate: 2, width: { ideal: 1920 }, height: { ideal: 1080 } },
@@ -117,11 +123,33 @@ function useRecorder() {
           } catch {}
           startSpeech();
         }
+        recStream = new MediaStream([
+          ...screenStream.getVideoTracks(),
+          ...(audioStreamRef.current?.getAudioTracks() ?? []),
+        ]);
       } else {
         const mic = await navigator.mediaDevices.getUserMedia({ audio: true });
         audioStreamRef.current = mic;
         startSpeech();
+        recStream = mic;
       }
+
+      // Start MediaRecorder to capture the actual file
+      try {
+        const isAudio = mode === "audio";
+        const mimeType = isAudio
+          ? (MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "audio/ogg")
+          : (MediaRecorder.isTypeSupported("video/webm;codecs=vp9") ? "video/webm;codecs=vp9" : "video/webm");
+        const mr = new MediaRecorder(recStream!, { mimeType });
+        mr.ondataavailable = (e) => { if (e.data.size > 0) mediaChunksRef.current.push(e.data); };
+        mr.onstop = () => {
+          const finalMime = isAudio ? "audio/webm" : "video/webm";
+          setBlob(new Blob(mediaChunksRef.current, { type: finalMime }));
+        };
+        mr.start(1000);
+        mediaRecorderRef.current = mr;
+      } catch { /* MediaRecorder not supported — screenshots + transcript still work */ }
+
       setRecording(true);
       timerRef.current = setInterval(() => setDuration(d => d + 1), 1000);
     } catch (err: any) {
@@ -131,6 +159,10 @@ function useRecorder() {
 
   const stop = useCallback(() => {
     recognitionRef.current?.stop();
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+      mediaRecorderRef.current.stop();
+    }
+    mediaRecorderRef.current = null;
     screenStreamRef.current?.getTracks().forEach(t => t.stop());
     audioStreamRef.current?.getTracks().forEach(t => t.stop());
     if (timerRef.current) clearInterval(timerRef.current);
@@ -143,10 +175,11 @@ function useRecorder() {
     setRecording(false);
   }, []);
 
-  const reset = useCallback(() => { stop(); setTranscript(""); setScreenshots([]); setDuration(0); }, [stop]);
+  const reset = useCallback(() => { stop(); setTranscript(""); setScreenshots([]); setDuration(0); setBlob(null); }, [stop]);
+  const clearBlob = useCallback(() => setBlob(null), []);
   const fmt = (s: number) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 
-  return { mode, setMode, recording, transcript, duration, fmt, screenshots, start, stop, reset };
+  return { mode, setMode, recording, transcript, duration, fmt, screenshots, start, stop, reset, blob, clearBlob };
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -300,6 +333,7 @@ export default function PortalCapturePage({ params }: Props) {
   const { token } = useAuth();
   const { toast } = useToast();
   const recorder = useRecorder();
+  const fileUploadRef = useRef<HTMLInputElement>(null);
 
   // Core data — sessions are just labels; steps is the authoritative flat list
   const [sessions, setSessions] = useState<any[]>([]);
@@ -339,6 +373,12 @@ export default function PortalCapturePage({ params }: Props) {
   const [disputedMatchIds, setDisputedMatchIds] = useState<Set<string>>(new Set());
   const [applyingImport, setApplyingImport] = useState(false);
 
+  // Recordings
+  const [recordings, setRecordings] = useState<any[]>([]);
+  const [uploadingRecording, setUploadingRecording] = useState(false);
+  const [savingRecording, setSavingRecording] = useState(false);
+  const [playingRecordingId, setPlayingRecordingId] = useState<number | null>(null);
+
   // AS-IS breakdown toggle
   const [showAsIsBreakdown, setShowAsIsBreakdown] = useState(true);
 
@@ -370,6 +410,100 @@ export default function PortalCapturePage({ params }: Props) {
   };
 
   useEffect(() => { load(); }, [engId, token]);
+
+  // ── Recordings ─────────────────────────────────────────────────────────────
+
+  const loadRecordings = async () => {
+    try {
+      const rows = await apiFetch<any[]>(`/recordings/${engId}`, token);
+      setRecordings(rows ?? []);
+    } catch { }
+  };
+
+  useEffect(() => { loadRecordings(); }, [engId, token]);
+
+  const uploadRecordingBlob = async (blobToSave: Blob, durationSeconds: number) => {
+    setSavingRecording(true);
+    const ext = recorder.mode === "audio" ? "webm" : "webm";
+    const name = `recording-${new Date().toISOString().slice(0, 19).replace(/:/g, "-")}.${ext}`;
+    try {
+      const { uploadURL } = await apiFetch<any>(`/recordings/${engId}/request-url`, token, {
+        method: "POST",
+        body: JSON.stringify({
+          name,
+          size: blobToSave.size,
+          contentType: blobToSave.type || "video/webm",
+          recordingType: recorder.mode,
+          durationSeconds: Math.round(durationSeconds),
+          label: name,
+        }),
+      });
+      await fetch(uploadURL, {
+        method: "PUT",
+        body: blobToSave,
+        headers: { "Content-Type": blobToSave.type || "video/webm" },
+      });
+      toast({ title: "Recording saved", description: "Your recording is now attached to this engagement." });
+      recorder.clearBlob();
+      await loadRecordings();
+    } catch (err: any) {
+      toast({ title: "Upload failed", description: err.message, variant: "destructive" });
+    } finally {
+      setSavingRecording(false);
+    }
+  };
+
+  const uploadFileRecording = async (file: File) => {
+    // Client-side security check
+    const ALLOWED_MIME = new Set([
+      "video/webm", "video/mp4", "video/ogg", "video/quicktime", "video/x-msvideo",
+      "audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg", "audio/wav", "audio/x-wav",
+      "audio/aac", "audio/flac",
+    ]);
+    const ALLOWED_EXT = new Set(["webm","mp4","ogv","mov","avi","ogg","mp3","wav","aac","flac","m4a"]);
+    const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+    if (!ALLOWED_MIME.has(file.type) || !ALLOWED_EXT.has(ext)) {
+      toast({ title: "File type not accepted", description: "Only video and audio files are allowed (MP4, WebM, MP3, WAV, etc.)", variant: "destructive" });
+      return;
+    }
+    const MAX_SIZE = 2 * 1024 * 1024 * 1024;
+    if (file.size > MAX_SIZE) {
+      toast({ title: "File too large", description: "Maximum file size is 2 GB.", variant: "destructive" });
+      return;
+    }
+    setUploadingRecording(true);
+    try {
+      const { uploadURL } = await apiFetch<any>(`/recordings/${engId}/request-url`, token, {
+        method: "POST",
+        body: JSON.stringify({
+          name: file.name,
+          size: file.size,
+          contentType: file.type,
+          recordingType: "upload",
+          label: file.name,
+        }),
+      });
+      await fetch(uploadURL, {
+        method: "PUT",
+        body: file,
+        headers: { "Content-Type": file.type },
+      });
+      toast({ title: "File uploaded", description: `${file.name} attached to this engagement.` });
+      await loadRecordings();
+    } catch (err: any) {
+      toast({ title: "Upload failed", description: err.message, variant: "destructive" });
+    } finally {
+      setUploadingRecording(false);
+    }
+  };
+
+  const deleteRecording = async (id: number) => {
+    try {
+      await apiFetch(`/recordings/${engId}/${id}`, token, { method: "DELETE" });
+      setPlayingRecordingId(prev => prev === id ? null : prev);
+      await loadRecordings();
+    } catch { }
+  };
 
   // ── Derived: steps to show ─────────────────────────────────────────────────
 
@@ -1050,12 +1184,21 @@ export default function PortalCapturePage({ params }: Props) {
                     <div className="flex items-center gap-4 text-sm flex-wrap">
                       {recorder.screenshots.length > 0 && <span className="flex items-center gap-1.5"><Monitor className="h-4 w-4 text-primary" />{recorder.screenshots.length} screenshots</span>}
                       {recorder.transcript && <span className="flex items-center gap-1.5"><Mic className="h-4 w-4 text-primary" />{recorder.transcript.split(" ").length} words transcribed</span>}
+                      {recorder.blob && <span className="flex items-center gap-1.5 text-green-600"><CheckCircle2 className="h-4 w-4" />Recording ready ({(recorder.blob.size / (1024*1024)).toFixed(1)} MB)</span>}
                       <span className="text-muted-foreground">Duration: {recorder.fmt(recorder.duration)}</span>
                     </div>
-                    <Button onClick={analyseRecording} disabled={analysing} className="w-full">
-                      <RefreshCw className={cn("h-4 w-4 mr-2", analysing && "animate-spin")} />
-                      {analysing ? "Actimise is extracting process steps from your recording..." : "Analyse — Extract Steps"}
-                    </Button>
+                    <div className="flex gap-2 flex-wrap">
+                      <Button onClick={analyseRecording} disabled={analysing} className="flex-1">
+                        <RefreshCw className={cn("h-4 w-4 mr-2", analysing && "animate-spin")} />
+                        {analysing ? "Extracting steps..." : "Analyse — Extract Steps"}
+                      </Button>
+                      {recorder.blob && (
+                        <Button variant="outline" onClick={() => uploadRecordingBlob(recorder.blob!, recorder.duration)} disabled={savingRecording} className="flex-1 gap-2">
+                          {savingRecording ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+                          {savingRecording ? "Saving..." : "Save Recording"}
+                        </Button>
+                      )}
+                    </div>
                   </div>
                 )}
 
@@ -1089,6 +1232,109 @@ export default function PortalCapturePage({ params }: Props) {
                 </div>
               </CardContent>
             </Card>
+
+            {/* ── Upload pre-recorded file ─────────────────────────────────── */}
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="flex items-center gap-2 text-base"><Upload className="h-4 w-4" /> Upload a Pre-Recorded File</CardTitle>
+                <CardDescription className="text-xs">
+                  Already recorded a walkthrough on your phone or laptop? Upload it here. Accepted: MP4, WebM, MOV, MP3, WAV, OGG (max 2 GB).
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div
+                  className={cn(
+                    "border-2 border-dashed rounded-lg p-6 text-center cursor-pointer transition-colors",
+                    uploadingRecording ? "opacity-50 pointer-events-none" : "hover:border-primary/50",
+                  )}
+                  onClick={() => fileUploadRef.current?.click()}
+                  onDragOver={e => e.preventDefault()}
+                  onDrop={e => {
+                    e.preventDefault();
+                    const f = e.dataTransfer.files[0];
+                    if (f) uploadFileRecording(f);
+                  }}
+                >
+                  {uploadingRecording ? (
+                    <div className="flex flex-col items-center gap-2">
+                      <Loader2 className="h-7 w-7 animate-spin text-primary" />
+                      <p className="text-sm text-muted-foreground">Uploading…</p>
+                    </div>
+                  ) : (
+                    <>
+                      <Upload className="h-7 w-7 mx-auto mb-2 text-muted-foreground opacity-50" />
+                      <p className="text-sm font-medium">Drop file here or click to browse</p>
+                      <p className="text-xs text-muted-foreground mt-1">Video or audio files only — checked for safety before upload</p>
+                    </>
+                  )}
+                  <input
+                    ref={fileUploadRef}
+                    type="file"
+                    className="hidden"
+                    accept="video/*,audio/*,.mp4,.webm,.mov,.avi,.ogg,.mp3,.wav,.aac,.flac,.m4a"
+                    onChange={e => { const f = e.target.files?.[0]; if (f) { uploadFileRecording(f); e.target.value = ""; } }}
+                  />
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* ── Saved recordings list ─────────────────────────────────────── */}
+            {recordings.length > 0 && (
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <FileText className="h-4 w-4" /> Saved Recordings
+                    <Badge variant="secondary" className="ml-auto">{recordings.length}</Badge>
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  {recordings.map((rec: any) => {
+                    const isPlaying = playingRecordingId === rec.id;
+                    const isAudio = rec.mimeType?.startsWith("audio/");
+                    const sizeMB = rec.fileSizeBytes ? (rec.fileSizeBytes / (1024 * 1024)).toFixed(1) : "?";
+                    const fmtDur = (s: number) => s ? `${String(Math.floor(s/60)).padStart(2,"0")}:${String(s%60).padStart(2,"0")}` : "";
+                    const typeLabel: Record<string, string> = { "screen+audio": "Screen + Voice", screen: "Screen", audio: "Voice", upload: "Uploaded" };
+                    const streamUrl = apiUrl(`/recordings/${engId}/stream/${rec.id}`);
+                    return (
+                      <div key={rec.id} className="border rounded-lg p-3 space-y-2">
+                        <div className="flex items-start gap-2">
+                          <div className="mt-0.5">
+                            {isAudio ? <Mic className="h-4 w-4 text-primary" /> : <Monitor className="h-4 w-4 text-primary" />}
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <p className="text-sm font-medium truncate">{rec.label}</p>
+                            <div className="flex gap-2 flex-wrap mt-0.5">
+                              <span className="text-xs text-muted-foreground">{typeLabel[rec.recordingType] ?? rec.recordingType}</span>
+                              <span className="text-xs text-muted-foreground">{sizeMB} MB</span>
+                              {rec.durationSeconds > 0 && <span className="text-xs text-muted-foreground">{fmtDur(rec.durationSeconds)}</span>}
+                              <span className="text-xs text-muted-foreground">{new Date(rec.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</span>
+                            </div>
+                          </div>
+                          <div className="flex gap-1 shrink-0">
+                            <Button variant="ghost" size="sm" className="h-7 px-2 text-xs"
+                              onClick={() => setPlayingRecordingId(isPlaying ? null : rec.id)}>
+                              {isPlaying ? "Hide" : "Play"}
+                            </Button>
+                            <Button variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={() => deleteRecording(rec.id)}>
+                              <Trash2 className="h-3.5 w-3.5 text-muted-foreground" />
+                            </Button>
+                          </div>
+                        </div>
+                        {isPlaying && (
+                          <div className="rounded overflow-hidden bg-black">
+                            {isAudio ? (
+                              <audio controls src={streamUrl} className="w-full" />
+                            ) : (
+                              <video controls src={streamUrl} className="w-full max-h-64" />
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </CardContent>
+              </Card>
+            )}
           </TabsContent>
 
           {/* ── IMPORT TAB ────────────────────────────────────────────────── */}

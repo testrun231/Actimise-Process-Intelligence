@@ -41,6 +41,8 @@ import artefactsRouter from "./artefacts";
 import engagementRequestsRouter from "./engagement-requests";
 import consultantAssistRouter from "./consultant-assist";
 import pipelineRouter from "./pipeline";
+import storageRouter from "./storage";
+import recordingsRouter from "./recordings";
 
 const router: IRouter = Router();
 
@@ -88,5 +90,7 @@ router.use(artefactsRouter);
 router.use(engagementRequestsRouter);
 router.use(consultantAssistRouter);
 router.use(pipelineRouter);
+router.use(storageRouter);
+router.use(recordingsRouter);
 
 export default router;
