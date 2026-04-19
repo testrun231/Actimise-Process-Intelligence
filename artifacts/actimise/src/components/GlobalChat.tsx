@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import {
-  MessageSquare, X, Send, Loader2, Maximize2, Minimize2,
+  MessageSquare, X, Send, Loader2, Maximize2, Minimize2, Expand,
   Sparkles, RotateCcw, ShieldCheck, Paperclip, ImageIcon, XCircle
 } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
@@ -32,7 +32,7 @@ interface GlobalChatProps {
   engagementId?: number;
 }
 
-type PanelSize = "default" | "large";
+type PanelSize = "default" | "large" | "fullscreen";
 
 const SUGGESTED_PROMPTS = [
   "What are the top process bottlenecks identified?",
@@ -340,14 +340,18 @@ export function GlobalChat({ engagementId }: GlobalChatProps) {
   };
 
   const toggleSize = () => {
-    setSize(s => s === "default" ? "large" : "default");
+    setSize(s => s === "default" ? "large" : s === "large" ? "fullscreen" : "default");
   };
 
   if (!engagementId) return null;
 
   const panelClasses = cn(
-    "fixed z-50 bg-background border border-border shadow-2xl flex flex-col overflow-hidden transition-all duration-200 rounded-2xl bottom-6 right-6",
-    size === "default" ? "w-[420px] h-[560px] max-h-[calc(100vh-80px)]" : "w-[620px] h-[76vh] max-h-[calc(100vh-60px)]"
+    "fixed z-50 bg-background border border-border shadow-2xl flex flex-col overflow-hidden transition-all duration-200",
+    size === "default"
+      ? "w-[420px] h-[560px] max-h-[calc(100vh-80px)] rounded-2xl bottom-6 right-6"
+      : size === "large"
+      ? "w-[680px] h-[80vh] max-h-[calc(100vh-60px)] rounded-2xl bottom-6 right-6"
+      : "inset-4 rounded-2xl"
   );
 
   const unreadCount = messages.filter(m => m.role === "assistant" && m.content).length;
@@ -404,9 +408,13 @@ export function GlobalChat({ engagementId }: GlobalChatProps) {
               <button
                 onClick={toggleSize}
                 className="p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
-                title={size === "default" ? "Expand" : "Restore"}
+                title={size === "default" ? "Expand" : size === "large" ? "Fullscreen" : "Restore"}
               >
-                {size === "large" ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+                {size === "fullscreen"
+                  ? <Minimize2 className="h-3.5 w-3.5" />
+                  : size === "large"
+                  ? <Expand className="h-3.5 w-3.5" />
+                  : <Maximize2 className="h-3.5 w-3.5" />}
               </button>
               <button
                 onClick={() => setOpen(false)}
