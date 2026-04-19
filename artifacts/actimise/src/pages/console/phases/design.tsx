@@ -20,7 +20,7 @@ import {
   Play, ChevronRight, Lightbulb, Monitor, Users, AlertTriangle,
   GitMerge, Wand2, History, RotateCcw, Zap, TrendingUp, Clock,
   CheckCircle2, ArrowRight, Target, Cpu, AlertCircle, Globe,
-  Building2, BarChart3, Star, Search, ExternalLink, Layers, Loader2
+  Building2, BarChart3, Star, Search, ExternalLink, Layers, Loader2, EyeOff
 } from "lucide-react";
 import { ProgrammeApproach, type ApproachType } from "@/components/ProgrammeApproach";
 import { AnnotationButton } from "@/components/AnnotationButton";
@@ -263,6 +263,18 @@ export default function DesignPage({ params }: Props) {
     } catch (err: any) {
       toast({ title: err.message || "Already released", variant: "destructive" });
     } finally { setReleasing(false); }
+  };
+
+  const [revoking, setRevoking] = useState(false);
+  const revokeFromClient = async () => {
+    setRevoking(true);
+    try {
+      await apiFetch(`/engagements/${engId}/revoke-phase-from-client`, token, { method: "POST" });
+      toast({ title: "Phase pulled back", description: "Design phase is no longer visible to the client." });
+      await refetch();
+    } catch (err: any) {
+      toast({ title: err.message || "Could not pull back", variant: "destructive" });
+    } finally { setRevoking(false); }
   };
 
   const recommendations = data?.recommendations ?? [];
@@ -1249,9 +1261,15 @@ export default function DesignPage({ params }: Props) {
               {releasing ? "Releasing…" : (engagement as any)?.clientVisiblePhase >= (engagement as any)?.currentPhase ? "Released to client" : "Release to Client"}
             </Button>
             {(engagement as any)?.clientVisiblePhase >= (engagement as any)?.currentPhase && (
-              <span className="text-xs text-muted-foreground flex items-center gap-1 text-sm">
-                <CheckCircle2 className="h-3.5 w-3.5 text-green-500" />Client can see this phase
-              </span>
+              <>
+                <span className="text-xs text-muted-foreground flex items-center gap-1">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-green-500" />Client can see this phase
+                </span>
+                <Button variant="outline" size="sm" onClick={revokeFromClient} disabled={revoking} className="gap-1.5 text-destructive border-destructive/30 hover:bg-destructive/10">
+                  {revoking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <EyeOff className="h-3.5 w-3.5" />}
+                  Pull back
+                </Button>
+              </>
             )}
           </div>
           <Button onClick={() => advancePhase()} disabled={advancing || (currentPhase !== null && currentPhase > 4)}>

@@ -478,6 +478,18 @@ export default function AnalysisPage({ params }: Props) {
     } finally { setReleasing(false); }
   };
 
+  const [revoking, setRevoking] = useState(false);
+  const revokeFromClient = async () => {
+    setRevoking(true);
+    try {
+      await apiFetch(`/engagements/${engId}/revoke-phase-from-client`, token, { method: "POST" });
+      toast({ title: "Phase pulled back", description: "Diagnose phase is no longer visible to the client." });
+      await refetch();
+    } catch (err: any) {
+      toast({ title: err.message || "Could not pull back", variant: "destructive" });
+    } finally { setRevoking(false); }
+  };
+
   if (isLoading) return (
     <EngagementLayout engagementId={engId} phaseName="Phase 3: Diagnose" phaseKey="analysis">
       <div className="space-y-4">{[1, 2, 3].map(i => <Skeleton key={i} className="h-32 w-full" />)}</div>
@@ -1532,9 +1544,15 @@ export default function AnalysisPage({ params }: Props) {
               {releasing ? "Releasing…" : (engagement as any)?.clientVisiblePhase >= (engagement as any)?.currentPhase ? "Released to client" : "Release to Client"}
             </Button>
             {(engagement as any)?.clientVisiblePhase >= (engagement as any)?.currentPhase && (
-              <span className="text-xs text-muted-foreground flex items-center gap-1">
-                <CheckCircle2 className="h-3.5 w-3.5 text-green-500" />Client can see this phase
-              </span>
+              <>
+                <span className="text-xs text-muted-foreground flex items-center gap-1">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-green-500" />Client can see this phase
+                </span>
+                <Button variant="outline" size="sm" onClick={revokeFromClient} disabled={revoking} className="gap-1.5 text-destructive border-destructive/30 hover:bg-destructive/10">
+                  {revoking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <EyeOff className="h-3.5 w-3.5" />}
+                  Pull back
+                </Button>
+              </>
             )}
           </div>
           <Button onClick={() => advancePhase()} disabled={advancing || (engagement as any)?.currentPhase > 3}>

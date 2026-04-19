@@ -776,6 +776,35 @@ router.post("/engagements/:id/release-phase-to-client", requireConsultant, async
   }).catch(() => {});
 });
 
+// Consultant pulls a phase back from the client (decrements clientVisiblePhase by 1)
+router.post("/engagements/:id/revoke-phase-from-client", requireConsultant, async (req, res): Promise<void> => {
+  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  const user = req.user!;
+
+  const [eng] = await db.select().from(engagementsTable).where(eq(engagementsTable.id, id));
+  if (!eng) { res.status(404).json({ error: "Not found" }); return; }
+
+  if (eng.clientVisiblePhase < 2) {
+    res.status(400).json({ error: "No released phase to revoke." }); return;
+  }
+
+  const newPhase = eng.clientVisiblePhase - 1;
+
+  await db.update(engagementsTable)
+    .set({ clientVisiblePhase: newPhase })
+    .where(eq(engagementsTable.id, id));
+
+  const [userRow] = await db.select({ name: usersTable.name }).from(usersTable).where(eq(usersTable.id, user.userId));
+  await logActivity({
+    engagementId: id, userId: user.userId, userName: userRow?.name ?? user.email,
+    action: "phase_revoked",
+    detail: `Pulled back Phase ${eng.clientVisiblePhase}: ${PHASE_LABELS[eng.clientVisiblePhase]} from client view`,
+  });
+
+  const result = await baseQuery().where(eq(engagementsTable.id, id));
+  res.json(result[0]);
+});
+
 // Client-initiated phase advancement — blocked for consultant-led (reviewed) engagements
 router.post("/engagements/:id/client-advance-phase", requireAuth, async (req, res): Promise<void> => {
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);

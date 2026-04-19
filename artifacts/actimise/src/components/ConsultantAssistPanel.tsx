@@ -123,7 +123,7 @@ export function ConsultantAssistPanel({ engId, token, engagementName, currentPha
       <button
         onClick={() => setOpen(o => !o)}
         className={cn(
-          "fixed bottom-6 right-6 z-50 flex items-center gap-2 rounded-full shadow-lg px-4 py-2.5 text-sm font-medium transition-all",
+          "fixed bottom-20 right-6 z-50 flex items-center gap-2 rounded-full shadow-lg px-4 py-2.5 text-sm font-medium transition-all",
           open
             ? "bg-slate-700 text-white hover:bg-slate-600"
             : "bg-primary text-primary-foreground hover:opacity-90"

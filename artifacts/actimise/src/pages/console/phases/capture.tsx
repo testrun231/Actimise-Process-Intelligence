@@ -887,6 +887,18 @@ export default function CapturePage({ params }: Props) {
     } finally { setReleasing(false); }
   };
 
+  const [revoking, setRevoking] = useState(false);
+  const revokeFromClient = async () => {
+    setRevoking(true);
+    try {
+      await apiFetch(`/engagements/${engId}/revoke-phase-from-client`, token, { method: "POST" });
+      toast({ title: "Phase pulled back", description: "Capture phase is no longer visible to the client." });
+      await refetch();
+    } catch (err: any) {
+      toast({ title: err.message || "Could not pull back", variant: "destructive" });
+    } finally { setRevoking(false); }
+  };
+
   if (isLoading) return (
     <EngagementLayout engagementId={engId} phaseName="Phase 2: Capture" phaseKey="capture">
       <div className="space-y-4">{[1, 2, 3].map(i => <Skeleton key={i} className="h-32 w-full" />)}</div>
@@ -4180,9 +4192,15 @@ export default function CapturePage({ params }: Props) {
               {releasing ? "Releasing…" : eng?.clientVisiblePhase >= eng?.currentPhase ? "Released to client" : "Release to Client"}
             </Button>
             {eng?.clientVisiblePhase >= eng?.currentPhase && (
-              <span className="text-xs text-muted-foreground flex items-center gap-1">
-                <CheckCircle2 className="h-3.5 w-3.5 text-green-500" />Client can see this phase
-              </span>
+              <>
+                <span className="text-xs text-muted-foreground flex items-center gap-1">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-green-500" />Client can see this phase
+                </span>
+                <Button variant="outline" size="sm" onClick={revokeFromClient} disabled={revoking} className="gap-1.5 text-destructive border-destructive/30 hover:bg-destructive/10">
+                  {revoking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <EyeOff className="h-3.5 w-3.5" />}
+                  Pull back
+                </Button>
+              </>
             )}
           </div>
           {eng?.currentPhase > 2 ? (
