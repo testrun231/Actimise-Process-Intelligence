@@ -265,6 +265,8 @@ export default function MeasurePage({ params }: Props) {
           <ProgrammeApproach phase="measure" selectedApproach={selectedApproach} onSelect={selectApproach} saving={savingApproach || !!generating} />
         </div>
 
+        <PhaseClientVisibilityPanel phase="measure" engId={engId} compact />
+
         <SmartNextStep
           phaseKey="measure"
           steps={[

@@ -510,6 +510,8 @@ export default function EnablePage({ params }: Props) {
           <ProgrammeApproach phase="enable" selectedApproach={selectedApproach} onSelect={selectApproach} saving={savingApproach || !!generating} />
         </div>
 
+        <PhaseClientVisibilityPanel phase="enable" engId={engId} compact />
+
         <SmartNextStep
           phaseKey="enable"
           steps={[

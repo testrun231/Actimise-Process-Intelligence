@@ -573,6 +573,8 @@ export default function AnalysisPage({ params }: Props) {
           </div>
         )}
 
+        <PhaseClientVisibilityPanel phase="analysis" engId={engId} compact />
+
         <SmartNextStep
           phaseKey="analysis"
           steps={[

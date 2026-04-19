@@ -1305,6 +1305,8 @@ export default function CapturePage({ params }: Props) {
           );
         })()}
 
+        <PhaseClientVisibilityPanel phase="capture" engId={engId} compact />
+
         <SmartNextStep
           phaseKey="capture"
           steps={[

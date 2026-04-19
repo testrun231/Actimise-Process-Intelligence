@@ -1912,6 +1912,34 @@ router.get("/design/:engId/tobe-map", requireAuth, async (req, res): Promise<voi
   res.json({ steps: decryptMany(rawSteps, STEP_FIELDS), iterations });
 });
 
+// ── POST manually add a TO-BE step ─────────────────────────────────────────────
+
+router.post("/design/:engId/tobe-map/steps", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const { stepName, description } = req.body as { stepName?: string; description?: string };
+  const existing = await db.select().from(processStepsTable)
+    .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "tobe")));
+  const sortOrder = existing.length;
+  const [step] = await db.insert(processStepsTable).values(encryptFields({
+    engagementId: engId,
+    layer: "tobe",
+    stepName: stepName ?? "New Step",
+    description: description ?? null,
+    stepClass: "manual",
+    stepType: "task",
+    sortOrder,
+  } as any, STEP_FIELDS)).returning();
+  res.status(201).json(decryptFields(step, STEP_FIELDS));
+});
+
+// ── DELETE a TO-BE step manually ────────────────────────────────────────────────
+
+router.delete("/design/:engId/tobe-map/steps/:stepId", requireAuth, async (req, res): Promise<void> => {
+  const stepId = parseInt(Array.isArray(req.params.stepId) ? req.params.stepId[0] : req.params.stepId, 10);
+  await db.delete(processStepsTable).where(eq(processStepsTable.id, stepId));
+  res.sendStatus(204);
+});
+
 // ── POST generate initial TO-BE from AS-IS ─────────────────────────────────────
 
 router.post("/design/:engId/tobe-map/generate", requireAuth, async (req, res): Promise<void> => {

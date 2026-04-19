@@ -244,6 +244,8 @@ export default function PlanPage({ params }: Props) {
           )}
           <ProgrammeApproach phase="plan" selectedApproach={selectedApproach} onSelect={selectApproach} saving={savingApproach || generating || generatingRisks} />
         </div>
+        <PhaseClientVisibilityPanel phase="plan" engId={engId} compact />
+
         <SmartNextStep
           phaseKey="plan"
           steps={[

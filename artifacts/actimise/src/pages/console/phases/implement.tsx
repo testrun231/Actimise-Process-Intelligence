@@ -189,6 +189,8 @@ export default function ImplementPage({ params }: Props) {
           <ProgrammeApproach phase="implement" selectedApproach={selectedApproach} onSelect={selectApproach} saving={savingApproach} />
         </div>
 
+        <PhaseClientVisibilityPanel phase="implement" engId={engId} compact />
+
         <SmartNextStep
           phaseKey="implement"
           steps={[

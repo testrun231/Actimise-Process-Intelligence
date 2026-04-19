@@ -259,7 +259,31 @@ router.patch("/capture/:engId/steps/reorder", requireAuth, async (req, res): Pro
 
 router.patch("/capture/:engId/steps/:id", requireAuth, async (req, res): Promise<void> => {
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
-  const parsed = UpdateProcessStepBody.safeParse(req.body);
+  const PartialStepPatch = z.object({
+    stepName: z.string().optional(),
+    description: z.string().nullable().optional(),
+    layer: z.string().optional(),
+    stepClass: z.string().optional(),
+    stepType: z.string().optional(),
+    ownerRole: z.string().nullable().optional(),
+    systemTool: z.string().nullable().optional(),
+    swimlane: z.string().nullable().optional(),
+    stage: z.string().nullable().optional(),
+    inputs: z.string().nullable().optional(),
+    outputs: z.string().nullable().optional(),
+    painPoints: z.string().nullable().optional(),
+    bpmnElementType: z.string().nullable().optional(),
+    handleTimeMinutes: z.number().nullable().optional(),
+    waitTimeMinutes: z.number().nullable().optional(),
+    isBottleneck: z.boolean().optional(),
+    isRework: z.boolean().optional(),
+    isValueAdd: z.boolean().optional(),
+    isAutomationCandidate: z.boolean().optional(),
+    sortOrder: z.number().optional(),
+    classificationDisputed: z.boolean().optional(),
+    classificationDisputeNote: z.string().nullable().optional(),
+  });
+  const parsed = PartialStepPatch.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
   const [step] = await db.update(processStepsTable).set(encryptFields(parsed.data as any, STEP_FIELDS)).where(eq(processStepsTable.id, id)).returning();
   if (!step) { res.status(404).json({ error: "Not found" }); return; }

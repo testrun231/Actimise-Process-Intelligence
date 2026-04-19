@@ -21,7 +21,8 @@ import {
   Play, ChevronRight, Lightbulb, Monitor, Users, AlertTriangle,
   GitMerge, Wand2, History, RotateCcw, Zap, TrendingUp, Clock,
   CheckCircle2, ArrowRight, Target, Cpu, AlertCircle, Globe,
-  Building2, BarChart3, Star, Search, ExternalLink, Layers, Loader2, EyeOff, Pencil, X
+  Building2, BarChart3, Star, Search, ExternalLink, Layers, Loader2, EyeOff, Pencil, X,
+  Trash2, Plus, RefreshCw
 } from "lucide-react";
 import { ProgrammeApproach, type ApproachType } from "@/components/ProgrammeApproach";
 import { AnnotationButton } from "@/components/AnnotationButton";
@@ -113,6 +114,10 @@ export default function DesignPage({ params }: Props) {
   const [editingTobeStep, setEditingTobeStep] = useState<number | null>(null);
   const [tobeStepDraft, setTobeStepDraft] = useState<{ stepName: string; description: string }>({ stepName: "", description: "" });
   const [savingTobeStep, setSavingTobeStep] = useState(false);
+  const [tobeManuallyModified, setTobeManuallyModified] = useState(false);
+  const [addingTobeStep, setAddingTobeStep] = useState(false);
+  const [deletingTobeStepId, setDeletingTobeStepId] = useState<number | null>(null);
+  const [syncingAi, setSyncingAi] = useState(false);
 
   const loadAll = async () => {
     try {
@@ -206,6 +211,7 @@ export default function DesignPage({ params }: Props) {
       setTobeSteps(result?.steps ?? []);
       setIterations(result?.iterations ?? []);
       setInstruction("");
+      setTobeManuallyModified(false);
       toast({ title: "Map refined" });
     } catch (err: any) {
       toast({ title: "Refinement failed", description: err.message, variant: "destructive" });
@@ -233,10 +239,60 @@ export default function DesignPage({ params }: Props) {
       });
       setTobeSteps(prev => prev.map(s => s.id === stepId ? { ...s, stepName: tobeStepDraft.stepName, description: tobeStepDraft.description } : s));
       setEditingTobeStep(null);
+      setTobeManuallyModified(true);
       toast({ title: "Step saved" });
     } catch (err: any) {
       toast({ title: "Failed to save step", description: err.message, variant: "destructive" });
     } finally { setSavingTobeStep(false); }
+  };
+
+  const addTobeStep = async () => {
+    setAddingTobeStep(true);
+    try {
+      const newStep = await apiFetch<any>(`/design/${engId}/tobe-map/steps`, token, {
+        method: "POST",
+        body: JSON.stringify({ stepName: "New Step", description: "" }),
+      });
+      setTobeSteps(prev => [...prev, newStep]);
+      setTobeManuallyModified(true);
+      setEditingTobeStep(newStep.id);
+      setTobeStepDraft({ stepName: "New Step", description: "" });
+      toast({ title: "Step added", description: "Rename it and save, then sync AI when done." });
+    } catch (err: any) {
+      toast({ title: "Failed to add step", description: err.message, variant: "destructive" });
+    } finally { setAddingTobeStep(false); }
+  };
+
+  const deleteTobeStep = async (stepId: number) => {
+    setDeletingTobeStepId(stepId);
+    try {
+      await apiFetch(`/design/${engId}/tobe-map/steps/${stepId}`, token, { method: "DELETE" });
+      setTobeSteps(prev => prev.filter(s => s.id !== stepId));
+      setTobeManuallyModified(true);
+      toast({ title: "Step removed" });
+    } catch (err: any) {
+      toast({ title: "Failed to remove step", description: err.message, variant: "destructive" });
+    } finally { setDeletingTobeStepId(null); }
+  };
+
+  const syncAiWithManualChanges = async () => {
+    const stepList = tobeSteps.map((s, i) => `${i + 1}. ${s.stepName}`).join("\n");
+    const syncInstruction = `The TO-BE process map has been manually updated. The current confirmed steps are:\n${stepList}\n\nPlease review the entire TO-BE process map and ensure it is internally consistent. Do not change the step names or order — only adjust descriptions and properties to reflect the confirmed step list. Return the steps as-is with any corrected descriptions.`;
+    setSyncingAi(true);
+    setInstruction(syncInstruction);
+    try {
+      const result = await apiFetch<any>(`/design/${engId}/tobe-map/iterate`, token, {
+        method: "POST",
+        body: JSON.stringify({ instruction: syncInstruction }),
+      });
+      if (result?.steps) setTobeSteps(result.steps);
+      if (result?.iteration) setIterations(prev => [...prev, result.iteration]);
+      setTobeManuallyModified(false);
+      setInstruction("");
+      toast({ title: "AI synced", description: "Recommendations and map updated to reflect your manual changes." });
+    } catch (err: any) {
+      toast({ title: "AI sync failed", description: err.message, variant: "destructive" });
+    } finally { setSyncingAi(false); }
   };
 
   const saveMiField = async (field: string) => {
@@ -351,6 +407,8 @@ export default function DesignPage({ params }: Props) {
             saving={savingApproach}
           />
         </div>
+
+        <PhaseClientVisibilityPanel phase="design" engId={engId} compact />
 
         <SmartNextStep
           phaseKey="design"
@@ -1164,6 +1222,23 @@ export default function DesignPage({ params }: Props) {
 
                 <AiDraftBanner message="AI-generated TO-BE map — validate with client before finalising." />
 
+                {/* ── Manual edit conflict warning ──────────────────────────── */}
+                {tobeManuallyModified && (
+                  <div className="rounded-lg border border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-500/10 p-4 flex items-start gap-3">
+                    <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">Steps manually changed — AI content may be out of sync</p>
+                      <p className="text-xs text-amber-700 dark:text-amber-400 mt-0.5">
+                        Recommendations, SOPs, technology suggestions, RACI, and change impacts were generated from the previous step list. Click <strong>Sync AI</strong> to update everything to match your current steps.
+                      </p>
+                    </div>
+                    <Button size="sm" onClick={syncAiWithManualChanges} disabled={syncingAi} className="shrink-0 bg-amber-600 hover:bg-amber-700 text-white gap-1.5">
+                      {syncingAi ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+                      {syncingAi ? "Syncing…" : "Sync AI"}
+                    </Button>
+                  </div>
+                )}
+
                 <div className="flex gap-4">
                   <div className="flex-1 min-w-0 space-y-4">
                     <ProcessMapDiagram steps={tobeSteps} title="TO-BE Process Map" layer="tobe" />
@@ -1171,10 +1246,18 @@ export default function DesignPage({ params }: Props) {
                     {/* TO-BE Step Editor */}
                     <Card>
                       <CardHeader className="pb-2">
-                        <CardTitle className="text-sm flex items-center gap-2">
-                          <Layers className="h-4 w-4" /> Step Details
-                        </CardTitle>
-                        <CardDescription className="text-xs">Click the pencil icon to edit any step name or description</CardDescription>
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <CardTitle className="text-sm flex items-center gap-2">
+                              <Layers className="h-4 w-4" /> Step Details
+                            </CardTitle>
+                            <CardDescription className="text-xs mt-0.5">Edit any step using the pencil icon, delete with the bin, or add new steps below</CardDescription>
+                          </div>
+                          <Button size="sm" variant="outline" className="gap-1.5 h-7 text-xs" onClick={addTobeStep} disabled={addingTobeStep}>
+                            {addingTobeStep ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
+                            Add Step
+                          </Button>
+                        </div>
                       </CardHeader>
                       <CardContent className="p-0">
                         <div className="divide-y">
@@ -1212,14 +1295,26 @@ export default function DesignPage({ params }: Props) {
                                     {step.description && <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">{step.description}</p>}
                                     {step.isAutomationCandidate && <span className="inline-flex items-center gap-1 text-[10px] text-purple-600 font-medium mt-1"><Zap className="h-3 w-3" /> Automation candidate</span>}
                                   </div>
-                                  <Button size="sm" variant="ghost" className="h-7 w-7 p-0 shrink-0 text-muted-foreground hover:text-foreground"
-                                    onClick={() => { setTobeStepDraft({ stepName: step.stepName ?? "", description: step.description ?? "" }); setEditingTobeStep(step.id); }}>
-                                    <Pencil className="h-3.5 w-3.5" />
-                                  </Button>
+                                  <div className="flex gap-1 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
+                                    <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
+                                      onClick={() => { setTobeStepDraft({ stepName: step.stepName ?? "", description: step.description ?? "" }); setEditingTobeStep(step.id); }}>
+                                      <Pencil className="h-3.5 w-3.5" />
+                                    </Button>
+                                    <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
+                                      onClick={() => deleteTobeStep(step.id)} disabled={deletingTobeStepId === step.id}>
+                                      {deletingTobeStepId === step.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+                                    </Button>
+                                  </div>
                                 </div>
                               )}
                             </div>
                           ))}
+                        </div>
+                        <div className="px-4 py-3 border-t">
+                          <Button variant="ghost" size="sm" className="w-full gap-1.5 text-muted-foreground hover:text-foreground h-8 text-xs border border-dashed" onClick={addTobeStep} disabled={addingTobeStep}>
+                            {addingTobeStep ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
+                            Add step to map
+                          </Button>
                         </div>
                       </CardContent>
                     </Card>
