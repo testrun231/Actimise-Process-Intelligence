@@ -923,6 +923,11 @@ export default function PortalCapturePage({ params }: Props) {
                           </Button>
                         </div>
                       )}
+                      {activeSessionId !== -2 && (
+                        <Button variant="outline" size="sm" onClick={() => { resetStepForm(); setShowAddStep(true); }}>
+                          <Plus className="h-4 w-4 mr-2" />Add Step
+                        </Button>
+                      )}
                       <div className="flex flex-col gap-2">
                         {showing.map((step: any, idx: number) => (
                           <StepCard
@@ -941,11 +946,6 @@ export default function PortalCapturePage({ params }: Props) {
                           />
                         ))}
                       </div>
-                      {activeSessionId !== -2 && (
-                        <Button variant="outline" size="sm" onClick={() => { resetStepForm(); setShowAddStep(true); }}>
-                          <Plus className="h-4 w-4 mr-2" />Add Step
-                        </Button>
-                      )}
                     </div>
                   );
                 })()}
