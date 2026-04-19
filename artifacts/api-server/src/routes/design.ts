@@ -881,4 +881,23 @@ ${sopSchema}`;
   res.json(sop);
 });
 
+// Inline edit of market intelligence text fields (consultant override)
+router.patch("/design/:engId/market-intelligence", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const allowed = ["industryContext", "benchmarks", "competitorPractices", "bestPractices", "gaps"] as const;
+  const updates: Record<string, string> = {};
+  for (const k of allowed) {
+    if (req.body[k] !== undefined) updates[k] = req.body[k];
+  }
+  if (Object.keys(updates).length === 0) { res.status(400).json({ error: "No valid fields provided" }); return; }
+
+  const existing = await db.select().from(marketIntelligenceTable).where(eq(marketIntelligenceTable.engagementId, engId));
+  if (!existing[0]) { res.status(404).json({ error: "No market intelligence found — generate it first" }); return; }
+
+  const [result] = await db.update(marketIntelligenceTable)
+    .set(encryptFields(updates as any, MI_FIELDS))
+    .where(eq(marketIntelligenceTable.engagementId, engId)).returning();
+  res.json(decryptFields(result!, MI_FIELDS));
+});
+
 export default router;

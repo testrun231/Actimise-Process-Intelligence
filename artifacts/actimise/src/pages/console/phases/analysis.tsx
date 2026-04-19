@@ -4,11 +4,13 @@ import { EngagementLayout } from "@/components/EngagementLayout";
 import { SmartNextStep } from "@/components/SmartNextStep";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
 import { StalenessAlert } from "@/components/StalenessAlert";
+import { MarkdownContent } from "@/components/MarkdownContent";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
+import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { useAnalytics } from "@/hooks/use-analytics";
@@ -19,7 +21,7 @@ import {
   HelpCircle, Target, Layers, ArrowRight, Info, Eye, EyeOff, AlertCircle,
   Link2, Unlink, Database, FileText, User, Search, ChevronDown, ChevronUp,
   Loader2, Tag, GitMerge, LayoutList, Clock, Activity, Route, ArrowUpDown,
-  Repeat, Settings, ShieldCheck, XCircle, BarChart3, Users, Copy, Send, BookOpen
+  Repeat, Settings, ShieldCheck, XCircle, BarChart3, Users, Copy, Send, BookOpen, Pencil, X
 } from "lucide-react";
 import { TraceabilityChainPanel } from "@/components/TraceabilityChainPanel";
 import { AnnotationButton } from "@/components/AnnotationButton";
@@ -319,6 +321,9 @@ export default function AnalysisPage({ params }: Props) {
   const [gateBlocked, setGateBlocked] = useState<{ reasons: string[]; actions: string[] } | null>(null);
   const [overriding, setOverriding] = useState(false);
   const [expandedIds, setExpandedIds] = useState<Set<number>>(new Set());
+  const [editingField, setEditingField] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState("");
+  const [savingField, setSavingField] = useState(false);
 
   // Proposal state (Part 10C)
   const [proposal, setProposal] = useState<any>(null);
@@ -329,6 +334,22 @@ export default function AnalysisPage({ params }: Props) {
   const [followOnSuggestion, setFollowOnSuggestion] = useState<string | null>(null);
   const [loadingFollowOn, setLoadingFollowOn] = useState(false);
   const [showFollowOnModal, setShowFollowOnModal] = useState(false);
+
+  const saveAnalysisField = async (field: string) => {
+    setSavingField(true);
+    try {
+      await apiFetch<any>(`/analysis/${engId}/result`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ [field]: editDraft }),
+      });
+      await refetch();
+      setEditingField(null);
+      toast({ title: "Saved" });
+    } catch (err: any) {
+      toast({ title: "Failed to save", description: err.message, variant: "destructive" });
+    } finally { setSavingField(false); }
+  };
+
   const handleSuggestFollowOn = async () => {
     setLoadingFollowOn(true);
     try {
@@ -650,7 +671,21 @@ export default function AnalysisPage({ params }: Props) {
                   <CardDescription>Plain-English summary written for the client — visible in their portal view</CardDescription>
                 </CardHeader>
                 <CardContent>
-                  <p className="text-sm leading-relaxed whitespace-pre-line text-blue-900 dark:text-blue-200">{result.whatWeFoundSummary}</p>
+                  <div className="flex justify-end mb-2">
+                    {editingField !== "whatWeFoundSummary" ? (
+                      <Button size="sm" variant="ghost" className="h-7 gap-1.5 text-xs text-blue-700 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-500/20" onClick={() => { setEditDraft(result.whatWeFoundSummary); setEditingField("whatWeFoundSummary"); }}><Pencil className="h-3.5 w-3.5" /> Edit</Button>
+                    ) : (
+                      <div className="flex gap-1">
+                        <Button size="sm" variant="ghost" className="h-7 text-xs gap-1" onClick={() => setEditingField(null)} disabled={savingField}><X className="h-3.5 w-3.5" /> Cancel</Button>
+                        <Button size="sm" className="h-7 text-xs gap-1" onClick={() => saveAnalysisField("whatWeFoundSummary")} disabled={savingField}>{savingField ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />} Save</Button>
+                      </div>
+                    )}
+                  </div>
+                  {editingField === "whatWeFoundSummary" ? (
+                    <Textarea value={editDraft} onChange={e => setEditDraft(e.target.value)} className="min-h-[200px] text-sm font-mono" />
+                  ) : (
+                    <MarkdownContent content={result.whatWeFoundSummary} className="text-sm text-blue-900 dark:text-blue-200" />
+                  )}
                 </CardContent>
               </Card>
             )}
@@ -814,7 +849,21 @@ export default function AnalysisPage({ params }: Props) {
                   <CardDescription>What the analysis found — review critically before accepting</CardDescription>
                 </CardHeader>
                 <CardContent>
-                  <p className="text-sm whitespace-pre-line leading-relaxed">{result.keyObservations}</p>
+                  <div className="flex justify-end mb-2">
+                    {editingField !== "keyObservations" ? (
+                      <Button size="sm" variant="ghost" className="h-7 gap-1.5 text-xs" onClick={() => { setEditDraft(result.keyObservations); setEditingField("keyObservations"); }}><Pencil className="h-3.5 w-3.5" /> Edit</Button>
+                    ) : (
+                      <div className="flex gap-1">
+                        <Button size="sm" variant="ghost" className="h-7 text-xs gap-1" onClick={() => setEditingField(null)} disabled={savingField}><X className="h-3.5 w-3.5" /> Cancel</Button>
+                        <Button size="sm" className="h-7 text-xs gap-1" onClick={() => saveAnalysisField("keyObservations")} disabled={savingField}>{savingField ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />} Save</Button>
+                      </div>
+                    )}
+                  </div>
+                  {editingField === "keyObservations" ? (
+                    <Textarea value={editDraft} onChange={e => setEditDraft(e.target.value)} className="min-h-[200px] text-sm font-mono" />
+                  ) : (
+                    <MarkdownContent content={result.keyObservations} className="text-sm" />
+                  )}
                 </CardContent>
               </Card>
             )}
@@ -829,7 +878,21 @@ export default function AnalysisPage({ params }: Props) {
                   <CardDescription>Steps or activities that may be suitable for automation — validate with the team before committing</CardDescription>
                 </CardHeader>
                 <CardContent>
-                  <p className="text-sm whitespace-pre-line leading-relaxed">{result.automationOpportunities}</p>
+                  <div className="flex justify-end mb-2">
+                    {editingField !== "automationOpportunities" ? (
+                      <Button size="sm" variant="ghost" className="h-7 gap-1.5 text-xs" onClick={() => { setEditDraft(result.automationOpportunities); setEditingField("automationOpportunities"); }}><Pencil className="h-3.5 w-3.5" /> Edit</Button>
+                    ) : (
+                      <div className="flex gap-1">
+                        <Button size="sm" variant="ghost" className="h-7 text-xs gap-1" onClick={() => setEditingField(null)} disabled={savingField}><X className="h-3.5 w-3.5" /> Cancel</Button>
+                        <Button size="sm" className="h-7 text-xs gap-1" onClick={() => saveAnalysisField("automationOpportunities")} disabled={savingField}>{savingField ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />} Save</Button>
+                      </div>
+                    )}
+                  </div>
+                  {editingField === "automationOpportunities" ? (
+                    <Textarea value={editDraft} onChange={e => setEditDraft(e.target.value)} className="min-h-[200px] text-sm font-mono" />
+                  ) : (
+                    <MarkdownContent content={result.automationOpportunities} className="text-sm" />
+                  )}
                 </CardContent>
               </Card>
             )}
@@ -851,7 +914,21 @@ export default function AnalysisPage({ params }: Props) {
                   </div>
                 </CardHeader>
                 <CardContent>
-                  <p className="text-sm whitespace-pre-line leading-relaxed">{result.benchmarkComparison}</p>
+                  <div className="flex justify-end mb-2">
+                    {editingField !== "benchmarkComparison" ? (
+                      <Button size="sm" variant="ghost" className="h-7 gap-1.5 text-xs" onClick={() => { setEditDraft(result.benchmarkComparison); setEditingField("benchmarkComparison"); }}><Pencil className="h-3.5 w-3.5" /> Edit</Button>
+                    ) : (
+                      <div className="flex gap-1">
+                        <Button size="sm" variant="ghost" className="h-7 text-xs gap-1" onClick={() => setEditingField(null)} disabled={savingField}><X className="h-3.5 w-3.5" /> Cancel</Button>
+                        <Button size="sm" className="h-7 text-xs gap-1" onClick={() => saveAnalysisField("benchmarkComparison")} disabled={savingField}>{savingField ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />} Save</Button>
+                      </div>
+                    )}
+                  </div>
+                  {editingField === "benchmarkComparison" ? (
+                    <Textarea value={editDraft} onChange={e => setEditDraft(e.target.value)} className="min-h-[200px] text-sm font-mono" />
+                  ) : (
+                    <MarkdownContent content={result.benchmarkComparison} className="text-sm" />
+                  )}
                 </CardContent>
               </Card>
             )}

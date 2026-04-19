@@ -5,19 +5,21 @@ import { StalenessAlert } from "@/components/StalenessAlert";
 import { useGetEnable, useGetEngagement } from "@workspace/api-client-react";
 import { EngagementLayout } from "@/components/EngagementLayout";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
+import { MarkdownContent } from "@/components/MarkdownContent";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
 import {
   Play, ChevronRight, FileText, Shield, GraduationCap,
   ChevronDown, Download, Users, Clock, Calendar, Target,
-  AlertTriangle, CheckCircle2, ArrowUp, ClipboardCheck, XCircle, Info, Rocket, UserCircle2, Layers, EyeOff, Loader2
+  AlertTriangle, CheckCircle2, ArrowUp, ClipboardCheck, XCircle, Info, Rocket, UserCircle2, Layers, EyeOff, Loader2, Pencil, X
 } from "lucide-react";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
@@ -326,6 +328,9 @@ export default function EnablePage({ params }: Props) {
   const [savingApproach, setSavingApproach] = useState(false);
   const [changePlan, setChangePlan] = useState<any>(null);
   const [generatingChangePlan, setGeneratingChangePlan] = useState(false);
+  const [editingChangePlan, setEditingChangePlan] = useState(false);
+  const [editChangePlanDraft, setEditChangePlanDraft] = useState("");
+  const [savingChangePlan, setSavingChangePlan] = useState(false);
 
   useEffect(() => {
     apiFetch<any>(`/design/${engId}/selected-approach`, token)
@@ -348,6 +353,21 @@ export default function EnablePage({ params }: Props) {
     } catch (err: any) {
       toast({ title: "Failed to generate plan", description: err.message, variant: "destructive" });
     } finally { setGeneratingChangePlan(false); }
+  };
+
+  const saveChangePlan = async () => {
+    setSavingChangePlan(true);
+    try {
+      const result = await apiFetch<any>(`/enable/${engId}/change-management`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ planContent: editChangePlanDraft }),
+      });
+      setChangePlan(result);
+      setEditingChangePlan(false);
+      toast({ title: "Change management plan saved" });
+    } catch (err: any) {
+      toast({ title: "Failed to save", description: err.message, variant: "destructive" });
+    } finally { setSavingChangePlan(false); }
   };
 
   useEffect(() => {
@@ -845,7 +865,34 @@ export default function EnablePage({ params }: Props) {
                 <AiDraftBanner message="AI Draft — Review and edit this plan with the client before using it." />
                 {changePlan.planContent && (
                   <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-muted/20 p-4">
-                    <p className="text-sm whitespace-pre-line leading-relaxed">{changePlan.planContent}</p>
+                    <div className="flex items-center justify-between gap-2 mb-3 pb-2 border-b border-slate-200 dark:border-slate-700">
+                      <span className="text-xs text-muted-foreground font-medium">Plan content</span>
+                      {!editingChangePlan ? (
+                        <Button size="sm" variant="ghost" className="h-7 gap-1.5 text-xs"
+                          onClick={() => { setEditChangePlanDraft(changePlan.planContent); setEditingChangePlan(true); }}>
+                          <Pencil className="h-3.5 w-3.5" /> Edit
+                        </Button>
+                      ) : (
+                        <div className="flex gap-1">
+                          <Button size="sm" variant="ghost" className="h-7 text-xs gap-1" onClick={() => setEditingChangePlan(false)} disabled={savingChangePlan}>
+                            <X className="h-3.5 w-3.5" /> Cancel
+                          </Button>
+                          <Button size="sm" className="h-7 text-xs gap-1" onClick={saveChangePlan} disabled={savingChangePlan}>
+                            {savingChangePlan ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />} Save
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                    {editingChangePlan ? (
+                      <Textarea
+                        value={editChangePlanDraft}
+                        onChange={e => setEditChangePlanDraft(e.target.value)}
+                        className="min-h-[400px] text-sm font-mono"
+                        placeholder="Enter plan content (markdown supported)…"
+                      />
+                    ) : (
+                      <MarkdownContent content={changePlan.planContent} className="text-sm" />
+                    )}
                   </div>
                 )}
                 {changePlan.updatedAt && (

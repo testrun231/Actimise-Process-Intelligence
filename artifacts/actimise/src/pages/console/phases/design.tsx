@@ -20,7 +20,7 @@ import {
   Play, ChevronRight, Lightbulb, Monitor, Users, AlertTriangle,
   GitMerge, Wand2, History, RotateCcw, Zap, TrendingUp, Clock,
   CheckCircle2, ArrowRight, Target, Cpu, AlertCircle, Globe,
-  Building2, BarChart3, Star, Search, ExternalLink, Layers, Loader2, EyeOff
+  Building2, BarChart3, Star, Search, ExternalLink, Layers, Loader2, EyeOff, Pencil, X
 } from "lucide-react";
 import { ProgrammeApproach, type ApproachType } from "@/components/ProgrammeApproach";
 import { AnnotationButton } from "@/components/AnnotationButton";
@@ -106,6 +106,12 @@ export default function DesignPage({ params }: Props) {
   const [selectedApproach, setSelectedApproach] = useState<ApproachType | null>(null);
   const [savingApproach, setSavingApproach] = useState(false);
   const [generatedWithApproach, setGeneratedWithApproach] = useState<ApproachType | null>(null);
+  const [editingMiField, setEditingMiField] = useState<string | null>(null);
+  const [miEditDraft, setMiEditDraft] = useState("");
+  const [savingMiField, setSavingMiField] = useState(false);
+  const [editingTobeStep, setEditingTobeStep] = useState<number | null>(null);
+  const [tobeStepDraft, setTobeStepDraft] = useState<{ stepName: string; description: string }>({ stepName: "", description: "" });
+  const [savingTobeStep, setSavingTobeStep] = useState(false);
 
   const loadAll = async () => {
     try {
@@ -215,6 +221,36 @@ export default function DesignPage({ params }: Props) {
     } catch (err: any) {
       toast({ title: "Restore failed", description: err.message, variant: "destructive" });
     }
+  };
+
+  const saveTobeStep = async (stepId: number) => {
+    setSavingTobeStep(true);
+    try {
+      await apiFetch(`/capture/${engId}/steps/${stepId}`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ stepName: tobeStepDraft.stepName, description: tobeStepDraft.description }),
+      });
+      setTobeSteps(prev => prev.map(s => s.id === stepId ? { ...s, stepName: tobeStepDraft.stepName, description: tobeStepDraft.description } : s));
+      setEditingTobeStep(null);
+      toast({ title: "Step saved" });
+    } catch (err: any) {
+      toast({ title: "Failed to save step", description: err.message, variant: "destructive" });
+    } finally { setSavingTobeStep(false); }
+  };
+
+  const saveMiField = async (field: string) => {
+    setSavingMiField(true);
+    try {
+      const updated = await apiFetch<any>(`/design/${engId}/market-intelligence`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ [field]: miEditDraft }),
+      });
+      setData((d: any) => ({ ...d, marketIntelligence: { ...(d?.marketIntelligence ?? {}), ...updated } }));
+      setEditingMiField(null);
+      toast({ title: "Saved" });
+    } catch (err: any) {
+      toast({ title: "Failed to save", description: err.message, variant: "destructive" });
+    } finally { setSavingMiField(false); }
   };
 
   const selectApproach = async (approach: ApproachType) => {
@@ -634,9 +670,21 @@ export default function DesignPage({ params }: Props) {
                       </div>
                     </CardHeader>
                     <CardContent>
-                      <div className="text-sm leading-relaxed whitespace-pre-line text-foreground">
-                        {marketIntelligence.industryContext}
+                      <div className="flex justify-end mb-2">
+                        {editingMiField !== "industryContext" ? (
+                          <Button size="sm" variant="ghost" className="h-7 gap-1.5 text-xs" onClick={() => { setMiEditDraft(marketIntelligence.industryContext); setEditingMiField("industryContext"); }}><Pencil className="h-3.5 w-3.5" /> Edit</Button>
+                        ) : (
+                          <div className="flex gap-1">
+                            <Button size="sm" variant="ghost" className="h-7 text-xs gap-1" onClick={() => setEditingMiField(null)} disabled={savingMiField}><X className="h-3.5 w-3.5" /> Cancel</Button>
+                            <Button size="sm" className="h-7 text-xs gap-1" onClick={() => saveMiField("industryContext")} disabled={savingMiField}>{savingMiField ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />} Save</Button>
+                          </div>
+                        )}
                       </div>
+                      {editingMiField === "industryContext" ? (
+                        <Textarea value={miEditDraft} onChange={e => setMiEditDraft(e.target.value)} className="min-h-[220px] text-sm font-mono" />
+                      ) : (
+                        <MarkdownContent content={marketIntelligence.industryContext} className="text-sm" />
+                      )}
                     </CardContent>
                   </Card>
                 )}
@@ -655,9 +703,21 @@ export default function DesignPage({ params }: Props) {
                       </div>
                     </CardHeader>
                     <CardContent>
-                      <div className="text-sm leading-relaxed whitespace-pre-line text-foreground bg-slate-50 dark:bg-muted/30 rounded-lg p-3 border">
-                        {marketIntelligence.benchmarks}
+                      <div className="flex justify-end mb-2">
+                        {editingMiField !== "benchmarks" ? (
+                          <Button size="sm" variant="ghost" className="h-7 gap-1.5 text-xs" onClick={() => { setMiEditDraft(marketIntelligence.benchmarks); setEditingMiField("benchmarks"); }}><Pencil className="h-3.5 w-3.5" /> Edit</Button>
+                        ) : (
+                          <div className="flex gap-1">
+                            <Button size="sm" variant="ghost" className="h-7 text-xs gap-1" onClick={() => setEditingMiField(null)} disabled={savingMiField}><X className="h-3.5 w-3.5" /> Cancel</Button>
+                            <Button size="sm" className="h-7 text-xs gap-1" onClick={() => saveMiField("benchmarks")} disabled={savingMiField}>{savingMiField ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />} Save</Button>
+                          </div>
+                        )}
                       </div>
+                      {editingMiField === "benchmarks" ? (
+                        <Textarea value={miEditDraft} onChange={e => setMiEditDraft(e.target.value)} className="min-h-[220px] text-sm font-mono" />
+                      ) : (
+                        <div className="bg-slate-50 dark:bg-muted/30 rounded-lg p-3 border"><MarkdownContent content={marketIntelligence.benchmarks} className="text-sm" /></div>
+                      )}
                     </CardContent>
                   </Card>
                 )}
@@ -676,9 +736,21 @@ export default function DesignPage({ params }: Props) {
                       </div>
                     </CardHeader>
                     <CardContent>
-                      <div className="text-sm leading-relaxed whitespace-pre-line text-foreground">
-                        {marketIntelligence.competitorPractices}
+                      <div className="flex justify-end mb-2">
+                        {editingMiField !== "competitorPractices" ? (
+                          <Button size="sm" variant="ghost" className="h-7 gap-1.5 text-xs" onClick={() => { setMiEditDraft(marketIntelligence.competitorPractices); setEditingMiField("competitorPractices"); }}><Pencil className="h-3.5 w-3.5" /> Edit</Button>
+                        ) : (
+                          <div className="flex gap-1">
+                            <Button size="sm" variant="ghost" className="h-7 text-xs gap-1" onClick={() => setEditingMiField(null)} disabled={savingMiField}><X className="h-3.5 w-3.5" /> Cancel</Button>
+                            <Button size="sm" className="h-7 text-xs gap-1" onClick={() => saveMiField("competitorPractices")} disabled={savingMiField}>{savingMiField ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />} Save</Button>
+                          </div>
+                        )}
                       </div>
+                      {editingMiField === "competitorPractices" ? (
+                        <Textarea value={miEditDraft} onChange={e => setMiEditDraft(e.target.value)} className="min-h-[220px] text-sm font-mono" />
+                      ) : (
+                        <MarkdownContent content={marketIntelligence.competitorPractices} className="text-sm" />
+                      )}
                     </CardContent>
                   </Card>
                 )}
@@ -692,9 +764,21 @@ export default function DesignPage({ params }: Props) {
                       </CardTitle>
                     </CardHeader>
                     <CardContent>
-                      <div className="text-sm leading-relaxed whitespace-pre-line text-foreground">
-                        {marketIntelligence.bestPractices}
+                      <div className="flex justify-end mb-2">
+                        {editingMiField !== "bestPractices" ? (
+                          <Button size="sm" variant="ghost" className="h-7 gap-1.5 text-xs" onClick={() => { setMiEditDraft(marketIntelligence.bestPractices); setEditingMiField("bestPractices"); }}><Pencil className="h-3.5 w-3.5" /> Edit</Button>
+                        ) : (
+                          <div className="flex gap-1">
+                            <Button size="sm" variant="ghost" className="h-7 text-xs gap-1" onClick={() => setEditingMiField(null)} disabled={savingMiField}><X className="h-3.5 w-3.5" /> Cancel</Button>
+                            <Button size="sm" className="h-7 text-xs gap-1" onClick={() => saveMiField("bestPractices")} disabled={savingMiField}>{savingMiField ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />} Save</Button>
+                          </div>
+                        )}
                       </div>
+                      {editingMiField === "bestPractices" ? (
+                        <Textarea value={miEditDraft} onChange={e => setMiEditDraft(e.target.value)} className="min-h-[220px] text-sm font-mono" />
+                      ) : (
+                        <MarkdownContent content={marketIntelligence.bestPractices} className="text-sm" />
+                      )}
                     </CardContent>
                   </Card>
                 )}
@@ -709,9 +793,21 @@ export default function DesignPage({ params }: Props) {
                       <CardDescription>Based on root causes and client context — gap sizing is qualitative unless verified benchmark data was supplied</CardDescription>
                     </CardHeader>
                     <CardContent>
-                      <div className="text-sm leading-relaxed whitespace-pre-line text-foreground bg-amber-50 dark:bg-amber-500/10 rounded-lg p-3 border border-amber-100 dark:border-amber-500/20">
-                        {marketIntelligence.gaps}
+                      <div className="flex justify-end mb-2">
+                        {editingMiField !== "gaps" ? (
+                          <Button size="sm" variant="ghost" className="h-7 gap-1.5 text-xs" onClick={() => { setMiEditDraft(marketIntelligence.gaps); setEditingMiField("gaps"); }}><Pencil className="h-3.5 w-3.5" /> Edit</Button>
+                        ) : (
+                          <div className="flex gap-1">
+                            <Button size="sm" variant="ghost" className="h-7 text-xs gap-1" onClick={() => setEditingMiField(null)} disabled={savingMiField}><X className="h-3.5 w-3.5" /> Cancel</Button>
+                            <Button size="sm" className="h-7 text-xs gap-1" onClick={() => saveMiField("gaps")} disabled={savingMiField}>{savingMiField ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />} Save</Button>
+                          </div>
+                        )}
                       </div>
+                      {editingMiField === "gaps" ? (
+                        <Textarea value={miEditDraft} onChange={e => setMiEditDraft(e.target.value)} className="min-h-[220px] text-sm font-mono" />
+                      ) : (
+                        <div className="bg-amber-50 dark:bg-amber-500/10 rounded-lg p-3 border border-amber-100 dark:border-amber-500/20"><MarkdownContent content={marketIntelligence.gaps} className="text-sm" /></div>
+                      )}
                     </CardContent>
                   </Card>
                 )}
@@ -1070,6 +1166,62 @@ export default function DesignPage({ params }: Props) {
                 <div className="flex gap-4">
                   <div className="flex-1 min-w-0 space-y-4">
                     <ProcessMapDiagram steps={tobeSteps} title="TO-BE Process Map" layer="tobe" />
+
+                    {/* TO-BE Step Editor */}
+                    <Card>
+                      <CardHeader className="pb-2">
+                        <CardTitle className="text-sm flex items-center gap-2">
+                          <Layers className="h-4 w-4" /> Step Details
+                        </CardTitle>
+                        <CardDescription className="text-xs">Click the pencil icon to edit any step name or description</CardDescription>
+                      </CardHeader>
+                      <CardContent className="p-0">
+                        <div className="divide-y">
+                          {tobeSteps.map((step, idx) => (
+                            <div key={step.id} className="px-4 py-3">
+                              {editingTobeStep === step.id ? (
+                                <div className="space-y-2">
+                                  <div className="flex items-center gap-2 mb-1">
+                                    <span className="text-[10px] text-muted-foreground font-medium w-5 text-center">{idx + 1}</span>
+                                    <input
+                                      className="flex-1 h-8 rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                                      value={tobeStepDraft.stepName}
+                                      onChange={e => setTobeStepDraft(d => ({ ...d, stepName: e.target.value }))}
+                                      placeholder="Step name…"
+                                    />
+                                    <div className="flex gap-1 shrink-0">
+                                      <Button size="sm" variant="ghost" className="h-7 text-xs gap-1" onClick={() => setEditingTobeStep(null)} disabled={savingTobeStep}><X className="h-3.5 w-3.5" /></Button>
+                                      <Button size="sm" className="h-7 text-xs gap-1" onClick={() => saveTobeStep(step.id)} disabled={savingTobeStep}>
+                                        {savingTobeStep ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />} Save
+                                      </Button>
+                                    </div>
+                                  </div>
+                                  <Textarea
+                                    value={tobeStepDraft.description}
+                                    onChange={e => setTobeStepDraft(d => ({ ...d, description: e.target.value }))}
+                                    className="text-xs min-h-[80px] ml-7"
+                                    placeholder="Description…"
+                                  />
+                                </div>
+                              ) : (
+                                <div className="flex items-start gap-2 group">
+                                  <span className="text-[10px] text-muted-foreground font-medium w-5 text-center shrink-0 mt-1">{idx + 1}</span>
+                                  <div className="flex-1 min-w-0">
+                                    <p className="text-sm font-medium leading-snug">{step.stepName}</p>
+                                    {step.description && <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">{step.description}</p>}
+                                    {step.isAutomationCandidate && <span className="inline-flex items-center gap-1 text-[10px] text-purple-600 font-medium mt-1"><Zap className="h-3 w-3" /> Automation candidate</span>}
+                                  </div>
+                                  <Button size="sm" variant="ghost" className="h-7 w-7 p-0 opacity-0 group-hover:opacity-100 transition-opacity shrink-0"
+                                    onClick={() => { setTobeStepDraft({ stepName: step.stepName ?? "", description: step.description ?? "" }); setEditingTobeStep(step.id); }}>
+                                    <Pencil className="h-3.5 w-3.5" />
+                                  </Button>
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </CardContent>
+                    </Card>
 
                     {/* AI Iteration panel */}
                     <Card className="border-dashed border-2 border-primary/30">

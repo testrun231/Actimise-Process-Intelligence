@@ -896,4 +896,26 @@ Top root causes: ${rootCauses.slice(0, 3).map((rc: any, i: number) => `${i + 1}.
   }
 });
 
+// Inline edit of analysis result text fields (consultant override)
+router.patch("/analysis/:engId/result", requireConsultant, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const allowed = ["keyObservations", "automationOpportunities", "benchmarkComparison", "whatWeFoundSummary", "inefficiencyExplanation"] as const;
+  const updates: Record<string, string> = {};
+  for (const k of allowed) {
+    if (req.body[k] !== undefined) updates[k] = req.body[k];
+  }
+  if (Object.keys(updates).length === 0) { res.status(400).json({ error: "No valid fields provided" }); return; }
+
+  const existing = await db.select().from(analysisResultsTable).where(eq(analysisResultsTable.engagementId, engId));
+  let result;
+  if (existing[0]) {
+    [result] = await db.update(analysisResultsTable)
+      .set(encryptFields(updates as any, ANALYSIS_FIELDS))
+      .where(eq(analysisResultsTable.engagementId, engId)).returning();
+  } else {
+    res.status(404).json({ error: "No analysis result found — run analysis first" }); return;
+  }
+  res.json(decryptFields(result!, ANALYSIS_FIELDS));
+});
+
 export default router;
