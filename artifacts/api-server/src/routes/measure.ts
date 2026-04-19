@@ -54,12 +54,13 @@ router.get("/measure/:engId", requireAuth, async (req, res): Promise<void> => {
   const user = req.user!;
   const isConsultant = ["actimise_admin","actimise_consultant"].includes(user.role);
 
-  const [reviews, [roiSummary], reports, baselineMetrics, roadmapItems] = await Promise.all([
+  const [reviews, [roiSummary], reports, baselineMetrics, roadmapItems, rawRootCausesGet] = await Promise.all([
     db.select().from(postImplReviewsTable).where(eq(postImplReviewsTable.engagementId, engId)).orderBy(asc(postImplReviewsTable.reviewDate)),
     db.select().from(roiSummaryTable).where(eq(roiSummaryTable.engagementId, engId)),
     db.select().from(measureReportsTable).where(eq(measureReportsTable.engagementId, engId)).orderBy(desc(measureReportsTable.generatedAt)),
     db.select().from(baselineMetricsTable).where(eq(baselineMetricsTable.engagementId, engId)),
     db.select().from(roadmapItemsTable).where(eq(roadmapItemsTable.engagementId, engId)),
+    db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId)),
   ]);
 
   let filteredReports = reports;
@@ -102,6 +103,7 @@ router.get("/measure/:engId", requireAuth, async (req, res): Promise<void> => {
     roiSummary: filteredRoiSummary ? decryptFields(filteredRoiSummary, ROI_FIELDS) : null,
     reports: decryptMany(filteredReports, REPORT_FIELDS),
     baselineMetrics: decryptMany(baselineMetrics, METRIC_FIELDS),
+    rootCauses: decryptMany(rawRootCausesGet, RC_FIELDS),
     processStats,
   });
 });

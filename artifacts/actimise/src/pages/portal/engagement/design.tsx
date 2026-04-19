@@ -435,6 +435,19 @@ export default function PortalDesignPage({ params }: Props) {
                                   <p className="font-semibold text-sm text-foreground">{tech.productName ?? tech.toolName}</p>
                                 </div>
                                 <div className="flex gap-1.5 shrink-0 flex-wrap justify-end">
+                                  {tech.procurementComplexity && (() => {
+                                    const procPortalColor: Record<string, string> = {
+                                      simple: "bg-green-100 text-green-800 dark:bg-green-500/20 dark:text-green-300 border-green-200 dark:border-green-500/30",
+                                      moderate: "bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 border-amber-200 dark:border-amber-500/30",
+                                      complex: "bg-red-100 text-red-800 dark:bg-red-500/20 dark:text-red-300 border-red-200 dark:border-red-500/30",
+                                    };
+                                    const procPortalLabel: Record<string, string> = { simple: "Simple procurement", moderate: "Moderate procurement", complex: "Complex procurement" };
+                                    return (
+                                      <span className={cn("text-xs px-2 py-0.5 rounded-full font-medium border", procPortalColor[tech.procurementComplexity] ?? "bg-muted text-muted-foreground")}>
+                                        {procPortalLabel[tech.procurementComplexity] ?? tech.procurementComplexity}
+                                      </span>
+                                    );
+                                  })()}
                                   {tech.implementationComplexity && (
                                     <Badge variant="outline" className="capitalize text-xs">{tech.implementationComplexity} complexity</Badge>
                                   )}
@@ -465,6 +478,12 @@ export default function PortalDesignPage({ params }: Props) {
                                         <span key={fi} className="px-2 py-0.5 bg-muted text-foreground text-xs rounded-full font-medium">{f.trim()}</span>
                                       ))}
                                     </div>
+                                  </div>
+                                )}
+                                {tech.regulatoryNote && (
+                                  <div className="rounded-lg border border-blue-200 dark:border-blue-500/30 bg-blue-50 dark:bg-blue-500/10 px-3 py-2.5">
+                                    <p className="text-xs font-semibold text-blue-700 dark:text-blue-400 uppercase tracking-wide mb-1">Regulatory note</p>
+                                    <p className="text-xs text-blue-600 dark:text-blue-300 leading-relaxed">{tech.regulatoryNote}</p>
                                   </div>
                                 )}
                                 {(tech.integrationConsiderations || tech.alternatives) && (

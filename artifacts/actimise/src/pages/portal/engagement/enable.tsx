@@ -757,6 +757,12 @@ export default function PortalEnablePage({ params }: Props) {
   const governance = data?.governance;
   const training = data?.trainingMaterials ?? [];
   const clientTraining = training.filter((m: any) => m.audience !== "consultant");
+  const [changePlan, setChangePlan] = useState<any>(null);
+  useEffect(() => {
+    apiFetch<any>(`/enable/${engId}/change-management`, token)
+      .then(d => { if (d?.planContent) setChangePlan(d); })
+      .catch(() => {});
+  }, [engId, token]);
   const hasContent = sops.length > 0 || governance || training.length > 0;
 
   if (loading) return (
@@ -815,6 +821,7 @@ export default function PortalEnablePage({ params }: Props) {
               { id: "enable-sops", label: "SOPs" },
               { id: "enable-governance", label: "Governance" },
               { id: "enable-training", label: "Training" },
+              ...(changePlan ? [{ id: "enable-comms-plan", label: "Communication Plan" }] : []),
               { id: "enable-traceability", label: "Traceability" },
             ]} />
 
@@ -876,7 +883,30 @@ export default function PortalEnablePage({ params }: Props) {
               </SectionBlock>
             )}
 
-            {/* 4. Traceability */}
+            {/* Communication Plan (Part 5D) */}
+            {changePlan?.planContent && (
+              <SectionBlock
+                id="enable-comms-plan"
+                num={++sectionNum}
+                icon={<Users className="h-4 w-4 text-slate-500" />}
+                title="Communication Plan"
+                description="How the programme changes will be communicated to your team — key messages, sequence, and what to expect."
+              >
+                <div className="rounded-lg border bg-blue-50 dark:bg-blue-500/10 border-blue-200 dark:border-blue-500/20 p-4 mb-4">
+                  <p className="text-xs font-semibold text-blue-700 dark:text-blue-400 uppercase tracking-wide mb-1">From your consultant team</p>
+                  <p className="text-xs text-blue-600 dark:text-blue-300">This plan explains how changes will be communicated across your organisation. If you have questions about the approach, please contact your consultant.</p>
+                </div>
+                <div className="prose prose-sm dark:prose-invert max-w-none
+                  prose-headings:font-semibold prose-headings:tracking-tight
+                  prose-h1:text-lg prose-h2:text-base prose-h3:text-sm
+                  prose-p:leading-relaxed prose-p:text-foreground
+                  prose-strong:font-semibold prose-li:leading-relaxed">
+                  <MarkdownContent content={changePlan.planContent} />
+                </div>
+              </SectionBlock>
+            )}
+
+            {/* Traceability */}
             <div id="enable-traceability" className="scroll-mt-4">
               <Card>
                 <CardHeader>
