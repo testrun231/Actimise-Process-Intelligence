@@ -63,6 +63,127 @@ const SOURCE_TYPE_META: Record<string, { label: string; icon: React.ReactNode; c
   other:      { label: "Other",        icon: <FileSpreadsheet className="h-3.5 w-3.5" />, color: "text-gray-700 bg-gray-50 border-gray-200" },
 };
 
+// ── Research text parser & card ───────────────────────────────────────────────
+
+type ResearchItem =
+  | { kind: "numbered"; n: string; content: string }
+  | { kind: "bullet";   content: string }
+  | { kind: "labeled";  label: string; content: string }
+  | { kind: "paragraph"; content: string };
+
+function parseResearch(raw: string): ResearchItem[] {
+  // If the text is one big blob, try to split on inline numbered items first
+  const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+
+  const parseLine = (line: string): ResearchItem => {
+    const numMatch = line.match(/^(\d+)[\.\)]\s+([\s\S]+)/);
+    if (numMatch) return { kind: "numbered", n: numMatch[1], content: numMatch[2] };
+
+    const bulletMatch = line.match(/^[•\-\*]\s+(.*)/);
+    if (bulletMatch) return { kind: "bullet", content: bulletMatch[1] };
+
+    // "Short Label: rest" — label must be ≤8 words and contain no parentheses
+    const labelMatch = line.match(/^([^:(]{3,60}):\s+(.+)/);
+    if (labelMatch && labelMatch[1].split(/\s+/).length <= 8) {
+      return { kind: "labeled", label: labelMatch[1].trim(), content: labelMatch[2].trim() };
+    }
+
+    return { kind: "paragraph", content: line };
+  };
+
+  // If there's only 1-2 lines but they contain "1) ... 2) ...", split inline
+  if (lines.length <= 3) {
+    const inlineParts = raw.split(/(?=\b\d+[\.\)]\s)/);
+    if (inlineParts.length > 2) {
+      return inlineParts.map(p => parseLine(p.trim())).filter(i => i.content);
+    }
+  }
+
+  return lines.map(parseLine);
+}
+
+function ResearchCard({
+  label, icon, text, accent, bg, labelColor, dot,
+}: {
+  label: string; icon: string; text: string;
+  accent: string; bg: string; labelColor: string; dot: string;
+}) {
+  const items = parseResearch(text);
+  const hasNumbered = items.some(i => i.kind === "numbered");
+  const hasLabeled  = items.some(i => i.kind === "labeled");
+
+  return (
+    <div className={`rounded-xl border-l-4 border border-border ${accent} overflow-hidden`}>
+      {/* Header */}
+      <div className={`px-4 py-3 ${bg} flex items-center gap-2 border-b border-border/60`}>
+        <span className="text-lg leading-none">{icon}</span>
+        <span className={`text-sm font-semibold ${labelColor}`}>{label}</span>
+      </div>
+
+      {/* Body */}
+      <div className="px-4 py-3 space-y-2">
+        {hasNumbered ? (
+          <ol className="space-y-3">
+            {items.map((item, i) => {
+              if (item.kind === "numbered") {
+                // Check if the content itself has a bold label at the start
+                const subLabel = item.content.match(/^([^:]{3,60}):\s+(.+)/s);
+                return (
+                  <li key={i} className="flex gap-3 text-sm leading-relaxed">
+                    <span className={`flex-shrink-0 w-5 h-5 rounded-full ${dot} text-white text-xs font-bold flex items-center justify-center mt-0.5`}>
+                      {item.n}
+                    </span>
+                    <span className="text-foreground">
+                      {subLabel ? (
+                        <><strong className="font-semibold">{subLabel[1]}:</strong> {subLabel[2]}</>
+                      ) : item.content}
+                    </span>
+                  </li>
+                );
+              }
+              if (item.kind === "paragraph") {
+                return <p key={i} className="text-sm text-muted-foreground leading-relaxed">{item.content}</p>;
+              }
+              return null;
+            })}
+          </ol>
+        ) : hasLabeled ? (
+          <dl className="space-y-3">
+            {items.map((item, i) => {
+              if (item.kind === "labeled") {
+                return (
+                  <div key={i} className="text-sm leading-relaxed">
+                    <dt className="font-semibold text-foreground inline">{item.label}: </dt>
+                    <dd className="text-muted-foreground inline">{item.content}</dd>
+                  </div>
+                );
+              }
+              if (item.kind === "paragraph") {
+                return <p key={i} className="text-sm text-muted-foreground leading-relaxed">{item.content}</p>;
+              }
+              return null;
+            })}
+          </dl>
+        ) : (
+          <ul className="space-y-2">
+            {items.map((item, i) => {
+              if (item.kind === "bullet") {
+                return (
+                  <li key={i} className="flex gap-2 text-sm text-muted-foreground leading-relaxed">
+                    <span className={`flex-shrink-0 w-1.5 h-1.5 rounded-full ${dot} mt-2`} />
+                    {item.content}
+                  </li>
+                );
+              }
+              return <p key={i} className="text-sm text-muted-foreground leading-relaxed">{item.content}</p>;
+            })}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // ── Main Page ────────────────────────────────────────────────────────────────
 
 export default function CapturePage({ params }: Props) {
@@ -3224,7 +3345,10 @@ export default function CapturePage({ params }: Props) {
           {/* ── RESEARCH ─────────────────────────────────────────────────────── */}
           <TabsContent value="research" className="mt-4 space-y-4">
             <div className="flex items-center justify-between">
-              <div><h3 className="font-medium">Market Research & Intelligence</h3><p className="text-sm text-muted-foreground">Benchmarks and best practices from process data</p></div>
+              <div>
+                <h3 className="font-medium">Market Research &amp; Intelligence</h3>
+                <p className="text-sm text-muted-foreground">Benchmarks and best practices from process data</p>
+              </div>
               <Button size="sm" onClick={generateResearch} disabled={generatingResearch}>
                 {generatingResearch ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <BarChart2 className="h-4 w-4 mr-2" />}
                 {generatingResearch ? "Generating..." : marketResearch ? "Refresh" : "Generate"}
@@ -3240,19 +3364,25 @@ export default function CapturePage({ params }: Props) {
               <div className="space-y-4">
                 <AiDraftBanner message="AI-generated research — validate against primary sources before presenting." />
                 <div className="grid gap-4">
-                  {[
-                    { key: "sectorBenchmarks", label: "Sector Benchmarks", icon: "📊" },
-                    { key: "bestPractices", label: "Best Practices", icon: "✅" },
-                    { key: "improvementOpportunities", label: "Improvement Opportunities", icon: "🎯" },
-                    { key: "technologyLandscape", label: "Technology Landscape", icon: "💻" },
-                    { key: "competitorApproaches", label: "How Industry Leaders Do It", icon: "🏆" },
-                    { key: "regulatoryContext", label: "Regulatory Context", icon: "⚖️" },
-                    { key: "estimatedImprovementPotential", label: "Improvement Potential", icon: "📈" },
-                  ].filter(({ key }) => marketResearch[key]).map(({ key, label, icon }) => (
-                    <Card key={key}>
-                      <CardHeader className="pb-2"><CardTitle className="text-sm">{icon} {label}</CardTitle></CardHeader>
-                      <CardContent><p className="text-sm text-muted-foreground whitespace-pre-line">{marketResearch[key]}</p></CardContent>
-                    </Card>
+                  {([
+                    { key: "sectorBenchmarks",             label: "Sector Benchmarks",         icon: "📊", accent: "border-amber-400 dark:border-amber-500",   bg: "bg-amber-50 dark:bg-amber-500/10",   text: "text-amber-800 dark:text-amber-300",   dot: "bg-amber-400" },
+                    { key: "bestPractices",                label: "Best Practices",             icon: "✅", accent: "border-emerald-400 dark:border-emerald-500", bg: "bg-emerald-50 dark:bg-emerald-500/10", text: "text-emerald-800 dark:text-emerald-300", dot: "bg-emerald-400" },
+                    { key: "improvementOpportunities",     label: "Improvement Opportunities",  icon: "🎯", accent: "border-rose-400 dark:border-rose-500",       bg: "bg-rose-50 dark:bg-rose-500/10",     text: "text-rose-800 dark:text-rose-300",     dot: "bg-rose-400" },
+                    { key: "technologyLandscape",          label: "Technology Landscape",       icon: "💻", accent: "border-blue-400 dark:border-blue-500",       bg: "bg-blue-50 dark:bg-blue-500/10",     text: "text-blue-800 dark:text-blue-300",     dot: "bg-blue-400" },
+                    { key: "competitorApproaches",         label: "How Industry Leaders Do It", icon: "🏆", accent: "border-yellow-400 dark:border-yellow-500",   bg: "bg-yellow-50 dark:bg-yellow-500/10", text: "text-yellow-800 dark:text-yellow-300", dot: "bg-yellow-400" },
+                    { key: "regulatoryContext",            label: "Regulatory Context",         icon: "⚖️", accent: "border-violet-400 dark:border-violet-500",   bg: "bg-violet-50 dark:bg-violet-500/10", text: "text-violet-800 dark:text-violet-300", dot: "bg-violet-400" },
+                    { key: "estimatedImprovementPotential",label: "Improvement Potential",      icon: "📈", accent: "border-teal-400 dark:border-teal-500",       bg: "bg-teal-50 dark:bg-teal-500/10",     text: "text-teal-800 dark:text-teal-300",     dot: "bg-teal-400" },
+                  ] as const).filter(({ key }) => marketResearch[key as keyof typeof marketResearch]).map(({ key, label, icon, accent, bg, text, dot }) => (
+                    <ResearchCard
+                      key={key}
+                      label={label}
+                      icon={icon}
+                      text={marketResearch[key as keyof typeof marketResearch] as string}
+                      accent={accent}
+                      bg={bg}
+                      labelColor={text}
+                      dot={dot}
+                    />
                   ))}
                 </div>
               </div>
