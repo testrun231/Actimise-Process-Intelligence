@@ -43,6 +43,7 @@ const CTX_FIELDS = [
   "processTrigger","processEndState","processVolume","estimatedCycleTime","errorOrReworkRate","estimatedCostImpact",
   "programSponsor","accountableOwner","captureSessionCandidates","regulatoryContext","knownResistors",
   "integrationGaps","businessCaseReadiness","scopeInScope","scopeOutOfScope","scopeBoundaryNotes",
+  "consultantSessionNotes","consultantSessionType","manuallyLockedFields","consultantResearchNotes",
 ] as const;
 const MSG_FIELDS = ["content"] as const;
 const METRIC_FIELDS = ["metricName","currentValue","notes"] as const;
@@ -311,6 +312,9 @@ ${stepsJson}
 ${research?.disclaimer ? `IMPORTANT: ${research.disclaimer}` : ""}
 MARKET RESEARCH (VERIFIED EXTERNAL DATA):
 ${hasResearchData ? JSON.stringify(research, null, 2) : "NOT PROVIDED — no external benchmark data has been supplied for this engagement. Do NOT invent sector statistics, benchmark figures, or competitor examples. Benchmark fields must reflect this absence."}
+
+CONSULTANT RESEARCH VALIDATION NOTES (manually verified by the lead consultant — treat as authoritative corrections to AI-generated market research):
+${(context as any)?.consultantResearchNotes ? (context as any).consultantResearchNotes : "None provided"}
 
 AVAILABLE INPUTS FOR BUSINESS CASE (what has been captured and can be used in calculations):
 ${uniqueInputs.length > 0 ? uniqueInputs.join("\n- ") : "None — no timing or metric data has been captured yet"}

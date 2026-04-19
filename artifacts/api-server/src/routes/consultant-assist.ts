@@ -23,7 +23,14 @@ const router = Router();
 router.use(requireAuth);
 router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next));
 
-const CTX_FIELDS = ["businessDescription","sector","companySize","geography","targetProcess","problemStatement","systemsInUse","previousAttempts","constraints","successCriteria","painPoints"] as const;
+const CTX_FIELDS = [
+  "businessDescription","sector","companySize","geography","targetProcess","problemStatement",
+  "systemsInUse","previousAttempts","constraints","successCriteria","painPoints","processObject","knownGaps",
+  "processTrigger","processEndState","processVolume","estimatedCycleTime","errorOrReworkRate","estimatedCostImpact",
+  "programSponsor","accountableOwner","captureSessionCandidates","regulatoryContext","knownResistors",
+  "integrationGaps","businessCaseReadiness","scopeInScope","scopeOutOfScope","scopeBoundaryNotes",
+  "consultantSessionNotes","consultantSessionType","manuallyLockedFields","consultantResearchNotes",
+] as const;
 const STAKEHOLDER_FIELDS = ["name","role","notes"] as const;
 const METRIC_FIELDS = ["metricName","currentValue","unit","notes"] as const;
 const MSG_FIELDS = ["content"] as const;
@@ -118,13 +125,21 @@ ${evidenceSources.length > 0 ? evidenceSources.map(s => `- ${(s as any).sourceNa
 --- PROCESS STEPS CAPTURED (${steps.length}) ---
 ${steps.length > 0 ? steps.slice(0, 20).map((s: any, i: number) => `${i + 1}. ${s.stepName} ${s.ownerRole ? `(owner: ${s.ownerRole})` : "(no owner)"} ${s.stepStatus === "inferred" ? "[INFERRED]" : ""}`).join("\n") : "No steps captured yet"}
 
+--- CONSULTANT SESSION NOTES ---
+Session type: ${(context as any)?.consultantSessionType ?? "Not recorded"}
+Notes: ${(context as any)?.consultantSessionNotes ? (context as any).consultantSessionNotes.slice(0, 800) : "None recorded"}
+
+--- CONSULTANT RESEARCH VALIDATION NOTES ---
+${(context as any)?.consultantResearchNotes ? (context as any).consultantResearchNotes.slice(0, 800) : "None recorded"}
+
 --- DISCOVERY TRANSCRIPT (excerpt) ---
 ${discoveryTranscript || "No discovery interview conducted yet"}
 
 FORMAT GUIDANCE:
 - When suggesting a specific update to a field, use this format: **UPDATE [field name]:** suggested content
 - When recommending a question to ask the client, use this format: **ASK:** "question text"
-- Keep responses focused and scannable. Use bullet points for lists of gaps or questions.`;
+- Keep responses focused and scannable. Use bullet points for lists of gaps or questions.
+- For discovery-phase questions, focus on what the consultant needs before the session (not the client interview).`;
 
     const historyMessages = (Array.isArray(history) ? history.slice(-10) : []).map(h => ({
       role: h.role as "user" | "assistant",

@@ -34,6 +34,7 @@ const CTX_FIELDS = [
   "processTrigger","processEndState","processVolume","estimatedCycleTime","errorOrReworkRate","estimatedCostImpact",
   "programSponsor","accountableOwner","captureSessionCandidates","regulatoryContext","knownResistors",
   "integrationGaps","businessCaseReadiness","scopeInScope","scopeOutOfScope","scopeBoundaryNotes",
+  "consultantSessionNotes","consultantSessionType","manuallyLockedFields","consultantResearchNotes",
 ] as const;
 const STAKEHOLDER_FIELDS = ["name","role","engagementApproach","department","resistanceReason"] as const;
 const METRIC_FIELDS = ["metricName","currentValue","notes","targetValue","dataSource"] as const;
@@ -356,40 +357,56 @@ ${transcript}`;
     req.log.warn("Failed to parse extracted context JSON");
   }
 
+  const existing = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const existingRow = existing[0] ?? null;
+  const existingDecrypted = existingRow ? decryptFields(existingRow, CTX_FIELDS) : null;
+
+  const lockedFields: Set<string> = new Set();
+  if (existingDecrypted?.manuallyLockedFields) {
+    try {
+      const parsed = JSON.parse(existingDecrypted.manuallyLockedFields as string);
+      if (Array.isArray(parsed)) parsed.forEach(f => lockedFields.add(f));
+    } catch { /* ignore */ }
+  }
+
+  const pick = (field: string, extractedVal: string | null): string | null => {
+    if (lockedFields.has(field) && existingDecrypted) return (existingDecrypted as any)[field] ?? null;
+    return extractedVal;
+  };
+
   const plainValues = {
-    businessDescription: extracted.businessDescription ?? null,
-    sector: extracted.sector ?? null,
-    companySize: extracted.companySize ?? null,
-    geography: extracted.geography ?? null,
-    targetProcess: extracted.targetProcess ?? null,
-    problemStatement: extracted.problemStatement ?? null,
-    systemsInUse: extracted.systemsInUse ?? null,
-    previousAttempts: extracted.previousAttempts ?? null,
-    constraints: extracted.constraints ?? null,
-    successCriteria: extracted.successCriteria ?? null,
-    painPoints: extracted.painPoints ?? null,
-    processObject: extracted.processObject ?? null,
-    knownGaps: extracted.knownGaps ?? null,
-    processTrigger: extracted.processTrigger ?? null,
-    processEndState: extracted.processEndState ?? null,
-    processVolume: extracted.processVolume ?? null,
-    estimatedCycleTime: extracted.estimatedCycleTime ?? null,
-    errorOrReworkRate: extracted.errorOrReworkRate ?? null,
-    estimatedCostImpact: extracted.estimatedCostImpact ?? null,
-    programSponsor: extracted.programSponsor ?? null,
-    accountableOwner: extracted.accountableOwner ?? null,
-    captureSessionCandidates: extracted.captureSessionCandidates ?? null,
-    regulatoryContext: extracted.regulatoryContext ?? null,
-    knownResistors: extracted.knownResistors ?? null,
-    integrationGaps: extracted.integrationGaps ?? null,
-    businessCaseReadiness: extracted.businessCaseReadiness ?? null,
+    businessDescription: pick("businessDescription", extracted.businessDescription ?? null),
+    sector: pick("sector", extracted.sector ?? null),
+    companySize: pick("companySize", extracted.companySize ?? null),
+    geography: pick("geography", extracted.geography ?? null),
+    targetProcess: pick("targetProcess", extracted.targetProcess ?? null),
+    problemStatement: pick("problemStatement", extracted.problemStatement ?? null),
+    systemsInUse: pick("systemsInUse", extracted.systemsInUse ?? null),
+    previousAttempts: pick("previousAttempts", extracted.previousAttempts ?? null),
+    constraints: pick("constraints", extracted.constraints ?? null),
+    successCriteria: pick("successCriteria", extracted.successCriteria ?? null),
+    painPoints: pick("painPoints", extracted.painPoints ?? null),
+    processObject: pick("processObject", extracted.processObject ?? null),
+    knownGaps: pick("knownGaps", extracted.knownGaps ?? null),
+    processTrigger: pick("processTrigger", extracted.processTrigger ?? null),
+    processEndState: pick("processEndState", extracted.processEndState ?? null),
+    processVolume: pick("processVolume", extracted.processVolume ?? null),
+    estimatedCycleTime: pick("estimatedCycleTime", extracted.estimatedCycleTime ?? null),
+    errorOrReworkRate: pick("errorOrReworkRate", extracted.errorOrReworkRate ?? null),
+    estimatedCostImpact: pick("estimatedCostImpact", extracted.estimatedCostImpact ?? null),
+    programSponsor: pick("programSponsor", extracted.programSponsor ?? null),
+    accountableOwner: pick("accountableOwner", extracted.accountableOwner ?? null),
+    captureSessionCandidates: pick("captureSessionCandidates", extracted.captureSessionCandidates ?? null),
+    regulatoryContext: pick("regulatoryContext", extracted.regulatoryContext ?? null),
+    knownResistors: pick("knownResistors", extracted.knownResistors ?? null),
+    integrationGaps: pick("integrationGaps", extracted.integrationGaps ?? null),
+    businessCaseReadiness: pick("businessCaseReadiness", extracted.businessCaseReadiness ?? null),
   };
 
   const encryptedValues = encryptFields(plainValues as any, CTX_FIELDS as any);
 
-  const existing = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
   let context;
-  if (existing[0]) {
+  if (existingRow) {
     [context] = await db.update(clientContextTable)
       .set(encryptedValues)
       .where(eq(clientContextTable.engagementId, engId))
@@ -400,6 +417,132 @@ ${transcript}`;
       .returning();
   }
   res.json(decryptFields(context, CTX_FIELDS));
+});
+
+// PART 2 — POST process-notes: extract notes into clientContext, merge only null fields
+router.post("/discovery/:engId/process-notes", requireConsultant, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const { notes } = req.body as { notes?: string };
+  if (!notes?.trim()) { res.status(400).json({ error: "Notes are required" }); return; }
+
+  const prompt = `You are extracting structured process intelligence from consultant pre-session notes. Return valid JSON only, with null for anything not mentioned.
+Extract from these notes into this exact structure — ALL values must be plain English strings, never nested objects:
+{
+  "businessDescription": null, "sector": null, "companySize": null, "geography": null,
+  "targetProcess": null, "problemStatement": null, "systemsInUse": null,
+  "previousAttempts": null, "constraints": null, "successCriteria": null,
+  "painPoints": null, "processObject": null, "knownGaps": null,
+  "processTrigger": null, "processEndState": null, "processVolume": null,
+  "estimatedCycleTime": null, "errorOrReworkRate": null, "estimatedCostImpact": null,
+  "programSponsor": null, "accountableOwner": null, "captureSessionCandidates": null,
+  "regulatoryContext": null, "knownResistors": null, "integrationGaps": null,
+  "businessCaseReadiness": null
+}
+NOTES:
+${notes.slice(0, 6000)}`;
+
+  const raw = await generateText("You are a data extraction assistant. Extract only what is explicitly stated. Return only valid JSON.", prompt);
+  let extracted: Record<string, string | null> = {};
+  try {
+    const m = raw.match(/\{[\s\S]*\}/);
+    if (m) extracted = JSON.parse(m[0]);
+  } catch { /* ignore */ }
+
+  const existingRows = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const existingRow = existingRows[0] ?? null;
+  const existingDecrypted = existingRow ? decryptFields(existingRow, CTX_FIELDS) : null;
+
+  const merge = (field: string): string | null => {
+    const existing = existingDecrypted ? (existingDecrypted as any)[field] : null;
+    if (existing) return existing;
+    return extracted[field] ?? null;
+  };
+
+  const encryptedNotes = encrypt(notes);
+  const plainValues = {
+    businessDescription: merge("businessDescription"), sector: merge("sector"),
+    companySize: merge("companySize"), geography: merge("geography"),
+    targetProcess: merge("targetProcess"), problemStatement: merge("problemStatement"),
+    systemsInUse: merge("systemsInUse"), previousAttempts: merge("previousAttempts"),
+    constraints: merge("constraints"), successCriteria: merge("successCriteria"),
+    painPoints: merge("painPoints"), processObject: merge("processObject"),
+    knownGaps: merge("knownGaps"), processTrigger: merge("processTrigger"),
+    processEndState: merge("processEndState"), processVolume: merge("processVolume"),
+    estimatedCycleTime: merge("estimatedCycleTime"), errorOrReworkRate: merge("errorOrReworkRate"),
+    estimatedCostImpact: merge("estimatedCostImpact"), programSponsor: merge("programSponsor"),
+    accountableOwner: merge("accountableOwner"), captureSessionCandidates: merge("captureSessionCandidates"),
+    regulatoryContext: merge("regulatoryContext"), knownResistors: merge("knownResistors"),
+    integrationGaps: merge("integrationGaps"), businessCaseReadiness: merge("businessCaseReadiness"),
+  };
+
+  const encryptedValues = { ...encryptFields(plainValues as any, CTX_FIELDS as any), consultantSessionNotes: encryptedNotes };
+
+  let result;
+  if (existingRow) {
+    [result] = await db.update(clientContextTable).set(encryptedValues).where(eq(clientContextTable.engagementId, engId)).returning();
+  } else {
+    [result] = await db.insert(clientContextTable).values({ engagementId: engId, ...encryptedValues }).returning();
+  }
+  res.json(decryptFields(result, CTX_FIELDS));
+});
+
+// PART 6 — PATCH context: manually set a single field + optionally lock it
+router.patch("/discovery/:engId/context", requireConsultant, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const { field, value, locked } = req.body as { field: string; value: string | null; locked?: boolean };
+  if (!field) { res.status(400).json({ error: "field is required" }); return; }
+
+  const existingRows = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const existingRow = existingRows[0] ?? null;
+  const existingDecrypted = existingRow ? decryptFields(existingRow, CTX_FIELDS) : null;
+
+  let lockedFields: string[] = [];
+  if (existingDecrypted?.manuallyLockedFields) {
+    try {
+      const p = JSON.parse(existingDecrypted.manuallyLockedFields as string);
+      if (Array.isArray(p)) lockedFields = p;
+    } catch { /* ignore */ }
+  }
+
+  if (locked === true && !lockedFields.includes(field)) lockedFields.push(field);
+  if (locked === false) lockedFields = lockedFields.filter(f => f !== field);
+
+  const fieldUpdate = (CTX_FIELDS as readonly string[]).includes(field)
+    ? encryptFields({ [field]: value } as any, [field] as any)
+    : {};
+  const lockedUpdate = encryptFields({ manuallyLockedFields: JSON.stringify(lockedFields) } as any, ["manuallyLockedFields"] as any);
+  const updatePayload = { ...fieldUpdate, ...lockedUpdate };
+
+  let result;
+  if (existingRow) {
+    [result] = await db.update(clientContextTable).set(updatePayload).where(eq(clientContextTable.engagementId, engId)).returning();
+  } else {
+    [result] = await db.insert(clientContextTable).values({ engagementId: engId, ...updatePayload }).returning();
+  }
+  res.json(decryptFields(result, CTX_FIELDS));
+});
+
+// PART 7 — PATCH session-type: set session type, notes, and mark completed
+router.patch("/discovery/:engId/session-type", requireConsultant, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const { sessionType, sessionNotes, completed } = req.body as { sessionType?: string; sessionNotes?: string; completed?: boolean };
+
+  const existingRows = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const existingRow = existingRows[0] ?? null;
+
+  const updatePayload: Record<string, any> = {};
+  if (sessionType !== undefined) updatePayload.consultantSessionType = encrypt(sessionType);
+  if (sessionNotes !== undefined) updatePayload.consultantSessionNotes = encrypt(sessionNotes);
+  if (completed === true) updatePayload.consultantSessionCompletedAt = new Date();
+  if (completed === false) updatePayload.consultantSessionCompletedAt = null;
+
+  let result;
+  if (existingRow) {
+    [result] = await db.update(clientContextTable).set(updatePayload).where(eq(clientContextTable.engagementId, engId)).returning();
+  } else {
+    [result] = await db.insert(clientContextTable).values({ engagementId: engId, ...updatePayload }).returning();
+  }
+  res.json(decryptFields(result, CTX_FIELDS));
 });
 
 // PART 10 — Updated research endpoint with disclaimer
@@ -537,6 +680,7 @@ router.get("/discovery/:engId/readiness-score", requireAuth, async (req, res): P
   if ((ctx as any)?.processTrigger) processDefinitionScore += 5;
   if ((ctx as any)?.processEndState) processDefinitionScore += 5;
   if (raw?.scopeAgreedAt) processDefinitionScore += 10;
+  if (raw?.consultantSessionCompletedAt) processDefinitionScore = Math.min(processDefinitionScore + 5, 35);
 
   // STAKEHOLDER GOVERNANCE (25 pts max)
   let stakeholderGovernanceScore = 0;

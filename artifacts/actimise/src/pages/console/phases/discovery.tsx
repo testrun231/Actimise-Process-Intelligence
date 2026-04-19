@@ -21,7 +21,8 @@ import {
   MessageSquare, UserCheck, BarChart2, Globe, RefreshCw, Plus, Trash2,
   ChevronRight, Cpu, Flame, HelpCircle, Database, CheckCircle2, AlertCircle,
   Building2, Bot, Info, AlertTriangle, XCircle, Send, Users, Target,
-  Crown, BookOpen, Lock, Unlock, Crosshair, TrendingUp, ArrowRight
+  Crown, BookOpen, Lock, Unlock, Crosshair, TrendingUp, ArrowRight,
+  ClipboardList, Edit2, X, CalendarCheck
 } from "lucide-react";
 import { useLocation } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
@@ -111,6 +112,26 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
   // NextSteps checklist
   const [nextStepsChecked, setNextStepsChecked] = useState<Record<number, boolean>>({});
 
+  // Session preparation (Part 1 / Part 7)
+  const [sessionType, setSessionType] = useState("");
+  const [sessionNotes, setSessionNotes] = useState("");
+  const [savingSession, setSavingSession] = useState(false);
+  const [processingNotes, setProcessingNotes] = useState(false);
+  const [sessionCompleted, setSessionCompleted] = useState(false);
+  const [sessionCompletedAt, setSessionCompletedAt] = useState<string | null>(null);
+
+  // Manually locked fields (Part 4)
+  const [lockedFields, setLockedFields] = useState<Set<string>>(new Set());
+
+  // Inline edit (Part 5)
+  const [inlineEditField, setInlineEditField] = useState<string | null>(null);
+  const [inlineEditValue, setInlineEditValue] = useState("");
+  const [savingInline, setSavingInline] = useState(false);
+
+  // Consultant research notes (Part 12)
+  const [consultantResearchNotes, setConsultantResearchNotes] = useState("");
+  const [savingResearchNotes, setSavingResearchNotes] = useState(false);
+
   const session = (data as any)?.session;
   const context = (data as any)?.clientContext;
   const stakeholders = (data as any)?.stakeholders ?? [];
@@ -140,6 +161,29 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
       });
     }
   }, [context]);
+
+  // Sync session state from context
+  useEffect(() => {
+    if (context) {
+      setSessionType((context as any).consultantSessionType ?? "");
+      setSessionNotes((context as any).consultantSessionNotes ?? "");
+      setConsultantResearchNotes((context as any).consultantResearchNotes ?? "");
+      const lockedRaw = (context as any).manuallyLockedFields;
+      if (lockedRaw) {
+        try { const arr = JSON.parse(lockedRaw); setLockedFields(new Set(Array.isArray(arr) ? arr : [])); }
+        catch { setLockedFields(new Set()); }
+      } else { setLockedFields(new Set()); }
+    }
+  }, [context]);
+
+  // Sync consultantSessionCompletedAt
+  useEffect(() => {
+    const raw = (data as any)?.clientContextRaw;
+    if (raw?.consultantSessionCompletedAt) {
+      setSessionCompleted(true);
+      setSessionCompletedAt(raw.consultantSessionCompletedAt);
+    }
+  }, [(data as any)?.clientContextRaw]);
 
   const loadReadinessScore = async () => {
     setLoadingReadiness(true);
@@ -347,6 +391,95 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
     } finally { setLockingScope(false); }
   };
 
+  // Session preparation handlers (Parts 2, 7)
+  const saveSession = async (markCompleted?: boolean) => {
+    setSavingSession(true);
+    try {
+      await apiFetch(`/discovery/${engId}/session-type`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ sessionType, sessionNotes, completed: markCompleted }),
+      });
+      if (markCompleted) {
+        setSessionCompleted(true);
+        setSessionCompletedAt(new Date().toISOString());
+      }
+      toast({ title: markCompleted ? "Session marked complete" : "Session saved" });
+      await refetch();
+      loadReadinessScore();
+    } catch (err: any) {
+      toast({ title: "Failed to save session", description: err.message, variant: "destructive" });
+    } finally { setSavingSession(false); }
+  };
+
+  const processNotesAI = async () => {
+    if (!sessionNotes.trim()) return;
+    setProcessingNotes(true);
+    try {
+      await apiFetch(`/discovery/${engId}/process-notes`, token, {
+        method: "POST",
+        body: JSON.stringify({ notes: sessionNotes }),
+      });
+      toast({ title: "Notes extracted", description: "Fields updated where they were previously empty." });
+      await refetch();
+      loadReadinessScore();
+    } catch (err: any) {
+      toast({ title: "Extraction failed", description: err.message, variant: "destructive" });
+    } finally { setProcessingNotes(false); }
+  };
+
+  // Per-field lock / inline edit handlers (Parts 4, 5, 6)
+  const toggleFieldLock = async (field: string) => {
+    const nowLocked = !lockedFields.has(field);
+    try {
+      const result = await apiFetch<any>(`/discovery/${engId}/context`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ field, value: (context as any)?.[field] ?? null, locked: nowLocked }),
+      });
+      const lockedRaw = result?.manuallyLockedFields;
+      if (lockedRaw) {
+        try { setLockedFields(new Set(JSON.parse(lockedRaw))); } catch { /* ignore */ }
+      } else { setLockedFields(new Set()); }
+    } catch (err: any) {
+      toast({ title: "Failed to update lock", description: err.message, variant: "destructive" });
+    }
+  };
+
+  const startInlineEdit = (field: string) => {
+    setInlineEditField(field);
+    setInlineEditValue((context as any)?.[field] ?? "");
+  };
+
+  const saveInlineEdit = async () => {
+    if (!inlineEditField) return;
+    setSavingInline(true);
+    try {
+      await apiFetch(`/discovery/${engId}/context`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ field: inlineEditField, value: inlineEditValue, locked: lockedFields.has(inlineEditField) }),
+      });
+      toast({ title: "Field updated" });
+      setInlineEditField(null);
+      await refetch();
+    } catch (err: any) {
+      toast({ title: "Failed to update field", description: err.message, variant: "destructive" });
+    } finally { setSavingInline(false); }
+  };
+
+  // Research validation notes (Part 12)
+  const saveResearchNotes = async () => {
+    setSavingResearchNotes(true);
+    try {
+      await apiFetch(`/discovery/${engId}/context`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ field: "consultantResearchNotes", value: consultantResearchNotes }),
+      });
+      toast({ title: "Research notes saved" });
+      await refetch();
+    } catch (err: any) {
+      toast({ title: "Failed to save", description: err.message, variant: "destructive" });
+    } finally { setSavingResearchNotes(false); }
+  };
+
   if (isLoading) return (
     <EngagementLayout engagementId={engId} phaseName="Phase 1: Discovery" phaseKey="discovery">
       <div className="space-y-4">{[1, 2].map(i => <Skeleton key={i} className="h-32 w-full" />)}</div>
@@ -469,8 +602,12 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
           </Card>
         )}
 
-        <Tabs defaultValue="interview">
+        <Tabs defaultValue={readinessTotal >= 50 ? "interview" : "session"}>
           <TabsList>
+            <TabsTrigger value="session" className="gap-2">
+              <ClipboardList className="h-4 w-4" />Session Prep
+              {sessionCompleted && <CalendarCheck className="h-3 w-3 text-emerald-500 ml-0.5" />}
+            </TabsTrigger>
             <TabsTrigger value="interview" className="gap-2"><MessageSquare className="h-4 w-4" />Interview</TabsTrigger>
             <TabsTrigger value="context" className="gap-2"><UserCheck className="h-4 w-4" />Context</TabsTrigger>
             <TabsTrigger value="scope" className="gap-2"><Crosshair className="h-4 w-4" />Scope
@@ -486,6 +623,91 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
             </TabsTrigger>
             <TabsTrigger value="research" className="gap-2"><Globe className="h-4 w-4" />Research</TabsTrigger>
           </TabsList>
+
+          {/* SESSION PREPARATION TAB — Part 1 */}
+          <TabsContent value="session" className="mt-4">
+            <div className="space-y-4">
+              {sessionCompleted && (
+                <div className="flex items-center gap-2.5 p-3.5 rounded-lg border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10">
+                  <CalendarCheck className="h-4 w-4 text-emerald-600 shrink-0" />
+                  <div>
+                    <p className="text-sm font-semibold text-emerald-800 dark:text-emerald-300">Session completed</p>
+                    {sessionCompletedAt && (
+                      <p className="text-xs text-emerald-700 dark:text-emerald-400">
+                        {new Date(sessionCompletedAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}
+                      </p>
+                    )}
+                  </div>
+                  <Button variant="outline" size="sm" className="ml-auto" onClick={() => setSessionCompleted(false)}>
+                    Reopen
+                  </Button>
+                </div>
+              )}
+
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <ClipboardList className="h-5 w-5 text-primary" />
+                    Pre-Session Preparation
+                  </CardTitle>
+                  <CardDescription>Record what you know before meeting the client. AI will extract any fields it can from your notes.</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="space-y-1.5">
+                    <Label>Session type</Label>
+                    <Select value={sessionType} onValueChange={setSessionType}>
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select session type…" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="kick-off-call">Kick-off call</SelectItem>
+                        <SelectItem value="discovery-workshop">Discovery workshop</SelectItem>
+                        <SelectItem value="desk-review">Desk review</SelectItem>
+                        <SelectItem value="stakeholder-interview">Stakeholder interview</SelectItem>
+                        <SelectItem value="data-review">Data review</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Pre-session notes</Label>
+                    <p className="text-xs text-muted-foreground">What do you already know? Include any context from the sales stage, previous conversations, or desk research. AI will extract structured fields from this.</p>
+                    <Textarea
+                      placeholder="e.g. Client is a mid-size insurance firm in Manchester. The ops director reached out after a failed RPA attempt last year. They process approx 3000 claims per month and the main pain is the manual triage step which causes a 48h delay…"
+                      value={sessionNotes}
+                      onChange={e => setSessionNotes(e.target.value)}
+                      rows={8}
+                      className="resize-none font-mono text-sm"
+                    />
+                  </div>
+                  <div className="flex gap-2 flex-wrap">
+                    <Button variant="outline" onClick={() => saveSession()} disabled={savingSession}>
+                      {savingSession ? <RefreshCw className="h-4 w-4 mr-2 animate-spin" /> : null}
+                      Save notes
+                    </Button>
+                    <Button
+                      variant="outline"
+                      onClick={processNotesAI}
+                      disabled={processingNotes || !sessionNotes.trim()}
+                      className="gap-2"
+                    >
+                      <Bot className={cn("h-4 w-4", processingNotes && "animate-pulse")} />
+                      {processingNotes ? "Extracting fields…" : "Extract fields from notes"}
+                    </Button>
+                    {!sessionCompleted && (
+                      <Button
+                        onClick={() => saveSession(true)}
+                        disabled={savingSession}
+                        className="gap-2 bg-emerald-600 hover:bg-emerald-700 text-white"
+                      >
+                        <CalendarCheck className="h-4 w-4" />
+                        Mark session complete (+5 readiness pts)
+                      </Button>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+          </TabsContent>
 
           {/* INTERVIEW TAB */}
           <TabsContent value="interview" className="mt-4">
@@ -576,14 +798,35 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
               <div className="text-center py-12 border-2 border-dashed rounded-xl text-muted-foreground">
                 <MessageSquare className="h-10 w-10 mx-auto mb-3 opacity-30" />
                 <p className="font-medium">No context extracted yet</p>
-                <p className="text-sm">Complete the discovery interview first, then extract context</p>
+                <p className="text-sm">Complete the discovery interview or add pre-session notes first, then extract context</p>
               </div>
             ) : (
               <div className="space-y-3">
+                {/* Part 9 — Consultant session record card */}
+                {(sessionType || sessionCompleted) && (
+                  <Card className="border-l-4 border-l-emerald-500 bg-emerald-50/30 dark:bg-emerald-500/5">
+                    <CardContent className="pt-3 pb-3">
+                      <div className="flex items-center gap-2 mb-1.5">
+                        <ClipboardList className="h-3.5 w-3.5 text-emerald-600" />
+                        <p className="text-xs font-semibold text-emerald-800 dark:text-emerald-300 uppercase tracking-wide">Consultant Session Record</p>
+                        {sessionCompleted && (
+                          <span className="ml-auto flex items-center gap-1 text-[10px] font-medium bg-emerald-100 dark:bg-emerald-900/30 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 rounded-full px-2 py-0.5">
+                            <CalendarCheck className="h-2.5 w-2.5" />
+                            Completed {sessionCompletedAt ? new Date(sessionCompletedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : ""}
+                          </span>
+                        )}
+                      </div>
+                      {sessionType && <p className="text-xs text-muted-foreground">Type: <span className="font-medium text-foreground capitalize">{sessionType.replace(/-/g, " ")}</span></p>}
+                      {sessionNotes && <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{sessionNotes.slice(0, 200)}{sessionNotes.length > 200 ? "…" : ""}</p>}
+                    </CardContent>
+                  </Card>
+                )}
+
                 {/* Source legend */}
                 <div className="flex items-center gap-3 flex-wrap px-1">
                   <span className="text-xs text-muted-foreground font-medium">Data source:</span>
                   {(["interview", "inferred", "confirmed", "missing"] as const).map(s => <SourceBadge key={s} source={s} />)}
+                  <span className="text-xs text-muted-foreground ml-auto flex items-center gap-1"><Lock className="h-2.5 w-2.5" /> = locked from re-extract</span>
                 </div>
 
                 {/* 1 – The Process */}
@@ -600,28 +843,41 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                       <SourceBadge source={context.targetProcess ? "interview" : "missing"} />
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-sm">
-                      {context.targetProcess && (
-                        <div>
-                          <p className="text-xs text-muted-foreground uppercase tracking-wider mb-0.5">Target process</p>
-                          <p className="font-medium">{context.targetProcess}</p>
-                        </div>
-                      )}
+                      {["targetProcess","problemStatement","successCriteria"].map(field => {
+                        const val = (context as any)[field];
+                        const label = field === "targetProcess" ? "Target process" : field === "problemStatement" ? "Problem statement" : "Success criteria";
+                        const colSpan = field !== "targetProcess" ? "col-span-2" : "";
+                        const isLocked = lockedFields.has(field);
+                        const isEditing = inlineEditField === field;
+                        if (!val && !isEditing) return null;
+                        return (
+                          <div key={field} className={colSpan}>
+                            <div className="flex items-center gap-1 mb-0.5">
+                              <p className="text-xs text-muted-foreground uppercase tracking-wider flex-1">{label}</p>
+                              <button title={isLocked ? "Unlock field" : "Lock field from re-extract"} onClick={() => toggleFieldLock(field)} className={cn("p-0.5 rounded transition-colors", isLocked ? "text-primary" : "text-muted-foreground hover:text-primary")}>
+                                {isLocked ? <Lock className="h-3 w-3" /> : <Unlock className="h-3 w-3" />}
+                              </button>
+                              <button title="Edit field" onClick={() => isEditing ? setInlineEditField(null) : startInlineEdit(field)} className="p-0.5 rounded text-muted-foreground hover:text-primary transition-colors">
+                                {isEditing ? <X className="h-3 w-3" /> : <Edit2 className="h-3 w-3" />}
+                              </button>
+                            </div>
+                            {isEditing ? (
+                              <div className="space-y-1.5">
+                                <Textarea value={inlineEditValue} onChange={e => setInlineEditValue(e.target.value)} rows={2} className="text-xs resize-none" />
+                                <Button size="sm" onClick={saveInlineEdit} disabled={savingInline} className="h-6 text-xs px-2">
+                                  {savingInline ? "Saving…" : "Save"}
+                                </Button>
+                              </div>
+                            ) : (
+                              <p className={cn("font-medium", field === "successCriteria" && "text-sm bg-slate-50 dark:bg-muted/30 rounded-lg p-2.5 font-normal")}>{val}</p>
+                            )}
+                          </div>
+                        );
+                      })}
                       {(context as any).processObject && (
                         <div>
                           <p className="text-xs text-muted-foreground uppercase tracking-wider mb-0.5">What flows through it</p>
                           <p className="font-medium">{(context as any).processObject}</p>
-                        </div>
-                      )}
-                      {context.problemStatement && (
-                        <div className="col-span-2">
-                          <p className="text-xs text-muted-foreground uppercase tracking-wider mb-0.5">Problem statement</p>
-                          <p>{context.problemStatement}</p>
-                        </div>
-                      )}
-                      {context.successCriteria && (
-                        <div className="col-span-2 bg-slate-50 dark:bg-muted/30 rounded-lg p-2.5">
-                          <p className="text-xs text-muted-foreground uppercase tracking-wider mb-0.5">Success criteria</p>
-                          <p className="text-sm">{context.successCriteria}</p>
                         </div>
                       )}
                     </div>
@@ -838,19 +1094,40 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                     </div>
                     <div className="grid grid-cols-2 gap-3 text-sm">
                       {[
-                        { label: "Process volume", value: (context as any).processVolume },
-                        { label: "Cycle time", value: (context as any).estimatedCycleTime },
-                        { label: "Error / rework rate", value: (context as any).errorOrReworkRate },
-                        { label: "Estimated cost impact", value: (context as any).estimatedCostImpact },
-                      ].map(({ label, value }) => (
-                        <div key={label}>
-                          <p className="text-xs text-muted-foreground mb-0.5">{label}</p>
-                          {value
-                            ? <p className="font-medium">{value}</p>
-                            : <span className="text-xs text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/20 px-2 py-0.5 rounded-full">Not captured</span>
-                          }
-                        </div>
-                      ))}
+                        { label: "Process volume", field: "processVolume" },
+                        { label: "Cycle time", field: "estimatedCycleTime" },
+                        { label: "Error / rework rate", field: "errorOrReworkRate" },
+                        { label: "Estimated cost impact", field: "estimatedCostImpact" },
+                      ].map(({ label, field }) => {
+                        const value = (context as any)[field];
+                        const isLocked = lockedFields.has(field);
+                        const isEditing = inlineEditField === field;
+                        return (
+                          <div key={field}>
+                            <div className="flex items-center gap-1 mb-0.5">
+                              <p className="text-xs text-muted-foreground flex-1">{label}</p>
+                              <button title={isLocked ? "Unlock" : "Lock"} onClick={() => toggleFieldLock(field)} className={cn("p-0.5 rounded transition-colors", isLocked ? "text-primary" : "text-muted-foreground hover:text-primary")}>
+                                {isLocked ? <Lock className="h-2.5 w-2.5" /> : <Unlock className="h-2.5 w-2.5" />}
+                              </button>
+                              <button title="Edit" onClick={() => isEditing ? setInlineEditField(null) : startInlineEdit(field)} className="p-0.5 rounded text-muted-foreground hover:text-primary transition-colors">
+                                {isEditing ? <X className="h-2.5 w-2.5" /> : <Edit2 className="h-2.5 w-2.5" />}
+                              </button>
+                            </div>
+                            {isEditing ? (
+                              <div className="space-y-1">
+                                <Input value={inlineEditValue} onChange={e => setInlineEditValue(e.target.value)} className="h-7 text-xs" />
+                                <Button size="sm" onClick={saveInlineEdit} disabled={savingInline} className="h-5 text-xs px-2">
+                                  {savingInline ? "…" : "Save"}
+                                </Button>
+                              </div>
+                            ) : (
+                              value
+                                ? <p className="font-medium">{value}</p>
+                                : <span className="text-xs text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/20 px-2 py-0.5 rounded-full">Not captured</span>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                     {(!(context as any).businessCaseReadiness || (context as any).businessCaseReadiness === "weak" || (context as any).businessCaseReadiness === "none") && (
                       <div className="mt-3 pt-3 border-t flex items-start gap-2 text-xs text-amber-700 dark:text-amber-400">
@@ -874,20 +1151,38 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                       </div>
                     </div>
                     <div className="space-y-3 text-sm">
-                      <div className="flex items-start gap-2">
-                        <span className="text-xs text-muted-foreground w-36 shrink-0 pt-0.5">Programme Sponsor</span>
-                        {(context as any).programSponsor
-                          ? <span className="flex items-center gap-1.5 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-500/30 rounded-full px-2.5 py-0.5 text-xs font-medium text-amber-900 dark:text-amber-200"><Crown className="h-3 w-3 text-amber-500" />{(context as any).programSponsor}</span>
-                          : <span className="text-xs text-red-700 bg-red-50 dark:bg-red-900/20 px-2 py-0.5 rounded-full">No sponsor identified — high risk</span>
-                        }
-                      </div>
-                      <div className="flex items-start gap-2">
-                        <span className="text-xs text-muted-foreground w-36 shrink-0 pt-0.5">Accountable Owner</span>
-                        {(context as any).accountableOwner
-                          ? <span className="flex items-center gap-1.5 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-500/30 rounded-full px-2.5 py-0.5 text-xs font-medium text-blue-900 dark:text-blue-200"><Target className="h-3 w-3 text-blue-500" />{(context as any).accountableOwner}</span>
-                          : <span className="text-xs text-amber-700 bg-amber-50 dark:bg-amber-900/20 px-2 py-0.5 rounded-full">No owner identified</span>
-                        }
-                      </div>
+                      {[
+                        { label: "Programme Sponsor", field: "programSponsor", icon: <Crown className="h-3 w-3 text-amber-500" />, emptyMsg: "No sponsor identified — high risk", emptyColor: "text-red-700 bg-red-50 dark:bg-red-900/20", chipColor: "bg-amber-50 dark:bg-amber-900/20 border-amber-200 dark:border-amber-500/30 text-amber-900 dark:text-amber-200" },
+                        { label: "Accountable Owner", field: "accountableOwner", icon: <Target className="h-3 w-3 text-blue-500" />, emptyMsg: "No owner identified", emptyColor: "text-amber-700 bg-amber-50 dark:bg-amber-900/20", chipColor: "bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-500/30 text-blue-900 dark:text-blue-200" },
+                      ].map(({ label, field, icon, emptyMsg, emptyColor, chipColor }) => {
+                        const value = (context as any)[field];
+                        const isLocked = lockedFields.has(field);
+                        const isEditing = inlineEditField === field;
+                        return (
+                          <div key={field} className="flex items-center gap-2 flex-wrap">
+                            <span className="text-xs text-muted-foreground w-36 shrink-0">{label}</span>
+                            {isEditing ? (
+                              <div className="flex items-center gap-1.5 flex-1">
+                                <Input value={inlineEditValue} onChange={e => setInlineEditValue(e.target.value)} className="h-7 text-xs flex-1" />
+                                <Button size="sm" onClick={saveInlineEdit} disabled={savingInline} className="h-6 text-xs px-2">{savingInline ? "…" : "Save"}</Button>
+                                <button onClick={() => setInlineEditField(null)} className="p-0.5 text-muted-foreground hover:text-red-500"><X className="h-3 w-3" /></button>
+                              </div>
+                            ) : (
+                              value
+                                ? <span className={cn("flex items-center gap-1.5 border rounded-full px-2.5 py-0.5 text-xs font-medium", chipColor)}>{icon}{value}</span>
+                                : <span className={cn("text-xs px-2 py-0.5 rounded-full", emptyColor)}>{emptyMsg}</span>
+                            )}
+                            <div className="flex items-center gap-1 ml-auto">
+                              <button title={isLocked ? "Unlock" : "Lock"} onClick={() => toggleFieldLock(field)} className={cn("p-0.5 rounded transition-colors", isLocked ? "text-primary" : "text-muted-foreground hover:text-primary")}>
+                                {isLocked ? <Lock className="h-3 w-3" /> : <Unlock className="h-3 w-3" />}
+                              </button>
+                              <button title="Edit" onClick={() => isEditing ? setInlineEditField(null) : startInlineEdit(field)} className="p-0.5 rounded text-muted-foreground hover:text-primary transition-colors">
+                                <Edit2 className="h-3 w-3" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
                       {(context as any).regulatoryContext && (
                         <div className="p-2.5 bg-indigo-50 dark:bg-indigo-900/20 border border-indigo-200 dark:border-indigo-500/30 rounded-lg">
                           <p className="text-xs font-semibold text-indigo-800 dark:text-indigo-300 mb-1">Regulatory context</p>
@@ -1300,6 +1595,28 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                         <p className="text-sm text-muted-foreground whitespace-pre-line">{value}</p>
                       </div>
                     ) : null)}
+
+                    {/* Part 12 — Consultant research validation notes */}
+                    <div className={cn("border-t pt-4 space-y-2", consultantResearchNotes && "border-emerald-200 dark:border-emerald-500/30")}>
+                      <div>
+                        <h4 className="font-medium text-sm mb-0.5 flex items-center gap-2">
+                          Consultant Validation Notes
+                          {consultantResearchNotes && <span className="text-[10px] font-medium bg-emerald-100 dark:bg-emerald-900/30 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 rounded-full px-2 py-0.5">Verified</span>}
+                        </h4>
+                        <p className="text-xs text-muted-foreground">Correct or override the AI research above. These notes are included in the diagnostic report as authoritative.</p>
+                      </div>
+                      <Textarea
+                        placeholder="e.g. The 12-day benchmark is consistent with our experience. However the 'best in class' 2-day figure is only achievable with full STP — not realistic for this client at this stage…"
+                        value={consultantResearchNotes}
+                        onChange={e => setConsultantResearchNotes(e.target.value)}
+                        rows={5}
+                        className={cn("resize-none text-sm", consultantResearchNotes && "border-emerald-400 dark:border-emerald-500 focus-visible:ring-emerald-400")}
+                      />
+                      <Button size="sm" onClick={saveResearchNotes} disabled={savingResearchNotes} variant="outline">
+                        {savingResearchNotes ? <RefreshCw className="h-3.5 w-3.5 mr-2 animate-spin" /> : null}
+                        Save validation notes
+                      </Button>
+                    </div>
                   </div>
                 )}
               </CardContent>
@@ -1721,6 +2038,7 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
         engId={engId}
         token={token}
         engagementName={(engagement as any)?.name}
+        currentPhase="discovery"
       />
     </EngagementLayout>
   );

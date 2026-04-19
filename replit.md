@@ -39,6 +39,24 @@ Full-stack SaaS consulting platform. pnpm monorepo with TypeScript. Two React UI
 - **Programme sponsor chip** (Part 10): EngagementLayout header now shows a Crown chip with the programme sponsor name (pulled from discovery context)
 - **TO-BE scope boundaries** (Part 11): tobe-map generate prompt includes merged scope constraint block from both discovery CTX_FIELDS (scopeInScope/Out/Notes) and PDP (scopeBoundaries/inScope/outOfScope)
 
+## Consultant-Led Discovery Overhaul (April 2026)
+
+Repositioned Discovery from a client-facing AI chat into a consultant-led preparation + session-note workflow.
+
+- **Schema** (Part 13): 5 new columns on `clientContextTable` — `consultantSessionNotes`, `consultantSessionType`, `consultantSessionCompletedAt`, `manuallyLockedFields` (text[] for per-field lock), `consultantResearchNotes`
+- **Session Preparation tab** (Part 1): New first tab in Discovery with agenda planner, editable session notes textarea, AI-process button (POST /process-notes), session type selector (PATCH /session-type), and a field-gap summary showing top missing context fields
+- **POST /process-notes** (Part 2): Extracts client context from `consultantSessionNotes` text via AI, merges only null/blank fields (never overwrites filled data), respects `manuallyLockedFields`
+- **Consultant Assist CTX_FIELDS** (Part 3): Expanded to 33 fields, system prompt includes `consultantSessionNotes` and `consultantResearchNotes` as consultant-authoritative sources
+- **Per-field manual lock** (Part 4): Lock icon on every field in Context tab Cards 1, 8, 9 — PATCH /context with `{ field, value, lock: true }` writes to `manuallyLockedFields`, locked fields show padlock + amber badge, excluded from AI re-extraction
+- **Inline editing** (Part 5): Click-to-edit on Context tab fields in Cards 1, 8, 9 — pencil icon opens textarea inline, save calls PATCH /context
+- **PATCH /context** (Part 6): Per-field update endpoint with optional `lock` flag — writes single field to `clientContext`, adds/removes from `manuallyLockedFields`
+- **PATCH /session-type** (Part 7): Sets `consultantSessionType` and stamps `consultantSessionCompletedAt`
+- **Default tab logic** (Part 8): Discovery page defaults to "session" tab when readiness < 50, otherwise "context"
+- **Consultant session record card** (Part 9): Card in Context tab showing session type badge, completion timestamp, and truncated session notes (expandable)
+- **Readiness +5 bonus** (Part 10): Discovery readiness score adds +5 when `consultantSessionCompletedAt` is set
+- **Research validation notes** (Part 12): Consultant Validation Notes textarea at bottom of Research tab — emerald border when populated, saved via PATCH /context to `consultantResearchNotes`; included in analysis prompt after MARKET RESEARCH block as authoritative corrections
+- **ConsultantAssistPanel discovery prompts** (Part 11): `currentPhase` prop added — when `"discovery"`, shows 5 discovery-specific quick prompts (Pre-session checklist, What's still missing?, Questions to ask client, Sponsor risk check, Research validation)
+
 ## Stack
 
 - **Monorepo tool**: pnpm workspaces

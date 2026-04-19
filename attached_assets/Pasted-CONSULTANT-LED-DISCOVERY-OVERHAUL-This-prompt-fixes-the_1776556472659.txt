@@ -1,0 +1,302 @@
+CONSULTANT-LED DISCOVERY OVERHAUL
+
+This prompt fixes the fundamental design mismatch between consultant-led delivery and the current discovery setup. The current interview is client-facing. This prompt builds the consultant's own discovery workspace — separate from and complementary to the client interview.
+
+Do not remove or modify the existing portal interview experience. Do not change any security logic, auth middleware, or artefact release system.
+
+---
+
+PART 1 — CONSOLE DISCOVERY: SEPARATE CONSULTANT WORKSPACE FROM CLIENT INTERVIEW
+
+The console discovery page currently has a copy of the client interview chat. This is wrong for consultant-led delivery. Replace the console Interview tab with a proper consultant workspace.
+
+In artifacts/actimise/src/pages/console/phases/discovery.tsx:
+
+A) Rename the "interview" tab to "session" and change the icon to ClipboardList.
+
+B) Replace the interview chat UI in the console with a two-panel layout:
+
+LEFT PANEL — "Pre-Call Preparation" (shown when readinessScore.total < 75 or no session exists):
+
+Title: "Discovery Session Preparation"
+Subtitle: "What to establish in this session"
+
+Section 1 — "What we already know" (compact read-only view of all non-null clientContext fields already captured — sector, company size, target process etc. in small chips). If nothing captured yet: "Nothing captured yet — this will be filled after the session."
+
+Section 2 — "What to establish" (dynamic checklist based on readiness score gaps):
+For each zero-scoring component from GET /discovery/:engId/readiness-score, show a targeted agenda item:
+- businessCase score 0: "🎯 Get a transaction volume (how many per month?) and rough cycle time"
+- businessCase score < 25: "🎯 Ask about error rate or cost impact"
+- processDefinition score 0: "🎯 Establish what triggers the process and what 'done' looks like"
+- stakeholderGovernance programSponsor missing: "🎯 Identify who internally is sponsoring this — who has authority to make changes?"
+- stakeholderGovernance accountableOwner missing: "🎯 Get the name of the process owner"
+- scopeAgreedAt null: "🎯 Define and agree the process scope before Capture begins"
+- regulatoryContext missing + sector contains 'financial' or 'insurance' or 'wealth' or 'FCA': "🎯 Establish FCA/regulatory obligations that touch this process"
+
+Section 3 — "From intake form" (if intake data exists on the engagement): show the original intake form answers — targetProcess, problemStatement, urgency — as reference context for the call.
+
+Section 4 — "Quick prompts for ConsultantAssist": Three buttons that open the ConsultantAssistPanel with pre-loaded prompts:
+- "📋 Prepare my call agenda"
+- "❓ What questions am I missing?"
+- "⚠️ Flag data quality risks"
+
+RIGHT PANEL — "Session Notes" (always visible):
+
+A freeform textarea labelled "Session notes" — for the consultant to type raw notes during or after the call.
+
+Below it: a "Process to structured data" button that calls a new endpoint POST /discovery/:engId/process-notes with the textarea content. This endpoint (described in Part 2) extracts structured fields from the notes and merges them into clientContext without overwriting fields that are already set.
+
+Below that: a "Transcript" section — if a session exists, show a compact read-only view of the AI interview transcript (collapsible, collapsed by default). If no session exists, show: "No AI interview session — use Session Notes above to record what you learn from your discovery call."
+
+C) Below the two panels, show a "Session completed" action area:
+- Dropdown: "Session type" — values: "AI interview (client self-service)", "Consultant-led call", "In-person workshop", "Email/async exchange"
+- Button: "Mark session complete and extract context" — calls extract-context then runs readiness-score and shows the updated score.
+
+---
+
+PART 2 — NEW ENDPOINT: Process consultant notes into structured context
+
+Add POST /discovery/:engId/process-notes (requireConsultant) to discovery.ts:
+
+Body: { notes: string }
+
+This endpoint takes raw consultant session notes and extracts structured fields, then merges them into clientContext — but crucially does NOT overwrite fields that are already populated.
+
+The AI prompt:
+"You are extracting structured discovery data from raw consultant session notes. These notes were taken during or after a client discovery call. Extract only what is explicitly present — do not invent or infer beyond what is stated.
+
+Return JSON with these fields (use null for anything not present):
+{
+  processVolume, estimatedCycleTime, errorOrReworkRate, estimatedCostImpact,
+  programSponsor, accountableOwner, captureSessionCandidates,
+  regulatoryContext, knownResistors, integrationGaps,
+  processTrigger, processEndState, scopeInScope, scopeOutOfScope,
+  businessDescription, sector, companySize, geography,
+  targetProcess, problemStatement, systemsInUse, successCriteria,
+  painPoints, constraints, previousAttempts, processObject
+}
+
+NOTES:
+${notes}"
+
+After extraction, fetch existing clientContext. For each extracted field: only update if the existing value is null or empty. Never overwrite an existing non-null value.
+
+Save the merged values and return the updated context.
+
+Also save the raw notes to a new column: consultantSessionNotes (text, nullable) on clientContextTable. Add "consultantSessionNotes" to CTX_FIELDS.
+
+---
+
+PART 3 — FIX: Consultant-assist uses old CTX_FIELDS
+
+In artifacts/api-server/src/routes/assist.ts (and/or consultant-assist.ts if separate), update CTX_FIELDS to the full 29-field array:
+
+const CTX_FIELDS = [
+  "businessDescription","sector","companySize","geography","targetProcess","problemStatement",
+  "systemsInUse","previousAttempts","constraints","successCriteria","painPoints","processObject","knownGaps",
+  "processTrigger","processEndState","processVolume","estimatedCycleTime","errorOrReworkRate","estimatedCostImpact",
+  "programSponsor","accountableOwner","captureSessionCandidates","regulatoryContext","knownResistors",
+  "integrationGaps","businessCaseReadiness","scopeInScope","scopeOutOfScope","scopeBoundaryNotes",
+] as const;
+
+Update the system prompt in the consultant-assist endpoint to include the new fields in the engagement context block:
+
+DISCOVERY QUANTIFICATION:
+- Process volume: ${(context as any)?.processVolume ?? "Not captured"}
+- Estimated cycle time: ${(context as any)?.estimatedCycleTime ?? "Not captured"}
+- Error/rework rate: ${(context as any)?.errorOrReworkRate ?? "Not captured"}
+- Cost impact: ${(context as any)?.estimatedCostImpact ?? "Not captured"}
+- Business case readiness: ${(context as any)?.businessCaseReadiness ?? "unknown"}
+
+PROGRAMME GOVERNANCE:
+- Sponsor: ${(context as any)?.programSponsor ?? "Not identified ⚠️"}
+- Process owner: ${(context as any)?.accountableOwner ?? "Not identified"}
+- Capture session candidates: ${(context as any)?.captureSessionCandidates ?? "Not identified"}
+- Regulatory context: ${(context as any)?.regulatoryContext ?? "Not captured"}
+- Known resistors: ${(context as any)?.knownResistors ?? "None identified"}
+
+SCOPE:
+- In scope: ${(context as any)?.scopeInScope ?? "Not yet defined ⚠️"}
+- Out of scope: ${(context as any)?.scopeOutOfScope ?? "Not yet defined"}
+
+Also update the consultant-assist quick prompt "What's missing?" to specifically probe for business case data and governance fields:
+
+"Review the engagement data below. Tell me what is still missing that would most impact the quality of the analysis. Focus especially on: (1) quantification — do we have volume, cycle time, and cost data? (2) governance — is there a named sponsor and process owner? (3) scope — has the process scope been formally defined? Give me a specific, prioritised list with suggested follow-up questions for each gap."
+
+---
+
+PART 4 — CONSULTANT CONTEXT TAB: Make fields directly editable
+
+Currently extracted fields can be manually edited but a Re-extract overwrites them. This is wrong for consultant-led delivery where the consultant may have corrected AI-extracted values.
+
+In the Context tab of the console discovery page:
+
+A) Add an "Edit manually" button to each dimension card (pencil icon, small, in the card header). Clicking it opens an inline edit form for that card's fields only.
+
+B) Add a "lock" concept per field: if a field has been manually edited (stored as a separate flag), Re-extract does NOT overwrite it. Add a column manuallyLockedFields (text, nullable — comma-separated list of field names) to clientContextTable.
+
+C) When a field is manually edited and saved, add its name to manuallyLockedFields. Show a small padlock icon next to fields that are manually locked.
+
+D) In the extract-context endpoint, before updating: check manuallyLockedFields. For any field in that list, skip the update (preserve the manually set value).
+
+E) Add a "Reset all manual locks" button in the Context tab header that clears manuallyLockedFields and allows Re-extract to overwrite everything.
+
+Add "manuallyLockedFields" to the clientContextTable schema and to CTX_FIELDS.
+
+---
+
+PART 5 — CONSULTANT CONTEXT TAB: Inline edit for all key fields
+
+Add direct editing capability for the most important new fields that can't be captured by the AI interview alone.
+
+In the Context tab, add an "Edit" button to these specific cards that opens a small inline form:
+
+Card 8 (Process Quantification):
+- Process volume: text input + helper "e.g. ~200 per month"
+- Estimated cycle time: text input + helper "e.g. 8-10 working days"
+- Error/rework rate: text input + helper "e.g. 1 in 5 go back, ~20%"
+- Estimated cost impact: text input + helper "e.g. 2 FTE hours per case"
+- Business case readiness: dropdown (strong / moderate / weak / none)
+
+Card 9 (Programme Governance):
+- Programme sponsor: text input + helper "Name and role, e.g. Sarah Chen, COO"
+- Accountable owner: text input + helper "Name and role, e.g. James Wright, Head of Operations"
+- Capture session candidates: text input + helper "Comma-separated, e.g. Jane (Operations Analyst), Tom (Finance)"
+- Regulatory context: textarea
+- Known resistors: textarea
+
+Card 1 (The Process):
+- Process trigger: text input
+- Process end state: text input
+
+Each edit form saves via PATCH /discovery/:engId/context (new endpoint — see Part 6) and adds the edited fields to manuallyLockedFields.
+
+---
+
+PART 6 — NEW ENDPOINT: Direct context PATCH
+
+Add PATCH /discovery/:engId/context (requireConsultant) to discovery.ts:
+
+Body: partial clientContext fields (any subset of CTX_FIELDS).
+
+This updates only the provided fields, adding them to manuallyLockedFields, and returns the full updated context.
+
+const { fields, lockFields = true } = req.body;
+// Encrypt and update only the provided fields
+// If lockFields is true, add the field names to manuallyLockedFields
+// Return decrypted updated context
+
+---
+
+PART 7 — CONSOLE DISCOVERY: Consultant interview session notes in DB
+
+Add a new column to clientContextTable:
+consultantSessionNotes: text, nullable — raw notes from the consultant's discovery session(s)
+consultantSessionType: text, nullable — one of: "ai_interview" | "consultant_call" | "in_person_workshop" | "async_exchange"
+consultantSessionCompletedAt: timestamp, nullable
+
+Add all three to CTX_FIELDS.
+
+Add PATCH /discovery/:engId/session-type (requireConsultant):
+Body: { sessionType, sessionNotes? }
+Updates consultantSessionType, consultantSessionNotes, consultantSessionCompletedAt = new Date()
+Returns updated context.
+
+---
+
+PART 8 — CONSOLE DISCOVERY: Pre-call preparation is the default view
+
+When a consultant opens Discovery for an engagement where readinessScore.total < 50, the default tab should be "session" (the new preparation tab), not "interview".
+
+Change the defaultValue of the Tabs component:
+From: defaultValue="interview"
+To: defaultValue={(!context || readinessScore?.total < 50) ? "session" : "context"}
+
+This ensures consultants see what needs to be established first, not a chat interface they don't need.
+
+---
+
+PART 9 — CONTEXT TAB: Show consultant session notes
+
+In the Context tab, add a "Consultant Session Record" section at the bottom (only shown if consultantSessionType is set):
+
+Shows:
+- Session type badge (AI interview / Consultant call / In-person / Async)
+- Session completed date
+- Collapsible "Session notes" section showing consultantSessionNotes in a readable format
+- Edit button to update the session notes
+
+---
+
+PART 10 — READINESS SCORE: Add consultant notes to scoring
+
+Update GET /discovery/:engId/readiness-score to give 5 bonus points to the processDefinition component if consultantSessionCompletedAt is set (meaning a formal discovery session has been conducted and recorded):
+
+// Bonus: formal session conducted and recorded
+if (raw?.consultantSessionCompletedAt) processDefinitionScore = Math.min(processDefinitionScore + 5, 35);
+
+This rewards consultants who record their session type, without making it mandatory.
+
+---
+
+PART 11 — CONSULTANT-ASSIST: Add discovery-specific quick prompts
+
+Update the ConsultantAssistPanel component quick prompts array to add discovery-specific ones when the current phase is Discovery:
+
+Add a prop: currentPhase?: string
+
+When currentPhase === "discovery", show these quick prompts instead of (or alongside) the generic ones:
+- "📋 Prepare my call agenda" — "Based on what's captured so far and what's missing, give me a structured 30-minute discovery call agenda with specific questions for each section."
+- "🔢 Get me the numbers" — "What specific quantification questions should I ask to enable a business case? List them with example answers that would be 'good enough'."
+- "👥 Map the stakeholders" — "Based on the process and sector, who else should I be talking to that isn't in the stakeholder list yet? What role would they play?"
+- "⚠️ Scope risks" — "What scope creep risks do I need to watch out for based on what the client has described? What should I explicitly put out of scope?"
+- "📝 Draft my session summary" — "Based on everything captured, draft a 3-4 sentence session summary I can send to the client after the call to confirm what we discussed."
+
+When currentPhase is "discovery", pass currentPhase to the ConsultantAssistPanel from the discovery console page:
+<ConsultantAssistPanel engId={engId} currentPhase="discovery" />
+
+---
+
+PART 12 — MARKET RESEARCH: Consultant validation step
+
+Currently the market research is generated and shown with a disclaimer, but there is no way for the consultant to validate or add their own sector knowledge.
+
+In the Research tab of console discovery, after the disclaimer and the generated research sections, add:
+
+A "Consultant validation" section:
+- Title: "Your sector knowledge"
+- A textarea labelled: "Add or correct anything from the AI research above. Your notes will be included in the analysis as verified context."
+- A save button that calls PATCH /discovery/:engId/context with a new field consultantResearchNotes (text, nullable)
+- If consultantResearchNotes is set, show it as a "Consultant-verified notes" card with green border above the AI research
+
+Add consultantResearchNotes to clientContextTable schema and CTX_FIELDS.
+
+In analysis.ts, add to the analysis prompt after MARKET RESEARCH:
+${(context as any)?.consultantResearchNotes ? `\nCONSULTANT-VERIFIED RESEARCH NOTES (treat as higher confidence than the AI-generated research above):\n${(context as any).consultantResearchNotes}` : ""}
+
+---
+
+PART 13 — SCHEMA UPDATES SUMMARY
+
+Add these columns to clientContextTable in lib/db/src/schema/discovery.ts:
+- consultantSessionNotes: text, nullable
+- consultantSessionType: text, nullable
+- consultantSessionCompletedAt: timestamp, nullable
+- manuallyLockedFields: text, nullable
+- consultantResearchNotes: text, nullable
+
+Add all five to CTX_FIELDS in discovery.ts:
+"consultantSessionNotes","consultantSessionType","manuallyLockedFields","consultantResearchNotes"
+(consultantSessionCompletedAt is a timestamp, not encrypted)
+
+---
+
+After completing all parts:
+1. pnpm run typecheck — must pass with zero errors
+2. Verify the console Discovery default tab is "session" (preparation view) when readiness < 50
+3. Verify session notes entered by consultant are processed into clientContext fields via process-notes endpoint
+4. Verify manually locked fields are NOT overwritten by Re-extract
+5. Verify consultant-assist now shows processVolume, programSponsor and other new fields in its system prompt
+6. Verify consultantResearchNotes appears in the analysis prompt when set
+7. Verify the readiness score gives 5 bonus points when consultantSessionCompletedAt is set
+8. Verify Card 8 and Card 9 in the Context tab have working inline edit forms that save correctly

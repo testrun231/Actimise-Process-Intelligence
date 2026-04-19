@@ -15,12 +15,21 @@ interface ConsultantAssistPanelProps {
   engId: number;
   token: string | null;
   engagementName?: string;
+  currentPhase?: "discovery" | "capture" | "analyse" | "design" | "enable";
 }
 
-const QUICK_PROMPTS = [
+const QUICK_PROMPTS_DEFAULT = [
   { label: "What's missing?", prompt: "Review the engagement data and tell me what key information is still missing. Be specific about what gaps would most impact the quality of the analysis." },
   { label: "Questions to ask", prompt: "Based on the current data, what specific questions should I go back and ask the client? Give me a prioritised list." },
   { label: "Data quality check", prompt: "Give me a data quality summary — what's well captured, what's inferred or uncertain, and what conflicts or inconsistencies should I resolve?" },
+];
+
+const QUICK_PROMPTS_DISCOVERY = [
+  { label: "Pre-session checklist", prompt: "What should I know and prepare before meeting this client? Give me a practical checklist covering process context, stakeholder dynamics, and the questions I must get answered in this session." },
+  { label: "What's still missing?", prompt: "Review all the discovery data captured so far and tell me the most critical gaps. Which missing fields would most damage the quality of the diagnostic report if not filled?" },
+  { label: "Questions to ask client", prompt: "Based on what's captured and what's missing, give me a prioritised list of specific questions I should ask the client in the discovery session. Focus on volume, cost, and governance gaps first." },
+  { label: "Sponsor risk check", prompt: "Assess the programme governance data. Is there a clear sponsor and accountable owner? If not, what is the risk, and what should I do before advancing to Capture?" },
+  { label: "Research validation", prompt: "Based on the market research generated for this engagement, what should I validate or challenge before using it in a client presentation? What are the most likely inaccuracies for this sector and process type?" },
 ];
 
 function renderContent(content: string) {
@@ -55,7 +64,7 @@ function renderContent(content: string) {
   });
 }
 
-export function ConsultantAssistPanel({ engId, token, engagementName }: ConsultantAssistPanelProps) {
+export function ConsultantAssistPanel({ engId, token, engagementName, currentPhase }: ConsultantAssistPanelProps) {
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
@@ -160,7 +169,7 @@ export function ConsultantAssistPanel({ engId, token, engagementName }: Consulta
                 <p className="text-xs text-muted-foreground">Ask me anything about this engagement, or try a quick prompt below.</p>
               </div>
               <div className="space-y-1.5">
-                {QUICK_PROMPTS.map(qp => (
+                {(currentPhase === "discovery" ? QUICK_PROMPTS_DISCOVERY : QUICK_PROMPTS_DEFAULT).map(qp => (
                   <button
                     key={qp.label}
                     onClick={() => send(qp.prompt)}
@@ -213,7 +222,7 @@ export function ConsultantAssistPanel({ engId, token, engagementName }: Consulta
           )}
           {showQuickPrompts && messages.length > 0 && (
             <div className="space-y-1.5 pt-1">
-              {QUICK_PROMPTS.map(qp => (
+              {(currentPhase === "discovery" ? QUICK_PROMPTS_DISCOVERY : QUICK_PROMPTS_DEFAULT).map(qp => (
                 <button
                   key={qp.label}
                   onClick={() => { send(qp.prompt); setShowQuickPrompts(false); }}
