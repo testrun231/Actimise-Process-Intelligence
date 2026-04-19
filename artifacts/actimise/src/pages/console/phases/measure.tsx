@@ -1,4 +1,6 @@
 import { useState, useEffect } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { useGeneration } from "@/context/generation";
 import { SmartNextStep } from "@/components/SmartNextStep";
 import { StalenessAlert } from "@/components/StalenessAlert";
@@ -15,9 +17,31 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
-import { Play, TrendingUp, FileBarChart, Plus, Layers, AlertTriangle, Send, RotateCcw, CheckCircle2 } from "lucide-react";
+import { Play, TrendingUp, FileBarChart, Plus, AlertTriangle, Send, RotateCcw, CheckCircle2, ShieldCheck } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ProgrammeApproach, type ApproachType } from "@/components/ProgrammeApproach";
+
+const REVIEW_TYPE_META: Record<string, { label: string; colorClass: string }> = {
+  "30-day":  { label: "30-Day Check-in",        colorClass: "bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300" },
+  "60-day":  { label: "60-Day Review",           colorClass: "bg-violet-100 text-violet-700 dark:bg-violet-500/20 dark:text-violet-300" },
+  "90-day":  { label: "90-Day Review",           colorClass: "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300" },
+  "final":   { label: "Final Sign-off Review",   colorClass: "bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300" },
+};
+
+const SATISFACTION_LABELS = ["", "Poor", "Below expectations", "Met expectations", "Good", "Excellent"];
+
+function StarRating({ rating }: { rating: number }) {
+  return (
+    <div className="flex items-center gap-1">
+      {[1, 2, 3, 4, 5].map(n => (
+        <svg key={n} className={cn("h-4 w-4", n <= rating ? "fill-amber-400 text-amber-400" : "fill-muted text-muted")} viewBox="0 0 20 20">
+          <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
+        </svg>
+      ))}
+      <span className="text-xs text-muted-foreground ml-0.5">{SATISFACTION_LABELS[rating]}</span>
+    </div>
+  );
+}
 
 interface Props { params: { engId: string } }
 
@@ -321,42 +345,87 @@ export default function MeasurePage({ params }: Props) {
                 <p className="text-sm">Add post-implementation reviews at 30, 60, and 90 days</p>
               </div>
             ) : (
-              <div className="space-y-3">
-                {reviews.map((review: any) => (
-                  <Card key={review.id}>
-                    <CardHeader className="pb-2">
-                      <CardTitle className="text-base">{review.reviewPeriod} Review — {review.reviewDate}</CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-3">
-                      {review.actualMetrics && (
-                        <div>
-                          <p className="text-xs font-medium text-muted-foreground mb-1">ACTUAL METRICS</p>
-                          <p className="text-sm">{review.actualMetrics}</p>
+              <div className="space-y-4">
+                {reviews.map((review: any) => {
+                  const typeMeta = REVIEW_TYPE_META[review.reviewType ?? review.reviewPeriod] ?? { label: review.reviewPeriod ?? "Review", colorClass: "bg-muted text-muted-foreground" };
+                  const rating = review.overallSatisfactionRating ? parseInt(review.overallSatisfactionRating) : null;
+                  const hasColumns = review.whatIsWorking || review.whatIsNotWorking || review.adjustmentsRequired;
+                  return (
+                    <Card key={review.id} className="overflow-hidden">
+                      <CardHeader className="pb-3 border-b bg-muted/30">
+                        <div className="flex items-start justify-between gap-4 flex-wrap">
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className={cn("inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold", typeMeta.colorClass)}>
+                                {typeMeta.label}
+                              </span>
+                              {review.reviewDate && (
+                                <span className="text-xs text-muted-foreground">{review.reviewDate}</span>
+                              )}
+                            </div>
+                            {rating !== null && !isNaN(rating) && rating > 0 && (
+                              <StarRating rating={rating} />
+                            )}
+                          </div>
                         </div>
-                      )}
-                      <div className="grid grid-cols-3 gap-3">
-                        {review.whatIsWorking && (
-                          <div className="p-2 bg-green-50 dark:bg-green-500/10 rounded">
-                            <p className="text-xs font-medium text-green-800 dark:text-green-300 mb-1">Working</p>
-                            <p className="text-xs text-green-700 dark:text-green-400">{review.whatIsWorking}</p>
+                      </CardHeader>
+                      <CardContent className="pt-4 space-y-4">
+                        {review.actualMetrics && (
+                          <div className="rounded-lg border bg-muted/20 p-3">
+                            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-2">Actual Metrics</p>
+                            <p className="text-sm leading-relaxed">{review.actualMetrics}</p>
                           </div>
                         )}
-                        {review.whatIsNotWorking && (
-                          <div className="p-2 bg-red-50 dark:bg-red-500/10 rounded">
-                            <p className="text-xs font-medium text-red-800 dark:text-red-300 mb-1">Not Working</p>
-                            <p className="text-xs text-red-700 dark:text-red-400">{review.whatIsNotWorking}</p>
+
+                        {hasColumns && (
+                          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                            {review.whatIsWorking && (
+                              <div className="rounded-lg border border-green-200 dark:border-green-800/40 bg-green-50 dark:bg-green-500/8 p-3">
+                                <p className="text-xs font-semibold text-green-700 dark:text-green-400 mb-2 flex items-center gap-1.5">
+                                  <span className="h-1.5 w-1.5 rounded-full bg-green-500 inline-block" /> Working
+                                </p>
+                                <p className="text-sm text-green-800 dark:text-green-300 leading-relaxed whitespace-pre-line">{review.whatIsWorking}</p>
+                              </div>
+                            )}
+                            {review.whatIsNotWorking && (
+                              <div className="rounded-lg border border-red-200 dark:border-red-800/40 bg-red-50 dark:bg-red-500/8 p-3">
+                                <p className="text-xs font-semibold text-red-700 dark:text-red-400 mb-2 flex items-center gap-1.5">
+                                  <span className="h-1.5 w-1.5 rounded-full bg-red-500 inline-block" /> Not Working
+                                </p>
+                                <p className="text-sm text-red-800 dark:text-red-300 leading-relaxed whitespace-pre-line">{review.whatIsNotWorking}</p>
+                              </div>
+                            )}
+                            {review.adjustmentsRequired && (
+                              <div className="rounded-lg border border-amber-200 dark:border-amber-800/40 bg-amber-50 dark:bg-amber-500/8 p-3">
+                                <p className="text-xs font-semibold text-amber-700 dark:text-amber-400 mb-2 flex items-center gap-1.5">
+                                  <span className="h-1.5 w-1.5 rounded-full bg-amber-500 inline-block" /> Adjustments
+                                </p>
+                                <p className="text-sm text-amber-800 dark:text-amber-300 leading-relaxed whitespace-pre-line">{review.adjustmentsRequired}</p>
+                              </div>
+                            )}
                           </div>
                         )}
-                        {review.adjustmentsRequired && (
-                          <div className="p-2 bg-amber-50 dark:bg-amber-500/10 rounded">
-                            <p className="text-xs font-medium text-amber-800 dark:text-amber-300 mb-1">Adjustments</p>
-                            <p className="text-xs text-amber-700 dark:text-amber-400">{review.adjustmentsRequired}</p>
+
+                        {review.rootCauseResolutionNotes && (
+                          <div className="flex gap-3 rounded-lg border bg-muted/20 p-3">
+                            <ShieldCheck className="h-4 w-4 text-muted-foreground mt-0.5 shrink-0" />
+                            <div>
+                              <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-1">Root Cause Resolution</p>
+                              <p className="text-sm leading-relaxed whitespace-pre-line">{review.rootCauseResolutionNotes}</p>
+                            </div>
                           </div>
                         )}
-                      </div>
-                    </CardContent>
-                  </Card>
-                ))}
+
+                        {review.implementationFeedback && (
+                          <div>
+                            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-1">Implementation Feedback</p>
+                            <p className="text-sm leading-relaxed whitespace-pre-line text-muted-foreground">{review.implementationFeedback}</p>
+                          </div>
+                        )}
+                      </CardContent>
+                    </Card>
+                  );
+                })}
               </div>
             )}
           </TabsContent>
@@ -475,9 +544,20 @@ export default function MeasurePage({ params }: Props) {
                 </Card>
 
                 <Card>
-                  <CardContent className="pt-4">
-                    <div className="prose prose-sm max-w-none">
-                      <pre className="whitespace-pre-wrap font-sans text-sm leading-relaxed">{reports[0].content}</pre>
+                  <CardContent className="pt-6 pb-6">
+                    <div className="prose prose-sm dark:prose-invert max-w-none
+                      prose-headings:font-semibold prose-headings:tracking-tight
+                      prose-h1:text-xl prose-h2:text-lg prose-h2:border-b prose-h2:pb-2 prose-h3:text-base
+                      prose-p:leading-relaxed prose-p:text-foreground
+                      prose-strong:text-foreground prose-strong:font-semibold
+                      prose-li:text-foreground prose-li:leading-relaxed
+                      prose-table:text-sm prose-thead:bg-muted/50 prose-th:font-semibold
+                      prose-td:align-top prose-tr:border-b
+                      prose-hr:border-border
+                      prose-a:text-primary">
+                      <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                        {reports[0].content}
+                      </ReactMarkdown>
                     </div>
                   </CardContent>
                 </Card>
