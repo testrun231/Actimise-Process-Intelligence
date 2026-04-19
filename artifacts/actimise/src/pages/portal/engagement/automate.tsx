@@ -511,9 +511,16 @@ function AutomationDisclaimerGate({
 
 export default function PortalAutomatePage({ params }: Props) {
   const engId = parseInt(params.engId, 10);
-  const { token } = useAuth();
+  const { token, user } = useAuth();
   const { toast } = useToast();
   const [, navigate] = useLocation();
+
+  const isConsultantRole = ["actimise_admin", "actimise_consultant"].includes(user?.role ?? "");
+  useEffect(() => {
+    if (!isConsultantRole) {
+      navigate(`/portal/engagement/${engId}/capture`);
+    }
+  }, [isConsultantRole, engId, navigate]);
 
   const [context, setContext] = useState<any>(null);
   const [loadingContext, setLoadingContext] = useState(true);

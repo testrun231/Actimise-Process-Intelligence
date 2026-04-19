@@ -660,25 +660,27 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
               {/* Glossary link */}
               <GlossarySidebarTrigger />
 
-              {/* Automation Builder — beta feature */}
-              <button
-                onClick={() => setLocation(`/portal/engagement/${engagementId}/automate`)}
-                className={cn(
-                  "w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-left transition-colors text-sm",
-                  phaseKey === "automate" ? "bg-primary text-primary-foreground" : "hover:bg-muted cursor-pointer text-foreground"
-                )}
-              >
-                <Zap className={cn("h-4 w-4 shrink-0", phaseKey === "automate" ? "text-primary-foreground" : "text-violet-500")} />
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <p className="font-medium leading-tight">Automation Builder</p>
-                    <span className="text-[9px] px-1 py-0.5 rounded-sm bg-amber-200 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 font-bold shrink-0">BETA</span>
+              {/* Automation Builder — admins and consultants only */}
+              {isConsultantRole && (
+                <button
+                  onClick={() => setLocation(`/portal/engagement/${engagementId}/automate`)}
+                  className={cn(
+                    "w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-left transition-colors text-sm",
+                    phaseKey === "automate" ? "bg-primary text-primary-foreground" : "hover:bg-muted cursor-pointer text-foreground"
+                  )}
+                >
+                  <Zap className={cn("h-4 w-4 shrink-0", phaseKey === "automate" ? "text-primary-foreground" : "text-violet-500")} />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <p className="font-medium leading-tight">Automation Builder</p>
+                      <span className="text-[9px] px-1 py-0.5 rounded-sm bg-amber-200 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 font-bold shrink-0">BETA</span>
+                    </div>
+                    <p className={cn("text-xs leading-tight mt-0.5", phaseKey === "automate" ? "text-primary-foreground/70" : "text-muted-foreground")}>
+                      Make, Zapier, n8n blueprints
+                    </p>
                   </div>
-                  <p className={cn("text-xs leading-tight mt-0.5", phaseKey === "automate" ? "text-primary-foreground/70" : "text-muted-foreground")}>
-                    Make, Zapier, n8n blueprints
-                  </p>
-                </div>
-              </button>
+                </button>
+              )}
 
               {/* Final Report link — visible once Plan phase reached */}
               {currentPhase >= 5 && (
