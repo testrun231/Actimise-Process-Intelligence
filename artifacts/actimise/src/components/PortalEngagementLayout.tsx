@@ -38,6 +38,7 @@ const PHASES = [
 
 const ACTION_LABELS: Record<string, string> = {
   phase_advanced:          "Phase advanced",
+  phase_released:          "Phase made available",
   phase_review_requested:  "Review requested",
   engagement_completed:    "Programme complete",
   task_updated:            "Task status updated",
@@ -45,9 +46,21 @@ const ACTION_LABELS: Record<string, string> = {
   issue_resolved:          "Issue resolved",
   report_ready:            "Report ready",
   sop_generated:           "SOPs generated",
+  artefact_released:       "Content released to your portal",
   content_generated:       "Content generated",
   session_started:         "Session started",
   data_exported:           "Data export downloaded",
+};
+
+const ACTION_CATEGORY: Record<string, "milestone" | "content" | "review" | "default"> = {
+  phase_advanced:         "milestone",
+  phase_released:         "milestone",
+  engagement_completed:   "milestone",
+  report_ready:           "content",
+  sop_generated:          "content",
+  artefact_released:      "content",
+  phase_review_requested: "review",
+  issue_resolved:         "review",
 };
 
 function initials(name: string) {
@@ -949,42 +962,44 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
                           <div className="absolute left-[11px] top-6 bottom-0 w-px bg-border" />
                         )}
                         {/* Dot */}
-                        <div className={cn(
-                          "absolute left-0 top-1 w-5 h-5 rounded-full flex items-center justify-center border-2 bg-card shrink-0",
-                          isPhaseChange
-                            ? "border-primary text-primary"
-                            : isFirst
-                            ? "border-emerald-500 text-emerald-500"
-                            : "border-muted-foreground/40 text-muted-foreground"
-                        )}>
-                          {isPhaseChange
-                            ? <ArrowRightLeft className="h-2.5 w-2.5" />
-                            : <Clock className="h-2.5 w-2.5" />
-                          }
-                        </div>
-                        {/* Content */}
-                        <div className={cn(
-                          "p-3 rounded-lg border text-sm",
-                          isPhaseChange ? "bg-primary/5 border-primary/20" : "bg-card"
-                        )}>
-                          <div className="flex items-start justify-between gap-2 mb-1">
-                            <div className="flex items-center gap-1.5 min-w-0">
-                              <div className="w-5 h-5 rounded-full bg-muted flex items-center justify-center text-[9px] font-bold text-muted-foreground shrink-0">
-                                {initials(evt.userName)}
-                              </div>
-                              <span className="font-medium text-xs truncate">{evt.userName}</span>
+                        {(() => {
+                          const cat = ACTION_CATEGORY[evt.action] ?? "default";
+                          const dotCls = cat === "milestone" ? "border-primary text-primary" : cat === "content" ? "border-purple-500 text-purple-500" : cat === "review" ? "border-amber-500 text-amber-500" : isFirst ? "border-emerald-500 text-emerald-500" : "border-muted-foreground/40 text-muted-foreground";
+                          return (
+                            <div className={cn("absolute left-0 top-1 w-5 h-5 rounded-full flex items-center justify-center border-2 bg-card shrink-0", dotCls)}>
+                              {cat === "milestone" ? <ArrowRightLeft className="h-2.5 w-2.5" /> : cat === "content" ? <FileText className="h-2.5 w-2.5" /> : <Clock className="h-2.5 w-2.5" />}
                             </div>
-                            <span className="text-[10px] text-muted-foreground shrink-0 whitespace-nowrap">
-                              {timeAgo(evt.createdAt)}
-                            </span>
-                          </div>
-                          <p className={cn("text-xs font-semibold mb-0.5", isPhaseChange ? "text-primary" : "text-foreground")}>
-                            {ACTION_LABELS[evt.action] ?? evt.action}
-                          </p>
-                          {evt.detail && (
-                            <p className="text-xs text-muted-foreground leading-relaxed">{evt.detail}</p>
-                          )}
-                        </div>
+                          );
+                        })()}
+                        {/* Content */}
+                        {(() => {
+                          const cat = ACTION_CATEGORY[evt.action] ?? "default";
+                          const cardCls = cat === "milestone" ? "bg-primary/5 border-primary/20" : cat === "content" ? "bg-purple-50 dark:bg-purple-500/10 border-purple-200 dark:border-purple-500/20" : "bg-card";
+                          const labelCls = cat === "milestone" ? "text-primary" : cat === "content" ? "text-purple-700 dark:text-purple-400" : cat === "review" ? "text-amber-700 dark:text-amber-400" : "text-foreground";
+                          const absDate = new Date(evt.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+                          return (
+                            <div className={cn("p-3 rounded-lg border text-sm", cardCls)}>
+                              <div className="flex items-start justify-between gap-2 mb-1">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <div className="w-5 h-5 rounded-full bg-muted flex items-center justify-center text-[9px] font-bold text-muted-foreground shrink-0">
+                                    {initials(evt.userName)}
+                                  </div>
+                                  <span className="font-medium text-xs truncate">{evt.userName}</span>
+                                </div>
+                                <div className="text-right shrink-0">
+                                  <p className="text-[10px] text-muted-foreground whitespace-nowrap">{timeAgo(evt.createdAt)}</p>
+                                  <p className="text-[9px] text-muted-foreground/60 whitespace-nowrap">{absDate}</p>
+                                </div>
+                              </div>
+                              <p className={cn("text-xs font-semibold mb-0.5", labelCls)}>
+                                {ACTION_LABELS[evt.action] ?? evt.action}
+                              </p>
+                              {evt.detail && (
+                                <p className="text-xs text-muted-foreground leading-relaxed">{evt.detail}</p>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </div>
                     );
                   })}

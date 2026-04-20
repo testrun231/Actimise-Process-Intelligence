@@ -1285,7 +1285,11 @@ router.get("/engagements/:id/sub-engagements", requireAuth, async (req, res): Pr
 });
 
 // ── Activity log (portal-visible events) ────────────────────────────────────
-const PORTAL_ACTIONS = ["phase_advanced", "engagement_completed", "report_ready", "issue_resolved", "sop_generated"];
+const PORTAL_ACTIONS = [
+  "phase_advanced", "phase_released", "phase_review_requested",
+  "engagement_completed", "report_ready", "issue_resolved",
+  "sop_generated", "artefact_released",
+];
 
 router.get("/engagements/:engId/activity", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
@@ -1312,7 +1316,7 @@ router.get("/engagements/:engId/activity", requireAuth, async (req, res): Promis
     const entries = await db.select().from(engagementActivityTable)
       .where(whereClause)
       .orderBy(desc(engagementActivityTable.createdAt))
-      .limit(20);
+      .limit(100);
 
     res.json(entries);
   } catch (err: any) {

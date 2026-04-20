@@ -54,14 +54,14 @@ export default function TimePage() {
   const [date, setDate] = useState(new Date().toISOString().split("T")[0]);
   const [hours, setHours] = useState("");
   const [description, setDescription] = useState("");
-  const [phase, setPhase] = useState<string>("");
+  const [phase, setPhase] = useState<string>("__none__");
   const [billable, setBillable] = useState(true);
   const [saving, setSaving] = useState(false);
 
   const [editDate, setEditDate] = useState("");
   const [editHours, setEditHours] = useState("");
   const [editDescription, setEditDescription] = useState("");
-  const [editPhase, setEditPhase] = useState("");
+  const [editPhase, setEditPhase] = useState("__none__");
   const [editBillable, setEditBillable] = useState(true);
   const [editSaving, setEditSaving] = useState(false);
 
@@ -115,9 +115,9 @@ export default function TimePage() {
     try {
       await apiFetch(`/engagements/${engagementId}/time-entries`, token, {
         method: "POST",
-        body: JSON.stringify({ date, hours: parseFloat(hours), description, phase: phase || null, billable }),
+        body: JSON.stringify({ date, hours: parseFloat(hours), description, phase: phase === "__none__" ? null : phase, billable }),
       });
-      setHours(""); setDescription(""); setPhase(""); setBillable(true);
+      setHours(""); setDescription(""); setPhase("__none__"); setBillable(true);
       await load();
       toast({ title: "Time entry logged" });
     } catch (err: any) {
@@ -132,7 +132,7 @@ export default function TimePage() {
     setEditDate(e.date);
     setEditHours(e.hours);
     setEditDescription(e.description);
-    setEditPhase(e.phase ?? "");
+    setEditPhase(e.phase ?? "__none__");
     setEditBillable(e.billable);
   };
 
@@ -141,7 +141,7 @@ export default function TimePage() {
     try {
       await apiFetch(`/time-entries/${id}`, token, {
         method: "PATCH",
-        body: JSON.stringify({ date: editDate, hours: parseFloat(editHours), description: editDescription, phase: editPhase || null, billable: editBillable }),
+        body: JSON.stringify({ date: editDate, hours: parseFloat(editHours), description: editDescription, phase: editPhase === "__none__" ? null : editPhase, billable: editBillable }),
       });
       setEditingId(null);
       await load();
@@ -332,7 +332,7 @@ export default function TimePage() {
                       <SelectValue placeholder="Select phase..." />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="">Unallocated</SelectItem>
+                      <SelectItem value="__none__">Unallocated</SelectItem>
                       {PHASES.map(p => <SelectItem key={p} value={p}>{p}</SelectItem>)}
                     </SelectContent>
                   </Select>
@@ -384,7 +384,7 @@ export default function TimePage() {
                               <SelectValue placeholder="Unallocated" />
                             </SelectTrigger>
                             <SelectContent>
-                              <SelectItem value="">Unallocated</SelectItem>
+                              <SelectItem value="__none__">Unallocated</SelectItem>
                               {PHASES.map(p => <SelectItem key={p} value={p}>{p}</SelectItem>)}
                             </SelectContent>
                           </Select>

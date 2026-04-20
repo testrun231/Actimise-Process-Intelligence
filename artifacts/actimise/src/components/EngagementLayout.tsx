@@ -12,8 +12,9 @@ import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
 import { useAnalytics } from "@/hooks/use-analytics";
-import { ChevronLeft, Users, Clock, FileText, CheckCircle, Star, Loader2, Crown } from "lucide-react";
+import { ChevronLeft, Users, Clock, FileText, CheckCircle, Star, Loader2, Crown, History, X, ArrowRightLeft } from "lucide-react";
 import { useGeneration } from "@/context/generation";
+import { cn } from "@/lib/utils";
 
 interface EngagementLayoutProps {
   engagementId: number;
@@ -27,6 +28,53 @@ interface FeedbackSummary {
   totalResponses: number;
 }
 
+interface ActivityEvent {
+  id: number;
+  engagementId: number;
+  userId: number;
+  userName: string;
+  action: string;
+  detail: string | null;
+  createdAt: string;
+}
+
+const CONSOLE_ACTION_LABELS: Record<string, { label: string; color: string; category: string }> = {
+  phase_advanced:          { label: "Phase advanced",               color: "text-primary",                   category: "milestone" },
+  phase_released:          { label: "Phase released to client",     color: "text-blue-600 dark:text-blue-400", category: "client" },
+  phase_revoked:           { label: "Phase revoked from client",    color: "text-amber-600 dark:text-amber-400", category: "client" },
+  phase_review_requested:  { label: "Review requested",             color: "text-purple-600 dark:text-purple-400", category: "review" },
+  engagement_completed:    { label: "Engagement completed",         color: "text-green-600 dark:text-green-400", category: "milestone" },
+  artefact_reviewed:       { label: "Artefact reviewed",            color: "text-blue-500 dark:text-blue-400", category: "review" },
+  artefact_released:       { label: "Released to client portal",   color: "text-green-600 dark:text-green-400", category: "client" },
+  artefact_revoked:        { label: "Client access revoked",        color: "text-amber-600 dark:text-amber-400", category: "client" },
+  artefact_policy_updated: { label: "Release policy updated",       color: "text-slate-500",                 category: "admin" },
+  report_ready:            { label: "Report generated",             color: "text-purple-600 dark:text-purple-400", category: "content" },
+  sop_generated:           { label: "SOPs generated",               color: "text-purple-600 dark:text-purple-400", category: "content" },
+  content_generated:       { label: "Content generated",            color: "text-indigo-600 dark:text-indigo-400", category: "content" },
+  issue_raised:            { label: "Issue raised",                 color: "text-red-600 dark:text-red-400",  category: "issue" },
+  issue_resolved:          { label: "Issue resolved",               color: "text-green-600 dark:text-green-400", category: "issue" },
+  data_exported:           { label: "Data export downloaded",       color: "text-slate-500",                 category: "admin" },
+  task_updated:            { label: "Task updated",                 color: "text-slate-500",                 category: "admin" },
+  disclaimer_signed:       { label: "Disclaimer signed",            color: "text-slate-500",                 category: "admin" },
+  session_started:         { label: "Session started",              color: "text-slate-400",                 category: "admin" },
+};
+
+function actTimeAgo(ts: string) {
+  const diff = Date.now() - new Date(ts).getTime();
+  const m = Math.floor(diff / 60000);
+  if (m < 1) return "just now";
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h ago`;
+  const d = Math.floor(h / 24);
+  if (d < 30) return `${d}d ago`;
+  return new Date(ts).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+}
+
+function actInitials(name: string) {
+  return name.split(" ").map(p => p[0]).join("").toUpperCase().slice(0, 2);
+}
+
 export function EngagementLayout({ engagementId, phaseName, phaseKey, children }: EngagementLayoutProps) {
   const [, setLocation] = useLocation();
   const { token } = useAuth();
@@ -37,6 +85,25 @@ export function EngagementLayout({ engagementId, phaseName, phaseKey, children }
   const [showCompleteDialog, setShowCompleteDialog] = useState(false);
   const [completing, setCompleting] = useState(false);
   const { active: activeGenerations } = useGeneration();
+  const [showActivity, setShowActivity] = useState(false);
+  const [activityLog, setActivityLog] = useState<ActivityEvent[]>([]);
+  const [activityLoading, setActivityLoading] = useState(false);
+
+  const loadActivity = async () => {
+    setActivityLoading(true);
+    try {
+      const data = await apiFetch<ActivityEvent[]>(`/engagements/${engagementId}/activity`, token);
+      setActivityLog(data);
+    } catch {
+      // silent
+    } finally {
+      setActivityLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (showActivity) loadActivity();
+  }, [showActivity]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     apiFetch<FeedbackSummary>(`/engagements/${engagementId}/feedback-summary`, token)
@@ -135,6 +202,15 @@ export function EngagementLayout({ engagementId, phaseName, phaseKey, children }
               <Users className="h-4 w-4" />
               <span className="hidden sm:inline text-xs">Team</span>
             </Button>
+            <Button
+              variant="ghost" size="sm"
+              className={cn("gap-1.5 hover:text-foreground", showActivity ? "text-foreground bg-accent" : "text-muted-foreground")}
+              onClick={() => setShowActivity(v => !v)}
+              title="Audit / activity log"
+            >
+              <History className="h-4 w-4" />
+              <span className="hidden sm:inline text-xs">Activity</span>
+            </Button>
             {isActive && !isLoading && (
               <Button
                 size="sm"
@@ -190,6 +266,101 @@ export function EngagementLayout({ engagementId, phaseName, phaseKey, children }
       </div>
 
       <GlobalChat engagementId={engagementId} />
+
+      {/* Activity / audit log slide-in panel */}
+      {showActivity && (
+        <>
+          <div
+            className="fixed inset-0 z-40 bg-black/20 dark:bg-black/40"
+            onClick={() => setShowActivity(false)}
+          />
+          <div className="fixed right-0 top-0 bottom-0 z-50 w-[360px] max-w-full bg-background border-l shadow-xl flex flex-col">
+            <div className="flex items-center justify-between px-4 py-3 border-b shrink-0">
+              <div className="flex items-center gap-2">
+                <History className="h-4 w-4 text-muted-foreground" />
+                <h2 className="font-semibold text-sm">Engagement Activity</h2>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button variant="ghost" size="sm" className="h-7 px-2 text-xs gap-1" onClick={loadActivity} disabled={activityLoading}>
+                  {activityLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : <History className="h-3 w-3" />}
+                  Refresh
+                </Button>
+                <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setShowActivity(false)}>
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
+            </div>
+            <div className="flex-1 overflow-y-auto px-4 py-4">
+              {activityLoading && activityLog.length === 0 ? (
+                <div className="flex items-center justify-center h-32">
+                  <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+                </div>
+              ) : activityLog.length === 0 ? (
+                <div className="flex flex-col items-center justify-center h-32 text-center gap-2">
+                  <History className="h-6 w-6 text-muted-foreground/40" />
+                  <p className="text-sm text-muted-foreground">No activity recorded yet</p>
+                </div>
+              ) : (
+                <div className="relative space-y-3">
+                  {activityLog.map((evt, i) => {
+                    const meta = CONSOLE_ACTION_LABELS[evt.action] ?? { label: evt.action, color: "text-slate-500", category: "admin" };
+                    const isFirst = i === 0;
+                    const dotCls =
+                      meta.category === "milestone" ? "border-primary text-primary" :
+                      meta.category === "client"    ? "border-blue-500 text-blue-500" :
+                      meta.category === "content"   ? "border-purple-500 text-purple-500" :
+                      meta.category === "review"    ? "border-amber-500 text-amber-500" :
+                      meta.category === "issue"     ? "border-red-500 text-red-500" :
+                      isFirst                       ? "border-emerald-500 text-emerald-500" :
+                                                      "border-muted-foreground/30 text-muted-foreground";
+                    const cardCls =
+                      meta.category === "milestone" ? "bg-primary/5 border-primary/20" :
+                      meta.category === "client"    ? "bg-blue-50 dark:bg-blue-500/10 border-blue-200 dark:border-blue-500/20" :
+                      meta.category === "content"   ? "bg-purple-50 dark:bg-purple-500/10 border-purple-200 dark:border-purple-500/20" :
+                      meta.category === "review"    ? "bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/20" :
+                      meta.category === "issue"     ? "bg-red-50 dark:bg-red-500/10 border-red-200 dark:border-red-500/20" :
+                                                      "bg-card";
+                    const absDate = new Date(evt.createdAt).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+                    return (
+                      <div key={evt.id} className="relative pl-7">
+                        {i < activityLog.length - 1 && (
+                          <div className="absolute left-[11px] top-6 bottom-0 w-px bg-border" />
+                        )}
+                        <div className={cn("absolute left-0 top-1 w-5 h-5 rounded-full flex items-center justify-center border-2 bg-background shrink-0", dotCls)}>
+                          {meta.category === "milestone" ? <ArrowRightLeft className="h-2.5 w-2.5" /> : meta.category === "content" ? <FileText className="h-2.5 w-2.5" /> : <Clock className="h-2.5 w-2.5" />}
+                        </div>
+                        <div className={cn("p-2.5 rounded-lg border text-sm", cardCls)}>
+                          <div className="flex items-start justify-between gap-2 mb-1">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <div className="w-5 h-5 rounded-full bg-muted flex items-center justify-center text-[9px] font-bold text-muted-foreground shrink-0">
+                                {actInitials(evt.userName)}
+                              </div>
+                              <span className="font-medium text-xs truncate">{evt.userName}</span>
+                            </div>
+                            <div className="text-right shrink-0">
+                              <p className="text-[10px] text-muted-foreground whitespace-nowrap">{actTimeAgo(evt.createdAt)}</p>
+                              <p className="text-[9px] text-muted-foreground/60 whitespace-nowrap">{absDate}</p>
+                            </div>
+                          </div>
+                          <p className={cn("text-xs font-semibold mb-0.5", meta.color)}>
+                            {meta.label}
+                          </p>
+                          {evt.detail && (
+                            <p className="text-xs text-muted-foreground leading-relaxed">{evt.detail}</p>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+            <div className="px-4 py-2 border-t shrink-0">
+              <p className="text-[10px] text-muted-foreground/60 text-center">Showing up to 100 most recent events. All users visible.</p>
+            </div>
+          </div>
+        </>
+      )}
 
       {/* Completion confirmation dialog */}
       <Dialog open={showCompleteDialog} onOpenChange={setShowCompleteDialog}>
