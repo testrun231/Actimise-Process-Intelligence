@@ -14,7 +14,7 @@ import {
   ChevronRight, Shield, AlertTriangle, X, History,
   Users, Clock, UserCircle2, ArrowRightLeft, FileText, Flag, Loader2,
   UserPlus, Mail, Copy, Check, MailCheck, MailX, Sun, Moon, Zap, Star,
-  Download, Eye, Settings,
+  Eye, Settings,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Logo } from "@/components/Logo";
@@ -153,8 +153,6 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
   // Phase review request state
   const [requestingReview, setRequestingReview] = useState(false);
 
-  // Export state
-  const [exporting, setExporting] = useState(false);
 
   // Generation persistence — read from global GenerationProvider
   const { active: activeGenerations } = useGeneration();
@@ -299,26 +297,6 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
 
   const handleLogout = () => { logout(); setLocation("/portal/login"); };
 
-  const handleExport = async () => {
-    setExporting(true);
-    try {
-      const res = await apiFetch<any>(`/engagements/${engagementId}/export`, token);
-      const blob = new Blob([JSON.stringify(res, null, 2)], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `actimise-engagement-${engagementId}-export.json`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      toast({ title: "Export downloaded", description: "Your engagement data has been downloaded." });
-    } catch {
-      toast({ title: "Export failed", description: "Could not download your data. Please try again.", variant: "destructive" });
-    } finally {
-      setExporting(false);
-    }
-  };
 
   const openProgrammeActivity = async () => {
     setShowHistory(true);
@@ -546,20 +524,6 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
             <Button variant="ghost" size="sm" onClick={() => setShowIssueDialog(true)} className="sm:hidden" title="Raise Issue">
               <Flag className="h-4 w-4 text-amber-600" />
             </Button>
-            {/* Export Data button — client_owner only */}
-            {(user?.role === "client_owner" || user?.role === "client") && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleExport}
-                disabled={exporting}
-                title="Download a complete copy of your engagement data"
-                className="gap-1.5 hidden sm:flex"
-              >
-                {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
-                Export
-              </Button>
-            )}
             {/* Programme Activity button */}
             <Button variant="ghost" size="sm" onClick={openProgrammeActivity} title="View programme activity">
               <History className="h-4 w-4" />
