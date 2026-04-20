@@ -46,13 +46,61 @@ function formatTime(date: Date): string {
 }
 
 /**
- * While streaming we render plain text to avoid markdown flicker (partial
- * `**bold**` patterns jumping around). Once the message is complete we
- * switch to the full MarkdownContent renderer.
+ * Typewriter AssistantBubble
+ *
+ * Chunks arrive from the API quickly and can land in large batches.
+ * Instead of painting each batch instantly, we buffer the full received
+ * text and reveal it at a smooth, constant pace using rAF. This gives
+ * a natural "typing" feel regardless of how fast the server sends data.
+ *
+ * Plain text is shown while revealing (to avoid markdown flicker on
+ * partial `**bold**` patterns). Once the full content is displayed we
+ * swap to the MarkdownContent renderer.
  */
 function AssistantBubble({ content, streaming, isLast }: { content: string; streaming: boolean; isLast: boolean }) {
-  const isStreaming = streaming && isLast;
-  const showTyping = isStreaming && !content;
+  // For older messages (not the last) just render immediately — no animation.
+  const [displayed, setDisplayed] = useState(() => (isLast ? "" : content));
+
+  // Keep a stable ref so the rAF tick always reads the latest target.
+  const stateRef = useRef({ target: content, pos: isLast ? 0 : content.length, running: false });
+  const rafRef   = useRef(0);
+
+  stateRef.current.target = content;
+
+  // Kick off / continue the typewriter whenever new content arrives.
+  useEffect(() => {
+    if (!isLast) {
+      setDisplayed(content);
+      return;
+    }
+
+    const CHARS_PER_FRAME = 3; // ~180 chars/sec at 60 fps — feels like fast typing
+
+    const tick = () => {
+      const s = stateRef.current;
+      if (s.pos >= s.target.length) {
+        s.running = false;
+        return;
+      }
+      const next = Math.min(s.pos + CHARS_PER_FRAME, s.target.length);
+      s.pos = next;
+      setDisplayed(s.target.slice(0, next));
+      rafRef.current = requestAnimationFrame(tick);
+    };
+
+    // Only start a new loop if one isn't already running.
+    if (!stateRef.current.running && stateRef.current.pos < stateRef.current.target.length) {
+      stateRef.current.running = true;
+      rafRef.current = requestAnimationFrame(tick);
+    }
+  }, [content, isLast]);
+
+  // Clean up on unmount.
+  useEffect(() => () => cancelAnimationFrame(rafRef.current), []);
+
+  const showTyping     = streaming && isLast && !content;
+  const isRevealing    = isLast && displayed.length < content.length;
+  const showCursor     = isLast && (streaming || isRevealing);
 
   return (
     <div className="flex items-start gap-2.5">
@@ -68,14 +116,17 @@ function AssistantBubble({ content, streaming, isLast }: { content: string; stre
           </div>
         ) : (
           <div className="bg-slate-50 dark:bg-muted/30 border border-slate-200 dark:border-slate-700 rounded-2xl rounded-tl-sm px-4 py-3 text-sm text-foreground leading-relaxed">
-            {isStreaming ? (
-              // Plain pre-wrap text while streaming to avoid markdown structure flickering
+            {isRevealing ? (
+              // Plain pre-wrap while typewriter is in progress to avoid markdown flicker.
               <p className="text-sm text-foreground leading-relaxed whitespace-pre-wrap">
-                {content}
-                <span className="inline-block w-1.5 h-3.5 bg-primary/60 ml-0.5 animate-pulse rounded-sm align-middle" />
+                {displayed}
+                {showCursor && (
+                  <span className="inline-block w-1.5 h-3.5 bg-primary/60 ml-0.5 animate-pulse rounded-sm align-middle" />
+                )}
               </p>
             ) : (
-              <MarkdownContent content={content} />
+              // Fully revealed — switch to rich markdown rendering.
+              <MarkdownContent content={displayed || content} />
             )}
           </div>
         )}
