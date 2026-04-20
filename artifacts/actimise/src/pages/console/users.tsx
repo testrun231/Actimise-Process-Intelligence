@@ -1088,7 +1088,7 @@ export default function UsersPage() {
           </div>
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={() => setShowCreate(false)}>Cancel</Button>
-            <Button type="button" onClick={handleCreate} disabled={creating || !newName.trim() || !newEmail.trim() || (!autoGenPassword && !newPassword)}>
+            <Button type="button" onClick={handleCreate} disabled={creating || !newName.trim() || !newEmail.trim() || (!autoGenPassword && !newPassword) || (newEngType === "trial" && newOrgId === "none")}>
               {creating ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Creating…</> : "Create User"}
             </Button>
           </DialogFooter>

@@ -233,6 +233,8 @@ router.post("/engagements", requireConsultant, async (req, res): Promise<void> =
     organisationId: z.number(),
     parentEngagementId: z.number().optional().nullable(),
     clientCanAdvancePhase: z.boolean().optional(),
+    isFreeTrialEngagement: z.boolean().optional(),
+    freeTrialEmail: z.string().email().optional().nullable(),
     userIds: z.array(z.object({ userId: z.number(), role: z.string() })).optional(),
   }).safeParse(req.body);
   if (!body.success) { res.status(400).json({ error: body.error.message }); return; }
@@ -245,6 +247,8 @@ router.post("/engagements", requireConsultant, async (req, res): Promise<void> =
     parentEngagementId: data.parentEngagementId ?? null,
     leadConsultantId: req.user!.userId,
     clientCanAdvancePhase: data.clientCanAdvancePhase ?? false,
+    isFreeTrialEngagement: data.isFreeTrialEngagement ?? false,
+    freeTrialEmail: data.freeTrialEmail ?? null,
   }).returning();
 
   // Grant access to specified users

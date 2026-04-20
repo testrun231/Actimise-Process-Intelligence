@@ -13,7 +13,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
 import {
   Plus, Building2, Users, Link2, X, Shield, UserCheck, Eye,
-  Layers, ChevronRight, Loader2, LayoutTemplate, ChevronDown, Check, Lock
+  Layers, ChevronRight, Loader2, LayoutTemplate, ChevronDown, Check, Lock, FlaskConical
 } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
@@ -60,6 +60,7 @@ export default function NewEngagementPage() {
     parentEngagementId: parentFromUrl ?? "none",
   });
   const [clientCanAdvancePhase, setClientCanAdvancePhase] = useState(false);
+  const [isFreeTrialEngagement, setIsFreeTrialEngagement] = useState(false);
 
   const [orgForm, setOrgForm] = useState({ name: "", sector: "", country: "" });
   const [assignedUsers, setAssignedUsers] = useState<{ userId: number; name: string; email: string; role: string; accessRole: string }[]>([]);
@@ -148,6 +149,7 @@ export default function NewEngagementPage() {
           organisationId: parseInt(form.organisationId, 10),
           parentEngagementId: form.parentEngagementId !== "none" ? parseInt(form.parentEngagementId, 10) : null,
           clientCanAdvancePhase,
+          isFreeTrialEngagement,
           userIds: assignedUsers.map(u => ({ userId: u.userId, role: u.accessRole })),
         }),
       });
@@ -447,6 +449,28 @@ export default function NewEngagementPage() {
                 <Switch
                   checked={clientCanAdvancePhase}
                   onCheckedChange={setClientCanAdvancePhase}
+                  className="shrink-0 mt-0.5"
+                />
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* ── Free Trial ───────────────────────────────────────────────── */}
+          <Card className={cn(isFreeTrialEngagement ? "ring-2 ring-amber-400/60 border-amber-300" : "")}>
+            <CardContent className="pt-5 pb-4">
+              <div className="flex items-start justify-between gap-4">
+                <div className="flex items-start gap-3">
+                  <FlaskConical className={cn("h-5 w-5 mt-0.5 shrink-0", isFreeTrialEngagement ? "text-amber-500" : "text-muted-foreground")} />
+                  <div>
+                    <p className="text-sm font-medium">Free Trial Engagement</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Mark this engagement as a free trial diagnostic. Trial engagements can be upgraded to full engagements later and will be labelled accordingly.
+                    </p>
+                  </div>
+                </div>
+                <Switch
+                  checked={isFreeTrialEngagement}
+                  onCheckedChange={setIsFreeTrialEngagement}
                   className="shrink-0 mt-0.5"
                 />
               </div>
