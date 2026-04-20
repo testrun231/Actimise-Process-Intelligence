@@ -294,7 +294,14 @@ export default function UsersPage() {
           setEngagements(prev => [...prev, eng]);
           toast({ title: "Free trial engagement created", description: `"${eng.title}" is ready.` });
         } catch (engErr: any) {
-          toast({ title: "User created but trial engagement failed", description: engErr.message, variant: "destructive" });
+          const isNoOrg = engErr.message?.toLowerCase().includes("organisation");
+          toast({
+            title: "User created",
+            description: isNoOrg
+              ? "No organisation was set, so the trial engagement wasn't created. Assign an organisation to this user, then use 'Create Trial' from the user list."
+              : `Trial engagement could not be created: ${engErr.message}`,
+            variant: isNoOrg ? "default" : "destructive",
+          });
         }
       }
 
@@ -1088,7 +1095,7 @@ export default function UsersPage() {
           </div>
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={() => setShowCreate(false)}>Cancel</Button>
-            <Button type="button" onClick={handleCreate} disabled={creating || !newName.trim() || !newEmail.trim() || (!autoGenPassword && !newPassword) || (newEngType === "trial" && newOrgId === "none")}>
+            <Button type="button" onClick={handleCreate} disabled={creating || !newName.trim() || !newEmail.trim() || (!autoGenPassword && !newPassword)}>
               {creating ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Creating…</> : "Create User"}
             </Button>
           </DialogFooter>
