@@ -1,6 +1,12 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
-import { usersTable, engagementsTable, engagementAccessTable, invitationsTable } from "@workspace/db";
+import {
+  usersTable, engagementsTable, engagementAccessTable, invitationsTable,
+  engagementActivityTable, disclaimerSignaturesTable, engagementRequestsTable,
+  phaseFeedbackTable, clientIssuesTable, timeEntriesTable, stalenessNudgesTable,
+  usageEventsTable, consultantAnnotationsTable, accessRequestsTable,
+  consultantCapacityTable,
+} from "@workspace/db";
 import { eq, inArray, sql, and } from "drizzle-orm";
 import { requireConsultant, requireAuth, hashPassword } from "../lib/auth";
 import { z } from "zod";
@@ -296,6 +302,28 @@ router.delete("/users/:id", requireConsultant, async (req, res): Promise<void> =
   if (req.user!.userId === id) {
     res.status(400).json({ error: "You cannot delete your own account" }); return;
   }
+
+  // Nullify nullable FK references so the user row can be deleted
+  await db.update(engagementsTable).set({ leadConsultantId: null }).where(eq(engagementsTable.leadConsultantId, id));
+  await db.update(engagementsTable).set({ deliveryModeChangedBy: null }).where(eq(engagementsTable.deliveryModeChangedBy, id));
+  await db.update(engagementsTable).set({ phaseReviewRequestedBy: null }).where(eq(engagementsTable.phaseReviewRequestedBy, id));
+  await db.update(invitationsTable).set({ invitedByUserId: null }).where(eq(invitationsTable.invitedByUserId, id));
+  await db.update(accessRequestsTable).set({ reviewedByUserId: null }).where(eq(accessRequestsTable.reviewedByUserId, id));
+  await db.update(engagementRequestsTable).set({ reviewedBy: null }).where(eq(engagementRequestsTable.reviewedBy, id));
+  await db.update(usageEventsTable).set({ userId: null }).where(eq(usageEventsTable.userId, id));
+
+  // Delete rows that have NOT NULL FK references to this user
+  await db.delete(consultantAnnotationsTable).where(eq(consultantAnnotationsTable.userId, id));
+  await db.delete(engagementAccessTable).where(eq(engagementAccessTable.userId, id));
+  await db.delete(engagementActivityTable).where(eq(engagementActivityTable.userId, id));
+  await db.delete(disclaimerSignaturesTable).where(eq(disclaimerSignaturesTable.userId, id));
+  await db.delete(engagementRequestsTable).where(eq(engagementRequestsTable.clientUserId, id));
+  await db.delete(phaseFeedbackTable).where(eq(phaseFeedbackTable.userId, id));
+  await db.delete(clientIssuesTable).where(eq(clientIssuesTable.raisedByUserId, id));
+  await db.delete(timeEntriesTable).where(eq(timeEntriesTable.userId, id));
+  await db.delete(stalenessNudgesTable).where(eq(stalenessNudgesTable.userId, id));
+  await db.delete(consultantCapacityTable).where(eq(consultantCapacityTable.userId, id));
+
   await db.delete(usersTable).where(eq(usersTable.id, id));
   res.json({ success: true });
 });
