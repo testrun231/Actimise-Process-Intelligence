@@ -582,7 +582,7 @@ export function GlobalChat({ engagementId }: GlobalChatProps) {
                   value={input}
                   onChange={e => setInput(e.target.value)}
                   onKeyDown={handleKey}
-                  placeholder={attachedImages.length > 0 ? "Describe what you're sharing… (Enter to send)" : "Ask about this engagement… (Enter to send, Shift+Enter for new line)"}
+                  placeholder={attachedImages.length > 0 ? "Describe what you're sharing…" : "Ask a question… (Shift+Enter for new line)"}
                   disabled={streaming}
                   rows={1}
                   className="text-sm resize-none min-h-[40px] max-h-[120px] pr-2 py-2.5 leading-snug rounded-xl border-slate-200 dark:border-slate-700 focus:border-primary/50 transition-colors"
