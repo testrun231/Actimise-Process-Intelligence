@@ -70,6 +70,7 @@ const PortalCIPage = lazy(() => import("@/pages/portal/engagement/ci"));
 const BlueprintViewPage = lazy(() => import("@/pages/BlueprintView"));
 const GuidePage = lazy(() => import("@/pages/guide"));
 const StartPage = lazy(() => import("@/pages/start"));
+const StartFreePage = lazy(() => import("@/pages/start-free"));
 const ShowcasePage = lazy(() => import("@/pages/Showcase"));
 
 const queryClient = new QueryClient({
@@ -109,6 +110,7 @@ function Router() {
         <Route path="/request-access">{() => <RequestAccessPage />}</Route>
         <Route path="/guide">{() => <GuidePage />}</Route>
         <Route path="/start">{() => <StartPage />}</Route>
+        <Route path="/start-free">{() => <StartFreePage />}</Route>
         <Route path="/showcase">{() => <ShowcasePage />}</Route>
 
         {/* Console */}

@@ -41,6 +41,7 @@ interface PlatformSettings {
   brandAccentColour: string | null;
   brandLogoUrl: string | null;
   brandPortalWelcomeMessage: string | null;
+  trialBookingUrl: string | null;
 }
 
 const AI_MODELS = [
@@ -170,6 +171,7 @@ export default function SettingsPage() {
   const [brandAccentColour, setBrandAccentColour] = useState("#ffd427");
   const [brandLogoUrl, setBrandLogoUrl] = useState("");
   const [brandPortalWelcomeMessage, setBrandPortalWelcomeMessage] = useState("");
+  const [trialBookingUrl, setTrialBookingUrl] = useState("");
 
 
   const load = async () => {
@@ -199,6 +201,7 @@ export default function SettingsPage() {
       setBrandAccentColour(data.brandAccentColour ?? "#ffd427");
       setBrandLogoUrl(data.brandLogoUrl ?? "");
       setBrandPortalWelcomeMessage(data.brandPortalWelcomeMessage ?? "");
+      setTrialBookingUrl(data.trialBookingUrl ?? "");
     } catch (err: any) {
       toast({ title: "Failed to load settings", description: err.message, variant: "destructive" });
     } finally {
@@ -259,6 +262,7 @@ export default function SettingsPage() {
           brandAccentColour: brandAccentColour || null,
           brandLogoUrl: brandLogoUrl.trim() || null,
           brandPortalWelcomeMessage: brandPortalWelcomeMessage.trim() || null,
+          trialBookingUrl: trialBookingUrl.trim() || null,
         }),
       });
       setSettings(updated);
@@ -416,6 +420,19 @@ export default function SettingsPage() {
                 <p className="text-xs text-muted-foreground">Logo preview — ensure the URL is publicly accessible.</p>
               </div>
             )}
+            <div className="border-t pt-4">
+              <Label className="text-sm font-medium">Free Trial Booking URL</Label>
+              <Input
+                value={trialBookingUrl}
+                onChange={e => setTrialBookingUrl(e.target.value)}
+                placeholder="https://calendly.com/yourname/consultation"
+                className="mt-1.5"
+                disabled={!isAdmin}
+              />
+              <p className="text-xs text-muted-foreground mt-1">
+                Link shown to free-trial clients to book a paid consultation (Calendly, Cal.com, etc.). Shown as the CTA button in their discovery portal.
+              </p>
+            </div>
           </CardContent>
         </Card>
 

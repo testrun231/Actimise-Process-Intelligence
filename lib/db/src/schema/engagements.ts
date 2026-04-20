@@ -18,6 +18,8 @@ export const engagementsTable = pgTable("engagements", {
   clientVisiblePhase: integer("client_visible_phase").notNull().default(1),
   deliveryMode: text("delivery_mode").notNull().default("reviewed"),
   autoReleaseEnabled: boolean("auto_release_enabled").notNull().default(false),
+  isFreeTrialEngagement: boolean("is_free_trial_engagement").notNull().default(false),
+  freeTrialEmail: text("free_trial_email"),
   deliveryModeChangedAt: timestamp("delivery_mode_changed_at", { withTimezone: true }),
   deliveryModeChangedBy: integer("delivery_mode_changed_by").references(() => usersTable.id),
   deliveryModePreviousValue: text("delivery_mode_previous_value"),

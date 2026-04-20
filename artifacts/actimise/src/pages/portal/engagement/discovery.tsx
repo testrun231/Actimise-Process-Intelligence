@@ -25,7 +25,8 @@ import { apiFetch, apiUrl } from "@/lib/api";
 import {
   MessageSquare, Users, RefreshCw, Plus, Trash2,
   Mic, MicOff, Volume2, VolumeX, Send, Sparkles, CheckCircle2,
-  Brain, Loader2, RotateCcw, Info, Paperclip, X, ImageIcon
+  Brain, Loader2, RotateCcw, Info, Paperclip, X, ImageIcon,
+  ArrowRight, Lock,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -177,6 +178,9 @@ export default function PortalDiscoveryPage({ params }: Props) {
   const [attachedImages, setAttachedImages] = useState<{ dataUrl: string; name: string }[]>([]);
   const [newlyPopulatedFields, setNewlyPopulatedFields] = useState<string[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [isFreeTrialEngagement, setIsFreeTrialEngagement] = useState(false);
+  const [trialBookingUrl, setTrialBookingUrl] = useState<string | null>(null);
+  const [ctaDismissed, setCtaDismissed] = useState(false);
 
   // Stakeholder dialog
   const [stakeholderDialog, setStakeholderDialog] = useState(false);
@@ -203,13 +207,18 @@ export default function PortalDiscoveryPage({ params }: Props) {
 
   const load = async () => {
     try {
-      const d = await apiFetch<any>(`/discovery/${engId}`, token);
+      const [d, engData, brandData] = await Promise.all([
+        apiFetch<any>(`/discovery/${engId}`, token),
+        apiFetch<any>(`/engagements/${engId}`, token),
+        apiFetch<any>("/settings/brand", null),
+      ]);
       setData(d);
       if (d?.session?.messages) {
         setChatMessages(d.session.messages);
-        // If a summary already exists, record how many messages were there at that point
         if (d.clientContext) setMsgCountAtLastSave(d.session.messages.length);
       }
+      if (engData?.isFreeTrialEngagement) setIsFreeTrialEngagement(true);
+      if (brandData?.trialBookingUrl) setTrialBookingUrl(brandData.trialBookingUrl);
     } catch { } finally { setLoading(false); }
   };
 
@@ -594,6 +603,42 @@ export default function PortalDiscoveryPage({ params }: Props) {
           </div>
         )}
 
+        {/* Free trial CTA banner — shown when summary is complete */}
+        {isFreeTrialEngagement && context && !ctaDismissed && (
+          <div className="relative rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 p-5">
+            <button
+              type="button"
+              onClick={() => setCtaDismissed(true)}
+              className="absolute top-3 right-3 text-amber-400 hover:text-amber-600 transition-colors"
+              aria-label="Dismiss"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <div className="flex items-start gap-4">
+              <div className="h-10 w-10 rounded-full bg-amber-100 dark:bg-amber-500/20 border border-amber-200 dark:border-amber-500/30 flex items-center justify-center shrink-0">
+                <span className="font-bold text-amber-700 dark:text-amber-300 text-lg">A</span>
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="font-semibold text-amber-900 dark:text-amber-200 text-base leading-tight">Your free diagnostic is complete!</p>
+                <p className="text-sm text-amber-700 dark:text-amber-400 mt-1 leading-relaxed">
+                  Book a consultation to unlock your full analysis — including Phase 2–8 results, root causes, and a tailored process improvement roadmap.
+                </p>
+                <div className="mt-3 flex items-center gap-3 flex-wrap">
+                  <a
+                    href={trialBookingUrl ?? "mailto:hello@actimise.co.uk"}
+                    target={trialBookingUrl ? "_blank" : undefined}
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold transition-colors"
+                  >
+                    Book a consultation <ArrowRight className="h-3.5 w-3.5" />
+                  </a>
+                  <span className="text-xs text-amber-600 dark:text-amber-400">Or call us on +44 (0)20 0000 0000</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
         <Tabs value={activeTab} onValueChange={setActiveTab}>
           <TabsList className="grid grid-cols-3">
             <TabsTrigger value="interview" className="gap-1.5">
@@ -918,7 +963,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
 
           {/* ── SUMMARY ───────────────────────────────────────────────────── */}
           <TabsContent value="context" className="mt-4">
-            <Card>
+            <Card className="overflow-hidden">
               <CardHeader className="flex flex-row items-center justify-between space-y-0">
                 <div>
                   <CardTitle className="flex items-center gap-2"><Brain className="h-5 w-5 text-primary" /> Discovery Summary</CardTitle>
@@ -930,7 +975,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
                   </Button>
                 )}
               </CardHeader>
-              <CardContent>
+              <CardContent className="relative">
                 {!context ? (
                   <div className="text-center py-8 text-muted-foreground">
                     <Brain className="h-10 w-10 mx-auto mb-3 opacity-30" />
@@ -977,6 +1022,28 @@ export default function PortalDiscoveryPage({ params }: Props) {
                         </div>
                       ))}
                     </div>
+                  </div>
+                )}
+                {/* Free trial blur overlay — locks detailed summary content */}
+                {isFreeTrialEngagement && context && (
+                  <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 rounded-b-lg bg-white/70 dark:bg-card/70 backdrop-blur-sm px-6 py-10 text-center">
+                    <div className="h-12 w-12 rounded-full bg-amber-100 dark:bg-amber-500/20 border border-amber-200 dark:border-amber-500/30 flex items-center justify-center">
+                      <Lock className="h-5 w-5 text-amber-600 dark:text-amber-400" />
+                    </div>
+                    <div>
+                      <p className="font-semibold text-base">Unlock your full diagnostic summary</p>
+                      <p className="text-sm text-muted-foreground mt-1 max-w-xs mx-auto">
+                        Your consultant will provide a detailed review of your discovery responses, including process insights and next steps, after you book a consultation.
+                      </p>
+                    </div>
+                    <a
+                      href={trialBookingUrl ?? "mailto:hello@actimise.co.uk"}
+                      target={trialBookingUrl ? "_blank" : undefined}
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold transition-colors"
+                    >
+                      Book a consultation <ArrowRight className="h-3.5 w-3.5" />
+                    </a>
                   </div>
                 )}
               </CardContent>

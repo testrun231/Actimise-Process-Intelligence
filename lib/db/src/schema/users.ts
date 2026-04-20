@@ -12,6 +12,7 @@ export const usersTable = pgTable("users", {
   organisationId: integer("organisation_id").references(() => organisationsTable.id),
   jobTitle: text("job_title"),
   onboarded: boolean("onboarded").notNull().default(false),
+  isFreeTrialUser: boolean("is_free_trial_user").notNull().default(false),
   /**
    * Token revocation via version counter.
    * Every JWT payload includes the tokenVersion at sign time.

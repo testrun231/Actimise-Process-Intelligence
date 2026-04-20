@@ -1,0 +1,341 @@
+PUBLIC FREE TRIAL — HARDENED & SECURE
+
+This prompt adds a public self-serve free trial flow. Read every instruction carefully before writing a single line of code. Security, data isolation, and upgrade path are all mandatory requirements, not optional.
+
+---
+
+PART 1 — SCHEMA CHANGES
+
+In lib/db/src/schema/engagements.ts, add two new columns to engagementsTable:
+
+  isFreeTrialEngagement: boolean("is_free_trial_engagement").notNull().default(false),
+  freeTrialEmail: text("free_trial_email"),
+
+In lib/db/src/schema/users.ts, add one new column to usersTable:
+
+  isFreeTrialUser: boolean("is_free_trial_user").notNull().default(false),
+
+Run pnpm --filter @workspace/db run generate to create the migration, then pnpm --filter @workspace/db run push to apply it.
+
+---
+
+PART 2 — RATE LIMITING MIDDLEWARE
+
+In artifacts/api-server/src/middleware/trialRateLimit.ts, create a new file:
+
+import { Request, Response, NextFunction } from "express";
+
+const ipMap = new Map<string, { count: number; resetAt: number }>();
+const MAX_REQUESTS = 3;
+const WINDOW_MS = 60 * 60 * 1000; // 1 hour
+
+export function trialRateLimit(req: Request, res: Response, next: NextFunction): void {
+  const ip = (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() ?? req.socket.remoteAddress ?? "unknown";
+  const now = Date.now();
+  const entry = ipMap.get(ip);
+
+  if (!entry || now > entry.resetAt) {
+    ipMap.set(ip, { count: 1, resetAt: now + WINDOW_MS });
+    next();
+    return;
+  }
+
+  if (entry.count >= MAX_REQUESTS) {
+    res.status(429).json({ error: "Too many trial requests from this IP. Please try again later." });
+    return;
+  }
+
+  entry.count += 1;
+  next();
+}
+
+Also add email-based rate limiting inside the POST /trial/start handler itself (see Part 3) — check that the email hasn't already been used to create a trial account. If a trial account already exists for that email, return a friendly message: "A free trial account already exists for this email. Check your inbox for your login details, or contact us at hello@actimise.co.uk."
+
+---
+
+PART 3 — PUBLIC TRIAL ENDPOINT
+
+In artifacts/api-server/src/routes/trial.ts, create a new route file:
+
+import { Router } from "express";
+import { db } from "@workspace/db";
+import { usersTable, engagementsTable, engagementAccessTable, organisationsTable } from "@workspace/db";
+import { eq } from "drizzle-orm";
+import { trialRateLimit } from "../middleware/trialRateLimit";
+import { sendTrialWelcomeEmail } from "../lib/email";
+import bcrypt from "bcryptjs";
+import crypto from "crypto";
+import { z } from "zod/v4";
+
+const router = Router();
+
+const StartTrialBody = z.object({
+  name: z.string().min(2).max(100),
+  email: z.string().email().max(200),
+  companyName: z.string().min(2).max(200),
+  role: z.enum(["COO", "Head of Operations", "Operations Director", "Compliance Director", "Other"]),
+});
+
+router.post("/trial/start", trialRateLimit, async (req, res): Promise<void> => {
+  const parsed = StartTrialBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Please check all fields and try again." });
+    return;
+  }
+
+  const { name, email, companyName, role } = parsed.data;
+  const lowerEmail = email.toLowerCase().trim();
+
+  // Check for existing trial account with this email
+  const existingUser = await db.select().from(usersTable).where(eq(usersTable.email, lowerEmail)).limit(1);
+  if (existingUser.length > 0) {
+    res.status(409).json({ error: "A trial account already exists for this email. Check your inbox for your login details, or contact us at hello@actimise.co.uk." });
+    return;
+  }
+
+  // Generate a strong random password
+  const rawPassword = crypto.randomBytes(16).toString("base64url");
+  const hashedPassword = await bcrypt.hash(rawPassword, 12);
+
+  // Create organisation
+  const [org] = await db.insert(organisationsTable).values({
+    name: companyName,
+    sector: null,
+  }).returning();
+
+  // Create user — explicitly marked as free trial, role is client_owner only
+  const [user] = await db.insert(usersTable).values({
+    name: name.trim(),
+    email: lowerEmail,
+    password: hashedPassword,
+    role: "client_owner",         // HARD-CODED — never elevate automatically
+    organisationId: org.id,
+    isFreeTrialUser: true,         // flagged for identification and upgrade path
+    tokenVersion: 0,
+  }).returning();
+
+  // Create engagement — locked as free trial
+  const [engagement] = await db.insert(engagementsTable).values({
+    title: `${companyName} — Free Process Diagnostic`,
+    status: "active",
+    currentPhase: 1,
+    isFreeTrialEngagement: true,   // controls portal locking
+    freeTrialEmail: lowerEmail,
+    organisationId: org.id,
+    deliveryMode: "reviewed",
+    autoReleaseEnabled: false,
+    clientCanAdvancePhase: false,  // consultant controls phase advancement
+    clientVisiblePhase: 1,         // only Discovery visible initially
+  }).returning();
+
+  // Grant access
+  await db.insert(engagementAccessTable).values({
+    engagementId: engagement.id,
+    userId: user.id,
+    role: "client_owner",
+  });
+
+  // Send welcome email with credentials
+  await sendTrialWelcomeEmail({
+    to: lowerEmail,
+    name: name.trim(),
+    companyName,
+    portalUrl: `${process.env.APP_URL}/portal/login`,
+    email: lowerEmail,
+    password: rawPassword,        // send plain password once in welcome email
+  });
+
+  res.status(201).json({ success: true });
+});
+
+export default router;
+
+Register this router in app.ts BEFORE the requireAuth middleware, since it is a public route:
+
+app.use("/api", trialRouter);   // public — no requireAuth
+
+---
+
+PART 4 — EMAIL TEMPLATE
+
+In artifacts/api-server/src/lib/email.ts, add a sendTrialWelcomeEmail function:
+
+export async function sendTrialWelcomeEmail(opts: {
+  to: string;
+  name: string;
+  companyName: string;
+  portalUrl: string;
+  email: string;
+  password: string;
+}): Promise<void> {
+  const subject = "Your Actimise free diagnostic is ready";
+  const body = `
+Hi ${opts.name},
+
+Your free Process Diagnostic account for ${opts.companyName} is ready.
+
+Log in here: ${opts.portalUrl}
+
+Email: ${opts.email}
+Password: ${opts.password}
+
+Once you're in, you'll be guided through a structured AI discovery session about the process you want to improve. It takes 15–20 minutes and produces a process health score and gap summary.
+
+To continue to the full diagnostic — including root cause analysis, business case, and recommendations — you can book a call at any time from inside your account.
+
+Any questions, reply to this email.
+
+Faris Hussain
+Actimise Process Intelligence
+actimise.co.uk
+`;
+  await sendEmail({ to: opts.to, subject, body });
+}
+
+---
+
+PART 5 — PORTAL LOCKING (CLIENT SIDE)
+
+In artifacts/actimise/src/pages/portal/engagement/layout.tsx (or wherever the portal engagement navigation and phase routing lives), add the following logic:
+
+When the engagement has isFreeTrialEngagement: true:
+
+A) Add a visible "Free Trial" amber badge in the portal header next to the engagement title.
+
+B) For phase navigation (phases 2–8), replace the navigation links with a locked state:
+- Show a padlock icon instead of the phase icon
+- Make them non-clickable (pointer-events: none, muted colour)
+- Do not route to those pages
+
+C) If the user somehow navigates directly to /portal/engagement/:engId/capture (or any phase 2-8 URL) and the engagement is a free trial, redirect them back to /portal/engagement/:engId/discovery immediately.
+
+D) After the Discovery interview is completed and the readiness score is available, show a persistent CTA banner at the top of the Discovery page:
+
+  "Your discovery is complete. Book a 30-minute call to unlock your full diagnostic — root cause analysis, business case estimate, and recommendations."
+  [Book a call →] button — links to the trialBookingUrl setting (see Part 7).
+
+E) The gap analysis section in the Discovery portal page: when isFreeTrialEngagement is true, render the gap list with a CSS blur filter (filter: blur(4px)) and a centred overlay card on top with:
+  - Text: "Your gap analysis is ready"
+  - Subtext: "Book a call with your consultant to see the full findings"
+  - CTA button: "Book a call →"
+
+This overlay must be position: relative on the parent and position: absolute on the overlay so it sits over the blurred content. The blurred content should still render underneath so they can see shapes but not read content.
+
+---
+
+PART 6 — CONSOLE VISIBILITY
+
+In the console engagements list (artifacts/actimise/src/pages/console/engagements.tsx or similar):
+
+A) Free trial engagements show an amber "Free Trial" badge next to the engagement title in the list view.
+
+B) On the individual engagement page in the console, when isFreeTrialEngagement is true, show a highlighted panel at the top:
+
+  "This is a free trial engagement. The client has completed self-serve signup and has access to Discovery only."
+
+  Include these two action buttons:
+  - "Upgrade to full engagement" — calls PATCH /engagements/:engId/upgrade-trial (see Part 7)
+  - "Send booking reminder" — calls POST /engagements/:engId/trial-reminder (see Part 7)
+
+C) In the console dashboard stats, add a "Free Trials" count tile showing how many active free trial engagements exist.
+
+---
+
+PART 7 — UPGRADE AND ADMIN ENDPOINTS
+
+In artifacts/api-server/src/routes/engagements.ts, add two new endpoints (both requireConsultant):
+
+A) PATCH /engagements/:engId/upgrade-trial
+
+This converts a free trial engagement to a full engagement:
+- Sets isFreeTrialEngagement = false on the engagement
+- Sets isFreeTrialUser = false on the associated client_owner user
+- Sets clientVisiblePhase = 1 (consultant controls what they see going forward)
+- Sets clientCanAdvancePhase = false
+- Does NOT change the user's role — they remain client_owner. Role is correct already.
+- Does NOT change any discovery data — everything captured is preserved
+- Returns the updated engagement
+
+Note: this is a one-way operation. There is no downgrade endpoint. Once upgraded, the engagement behaves exactly like any other engagement. The isFreeTrialUser flag on the user remains false permanently after upgrade.
+
+B) POST /engagements/:engId/trial-reminder
+
+Sends a reminder email to the free trial user:
+- Checks that isFreeTrialEngagement is true — returns 400 if not
+- Sends a plain email to the freeTrialEmail address:
+  Subject: "Your Actimise diagnostic is waiting"
+  Body: "Hi [name], your free process diagnostic at Actimise is ready to continue. Log in at [portal URL] to review your discovery findings and book a call to unlock the full analysis."
+- Returns { success: true }
+
+C) In the settings table (or a simple env-variable approach), add support for a trialBookingUrl setting. Add it to the existing settings system. The consultant sets this once in Settings to their Calendly URL. It is used in the portal CTA buttons. If not set, the button falls back to "mailto:hello@actimise.co.uk".
+
+---
+
+PART 8 — FRONTEND: PUBLIC /start-free PAGE
+
+In artifacts/actimise/src/pages/start-free.tsx, create a new public page (no auth required):
+
+The page should be clean and professional. Use the existing design system components (Card, Button, Input, Label, Select). No console navigation — this is a standalone public page.
+
+Layout:
+- Actimise logo/wordmark at top left
+- Headline (large): "Get your free Process Health Diagnostic"
+- Subheadline: "Answer 10 minutes of questions with our AI consultant and see exactly where your process is breaking down — and what it's costing you."
+- Three benefit lines with checkmark icons:
+  - "Structured AI-guided discovery session"
+  - "Process health score and gap summary"
+  - "No commitment — book a follow-up call only if it's useful"
+- Form fields: Full name, Work email, Company name, Your role (dropdown)
+- Submit button: "Start my free diagnostic →"
+- Small muted text below: "Your data is handled in accordance with our Privacy Policy. We will never share your information."
+
+Form behaviour:
+- Client-side validation: all fields required, email format check
+- On submit: POST /api/trial/start
+- Loading state on button while submitting
+- On success: replace form with a confirmation screen:
+  - Heading: "Check your inbox"
+  - Body: "We've sent your login details to [email]. Click the link in the email to start your free diagnostic session."
+  - No redirect — keep them on the page
+- On error 409 (existing account): show "An account already exists for this email. Check your inbox or contact hello@actimise.co.uk."
+- On error 429 (rate limit): show "Too many requests. Please try again in an hour."
+- On other errors: show "Something went wrong. Please try again or contact hello@actimise.co.uk."
+
+Register this route in App.tsx as a public route (no auth guard):
+<Route path="/start-free" component={StartFreePage} />
+
+---
+
+PART 9 — SECURITY CHECKLIST
+
+Verify each of these before considering this complete:
+
+1. POST /trial/start has NO requireAuth middleware — it is intentionally public
+2. All other new endpoints (upgrade-trial, trial-reminder) have requireConsultant middleware
+3. The trial user is created with role: "client_owner" — hardcoded, never derived from request body
+4. isFreeTrialUser flag is set at creation and never modified by any user-facing endpoint
+5. Role elevation (client_owner → actimise_consultant or actimise_admin) is impossible through any trial endpoint — the upgrade-trial endpoint only clears the free trial flags, it does not touch the role column
+6. Free trial users cannot access any console routes — the existing requireConsultant middleware already blocks this
+7. The generated password uses crypto.randomBytes(16).toString("base64url") — never Math.random() or any predictable source
+8. Password is bcrypt-hashed with cost factor 12 before storage
+9. The raw password is sent in the welcome email exactly once and never stored or logged
+10. Email uniqueness is enforced — duplicate email check at application level before insert
+11. trialRateLimit applies per IP — 3 requests per hour maximum
+12. Zod validation on all inputs — name, email, companyName, role all validated before any DB operation
+13. The /start-free frontend page has no access to any auth tokens, consultant data, or other engagements
+14. Free trial engagements are fully isolated — the trial user can only see their own engagement via the existing engagementAccessTable access control
+
+---
+
+PART 10 — VERIFICATION
+
+After completing all parts:
+
+1. pnpm run typecheck — must pass with zero errors
+2. Test the full flow: visit /start-free, submit form, receive email, log into portal, run Alex interview, confirm phases 2-8 are locked, confirm gap analysis is blurred
+3. Test duplicate email: submit the same email twice, confirm the 409 response and friendly message
+4. Test rate limiting: submit 4 times from the same IP within an hour, confirm the 4th is rejected with 429
+5. Test upgrade flow: in console, open a free trial engagement, click "Upgrade to full engagement", confirm the amber badge disappears and all phases are accessible in portal
+6. Test that a free trial user cannot access /console at all — should redirect to portal login
+7. Test that the trial booking URL CTA in the portal resolves correctly when set and falls back to mailto when not set
+8. Confirm no existing engagements, users, or functionality is affected by any of these changes

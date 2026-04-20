@@ -94,6 +94,7 @@ interface Engagement {
   clientCanAdvancePhase: boolean;
   deliveryMode: string | null;
   phaseReviewRequestedAt: string | null;
+  isFreeTrialEngagement: boolean;
 }
 
 interface PresenceUser {
@@ -388,6 +389,14 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
   const isConsultantRole = ["actimise_admin", "actimise_consultant"].includes(user?.role ?? "");
   const isPreviewMode = isConsultantRole && new URLSearchParams(window.location.search).get("preview") === "1";
   const isClientRole = isPreviewMode || ["client_owner", "client_viewer", "client"].includes(user?.role ?? "");
+  const isFreeTrialEngagement = engagement?.isFreeTrialEngagement ?? false;
+
+  // Free trial clients may only access Discovery (phase 1). Redirect away from all others.
+  useEffect(() => {
+    if (isFreeTrialEngagement && isClientRole && phaseKey !== "discovery") {
+      setLocation(`/portal/engagement/${engagementId}/discovery`);
+    }
+  }, [isFreeTrialEngagement, isClientRole, phaseKey, engagementId]);
   const isReviewedMode = engagement?.deliveryMode === "reviewed" || engagement?.deliveryMode == null;
   // In reviewed mode, clients see up to clientVisiblePhase; otherwise up to consultantPhase
   const clientVisiblePhase = engagement?.clientVisiblePhase ?? 1;
@@ -473,8 +482,15 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
               alt="A"
               className="h-6 w-6 object-contain rounded shrink-0 sm:hidden"
             />
-            <div className="min-w-0">
-              <p className="font-semibold text-sm truncate">{engagement?.title ?? "Loading…"}</p>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <p className="font-semibold text-sm truncate">{engagement?.title ?? "Loading…"}</p>
+                {isFreeTrialEngagement && (
+                  <span className="shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30">
+                    FREE TRIAL
+                  </span>
+                )}
+              </div>
               {engagement?.organisationName && (
                 <p className="text-xs text-muted-foreground truncate hidden sm:block">{engagement.organisationName}</p>
               )}
@@ -617,7 +633,9 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
                 const isComplete = phase.num < currentPhase;
                 const isCurrent = phase.num === currentPhase;
                 const isLocked = phase.num > currentPhase;
+                const isTrialLocked = isFreeTrialEngagement && isClientRole && phase.num > 1;
                 const isActive = phase.key === phaseKey;
+                const isDisabled = isLocked || isTrialLocked;
 
                 // Check if any other user is on this phase
                 const othersHere = others.filter(o => o.currentPhase === phase.key);
@@ -625,19 +643,20 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
                 return (
                   <button
                     key={phase.key}
-                    onClick={() => { if (!isLocked) setLocation(`/portal/engagement/${engagementId}/${phase.key}`); }}
-                    disabled={isLocked}
+                    onClick={() => { if (!isDisabled) setLocation(`/portal/engagement/${engagementId}/${phase.key}`); }}
+                    disabled={isDisabled}
+                    title={isTrialLocked ? "Upgrade to full engagement to access this phase" : undefined}
                     className={cn(
                       "w-full flex items-start gap-2.5 px-3 py-2.5 rounded-lg text-left transition-colors text-sm",
                       isActive ? "bg-primary text-primary-foreground" :
-                      isLocked ? "opacity-40 cursor-not-allowed" :
+                      isDisabled ? "opacity-40 cursor-not-allowed" :
                       "hover:bg-muted cursor-pointer text-foreground"
                     )}
                   >
                     <div className="shrink-0 mt-0.5">
-                      {isComplete ? (
+                      {isComplete && !isTrialLocked ? (
                         <CheckCircle2 className={cn("h-4 w-4", isActive ? "text-primary-foreground" : "text-green-500")} />
-                      ) : isLocked ? (
+                      ) : isDisabled ? (
                         <Lock className="h-4 w-4" />
                       ) : (
                         <Circle className={cn("h-4 w-4", isActive ? "text-primary-foreground" : isCurrent ? "text-primary" : "")} />

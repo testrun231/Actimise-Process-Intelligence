@@ -807,6 +807,102 @@ export async function sendDiscoveryReminderEmail(opts: {
 }
 
 /**
+ * Trial welcome email — sent immediately after account creation with one-time credentials.
+ * Raw password is passed here and MUST NOT be logged or persisted anywhere else.
+ */
+export async function sendTrialWelcomeEmail(opts: {
+  to: string;
+  name: string;
+  companyName: string;
+  portalUrl: string;
+  email: string;
+  password: string;
+}): Promise<boolean> {
+  const html = emailWrap(
+    "Your Actimise Free Trial is ready",
+    `
+    <h2>Welcome to your free process diagnostic, ${opts.name.split(" ")[0]}!</h2>
+    <p>Your Actimise trial engagement for <strong>${opts.companyName}</strong> has been created. It takes around 20–30 minutes to complete the initial discovery interview and you'll receive your diagnostic results immediately.</p>
+    <div class="note">
+      <p style="margin:0"><strong>Keep this email safe</strong> — it contains your one-time login details. You can change your password after signing in.</p>
+    </div>
+    <table>
+      <tr><td>Portal URL</td><td><a href="${opts.portalUrl}">${opts.portalUrl}</a></td></tr>
+      <tr><td>Email</td><td>${opts.email}</td></tr>
+      <tr><td>Password</td><td><code style="background:#f3f4f6;padding:2px 6px;border-radius:3px;font-size:13px">${opts.password}</code></td></tr>
+    </table>
+    <div class="cta-wrap"><a class="cta" href="${opts.portalUrl}">Sign in &amp; start your diagnostic →</a></div>
+    <p style="font-size:13px;color:#6b7280">This trial gives you access to Phase 1 (Discovery) of the Actimise Process Intelligence Platform. Your consultant will review your responses and be in touch with next steps.</p>
+    `,
+    `Questions? Reply to this email or contact us at <a href="mailto:hello@actimise.co.uk">hello@actimise.co.uk</a> — we respond within one business day.`,
+  );
+
+  const text = [
+    `Welcome to your Actimise free process diagnostic, ${opts.name.split(" ")[0]}!`,
+    ``,
+    `Your trial engagement for ${opts.companyName} is ready. Complete the discovery interview (20–30 minutes) to receive your diagnostic results.`,
+    ``,
+    `Portal URL: ${opts.portalUrl}`,
+    `Email: ${opts.email}`,
+    `Password: ${opts.password}`,
+    ``,
+    `Keep this email safe — these are your one-time login credentials.`,
+    ``,
+    `Questions? Contact hello@actimise.co.uk`,
+    ``,
+    `---`,
+    `Actimise Process Intelligence | info@actimise.co.uk`,
+  ].join("\n");
+
+  return sendMail({
+    to: opts.to,
+    subject: "Your Actimise free process diagnostic is ready — sign in now",
+    html,
+    text,
+  });
+}
+
+/**
+ * Trial reminder email — sent by a consultant to nudge the trial user.
+ */
+export async function sendTrialReminderEmail(opts: {
+  to: string;
+  name: string;
+  companyName: string;
+  portalUrl: string;
+}): Promise<boolean> {
+  const html = emailWrap(
+    "Your process diagnostic is still waiting",
+    `
+    <h2>Still thinking it over, ${opts.name.split(" ")[0]}?</h2>
+    <p>Your free process diagnostic for <strong>${opts.companyName}</strong> is ready whenever you are. The discovery interview takes around 20–30 minutes and you'll receive structured insights immediately.</p>
+    <div class="cta-wrap"><a class="cta" href="${opts.portalUrl}">Resume your diagnostic →</a></div>
+    <p style="font-size:13px;color:#6b7280">If you have any questions before starting, reply to this email and we'll help you get set up.</p>
+    `,
+    `Actimise Process Intelligence | <a href="mailto:hello@actimise.co.uk">hello@actimise.co.uk</a>`,
+  );
+
+  const text = [
+    `Still thinking it over, ${opts.name.split(" ")[0]}?`,
+    ``,
+    `Your free process diagnostic for ${opts.companyName} is ready whenever you are.`,
+    `Sign in here: ${opts.portalUrl}`,
+    ``,
+    `Any questions? Reply to this email.`,
+    ``,
+    `---`,
+    `Actimise Process Intelligence | info@actimise.co.uk`,
+  ].join("\n");
+
+  return sendMail({
+    to: opts.to,
+    subject: "Your Actimise process diagnostic is still waiting for you",
+    html,
+    text,
+  });
+}
+
+/**
  * Verify the SMTP connection — called on startup to surface mis-configuration early.
  */
 export async function verifySmtpConnection(): Promise<boolean> {

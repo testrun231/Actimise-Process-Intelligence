@@ -77,7 +77,10 @@ interface EngagementListItem {
   clientCanAdvancePhase: boolean;
   deliveryMode: string; autoReleaseEnabled: boolean;
   deliveryModeChangedAt: string | null; deliveryModePreviousValue: string | null;
+  isFreeTrialEngagement: boolean;
+  freeTrialEmail: string | null;
   createdAt: string; updatedAt: string;
+  feedbackAvg?: number | null;
 }
 
 interface ArtefactItem {
@@ -331,6 +334,33 @@ export default function EngagementsPage() {
   const usersNotYetAdded = allUsers.filter(u => !accessUsers.find(a => a.id === u.id));
   const totalActive = engagements.filter(e => e.status === "active").length;
   const totalComplete = engagements.filter(e => e.status === "complete").length;
+  const totalTrials = engagements.filter(e => e.isFreeTrialEngagement).length;
+
+  const [upgradingTrial, setUpgradingTrial] = useState(false);
+  const [sendingReminder, setSendingReminder] = useState(false);
+
+  const handleUpgradeTrial = async (eng: EngagementListItem) => {
+    if (!window.confirm(`Upgrade "${eng.title}" from free trial to a full engagement? This cannot be undone.`)) return;
+    setUpgradingTrial(true);
+    try {
+      await apiFetch(`/engagements/${eng.id}/upgrade-trial`, token, { method: "PATCH" });
+      setEngagements(prev => prev.map(e => e.id === eng.id ? { ...e, isFreeTrialEngagement: false } : e));
+      if (managingEng?.id === eng.id) setManagingEng(prev => prev ? { ...prev, isFreeTrialEngagement: false } : prev);
+      toast({ title: "Trial upgraded", description: "This engagement is now a full engagement." });
+    } catch (err: any) {
+      toast({ title: "Failed to upgrade", description: err.message, variant: "destructive" });
+    } finally { setUpgradingTrial(false); }
+  };
+
+  const handleSendTrialReminder = async (eng: EngagementListItem) => {
+    setSendingReminder(true);
+    try {
+      await apiFetch(`/engagements/${eng.id}/trial-reminder`, token, { method: "POST" });
+      toast({ title: "Reminder sent", description: `A nudge email has been sent to ${eng.freeTrialEmail}.` });
+    } catch (err: any) {
+      toast({ title: "Failed to send reminder", description: err.message, variant: "destructive" });
+    } finally { setSendingReminder(false); }
+  };
 
   return (
     <ConsoleLayout title="Engagements">
@@ -339,7 +369,7 @@ export default function EngagementsPage() {
           <div>
             <h1 className="text-2xl font-bold">Engagements</h1>
             <p className="text-sm text-muted-foreground mt-0.5">
-              {engagements.length} total · {totalActive} active · {totalComplete} complete · {subEngagements.length} sub-engagements
+              {engagements.length} total · {totalActive} active · {totalComplete} complete · {subEngagements.length} sub-engagements{totalTrials > 0 ? ` · ${totalTrials} free trial${totalTrials !== 1 ? "s" : ""}` : ""}
             </p>
           </div>
           <Button onClick={() => setLocation("/console/engagements/new")} className="gap-2 shrink-0">
@@ -427,6 +457,9 @@ export default function EngagementsPage() {
                               {eng.parentEngagementId && <Layers className="h-3.5 w-3.5 text-muted-foreground shrink-0" />}
                               <h3 className="font-semibold truncate">{eng.title}</h3>
                               <Badge className={cn("text-xs border-0 shrink-0", STATUS_COLORS[eng.status] ?? "bg-gray-100 text-gray-700")}>{eng.status}</Badge>
+                              {eng.isFreeTrialEngagement && (
+                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30 shrink-0">FREE TRIAL</span>
+                              )}
                               {(() => {
                                 const h = engHealth(eng);
                                 if (!h) return null;
@@ -621,6 +654,39 @@ export default function EngagementsPage() {
           <div className="bg-blue-50 dark:bg-blue-500/10 border border-blue-200 dark:border-blue-500/30 rounded p-2.5 text-xs text-blue-800 dark:text-blue-300">
             <strong>Roles:</strong> Lead Consultant / Consultant = full access · Client Owner = portal + approvals · Client Viewer = read-only portal
           </div>
+
+          {/* Free trial actions */}
+          {managingEng?.isFreeTrialEngagement && (
+            <div className="border-t pt-3 space-y-2">
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30">FREE TRIAL</span>
+                <p className="text-xs text-muted-foreground">{managingEng.freeTrialEmail}</p>
+              </div>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="flex-1 gap-1.5 text-xs"
+                  onClick={() => handleSendTrialReminder(managingEng)}
+                  disabled={sendingReminder}
+                >
+                  {sendingReminder ? <Loader2 className="h-3 w-3 animate-spin" /> : <Mail className="h-3 w-3" />}
+                  Send Reminder
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="flex-1 gap-1.5 text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
+                  onClick={() => handleUpgradeTrial(managingEng)}
+                  disabled={upgradingTrial}
+                >
+                  {upgradingTrial ? <Loader2 className="h-3 w-3 animate-spin" /> : <CheckCircle2 className="h-3 w-3" />}
+                  Upgrade to Full
+                </Button>
+              </div>
+            </div>
+          )}
 
           {/* Phase advancement control */}
           <div className="border-t pt-3">

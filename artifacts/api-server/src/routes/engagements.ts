@@ -17,7 +17,7 @@ import { eq, and, sql, desc, inArray, gt } from "drizzle-orm";
 import { requireAuth, requireConsultant, incrementTokenVersion } from "../lib/auth";
 import { checkAiRateLimit } from "../lib/ai-rate-limit";
 import { logActivity } from "../lib/activity";
-import { sendPhaseAdvancedNotification, sendEngagementCompleteNotification } from "../lib/email";
+import { sendPhaseAdvancedNotification, sendEngagementCompleteNotification, sendTrialReminderEmail } from "../lib/email";
 import { postToSlack, getNotifySettings } from "../lib/slack";
 import { CreateEngagementBody, UpdateEngagementBody, SetEngagementPhaseBody, AddEngagementAccessBody } from "@workspace/api-zod";
 import { generateText } from "../lib/ai";
@@ -44,6 +44,8 @@ function baseQuery() {
       clientVisiblePhase: engagementsTable.clientVisiblePhase,
       deliveryMode: engagementsTable.deliveryMode,
       autoReleaseEnabled: engagementsTable.autoReleaseEnabled,
+      isFreeTrialEngagement: engagementsTable.isFreeTrialEngagement,
+      freeTrialEmail: engagementsTable.freeTrialEmail,
       deliveryModeChangedAt: engagementsTable.deliveryModeChangedAt,
       deliveryModePreviousValue: engagementsTable.deliveryModePreviousValue,
       phaseReviewRequestedAt: engagementsTable.phaseReviewRequestedAt,
@@ -1535,6 +1537,72 @@ router.get("/engagements/:engId/post-diagnostic-proposal", requireConsultant, as
   const [proposal] = await db.select().from(postDiagnosticProposalsTable).where(eq(postDiagnosticProposalsTable.engagementId, engId));
   if (!proposal) { res.json(null); return; }
   res.json(decryptFields(proposal, PROPOSAL_CONTENT_FIELDS));
+});
+
+router.patch("/engagements/:engId/upgrade-trial", requireConsultant, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  try {
+    const [eng] = await db
+      .select()
+      .from(engagementsTable)
+      .where(eq(engagementsTable.id, engId))
+      .limit(1);
+    if (!eng) { res.status(404).json({ error: "Engagement not found" }); return; }
+    if (!eng.isFreeTrialEngagement) { res.status(400).json({ error: "This engagement is not a free trial" }); return; }
+
+    const [updated] = await db
+      .update(engagementsTable)
+      .set({ isFreeTrialEngagement: false })
+      .where(eq(engagementsTable.id, engId))
+      .returning();
+
+    await logActivity(engId, (req as any).user?.id, "trial_upgraded", "Free trial upgraded to full engagement");
+    res.json(updated);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.post("/engagements/:engId/trial-reminder", requireConsultant, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  try {
+    const [eng] = await db
+      .select({ id: engagementsTable.id, title: engagementsTable.title, freeTrialEmail: engagementsTable.freeTrialEmail, isFreeTrialEngagement: engagementsTable.isFreeTrialEngagement })
+      .from(engagementsTable)
+      .where(eq(engagementsTable.id, engId))
+      .limit(1);
+    if (!eng) { res.status(404).json({ error: "Engagement not found" }); return; }
+    if (!eng.isFreeTrialEngagement || !eng.freeTrialEmail) { res.status(400).json({ error: "This engagement is not a free trial" }); return; }
+
+    const trialUser = await db
+      .select({ id: usersTable.id, name: usersTable.name, email: usersTable.email, organisationId: usersTable.organisationId })
+      .from(usersTable)
+      .where(eq(usersTable.email, eng.freeTrialEmail))
+      .limit(1);
+
+    if (!trialUser[0]) { res.status(404).json({ error: "Trial user not found" }); return; }
+
+    const org = trialUser[0].organisationId
+      ? await db.select({ name: organisationsTable.name }).from(organisationsTable).where(eq(organisationsTable.id, trialUser[0].organisationId)).limit(1)
+      : [];
+
+    const appUrl = process.env.APP_URL && process.env.APP_URL !== "https://actimise.replit.app"
+      ? process.env.APP_URL
+      : process.env.REPLIT_DEV_DOMAIN
+        ? `https://${process.env.REPLIT_DEV_DOMAIN}`
+        : "https://actimise.replit.app";
+
+    await sendTrialReminderEmail({
+      to: eng.freeTrialEmail,
+      name: trialUser[0].name,
+      companyName: org[0]?.name ?? "your organisation",
+      portalUrl: `${appUrl}/portal/login`,
+    });
+
+    res.json({ sent: true });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 router.patch("/engagements/:engId/post-diagnostic-proposal", requireConsultant, async (req, res): Promise<void> => {

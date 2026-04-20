@@ -32,6 +32,7 @@ export const settingsTable = pgTable("settings", {
   brandEmailFromAddress: text("brand_email_from_address"),
   brandPortalWelcomeMessage: text("brand_portal_welcome_message"),
   brandHideActimiseName: boolean("brand_hide_actimise_name").notNull().default(false),
+  trialBookingUrl: text("trial_booking_url"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });
 

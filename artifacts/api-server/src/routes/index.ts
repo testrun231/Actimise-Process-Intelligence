@@ -43,12 +43,14 @@ import consultantAssistRouter from "./consultant-assist";
 import pipelineRouter from "./pipeline";
 import storageRouter from "./storage";
 import recordingsRouter from "./recordings";
+import trialRouter from "./trial";
 
 const router: IRouter = Router();
 
 // Public and lightly-guarded routes must come before any sub-router that has
 // a blanket router.use(requireAuth) — those intercept every unmatched request.
 router.use(healthRouter);
+router.use(trialRouter);
 router.use(setupStatusRouter);
 router.use(authRouter);
 router.use(settingsRouter);

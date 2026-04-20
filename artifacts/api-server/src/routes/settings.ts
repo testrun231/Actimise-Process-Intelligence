@@ -40,6 +40,7 @@ router.get("/settings/brand", async (_req, res): Promise<void> => {
       brandAccentColour: settings.brandAccentColour,
       brandPortalWelcomeMessage: settings.brandPortalWelcomeMessage,
       brandHideActimiseName: settings.brandHideActimiseName,
+      trialBookingUrl: settings.trialBookingUrl,
     });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -102,6 +103,7 @@ router.patch("/settings", requireConsultant, async (req, res): Promise<void> => 
     if (req.body.brandEmailFromAddress !== undefined) updates.brandEmailFromAddress = req.body.brandEmailFromAddress || null;
     if (req.body.brandPortalWelcomeMessage !== undefined) updates.brandPortalWelcomeMessage = req.body.brandPortalWelcomeMessage || null;
     if (req.body.brandHideActimiseName !== undefined) updates.brandHideActimiseName = Boolean(req.body.brandHideActimiseName);
+    if (req.body.trialBookingUrl !== undefined) updates.trialBookingUrl = req.body.trialBookingUrl || null;
 
     let result;
     if (existing[0]) {
