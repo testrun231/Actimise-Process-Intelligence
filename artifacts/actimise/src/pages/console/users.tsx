@@ -25,7 +25,13 @@ interface User {
   organisationId: number | null; flowMode: string; createdAt: string;
 }
 interface Organisation { id: number; name: string; }
-interface Engagement { id: number; title: string; }
+interface Engagement {
+  id: number; title: string;
+  organisationId: number | null;
+  isFreeTrialEngagement: boolean;
+  deliveryMode: string;
+  status: string;
+}
 
 interface Invitation {
   id: number; email: string; inviteeName: string | null; role: string;
@@ -380,6 +386,21 @@ export default function UsersPage() {
     i.company.toLowerCase().includes(intakeSearch.toLowerCase()) ||
     i.targetProcess.toLowerCase().includes(intakeSearch.toLowerCase())
   );
+    const getEngagementBadge = (u: User) => {
+    if (!["client_owner", "client_viewer"].includes(u.role)) return null;
+    const orgEngs = engagements.filter(e => e.organisationId === u.organisationId);
+    if (orgEngs.length === 0) return null;
+    // Prefer active engagement, fall back to any
+    const eng = orgEngs.find(e => e.status === "active") ?? orgEngs[0];
+    if (eng.isFreeTrialEngagement) {
+      return <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30 whitespace-nowrap">FREE TRIAL</span>;
+    }
+    if (eng.deliveryMode === "self_directed") {
+      return <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-500/20 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-500/30 whitespace-nowrap">Self-led</span>;
+    }
+    return <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 whitespace-nowrap">Full</span>;
+  };
+
   const URGENCY_LABELS: Record<string, { label: string; color: string }> = {
     immediate: { label: "Immediate", color: "bg-red-100 text-red-700 dark:text-red-400" },
     this_quarter: { label: "This Quarter", color: "bg-amber-100 text-amber-700 dark:text-amber-400" },
@@ -492,6 +513,7 @@ export default function UsersPage() {
                               <p className="text-xs text-muted-foreground truncate flex items-center gap-1">
                                 <Mail className="h-3 w-3 shrink-0" />{u.email}
                               </p>
+                              {(() => { const badge = getEngagementBadge(u); return badge ? <div className="mt-1">{badge}</div> : null; })()}
                             </div>
                           </div>
                         </td>
