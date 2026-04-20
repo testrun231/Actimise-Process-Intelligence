@@ -1059,8 +1059,12 @@ export default function UsersPage() {
                 <Select value={newRole} onValueChange={v => { setNewRole(v); if (!["client_owner","client_viewer"].includes(v)) setNewFlowMode("self_directed"); }}><SelectTrigger className="mt-0.5 text-sm"><SelectValue /></SelectTrigger><SelectContent>{ROLES.map(r => <SelectItem key={r.value} value={r.value}>{r.label}</SelectItem>)}</SelectContent></Select>
               </div>
               <div>
-                <Label className="text-xs">Organisation</Label>
-                <OrgCombobox orgs={orgs} value={newOrgId} onChange={setNewOrgId} />
+                <Label className={cn("text-xs", newEngType === "trial" && newOrgId === "none" ? "text-amber-600 dark:text-amber-400 font-semibold" : "")}>
+                  Organisation{newEngType === "trial" ? " *" : ""}
+                </Label>
+                <div className={cn("mt-0.5 rounded-md", newEngType === "trial" && newOrgId === "none" ? "ring-2 ring-amber-400" : "")}>
+                  <OrgCombobox orgs={orgs} value={newOrgId} onChange={setNewOrgId} />
+                </div>
               </div>
             </div>
             {newRole === "client_owner" && (
@@ -1088,14 +1092,22 @@ export default function UsersPage() {
                   ))}
                 </div>
                 {newEngType === "trial" && newOrgId === "none" && (
-                  <p className="text-[11px] text-amber-700 dark:text-amber-400 mt-1.5">⚠ Set an organisation above — the trial engagement will be created under it.</p>
+                  <div className="mt-2 flex items-start gap-1.5 rounded-md bg-amber-50 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/40 px-3 py-2">
+                    <span className="text-amber-600 dark:text-amber-400 text-xs font-medium">⚠ Organisation required</span>
+                    <span className="text-amber-700 dark:text-amber-300 text-xs">— select one above so the trial engagement can be created under it.</span>
+                  </div>
                 )}
               </div>
             )}
           </div>
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={() => setShowCreate(false)}>Cancel</Button>
-            <Button type="button" onClick={handleCreate} disabled={creating || !newName.trim() || !newEmail.trim() || (!autoGenPassword && !newPassword)}>
+            <Button
+              type="button"
+              onClick={handleCreate}
+              disabled={creating || !newName.trim() || !newEmail.trim() || (!autoGenPassword && !newPassword) || (newEngType === "trial" && newOrgId === "none")}
+              title={newEngType === "trial" && newOrgId === "none" ? "Select an organisation before creating a trial" : undefined}
+            >
               {creating ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Creating…</> : "Create User"}
             </Button>
           </DialogFooter>
