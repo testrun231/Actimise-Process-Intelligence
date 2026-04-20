@@ -612,7 +612,7 @@ export default function PortalDashboard() {
                               className={cn(
                                 "relative text-xs px-2.5 py-1 rounded-full flex items-center gap-1 shrink-0 transition-colors",
                                 isDone && "bg-primary text-white hover:bg-primary/90 cursor-pointer",
-                                isCurrent && "bg-amber-400 text-primary font-bold ring-2 ring-amber-400 ring-offset-1 animate-pulse",
+                                isCurrent && "bg-amber-400 text-primary font-bold",
                                 isUpcoming && "border border-muted text-muted-foreground cursor-not-allowed",
                                 isHiddenOnMobile && "hidden sm:flex"
                               )}
