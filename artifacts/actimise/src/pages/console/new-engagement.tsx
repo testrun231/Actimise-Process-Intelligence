@@ -13,7 +13,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
 import {
   Plus, Building2, Users, Link2, X, Shield, UserCheck, Eye,
-  Layers, ChevronRight, Loader2, LayoutTemplate, ChevronDown, Check, Lock, FlaskConical
+  Layers, ChevronRight, Loader2, LayoutTemplate, ChevronDown, Check, Lock, FlaskConical, Search
 } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
@@ -410,15 +410,11 @@ export default function NewEngagementPage() {
                 </div>
               )}
               <div className="flex gap-2">
-                <Select value={addUserDraft.userId} onValueChange={v => setAddUserDraft(d => ({ ...d, userId: v }))}>
-                  <SelectTrigger className="flex-1 text-sm"><SelectValue placeholder="Select user to add..." /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">— Select user —</SelectItem>
-                    {usersNotAssigned.map(u => (
-                      <SelectItem key={u.id} value={String(u.id)}>{u.name} ({u.email})</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <UserCombobox
+                  users={usersNotAssigned}
+                  value={addUserDraft.userId}
+                  onChange={v => setAddUserDraft(d => ({ ...d, userId: v }))}
+                />
                 <Select value={addUserDraft.accessRole} onValueChange={v => setAddUserDraft(d => ({ ...d, accessRole: v }))}>
                   <SelectTrigger className="w-36 text-sm"><SelectValue /></SelectTrigger>
                   <SelectContent>{ACCESS_ROLE_OPTIONS.map(r => <SelectItem key={r.value} value={r.value}>{r.label}</SelectItem>)}</SelectContent>
@@ -486,6 +482,70 @@ export default function NewEngagementPage() {
         </form>
       </div>
     </ConsoleLayout>
+  );
+}
+
+function UserCombobox({ users, value, onChange }: { users: User[]; value: string; onChange: (v: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const selected = users.find(u => String(u.id) === value);
+  const filtered = q
+    ? users.filter(u => u.name.toLowerCase().includes(q.toLowerCase()) || u.email.toLowerCase().includes(q.toLowerCase()))
+    : users;
+  return (
+    <div className="relative flex-1">
+      <button
+        type="button"
+        onClick={() => { setOpen(p => !p); setQ(""); }}
+        className="w-full flex items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm hover:bg-muted/30 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 transition-colors"
+      >
+        <span className={cn("truncate", !selected ? "text-muted-foreground" : "")}>
+          {selected ? `${selected.name} (${selected.email})` : "Search and select a user…"}
+        </span>
+        <ChevronDown className={cn("h-4 w-4 shrink-0 text-muted-foreground transition-transform ml-2", open ? "rotate-180" : "")} />
+      </button>
+      {open && (
+        <div className="absolute z-50 mt-1 w-full min-w-[260px] rounded-md border bg-popover shadow-lg">
+          <div className="p-2 border-b">
+            <div className="relative">
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+              <Input
+                value={q}
+                onChange={e => setQ(e.target.value)}
+                placeholder="Search by name or email…"
+                className="h-8 pl-8 text-sm"
+                autoFocus
+                onClick={e => e.stopPropagation()}
+              />
+            </div>
+          </div>
+          <div className="max-h-56 overflow-y-auto py-1">
+            {filtered.length === 0 ? (
+              <p className="px-3 py-2 text-sm text-muted-foreground italic">No users found</p>
+            ) : filtered.map(u => (
+              <button
+                type="button"
+                key={u.id}
+                onClick={() => { onChange(String(u.id)); setOpen(false); setQ(""); }}
+                className={cn(
+                  "w-full text-left px-3 py-2 text-sm hover:bg-muted flex items-center gap-2.5",
+                  String(u.id) === value ? "bg-muted font-medium" : ""
+                )}
+              >
+                <div className="h-6 w-6 rounded-full bg-primary/10 text-primary text-xs font-semibold flex items-center justify-center shrink-0">
+                  {u.name.charAt(0).toUpperCase()}
+                </div>
+                <div className="min-w-0">
+                  <p className="truncate font-medium">{u.name}</p>
+                  <p className="text-xs text-muted-foreground truncate">{u.email}</p>
+                </div>
+                {String(u.id) === value && <Check className="h-3.5 w-3.5 text-primary ml-auto shrink-0" />}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
