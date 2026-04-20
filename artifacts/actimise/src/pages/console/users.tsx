@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils";
 interface User {
   id: number; email: string; name: string; role: string;
   organisationId: number | null; flowMode: string; createdAt: string;
+  isFreeTrialUser?: boolean;
 }
 interface Organisation { id: number; name: string; }
 interface Engagement {
@@ -152,6 +153,8 @@ export default function UsersPage() {
   const [newPassword, setNewPassword] = useState(""); const [autoGenPassword, setAutoGenPassword] = useState(true);
   const [newRole, setNewRole] = useState("client_owner"); const [newOrgId, setNewOrgId] = useState("none");
   const [newFlowMode, setNewFlowMode] = useState("self_directed");
+  const [newEngType, setNewEngType] = useState<"none" | "trial">("none");
+  const [engFilter, setEngFilter] = useState("all");
   const [inviteCredentials, setInviteCredentials] = useState<{ name: string; email: string; password: string; role: string } | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [editUser, setEditUser] = useState<User | null>(null);
@@ -250,10 +253,21 @@ export default function UsersPage() {
 
   // ── User actions ───────────────────────────────────────────────────────────
   const orgName = (id: number | null) => id ? (orgs.find(o => o.id === id)?.name ?? "Unknown Org") : null;
+
+  const userEngagements = (u: User) => engagements.filter(e => e.organisationId === u.organisationId);
+
   const filtered = users.filter(u => {
     const matchSearch = !searchQ || u.name.toLowerCase().includes(searchQ.toLowerCase()) || u.email.toLowerCase().includes(searchQ.toLowerCase());
     const matchRole = roleFilter === "all" || u.role === roleFilter;
-    return matchSearch && matchRole;
+    if (!matchSearch || !matchRole) return false;
+    if (engFilter === "all") return true;
+    const uEngs = userEngagements(u);
+    if (engFilter === "no-engagement") return uEngs.length === 0;
+    if (engFilter === "in-engagement") return uEngs.length > 0;
+    if (engFilter === "trial") return uEngs.some(e => e.isFreeTrialEngagement);
+    if (engFilter === "self-led") return uEngs.some(e => !e.isFreeTrialEngagement && e.deliveryMode === "self_directed");
+    if (engFilter === "full") return uEngs.some(e => !e.isFreeTrialEngagement && e.deliveryMode !== "self_directed");
+    return true;
   });
   const roleCounts = ROLES.map(r => ({ ...r, count: users.filter(u => u.role === r.value).length }));
   const totalUserPages = Math.ceil(filtered.length / USERS_PAGE_SIZE);
@@ -270,7 +284,21 @@ export default function UsersPage() {
         body: JSON.stringify({ name: newName.trim(), email: newEmail.trim(), ...(autoGenPassword ? {} : { password: newPassword }), role: newRole, organisationId: newOrgId === "none" ? null : parseInt(newOrgId, 10), ...(isClientRole ? { flowMode: newFlowMode } : {}) }),
       });
       setUsers(prev => [...prev, result].sort((a, b) => a.name.localeCompare(b.name)));
-      setNewName(""); setNewEmail(""); setNewPassword(""); setAutoGenPassword(true); setNewRole("client_owner"); setNewOrgId("none"); setNewFlowMode("self_directed");
+
+      if (newEngType === "trial" && newRole === "client_owner" && result.id) {
+        try {
+          const eng = await apiFetch<any>("/engagements/create-trial-for-user", token, {
+            method: "POST",
+            body: JSON.stringify({ userId: result.id }),
+          });
+          setEngagements(prev => [...prev, eng]);
+          toast({ title: "Free trial engagement created", description: `"${eng.title}" is ready.` });
+        } catch (engErr: any) {
+          toast({ title: "User created but trial engagement failed", description: engErr.message, variant: "destructive" });
+        }
+      }
+
+      setNewName(""); setNewEmail(""); setNewPassword(""); setAutoGenPassword(true); setNewRole("client_owner"); setNewOrgId("none"); setNewFlowMode("self_directed"); setNewEngType("none");
       setShowCreate(false);
       setInviteCredentials({ name: result.name, email: result.email, password: result.tempPassword ?? (autoGenPassword ? "(auto-generated)" : newPassword), role: result.role });
     } catch (err: any) { toast({ title: "Failed to create user", description: err.message, variant: "destructive" }); }
@@ -465,10 +493,21 @@ export default function UsersPage() {
               <Input value={searchQ} onChange={e => setSearchQ(e.target.value)} placeholder="Search by name or email..." className="pl-9" />
             </div>
             <Select value={roleFilter} onValueChange={setRoleFilter}>
-              <SelectTrigger className="w-full sm:w-48"><SelectValue placeholder="All roles" /></SelectTrigger>
+              <SelectTrigger className="w-full sm:w-40"><SelectValue placeholder="All roles" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All Roles</SelectItem>
                 {ROLES.map(r => <SelectItem key={r.value} value={r.value}>{r.label}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            <Select value={engFilter} onValueChange={v => { setEngFilter(v); setUsersPage(1); }}>
+              <SelectTrigger className="w-full sm:w-44"><SelectValue placeholder="All engagements" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Engagements</SelectItem>
+                <SelectItem value="in-engagement">In an engagement</SelectItem>
+                <SelectItem value="no-engagement">No engagement</SelectItem>
+                <SelectItem value="trial">Free Trial</SelectItem>
+                <SelectItem value="self-led">Self-led</SelectItem>
+                <SelectItem value="full">Full engagement</SelectItem>
               </SelectContent>
             </Select>
             <Button onClick={() => setShowCreate(true)} className="gap-2 shrink-0"><Plus className="h-4 w-4" />New User</Button>
@@ -1027,6 +1066,35 @@ export default function UsersPage() {
                     <SelectItem value="consultant_led">Consultant-led — consultant drives phase progression</SelectItem>
                   </SelectContent>
                 </Select>
+              </div>
+            )}
+            {newRole === "client_owner" && (
+              <div className="border-t pt-3">
+                <Label className="text-xs">Engagement setup</Label>
+                <div className="mt-1.5 grid grid-cols-2 gap-2">
+                  {([
+                    { value: "none", label: "No engagement yet", desc: "Add to one later" },
+                    { value: "trial", label: "Free trial", desc: "Creates a trial engagement" },
+                  ] as const).map(opt => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setNewEngType(opt.value)}
+                      className={cn(
+                        "text-left p-3 rounded-lg border text-sm transition-all",
+                        newEngType === opt.value
+                          ? "border-primary bg-primary/5 text-primary"
+                          : "border-muted hover:border-muted-foreground/30"
+                      )}
+                    >
+                      <p className="font-medium text-xs">{opt.label}</p>
+                      <p className="text-[11px] text-muted-foreground mt-0.5">{opt.desc}</p>
+                    </button>
+                  ))}
+                </div>
+                {newEngType === "trial" && newOrgId === "none" && (
+                  <p className="text-[11px] text-amber-700 dark:text-amber-400 mt-1.5">⚠ Set an organisation above — the trial engagement will be created under it.</p>
+                )}
               </div>
             )}
           </div>

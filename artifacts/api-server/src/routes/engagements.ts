@@ -1539,6 +1539,54 @@ router.get("/engagements/:engId/post-diagnostic-proposal", requireConsultant, as
   res.json(decryptFields(proposal, PROPOSAL_CONTENT_FIELDS));
 });
 
+router.post("/engagements/create-trial-for-user", requireConsultant, async (req, res): Promise<void> => {
+  const { userId } = req.body;
+  if (!userId) { res.status(400).json({ error: "userId is required" }); return; }
+  try {
+    const [user] = await db
+      .select({ id: usersTable.id, name: usersTable.name, email: usersTable.email, organisationId: usersTable.organisationId })
+      .from(usersTable)
+      .where(eq(usersTable.id, Number(userId)))
+      .limit(1);
+    if (!user) { res.status(404).json({ error: "User not found" }); return; }
+    if (!user.organisationId) { res.status(400).json({ error: "User has no organisation assigned. Set an organisation first." }); return; }
+
+    const [org] = await db
+      .select({ id: organisationsTable.id, name: organisationsTable.name })
+      .from(organisationsTable)
+      .where(eq(organisationsTable.id, user.organisationId))
+      .limit(1);
+    if (!org) { res.status(404).json({ error: "Organisation not found" }); return; }
+
+    const [engagement] = await db
+      .insert(engagementsTable)
+      .values({
+        title: `${org.name} — Free Process Diagnostic`,
+        status: "active",
+        currentPhase: 1,
+        isFreeTrialEngagement: true,
+        freeTrialEmail: user.email,
+        organisationId: user.organisationId,
+        deliveryMode: "reviewed",
+        autoReleaseEnabled: false,
+        clientCanAdvancePhase: false,
+        clientVisiblePhase: 1,
+      })
+      .returning();
+
+    await db.insert(engagementAccessTable).values({
+      engagementId: engagement.id,
+      userId: user.id,
+      role: "client_owner",
+    });
+
+    await logActivity(engagement.id, (req as any).user?.id, "trial_created", `Free trial engagement created for ${user.email}`);
+    res.status(201).json(engagement);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 router.patch("/engagements/:engId/upgrade-trial", requireConsultant, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
   try {

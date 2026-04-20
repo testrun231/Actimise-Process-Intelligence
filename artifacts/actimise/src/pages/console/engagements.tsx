@@ -532,6 +532,16 @@ export default function EngagementsPage() {
                             <button type="button" onClick={e => { e.stopPropagation(); openDelivery(eng); }} className="h-7 px-2 text-xs flex items-center gap-1 rounded border hover:bg-muted text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity">
                               <Settings2 className="h-3.5 w-3.5" />Delivery
                             </button>
+                            {eng.isFreeTrialEngagement && (
+                              <button
+                                type="button"
+                                onClick={e => { e.stopPropagation(); handleUpgradeTrial(eng); }}
+                                disabled={upgradingTrial}
+                                className="h-7 px-2 text-xs flex items-center gap-1 rounded border border-emerald-300 dark:border-emerald-500/40 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-100 dark:hover:bg-emerald-500/20 opacity-0 group-hover:opacity-100 transition-opacity"
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5" />Upgrade
+                              </button>
+                            )}
                             <button type="button" onClick={() => openManage(eng)} className="h-7 px-2 text-xs flex items-center gap-1 rounded border hover:bg-muted text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity">
                               <UserPlus className="h-3.5 w-3.5" />Users
                             </button>
