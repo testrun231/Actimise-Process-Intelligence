@@ -78,7 +78,7 @@ export default function StartFreePage() {
       });
       const body = await res.json().catch(() => ({}));
       if (res.status === 409) {
-        setFieldError("An account with this email already exists. Please log in or use a different address.");
+        setFieldError("A trial account already exists for this email. Check your inbox or contact info@actimise.co.uk.");
         setStep(1);
         setSubmitting(false);
         return;
@@ -114,9 +114,9 @@ export default function StartFreePage() {
           <div className="bg-slate-800/60 border border-slate-700 rounded-xl p-4 text-left space-y-3">
             <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">What happens next</p>
             {[
-              "You'll receive a welcome email with your temporary password",
-              "Your consultant will activate your engagement within one working day",
-              "Log in and begin your process discovery at your own pace",
+              "Check your inbox — your login credentials are on their way",
+              "Log in to the client portal and start your process discovery immediately",
+              "Work through the discovery questions at your own pace",
               "Book a consultation to unlock your full diagnostic summary",
             ].map((item, i) => (
               <div key={i} className="flex items-start gap-3">
@@ -125,7 +125,7 @@ export default function StartFreePage() {
               </div>
             ))}
           </div>
-          <p className="text-xs text-slate-500">Didn't receive the email? Check your spam folder or contact us at <a href="mailto:hello@actimise.co.uk" className="text-blue-400 hover:underline">hello@actimise.co.uk</a></p>
+          <p className="text-xs text-slate-500">Didn't receive the email? Check your spam folder or contact us at <a href="mailto:info@actimise.co.uk" className="text-blue-400 hover:underline">info@actimise.co.uk</a></p>
         </div>
       </div>
     );

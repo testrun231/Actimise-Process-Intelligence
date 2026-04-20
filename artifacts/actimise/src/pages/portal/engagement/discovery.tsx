@@ -625,7 +625,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
                 </p>
                 <div className="mt-3 flex items-center gap-3 flex-wrap">
                   <a
-                    href={trialBookingUrl ?? "mailto:hello@actimise.co.uk"}
+                    href={trialBookingUrl ?? "mailto:info@actimise.co.uk"}
                     target={trialBookingUrl ? "_blank" : undefined}
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold transition-colors"
@@ -1037,7 +1037,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
                       </p>
                     </div>
                     <a
-                      href={trialBookingUrl ?? "mailto:hello@actimise.co.uk"}
+                      href={trialBookingUrl ?? "mailto:info@actimise.co.uk"}
                       target={trialBookingUrl ? "_blank" : undefined}
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold transition-colors"

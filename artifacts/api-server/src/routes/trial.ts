@@ -14,7 +14,7 @@ const StartTrialBody = z.object({
   name: z.string().min(2).max(100),
   email: z.string().email().max(200),
   companyName: z.string().min(2).max(200),
-  role: z.enum(["COO", "Head of Operations", "Operations Director", "Compliance Director", "Other"]),
+  role: z.string().min(1).max(100),
 });
 
 router.post("/trial/start", trialRateLimit, async (req, res): Promise<void> => {
@@ -36,7 +36,7 @@ router.post("/trial/start", trialRateLimit, async (req, res): Promise<void> => {
 
     if (existingUser.length > 0) {
       res.status(409).json({
-        error: "A trial account already exists for this email. Check your inbox for your login details, or contact us at hello@actimise.co.uk.",
+        error: "A trial account already exists for this email. Check your inbox for your login details, or contact us at info@actimise.co.uk.",
       });
       return;
     }
@@ -103,7 +103,7 @@ router.post("/trial/start", trialRateLimit, async (req, res): Promise<void> => {
     res.status(201).json({ success: true });
   } catch (err: any) {
     console.error("[trial/start]", err?.message);
-    res.status(500).json({ error: "Something went wrong. Please try again or contact hello@actimise.co.uk." });
+    res.status(500).json({ error: "Something went wrong. Please try again or contact info@actimise.co.uk." });
   }
 });
 
