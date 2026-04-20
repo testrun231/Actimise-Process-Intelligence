@@ -14,7 +14,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Separator } from "@/components/ui/separator";
 import {
   Building2, Plus, Pencil, Trash2, Loader2, Search, Globe, Users, Briefcase,
-  CheckCircle2, AlertTriangle, ChevronRight, BarChart2, Mail, Phone, User, StickyNote
+  CheckCircle2, AlertTriangle, ChevronRight, BarChart2, Mail, Phone, User, StickyNote,
+  X, UserPlus, ChevronLeft, Shield, UserCheck, Eye as EyeIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -40,6 +41,23 @@ interface Engagement {
   organisationId: number | null;
   currentPhase?: number;
 }
+
+interface OrgUser {
+  id: number;
+  name: string;
+  email: string;
+  role: string;
+  organisationId: number | null;
+}
+
+const ORG_USER_ROLE_LABELS: Record<string, { label: string; icon: typeof User }> = {
+  actimise_admin: { label: "Admin", icon: Shield },
+  actimise_consultant: { label: "Consultant", icon: UserCheck },
+  client_owner: { label: "Client Owner", icon: Building2 },
+  client_viewer: { label: "Client Viewer", icon: EyeIcon },
+};
+
+const ORGS_PAGE_SIZE = 12;
 
 const SECTORS = [
   "none", "Financial Services", "Healthcare", "Manufacturing", "Retail & Consumer",
@@ -92,6 +110,17 @@ export default function OrganisationsPage() {
   const [deleteOrg, setDeleteOrg] = useState<Organisation | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  // Members panel
+  const [allUsers, setAllUsers] = useState<OrgUser[]>([]);
+  const [loadingMembers, setLoadingMembers] = useState(false);
+  const [memberQ, setMemberQ] = useState("");
+  const [showAddMember, setShowAddMember] = useState(false);
+  const [removingMemberId, setRemovingMemberId] = useState<number | null>(null);
+  const [addingMemberId, setAddingMemberId] = useState<number | null>(null);
+
+  // Pagination
+  const [orgsPage, setOrgsPage] = useState(1);
+
   const load = async () => {
     setLoading(true);
     try {
@@ -109,6 +138,43 @@ export default function OrganisationsPage() {
   };
 
   useEffect(() => { load(); }, []);
+  useEffect(() => { setOrgsPage(1); }, [search, sectorFilter]);
+
+  const openEdit = async (org: Organisation) => {
+    setEditOrg(org);
+    setEditDraft({ ...org });
+    setMemberQ("");
+    setShowAddMember(false);
+    setLoadingMembers(true);
+    try {
+      const users = await apiFetch<OrgUser[]>("/users", token);
+      setAllUsers(users);
+    } catch { /* swallow — members just won't show */ }
+    finally { setLoadingMembers(false); }
+  };
+
+  const handleRemoveMember = async (userId: number) => {
+    setRemovingMemberId(userId);
+    try {
+      await apiFetch(`/users/${userId}`, token, { method: "PATCH", body: JSON.stringify({ organisationId: null }) });
+      setAllUsers(prev => prev.map(u => u.id === userId ? { ...u, organisationId: null } : u));
+    } catch (err: any) {
+      toast({ title: "Failed to remove member", description: err.message, variant: "destructive" });
+    } finally { setRemovingMemberId(null); }
+  };
+
+  const handleAddMember = async (userId: number) => {
+    if (!editOrg) return;
+    setAddingMemberId(userId);
+    try {
+      await apiFetch(`/users/${userId}`, token, { method: "PATCH", body: JSON.stringify({ organisationId: editOrg.id }) });
+      setAllUsers(prev => prev.map(u => u.id === userId ? { ...u, organisationId: editOrg.id } : u));
+      setMemberQ("");
+      setShowAddMember(false);
+    } catch (err: any) {
+      toast({ title: "Failed to add member", description: err.message, variant: "destructive" });
+    } finally { setAddingMemberId(null); }
+  };
 
   const engCount = (orgId: number) => engagements.filter(e => e.organisationId === orgId).length;
 
@@ -117,6 +183,8 @@ export default function OrganisationsPage() {
     const matchSector = sectorFilter === "all" || o.sector === sectorFilter;
     return matchSearch && matchSector;
   });
+  const totalOrgPages = Math.ceil(filtered.length / ORGS_PAGE_SIZE);
+  const pagedOrgs = filtered.slice((orgsPage - 1) * ORGS_PAGE_SIZE, orgsPage * ORGS_PAGE_SIZE);
 
   const handleCreate = async () => {
     if (!newName.trim()) return;
@@ -336,7 +404,7 @@ export default function OrganisationsPage() {
         </div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {filtered.map(org => {
+          {pagedOrgs.map(org => {
             const count = engCount(org.id);
             const sectorColor = SECTOR_COLORS[org.sector ?? ""] ?? "bg-slate-100 dark:bg-muted/50 text-slate-600";
             return (
@@ -360,7 +428,7 @@ export default function OrganisationsPage() {
                     <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity shrink-0 ml-2">
                       <button
                         type="button"
-                        onClick={() => { setEditOrg(org); setEditDraft({ ...org }); }}
+                        onClick={() => openEdit(org)}
                         className="h-7 w-7 flex items-center justify-center rounded hover:bg-muted text-muted-foreground"
                       >
                         <Pencil className="h-3.5 w-3.5" />
@@ -423,6 +491,23 @@ export default function OrganisationsPage() {
               </Card>
             );
           })}
+        </div>
+      )}
+
+      {totalOrgPages > 1 && filtered.length > 0 && (
+        <div className="flex items-center justify-between mt-4">
+          <p className="text-xs text-muted-foreground">
+            Showing {(orgsPage - 1) * ORGS_PAGE_SIZE + 1}–{Math.min(orgsPage * ORGS_PAGE_SIZE, filtered.length)} of {filtered.length} organisations
+          </p>
+          <div className="flex items-center gap-1">
+            <Button size="sm" variant="outline" onClick={() => setOrgsPage(p => p - 1)} disabled={orgsPage === 1} className="h-7 w-7 p-0">
+              <ChevronLeft className="h-3.5 w-3.5" />
+            </Button>
+            <span className="text-xs text-muted-foreground px-2">{orgsPage} / {totalOrgPages}</span>
+            <Button size="sm" variant="outline" onClick={() => setOrgsPage(p => p + 1)} disabled={orgsPage === totalOrgPages} className="h-7 w-7 p-0">
+              <ChevronRight className="h-3.5 w-3.5" />
+            </Button>
+          </div>
         </div>
       )}
 
@@ -560,6 +645,122 @@ export default function OrganisationsPage() {
             <div>
               <Label className="text-xs">Next action</Label>
               <Input value={editDraft.nextActionNote ?? ""} onChange={e => setEditDraft(d => ({ ...d, nextActionNote: e.target.value }))} placeholder="e.g. Send renewal proposal by end of month" className="mt-0.5" />
+            </div>
+
+            <Separator />
+            {/* Members panel */}
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                  <Users className="h-3.5 w-3.5" />Members
+                </p>
+                <Button
+                  type="button" size="sm" variant="outline"
+                  className="h-7 gap-1.5 text-xs"
+                  onClick={() => { setShowAddMember(p => !p); setMemberQ(""); }}
+                >
+                  <UserPlus className="h-3.5 w-3.5" />Add
+                </Button>
+              </div>
+
+              {/* Add-member search */}
+              {showAddMember && (() => {
+                const addable = allUsers.filter(u =>
+                  u.organisationId !== editOrg?.id &&
+                  (memberQ === "" || u.name.toLowerCase().includes(memberQ.toLowerCase()) || u.email.toLowerCase().includes(memberQ.toLowerCase()))
+                );
+                return (
+                  <div className="mb-3 border rounded-lg bg-muted/30">
+                    <div className="p-2 border-b">
+                      <div className="relative">
+                        <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                        <Input
+                          value={memberQ}
+                          onChange={e => setMemberQ(e.target.value)}
+                          placeholder="Search users to add…"
+                          className="h-8 pl-8 text-sm"
+                          autoFocus
+                        />
+                      </div>
+                    </div>
+                    <div className="max-h-36 overflow-y-auto py-1">
+                      {addable.length === 0 ? (
+                        <p className="px-3 py-2 text-xs text-muted-foreground italic">
+                          {memberQ ? "No users match" : "All users are already in this organisation"}
+                        </p>
+                      ) : addable.map(u => {
+                        const roleInfo = ORG_USER_ROLE_LABELS[u.role] ?? { label: u.role, icon: User };
+                        const RoleIcon = roleInfo.icon;
+                        return (
+                          <button
+                            key={u.id}
+                            type="button"
+                            disabled={addingMemberId === u.id}
+                            onClick={() => handleAddMember(u.id)}
+                            className="w-full flex items-center gap-3 px-3 py-2 hover:bg-muted text-sm text-left"
+                          >
+                            <div className="h-7 w-7 rounded-full bg-primary/10 flex items-center justify-center text-xs font-semibold text-primary shrink-0">
+                              {u.name.charAt(0).toUpperCase()}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <p className="font-medium truncate text-xs">{u.name}</p>
+                              <p className="text-xs text-muted-foreground truncate">{u.email}</p>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0 text-muted-foreground">
+                              <RoleIcon className="h-3 w-3" />
+                              <span className="text-xs">{roleInfo.label}</span>
+                            </div>
+                            {addingMemberId === u.id && <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* Current members list */}
+              {loadingMembers ? (
+                <div className="flex items-center gap-2 py-3 text-muted-foreground text-xs">
+                  <Loader2 className="h-4 w-4 animate-spin" />Loading members…
+                </div>
+              ) : (() => {
+                const members = allUsers.filter(u => u.organisationId === editOrg?.id);
+                return members.length === 0 ? (
+                  <p className="text-xs text-muted-foreground py-2 italic">No users assigned to this organisation yet.</p>
+                ) : (
+                  <div className="space-y-1">
+                    {members.map(u => {
+                      const roleInfo = ORG_USER_ROLE_LABELS[u.role] ?? { label: u.role, icon: User };
+                      const RoleIcon = roleInfo.icon;
+                      return (
+                        <div key={u.id} className="flex items-center gap-3 py-1.5 px-2 rounded hover:bg-muted/50 group">
+                          <div className="h-7 w-7 rounded-full bg-primary/10 flex items-center justify-center text-xs font-semibold text-primary shrink-0">
+                            {u.name.charAt(0).toUpperCase()}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-medium truncate">{u.name}</p>
+                            <p className="text-xs text-muted-foreground truncate">{u.email}</p>
+                          </div>
+                          <div className="flex items-center gap-1 text-muted-foreground shrink-0">
+                            <RoleIcon className="h-3 w-3" />
+                            <span className="text-xs">{roleInfo.label}</span>
+                          </div>
+                          <button
+                            type="button"
+                            title="Remove from organisation"
+                            disabled={removingMemberId === u.id}
+                            onClick={() => handleRemoveMember(u.id)}
+                            className="h-6 w-6 flex items-center justify-center rounded hover:bg-red-100 dark:hover:bg-red-500/15 text-muted-foreground hover:text-red-500 opacity-0 group-hover:opacity-100 transition-opacity"
+                          >
+                            {removingMemberId === u.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <X className="h-3.5 w-3.5" />}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
             </div>
           </div>
           <DialogFooter>

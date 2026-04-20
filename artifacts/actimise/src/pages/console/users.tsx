@@ -15,7 +15,8 @@ import { apiFetch } from "@/lib/api";
 import {
   Users, Plus, Pencil, Trash2, Loader2, Search, Shield, UserCheck, Eye,
   Building2, AlertTriangle, Lock, Mail, Copy, Check, KeyRound, RefreshCw,
-  Send, Clock, CheckCircle2, XCircle, Link2, MailCheck, MailX, Ban
+  Send, Clock, CheckCircle2, XCircle, Link2, MailCheck, MailX, Ban,
+  ChevronDown, ChevronLeft, ChevronRight,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -61,6 +62,68 @@ const STATUS_MAP: Record<string, { label: string; color: string; icon: typeof Cl
 const fmtDate = (d: string) => new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 const fmtDatetime = (d: string) => new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
+function OrgCombobox({ orgs, value, onChange }: { orgs: Organisation[]; value: string; onChange: (v: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const selected = orgs.find(o => String(o.id) === value);
+  const filtered = q ? orgs.filter(o => o.name.toLowerCase().includes(q.toLowerCase())) : orgs;
+  return (
+    <div className="relative mt-0.5">
+      <button
+        type="button"
+        onClick={() => { setOpen(p => !p); setQ(""); }}
+        className="w-full flex items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm hover:bg-muted/30 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 transition-colors"
+      >
+        <span className={cn("truncate", !selected ? "text-muted-foreground" : "")}>
+          {selected ? selected.name : "— None —"}
+        </span>
+        <ChevronDown className={cn("h-4 w-4 shrink-0 text-muted-foreground transition-transform", open ? "rotate-180" : "")} />
+      </button>
+      {open && (
+        <div className="absolute z-50 mt-1 w-full rounded-md border bg-popover shadow-lg">
+          <div className="p-2 border-b">
+            <div className="relative">
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+              <Input
+                value={q}
+                onChange={e => setQ(e.target.value)}
+                placeholder="Search organisations…"
+                className="h-8 pl-8 text-sm"
+                autoFocus
+                onClick={e => e.stopPropagation()}
+              />
+            </div>
+          </div>
+          <div className="max-h-52 overflow-y-auto py-1">
+            <button
+              type="button"
+              onClick={() => { onChange("none"); setOpen(false); setQ(""); }}
+              className={cn("w-full text-left px-3 py-1.5 text-sm hover:bg-muted text-muted-foreground", value === "none" ? "bg-muted font-medium" : "")}
+            >
+              — None —
+            </button>
+            {filtered.length === 0 ? (
+              <p className="px-3 py-2 text-sm text-muted-foreground italic">No organisations found</p>
+            ) : filtered.map(o => (
+              <button
+                type="button"
+                key={o.id}
+                onClick={() => { onChange(String(o.id)); setOpen(false); setQ(""); }}
+                className={cn("w-full text-left px-3 py-1.5 text-sm hover:bg-muted truncate flex items-center gap-2", String(o.id) === value ? "bg-muted font-medium" : "")}
+              >
+                <Building2 className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                {o.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const USERS_PAGE_SIZE = 25;
+
 export default function UsersPage() {
   const { token, user: currentUser } = useAuth();
   const { toast } = useToast();
@@ -92,6 +155,7 @@ export default function UsersPage() {
   const [newEditPassword, setNewEditPassword] = useState("");
   const [deleteUser, setDeleteUser] = useState<User | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [usersPage, setUsersPage] = useState(1);
 
   // ── Invitations state ────────────────────────────────────────────────────
   const [invitations, setInvitations] = useState<Invitation[]>([]);
@@ -176,6 +240,7 @@ export default function UsersPage() {
   useEffect(() => { if (activeTab === "invitations" && invitations.length === 0) loadInvitations(); }, [activeTab]);
   useEffect(() => { if (activeTab === "requests" && requests.length === 0) loadRequests(); }, [activeTab]);
   useEffect(() => { if (activeTab === "intake" && intakeRequests.length === 0) loadIntake(); }, [activeTab]);
+  useEffect(() => { setUsersPage(1); }, [searchQ, roleFilter]);
 
   // ── User actions ───────────────────────────────────────────────────────────
   const orgName = (id: number | null) => id ? (orgs.find(o => o.id === id)?.name ?? "Unknown Org") : null;
@@ -185,6 +250,8 @@ export default function UsersPage() {
     return matchSearch && matchRole;
   });
   const roleCounts = ROLES.map(r => ({ ...r, count: users.filter(u => u.role === r.value).length }));
+  const totalUserPages = Math.ceil(filtered.length / USERS_PAGE_SIZE);
+  const pagedUsers = filtered.slice((usersPage - 1) * USERS_PAGE_SIZE, usersPage * USERS_PAGE_SIZE);
 
   const handleCreate = async () => {
     if (!newName.trim() || !newEmail.trim()) return;
@@ -406,7 +473,7 @@ export default function UsersPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {filtered.map(u => {
+                  {pagedUsers.map(u => {
                     const roleInfo = getRoleInfo(u.role);
                     const RoleIcon = roleInfo.icon;
                     const isSelf = u.id === (currentUser as any)?.id;
@@ -460,6 +527,22 @@ export default function UsersPage() {
                   })}
                 </tbody>
               </table>
+              {totalUserPages > 1 && (
+                <div className="flex items-center justify-between px-4 py-3 border-t bg-muted/30">
+                  <p className="text-xs text-muted-foreground">
+                    Showing {(usersPage - 1) * USERS_PAGE_SIZE + 1}–{Math.min(usersPage * USERS_PAGE_SIZE, filtered.length)} of {filtered.length} users
+                  </p>
+                  <div className="flex items-center gap-1">
+                    <Button size="sm" variant="outline" onClick={() => setUsersPage(p => p - 1)} disabled={usersPage === 1} className="h-7 w-7 p-0">
+                      <ChevronLeft className="h-3.5 w-3.5" />
+                    </Button>
+                    <span className="text-xs text-muted-foreground px-2">{usersPage} / {totalUserPages}</span>
+                    <Button size="sm" variant="outline" onClick={() => setUsersPage(p => p + 1)} disabled={usersPage === totalUserPages} className="h-7 w-7 p-0">
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </>
@@ -909,7 +992,7 @@ export default function UsersPage() {
               </div>
               <div>
                 <Label className="text-xs">Organisation</Label>
-                <Select value={newOrgId} onValueChange={setNewOrgId}><SelectTrigger className="mt-0.5 text-sm"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">— None —</SelectItem>{orgs.map(o => <SelectItem key={o.id} value={String(o.id)}>{o.name}</SelectItem>)}</SelectContent></Select>
+                <OrgCombobox orgs={orgs} value={newOrgId} onChange={setNewOrgId} />
               </div>
             </div>
             {["client_owner", "client_viewer"].includes(newRole) && (
@@ -967,7 +1050,14 @@ export default function UsersPage() {
             <div><Label className="text-xs">New Password <span className="text-muted-foreground">(leave blank to keep)</span></Label><div className="relative mt-0.5"><Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" /><Input value={newEditPassword} onChange={e => setNewEditPassword(e.target.value)} placeholder="Enter new password..." type={showPassword ? "text" : "password"} className="pl-9 pr-10" /><button type="button" onClick={() => setShowPassword(p => !p)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground"><Eye className="h-4 w-4" /></button></div></div>
             <div className="grid grid-cols-2 gap-3">
               <div><Label className="text-xs">Role</Label><Select value={editDraft.role ?? "actimise_consultant"} onValueChange={v => setEditDraft(d => ({ ...d, role: v }))}><SelectTrigger className="mt-0.5 text-sm"><SelectValue /></SelectTrigger><SelectContent>{ROLES.map(r => <SelectItem key={r.value} value={r.value}>{r.label}</SelectItem>)}</SelectContent></Select></div>
-              <div><Label className="text-xs">Organisation</Label><Select value={editDraft.organisationId ? String(editDraft.organisationId) : "none"} onValueChange={v => setEditDraft(d => ({ ...d, organisationId: v === "none" ? null : parseInt(v, 10) }))}><SelectTrigger className="mt-0.5 text-sm"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">— None —</SelectItem>{orgs.map(o => <SelectItem key={o.id} value={String(o.id)}>{o.name}</SelectItem>)}</SelectContent></Select></div>
+              <div>
+                <Label className="text-xs">Organisation</Label>
+                <OrgCombobox
+                  orgs={orgs}
+                  value={editDraft.organisationId ? String(editDraft.organisationId) : "none"}
+                  onChange={v => setEditDraft(d => ({ ...d, organisationId: v === "none" ? null : parseInt(v, 10) }))}
+                />
+              </div>
             </div>
             {["client_owner", "client_viewer"].includes(editDraft.role ?? "") && (
               <div>

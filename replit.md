@@ -25,6 +25,26 @@ If any step is missed, the frontend will show a setup guidance screen listing ex
 
 Full-stack SaaS consulting platform. pnpm monorepo with TypeScript. Two React UIs: `/console` (Actimise consultants) and `/portal` (clients). 8 programme phases: Discovery, Capture, Diagnose, Design, Plan, Enable, Implement, Measure.
 
+## Admin Console UX Improvements (April 2026)
+
+Three improvements to the backend admin console for scale:
+
+**1. Searchable org combobox (users.tsx)**
+- `OrgCombobox` component replaces the plain `<Select>` for organisation in both the Create User and Edit User dialogs
+- Renders a button showing the current selection; clicking opens a dropdown with a live search input that filters the org list as you type
+- Handles large org lists gracefully — users type to narrow instead of scrolling a massive list
+
+**2. Organisation member management (organisations.tsx)**
+- Opening the edit dialog for any org now auto-loads all platform users
+- "Members" section at the bottom shows all users currently assigned to that organisation, with name, email, and role badge
+- Red ✕ button (appears on row hover) removes a user from the org instantly (PATCH to set organisationId → null)
+- "Add" button opens a search-filtered panel of all other users; clicking one assigns them to the org instantly
+- Changes take effect immediately without requiring a Save — the save button still applies the org profile edits (name, sector, contact, notes)
+
+**3. Pagination**
+- Users table: 25 per page, with previous/next controls and a "showing X–Y of Z" count; resets to page 1 on search or filter change
+- Organisations grid: 12 per page (3 columns × 4 rows), with same controls
+
 ## Client Portal Settings Page (April 2026)
 
 New `/portal/settings` route (CLIENT_ROLES only). Accessible via gear icon in both the portal dashboard header and the engagement layout header. Two tabs:
