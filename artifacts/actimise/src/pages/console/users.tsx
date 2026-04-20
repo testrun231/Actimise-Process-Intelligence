@@ -1056,18 +1056,6 @@ export default function UsersPage() {
                 <OrgCombobox orgs={orgs} value={newOrgId} onChange={setNewOrgId} />
               </div>
             </div>
-            {["client_owner", "client_viewer"].includes(newRole) && (
-              <div>
-                <Label className="text-xs">Flow Mode</Label>
-                <Select value={newFlowMode} onValueChange={setNewFlowMode}>
-                  <SelectTrigger className="mt-0.5 text-sm"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="self_directed">Self-directed — client progresses independently</SelectItem>
-                    <SelectItem value="consultant_led">Consultant-led — consultant drives phase progression</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
             {newRole === "client_owner" && (
               <div className="border-t pt-3">
                 <Label className="text-xs">Engagement setup</Label>
