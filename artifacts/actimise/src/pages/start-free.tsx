@@ -125,6 +125,12 @@ export default function StartFreePage() {
               </div>
             ))}
           </div>
+          <a
+            href="/"
+            className="inline-flex items-center justify-center gap-2 w-full px-5 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-colors"
+          >
+            Go to login
+          </a>
           <p className="text-xs text-slate-500">Didn't receive the email? Check your spam folder or contact us at <a href="mailto:info@actimise.co.uk" className="text-blue-400 hover:underline">info@actimise.co.uk</a></p>
         </div>
       </div>
