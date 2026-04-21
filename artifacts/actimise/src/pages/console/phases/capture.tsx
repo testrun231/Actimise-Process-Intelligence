@@ -341,6 +341,11 @@ export default function CapturePage({ params }: Props) {
   const [splitting, setSplitting] = useState(false);
   const [aiSplitting, setAiSplitting] = useState(false);
 
+  // 1A — Cost calculator
+  const [fteRate, setFteRate] = useState(45);
+
+  const stepListRef = useRef<HTMLDivElement>(null);
+
   const dndSensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
 
   // Load data
@@ -2801,8 +2806,101 @@ export default function CapturePage({ params }: Props) {
                   ))}
                 </div>
 
+                {/* 1C — Exception path banner */}
+                {!processContext?.hasExceptionPath && totalSteps >= 10 && (
+                  <div className="flex items-start gap-3 rounded-lg border border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-500/10 p-3">
+                    <GitBranch className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-medium text-amber-800 dark:text-amber-300">Exception paths not yet captured</p>
+                      <p className="text-xs text-amber-700 dark:text-amber-400 mt-0.5">
+                        Processes almost always have failure modes that affect the analysis. Add exception steps or mark relevant steps as exception paths.
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="shrink-0 border-amber-400 text-amber-700 hover:bg-amber-100 dark:border-amber-500/50 dark:text-amber-300 dark:hover:bg-amber-500/20"
+                      onClick={() => stepListRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
+                    >
+                      Mark exception paths
+                    </Button>
+                  </div>
+                )}
+
+                {/* 1A — Cost Analysis card (shown when ≥5 steps have handle times) */}
+                {(() => {
+                  const timedSteps = steps.filter(s => s.handleTimeMinutes && s.handleTimeMinutes > 0);
+                  if (timedSteps.length < 5) return null;
+                  const totalMins = timedSteps.reduce((sum, s) => sum + (s.handleTimeMinutes ?? 0), 0);
+                  const totalHours = totalMins / 60;
+                  const annualCost = totalHours * fteRate * 250;
+                  const sorted = [...timedSteps].sort((a, b) => (b.handleTimeMinutes ?? 0) - (a.handleTimeMinutes ?? 0)).slice(0, 10);
+                  const maxMins = sorted[0]?.handleTimeMinutes ?? 1;
+                  return (
+                    <Card className="border-blue-200 dark:border-blue-500/30 bg-blue-50/40 dark:bg-blue-500/5">
+                      <CardHeader className="pb-2 pt-3 px-4">
+                        <div className="flex items-center justify-between flex-wrap gap-2">
+                          <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                            <BarChart3 className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                            Cost Analysis
+                          </CardTitle>
+                          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                            <span>FTE rate</span>
+                            <span className="font-medium">£</span>
+                            <input
+                              type="number"
+                              min={1}
+                              max={999}
+                              value={fteRate}
+                              onChange={e => setFteRate(Math.max(1, Number(e.target.value) || 45))}
+                              className="w-16 h-6 px-1.5 text-xs border rounded bg-white dark:bg-card text-foreground focus:outline-none focus:ring-1 focus:ring-blue-400"
+                            />
+                            <span>/hr</span>
+                          </div>
+                        </div>
+                        <CardDescription className="text-xs">Based on {timedSteps.length} steps with recorded handle times · 250 working days/year</CardDescription>
+                      </CardHeader>
+                      <CardContent className="px-4 pb-4 space-y-4">
+                        <div className="grid grid-cols-3 gap-3 text-center">
+                          <div className="bg-white dark:bg-card border rounded-lg p-2.5">
+                            <p className="text-xl font-bold text-blue-700 dark:text-blue-400">{totalMins.toLocaleString()}</p>
+                            <p className="text-xs text-muted-foreground">Total mins per cycle</p>
+                          </div>
+                          <div className="bg-white dark:bg-card border rounded-lg p-2.5">
+                            <p className="text-xl font-bold text-blue-700 dark:text-blue-400">{totalHours.toFixed(1)}</p>
+                            <p className="text-xs text-muted-foreground">Hours per cycle</p>
+                          </div>
+                          <div className="bg-white dark:bg-card border border-blue-200 dark:border-blue-500/40 rounded-lg p-2.5">
+                            <p className="text-xl font-bold text-blue-800 dark:text-blue-300">£{annualCost.toLocaleString(undefined, { maximumFractionDigits: 0 })}</p>
+                            <p className="text-xs text-muted-foreground">Est. annual cost</p>
+                          </div>
+                        </div>
+                        <div>
+                          <p className="text-xs font-medium text-muted-foreground mb-2">Top steps by handle time</p>
+                          <div className="space-y-1.5">
+                            {sorted.map(s => {
+                              const pct = Math.round(((s.handleTimeMinutes ?? 0) / maxMins) * 100);
+                              const stepCost = ((s.handleTimeMinutes ?? 0) / 60) * fteRate * 250;
+                              return (
+                                <div key={s.id} className="flex items-center gap-2 text-xs">
+                                  <span className="w-40 truncate shrink-0 text-foreground/80">{s.stepName ?? "Untitled"}</span>
+                                  <div className="flex-1 bg-blue-100 dark:bg-blue-500/20 rounded-full h-2 overflow-hidden">
+                                    <div className="h-full bg-blue-500 dark:bg-blue-400 rounded-full" style={{ width: `${pct}%` }} />
+                                  </div>
+                                  <span className="w-12 text-right text-muted-foreground shrink-0">{s.handleTimeMinutes}m</span>
+                                  <span className="w-16 text-right font-medium text-blue-700 dark:text-blue-400 shrink-0">£{stepCost.toLocaleString(undefined, { maximumFractionDigits: 0 })}/yr</span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  );
+                })()}
+
                 {/* Object-type view tabs */}
-                <div className="flex flex-wrap gap-1.5 p-1 bg-muted/50 rounded-lg">
+                <div ref={stepListRef} className="flex flex-wrap gap-1.5 p-1 bg-muted/50 rounded-lg">
                   {([
                     { key: "process_step",       label: "As-Is Process", count: processStepItems.length, cls: "text-primary" },
                     { key: "exception",           label: "Exceptions / Rework", count: exceptionItems.length, cls: "text-amber-600" },
@@ -4545,6 +4643,49 @@ export default function CapturePage({ params }: Props) {
                 )}
               </div>
             )}
+
+            {/* 1B — Data quality checklist (client-computed, amber warnings) */}
+            {(() => {
+              const noOwner = steps.filter(s => !s.ownerRole);
+              const noTime = steps.filter(s => !s.handleTimeMinutes);
+              const noSystem = steps.filter(s => !s.systemTool);
+              const noBottleneck = steps.filter(s => s.isBottleneck).length === 0 && steps.length > 0;
+              const items = [
+                noOwner.length > 0 && {
+                  label: `${noOwner.length} step${noOwner.length !== 1 ? "s" : ""} have no owner role`,
+                  desc: "The analysis cannot identify ownership gaps without this",
+                },
+                noTime.length > 0 && {
+                  label: `${noTime.length} step${noTime.length !== 1 ? "s" : ""} have no handle time`,
+                  desc: "The business case estimate and cycle-time analysis will be weaker",
+                },
+                noSystem.length > 0 && {
+                  label: `${noSystem.length} step${noSystem.length !== 1 ? "s" : ""} have no system or tool recorded`,
+                  desc: "Integration gaps and automation candidates may be missed",
+                },
+                noBottleneck && {
+                  label: "No bottlenecks marked",
+                  desc: "The inefficiency score will be lower confidence without at least one bottleneck",
+                },
+              ].filter(Boolean) as { label: string; desc: string }[];
+              if (items.length === 0) return null;
+              return (
+                <div className="rounded-lg border border-amber-300/60 dark:border-amber-500/30 bg-amber-50/50 dark:bg-amber-500/5 p-3 space-y-2">
+                  <p className="text-xs font-semibold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+                    <AlertTriangle className="h-3.5 w-3.5" />
+                    Data quality — advancing with gaps
+                  </p>
+                  <ul className="space-y-2">
+                    {items.map((item, i) => (
+                      <li key={i} className="flex flex-col gap-0.5">
+                        <span className="text-xs font-medium text-amber-700 dark:text-amber-400">⚠ {item.label}</span>
+                        <span className="text-xs text-muted-foreground pl-3">{item.desc}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            })()}
 
             <DialogFooter className="gap-2">
               <Button variant="ghost" onClick={() => { setConfirmAdvance(false); setGateCheck(null); }}>Keep Capturing</Button>
