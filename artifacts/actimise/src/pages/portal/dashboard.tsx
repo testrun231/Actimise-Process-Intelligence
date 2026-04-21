@@ -220,6 +220,7 @@ interface Engagement {
   description: string | null;
   status: string;
   currentPhase: number;
+  clientVisiblePhase: number;
   organisationName: string | null;
   organisationSector: string | null;
   leadConsultantName: string | null;
@@ -295,7 +296,8 @@ export default function PortalDashboard() {
   };
 
   const openEngagement = (eng: Engagement) => {
-    const phaseKey = PHASE_KEYS[eng.currentPhase] ?? "discovery";
+    const clientPhase = eng.clientVisiblePhase ?? eng.currentPhase;
+    const phaseKey = PHASE_KEYS[clientPhase] ?? "discovery";
     setLocation(`/portal/engagement/${eng.id}/${phaseKey}`);
   };
 
@@ -514,8 +516,9 @@ export default function PortalDashboard() {
                 const parentEngs = engagements.filter(e => !e.parentEngagementId);
                 const subEngs = engagements.filter(e => !!e.parentEngagementId);
                 const renderEng = (eng: Engagement, isSubEng = false) => {
-                const progressPct = Math.round(((eng.currentPhase - 1) / 7) * 100);
-                const currentPhaseName = PHASE_NAMES[eng.currentPhase] ?? "Discovery";
+                const clientPhase = eng.clientVisiblePhase ?? eng.currentPhase;
+                const progressPct = Math.round(((clientPhase - 1) / 7) * 100);
+                const currentPhaseName = PHASE_NAMES[clientPhase] ?? "Discovery";
                 const narratives = isFinancialServices(eng) ? FS_PHASE_NARRATIVES : PHASE_NARRATIVES;
 
                 return (
@@ -565,7 +568,7 @@ export default function PortalDashboard() {
                       ) : (
                         <div className="space-y-2 mb-4">
                           <div className="flex justify-between text-sm">
-                            <span className="font-medium text-primary">Currently in: Phase {eng.currentPhase} — {currentPhaseName}</span>
+                            <span className="font-medium text-primary">Currently in: Phase {clientPhase} — {currentPhaseName}</span>
                             <span className="text-muted-foreground">{progressPct}%</span>
                           </div>
                           <Progress value={progressPct} className="h-2 [&>div]:bg-amber-400" />
@@ -586,18 +589,18 @@ export default function PortalDashboard() {
                       )}
 
                       {/* Progress narrative */}
-                      {narratives[eng.currentPhase] && eng.status !== "complete" && (
+                      {narratives[clientPhase] && eng.status !== "complete" && (
                         <div className="mb-4 rounded-xl border bg-slate-50 dark:bg-muted/30 px-4 py-3 space-y-2">
                           <p className="text-xs font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">
-                            {narratives[eng.currentPhase].headline}
+                            {narratives[clientPhase].headline}
                           </p>
                           <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
-                            {narratives[eng.currentPhase].body}
+                            {narratives[clientPhase].body}
                           </p>
                           <div className="flex items-start gap-2 pt-1">
                             <div className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0 mt-1.5" />
                             <p className="text-xs font-medium text-slate-600 dark:text-slate-400">
-                              {narratives[eng.currentPhase].action}
+                              {narratives[clientPhase].action}
                             </p>
                           </div>
                         </div>
@@ -607,11 +610,11 @@ export default function PortalDashboard() {
                       <div className="flex gap-1 flex-wrap sm:flex-nowrap overflow-x-auto pb-1">
                         {PHASE_NAMES.slice(1).map((phaseName, idx) => {
                           const phaseNum = idx + 1;
-                          const isDone = phaseNum < eng.currentPhase;
-                          const isCurrent = phaseNum === eng.currentPhase;
-                          const isUpcoming = phaseNum > eng.currentPhase;
+                          const isDone = phaseNum < clientPhase;
+                          const isCurrent = phaseNum === clientPhase;
+                          const isUpcoming = phaseNum > clientPhase;
                           // Mobile: hide chips far from current phase
-                          const isHiddenOnMobile = Math.abs(phaseNum - eng.currentPhase) > 1;
+                          const isHiddenOnMobile = Math.abs(phaseNum - clientPhase) > 1;
                           return (
                             <button
                               key={phaseName}
@@ -643,14 +646,14 @@ export default function PortalDashboard() {
                         <div className="flex gap-2 text-xs mt-1">
                           <div className="flex-[3] min-w-0">
                             <span className="font-medium text-foreground">Now: </span>
-                            <span className="text-muted-foreground">{narratives[eng.currentPhase]?.headline ?? "Programme in progress"}</span>
+                            <span className="text-muted-foreground">{narratives[clientPhase]?.headline ?? "Programme in progress"}</span>
                           </div>
-                          {narratives[eng.currentPhase + 1] && (
+                          {narratives[clientPhase + 1] && (
                             <div className="flex-[2] min-w-0 text-right">
-                              <span className="text-muted-foreground/60">Next: {narratives[eng.currentPhase + 1].headline}</span>
+                              <span className="text-muted-foreground/60">Next: {narratives[clientPhase + 1].headline}</span>
                             </div>
                           )}
-                          {!narratives[eng.currentPhase + 1] && (
+                          {!narratives[clientPhase + 1] && (
                             <div className="flex-[2] min-w-0 text-right">
                               <span className="text-muted-foreground/60">Next: Programme complete</span>
                             </div>
@@ -659,7 +662,7 @@ export default function PortalDashboard() {
                       )}
 
                       {/* Approve phase button — for phases 3, 4, 5 when client can advance */}
-                      {eng.clientCanAdvancePhase && [3, 4, 5].includes(eng.currentPhase) && eng.status === "active" && (() => {
+                      {eng.clientCanAdvancePhase && [3, 4, 5].includes(clientPhase) && eng.status === "active" && (() => {
                         const [approving, setApproving] = [false, () => {}]; // local ref workaround — use dataset
                         return (
                           <button
@@ -678,11 +681,11 @@ export default function PortalDashboard() {
                                 setTimeout(() => window.location.reload(), 800);
                               } catch {
                                 btn.disabled = false;
-                                btn.textContent = `Approve Phase ${eng.currentPhase}`;
+                                btn.textContent = `Approve Phase ${clientPhase}`;
                               }
                             }}
                           >
-                            Approve Phase {eng.currentPhase}
+                            Approve Phase {clientPhase}
                           </button>
                         );
                       })()}
