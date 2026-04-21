@@ -3,6 +3,7 @@ import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { engagementsTable } from "./engagements";
 import { processStepsTable } from "./capture";
+import { usersTable } from "./users";
 
 export const sopEntriesTable = pgTable("sop_entries", {
   id: serial("id").primaryKey(),
@@ -41,6 +42,7 @@ export const governanceModelTable = pgTable("governance_model", {
   day30Checkpoints: text("day30_checkpoints"),
   day60Checkpoints: text("day60_checkpoints"),
   day90Checkpoints: text("day90_checkpoints"),
+  ownerAssignments: text("owner_assignments"),
   isDraft: boolean("is_draft").notNull().default(true),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });
@@ -64,6 +66,16 @@ export const changeManagementPlanTable = pgTable("change_management_plans", {
   isDraft: boolean("is_draft").notNull().default(true),
   generatedAt: timestamp("generated_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
+});
+
+export const sopVersionsTable = pgTable("sop_versions", {
+  id: serial("id").primaryKey(),
+  sopId: integer("sop_id").notNull().references(() => sopEntriesTable.id, { onDelete: "cascade" }),
+  engagementId: integer("engagement_id").notNull().references(() => engagementsTable.id),
+  procedure: text("procedure"),
+  changedAt: timestamp("changed_at", { withTimezone: true }).notNull().defaultNow(),
+  changedBy: integer("changed_by").references(() => usersTable.id),
+  changedByName: text("changed_by_name"),
 });
 
 export type SopEntry = typeof sopEntriesTable.$inferSelect;

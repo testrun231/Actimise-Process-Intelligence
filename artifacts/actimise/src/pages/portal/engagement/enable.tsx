@@ -15,7 +15,7 @@ import { apiFetch } from "@/lib/api";
 import {
   RefreshCw, BookOpen, Shield, Layers, ChevronDown,
   Target, Users, Calendar, Clock, ArrowUp, CheckCircle2,
-  FileText, Printer, TriangleAlert, User, Download
+  FileText, Printer, TriangleAlert, User, Download, UserCheck
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PageSectionNav } from "@/components/PageSectionNav";
@@ -477,6 +477,29 @@ function GovernanceSummary({ governance }: { governance: any }) {
           </div>
         </div>
       )}
+
+      {/* 5C — Owner Assignments */}
+      {governance.ownerAssignments && (() => {
+        let assignments: Record<string, string> = {};
+        try { assignments = JSON.parse(governance.ownerAssignments); } catch { return null; }
+        const entries = Object.entries(assignments).filter(([, v]) => v);
+        if (entries.length === 0) return null;
+        return (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {entries.map(([role, name]) => (
+              <div key={role} className="flex items-center gap-3 p-3 border rounded-lg bg-muted/20">
+                <div className="w-8 h-8 rounded-full bg-slate-100 dark:bg-muted/50 flex items-center justify-center flex-shrink-0">
+                  <UserCheck className="h-4 w-4 text-slate-600" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[10px] text-muted-foreground uppercase tracking-wider">{role}</p>
+                  <p className="text-sm font-medium truncate">{name}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        );
+      })()}
 
       {/* Governance Structure */}
       {governance.governanceStructure && (

@@ -22,8 +22,10 @@ import { apiFetch } from "@/lib/api";
 import {
   Play, ChevronRight, FileText, Shield, GraduationCap,
   ChevronDown, Download, Users, Clock, Calendar, Target,
-  AlertTriangle, CheckCircle2, ArrowUp, ClipboardCheck, XCircle, Info, Rocket, UserCircle2, Layers, EyeOff, Loader2, Pencil, X
+  AlertTriangle, CheckCircle2, ArrowUp, ClipboardCheck, XCircle, Info, Rocket, UserCircle2, Layers, EyeOff, Loader2, Pencil, X,
+  History, RotateCcw, UserCheck
 } from "lucide-react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
 import { ProgrammeApproach, type ApproachType } from "@/components/ProgrammeApproach";
@@ -50,8 +52,37 @@ function ProcedureSteps({ text }: { text: string }) {
   );
 }
 
-function SopDocument({ sop, onEdit }: { sop: any; onEdit?: (sop: any) => void }) {
+function SopDocument({ sop, onEdit, engId, token, onRefresh }: { sop: any; onEdit?: (sop: any) => void; engId?: number; token?: string | null; onRefresh?: () => void }) {
   const [expanded, setExpanded] = useState(false);
+  const [showVersions, setShowVersions] = useState(false);
+  const [versions, setVersions] = useState<any[]>([]);
+  const [loadingVersions, setLoadingVersions] = useState(false);
+  const [restoringId, setRestoringId] = useState<number | null>(null);
+  const { toast } = useToast();
+
+  const fetchVersions = async () => {
+    if (!engId || !token) return;
+    setLoadingVersions(true);
+    try {
+      const v = await apiFetch<any[]>(`/enable/${engId}/sops/${sop.id}/versions`, token);
+      setVersions(v ?? []);
+    } catch { setVersions([]); }
+    finally { setLoadingVersions(false); }
+  };
+
+  const openVersions = () => { setShowVersions(true); fetchVersions(); };
+
+  const restore = async (version: any) => {
+    if (!engId || !token) return;
+    setRestoringId(version.id);
+    try {
+      await apiFetch(`/enable/${engId}/sops/${sop.id}/restore`, token, { method: "POST", body: JSON.stringify({ procedure: version.procedure }) });
+      toast({ title: "Procedure restored" });
+      setShowVersions(false);
+      onRefresh?.();
+    } catch (err: any) { toast({ title: "Restore failed", description: err.message, variant: "destructive" }); }
+    finally { setRestoringId(null); }
+  };
   const sections = [
     { label: "Purpose", icon: <Target className="h-3.5 w-3.5" />, value: sop.purpose },
     { label: "Scope", icon: <FileText className="h-3.5 w-3.5" />, value: sop.scope },
@@ -70,6 +101,7 @@ function SopDocument({ sop, onEdit }: { sop: any; onEdit?: (sop: any) => void })
   ].filter(s => s.value);
 
   return (
+  <>
     <Card className="border-l-4 border-l-slate-700">
       <CardHeader className="pb-3">
         <div className="flex items-center justify-between">
@@ -83,6 +115,11 @@ function SopDocument({ sop, onEdit }: { sop: any; onEdit?: (sop: any) => void })
             </div>
           </button>
           <div className="flex items-center gap-1 shrink-0">
+            {engId && token && (
+              <button onClick={(e) => { e.stopPropagation(); openVersions(); }} className="h-6 w-6 flex items-center justify-center rounded hover:bg-black/10 text-muted-foreground hover:text-foreground" title="Version history">
+                <History className="h-3.5 w-3.5" />
+              </button>
+            )}
             {onEdit && (
               <button onClick={(e) => { e.stopPropagation(); onEdit(sop); }} className="h-6 w-6 flex items-center justify-center rounded hover:bg-black/10 text-muted-foreground hover:text-foreground" title="Edit SOP">
                 <Pencil className="h-3.5 w-3.5" />
@@ -122,6 +159,44 @@ function SopDocument({ sop, onEdit }: { sop: any; onEdit?: (sop: any) => void })
         </CardContent>
       )}
     </Card>
+
+    {/* 5A — Version history dialog */}
+    <Dialog open={showVersions} onOpenChange={setShowVersions}>
+      <DialogContent className="max-w-lg max-h-[80vh] flex flex-col">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 text-base">
+            <History className="h-4 w-4 text-primary" />Version history — {sop.stepName}
+          </DialogTitle>
+        </DialogHeader>
+        <div className="flex-1 overflow-y-auto space-y-2 min-h-0 py-1">
+          {loadingVersions ? (
+            <div className="flex items-center justify-center py-8"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
+          ) : versions.length === 0 ? (
+            <p className="text-sm text-muted-foreground text-center py-6">No previous versions — edits to the procedure will appear here after the first save.</p>
+          ) : versions.map((v) => (
+            <div key={v.id} className="border rounded-lg p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs text-muted-foreground">
+                  <span className="font-medium text-foreground">{v.changedByName ?? "Unknown"}</span>
+                  {" · "}
+                  {new Date(v.changedAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}
+                </div>
+                <Button size="sm" variant="outline" className="gap-1.5 h-7 text-xs" disabled={restoringId === v.id}
+                  onClick={() => restore(v)}>
+                  {restoringId === v.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <RotateCcw className="h-3 w-3" />}
+                  Restore
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground bg-muted/30 rounded p-2 line-clamp-4 whitespace-pre-line">{v.procedure}</p>
+            </div>
+          ))}
+        </div>
+        <div className="pt-2 border-t">
+          <Button variant="ghost" size="sm" onClick={() => setShowVersions(false)}>Close</Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  </>
   );
 }
 
@@ -270,6 +345,8 @@ function GovernanceView({ governance }: { governance: any }) {
 
 function TrainingCard({ material }: { material: any }) {
   const [expanded, setExpanded] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const { toast } = useToast();
   const typeLabel: Record<string, string> = {
     quick_reference: "Quick Reference",
     facilitator_guide: "Facilitator Guide",
@@ -277,6 +354,35 @@ function TrainingCard({ material }: { material: any }) {
     "e-learning": "E-Learning",
   };
   const audienceColor = material.audience === "consultant" ? "bg-purple-100 dark:bg-purple-900/30 text-purple-800 dark:text-purple-300 border-purple-200 dark:border-purple-500/30" : "bg-blue-100 dark:bg-blue-900/30 text-blue-800 dark:text-blue-300 border-blue-200 dark:border-blue-500/30";
+
+  const downloadPdf = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!material.content) { toast({ title: "No content to export" }); return; }
+    setDownloadingPdf(true);
+    try {
+      const { jsPDF } = await import("jspdf");
+      const doc = new jsPDF({ unit: "mm", format: "a4" });
+      const margin = 18;
+      const pageWidth = doc.internal.pageSize.getWidth();
+      const maxWidth = pageWidth - margin * 2;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(14);
+      doc.text(material.title ?? "Training Material", margin, 24);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(9);
+      doc.setTextColor(120, 120, 120);
+      doc.text(`${typeLabel[material.type] ?? material.type} · ${material.role}`, margin, 31);
+      doc.setTextColor(0, 0, 0);
+      doc.setFontSize(10);
+      const lines = doc.splitTextToSize(material.content, maxWidth);
+      doc.text(lines, margin, 40);
+      doc.save(`${(material.title ?? "training").toLowerCase().replace(/\s+/g, "-")}.pdf`);
+    } catch (err: any) {
+      toast({ title: "PDF export failed", description: err.message, variant: "destructive" });
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
 
   return (
     <Card>
@@ -295,7 +401,13 @@ function TrainingCard({ material }: { material: any }) {
               {material.isDraft && <Badge variant="outline" className="text-xs bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-500/30">Draft</Badge>}
             </div>
           </div>
-          <ChevronDown className={cn("h-4 w-4 text-muted-foreground transition-transform flex-shrink-0 mt-1", expanded && "rotate-180")} />
+          <div className="flex items-center gap-1 shrink-0">
+            <button onClick={downloadPdf} disabled={downloadingPdf} title="Download PDF"
+              className="h-6 w-6 flex items-center justify-center rounded hover:bg-black/10 text-muted-foreground hover:text-foreground disabled:opacity-50">
+              {downloadingPdf ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+            </button>
+            <ChevronDown className={cn("h-4 w-4 text-muted-foreground transition-transform flex-shrink-0", expanded && "rotate-180")} />
+          </div>
         </div>
       </CardHeader>
       {expanded && material.content && (
@@ -343,6 +455,8 @@ export default function EnablePage({ params }: Props) {
   const [editingSop, setEditingSop] = useState<any | null>(null);
   const [editSopForm, setEditSopForm] = useState<Record<string, string>>({});
   const [savingSop, setSavingSop] = useState(false);
+  const [ownerAssignments, setOwnerAssignments] = useState<Record<string, string>>({});
+  const [savingOwners, setSavingOwners] = useState(false);
 
   const openEditSop = (sop: any) => {
     setEditSopForm({
@@ -433,8 +547,26 @@ export default function EnablePage({ params }: Props) {
   const sops = (data as any)?.sops ?? [];
   const governance = (data as any)?.governance;
   const trainingMaterials = (data as any)?.trainingMaterials ?? [];
+  const stakeholders: { id: number; name: string; role: string }[] = (data as any)?.stakeholders ?? [];
   const clientTraining = trainingMaterials.filter((m: any) => m.audience !== "consultant");
   const consultantTraining = trainingMaterials.filter((m: any) => m.audience === "consultant");
+
+  useEffect(() => {
+    if (governance?.ownerAssignments) {
+      try { setOwnerAssignments(JSON.parse(governance.ownerAssignments)); } catch { /**/ }
+    }
+  }, [governance?.ownerAssignments]);
+
+  const saveOwnerAssignments = async () => {
+    if (!governance) return;
+    setSavingOwners(true);
+    try {
+      await apiFetch(`/enable/${engId}/governance`, token, { method: "PATCH", body: JSON.stringify({ ownerAssignments: JSON.stringify(ownerAssignments) }) });
+      toast({ title: "Owner assignments saved" });
+      await refetch();
+    } catch (err: any) { toast({ title: "Save failed", description: err.message, variant: "destructive" }); }
+    finally { setSavingOwners(false); }
+  };
 
   const generate = async (type: string) => {
     setGenerating(type);
@@ -676,7 +808,7 @@ export default function EnablePage({ params }: Props) {
             ) : (
               <div className="space-y-3">
                 <AiDraftBanner message="AI-drafted SOPs — review accuracy before client handover. Click each SOP to expand the full procedure." />
-                {sops.map((sop: any) => <SopDocument key={sop.id} sop={sop} onEdit={openEditSop} />)}
+                {sops.map((sop: any) => <SopDocument key={sop.id} sop={sop} onEdit={openEditSop} engId={engId} token={token} onRefresh={refetch} />)}
               </div>
             )}
           </TabsContent>
@@ -700,6 +832,53 @@ export default function EnablePage({ params }: Props) {
               <div className="space-y-4">
                 <AiDraftBanner message="AI-drafted governance framework — validate process owner appointments and KPI targets with the client." />
                 <GovernanceView governance={governance} />
+
+                {/* 5C — Owner Assignments */}
+                {stakeholders.length > 0 && (() => {
+                  const govRoles = [
+                    "Process Owner",
+                    "Governance Lead",
+                    "KPI Monitor",
+                    "Escalation Authority",
+                    "Change Sponsor",
+                  ];
+                  return (
+                    <Card>
+                      <CardHeader className="pb-3">
+                        <div className="flex items-center gap-2">
+                          <UserCheck className="h-4 w-4 text-slate-500" />
+                          <CardTitle className="text-sm font-semibold uppercase tracking-wider text-slate-500">Owner Assignments</CardTitle>
+                        </div>
+                        <p className="text-xs text-muted-foreground mt-0.5">Assign named stakeholders to each governance role</p>
+                      </CardHeader>
+                      <CardContent className="space-y-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {govRoles.map(role => (
+                            <div key={role} className="space-y-1">
+                              <Label className="text-xs text-muted-foreground">{role}</Label>
+                              <Select value={ownerAssignments[role] ?? ""} onValueChange={v => setOwnerAssignments(prev => ({ ...prev, [role]: v }))}>
+                                <SelectTrigger className="h-8 text-sm">
+                                  <SelectValue placeholder="Unassigned" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {stakeholders.map(s => (
+                                    <SelectItem key={s.id} value={s.name}>{s.name} <span className="text-muted-foreground ml-1">({s.role})</span></SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="pt-1">
+                          <Button size="sm" onClick={saveOwnerAssignments} disabled={savingOwners}>
+                            {savingOwners ? <Loader2 className="h-3.5 w-3.5 mr-2 animate-spin" /> : null}
+                            Save Assignments
+                          </Button>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  );
+                })()}
               </div>
             )}
           </TabsContent>

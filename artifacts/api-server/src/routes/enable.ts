@@ -13,6 +13,7 @@ import {
   artefactReleasesTable,
   changeManagementPlanTable,
   stakeholdersTable,
+  sopVersionsTable,
 } from "@workspace/db";
 import { eq, asc } from "drizzle-orm";
 import { requireAuth, requireEngagementAccess, requireConsultant } from "../lib/auth";
@@ -48,10 +49,11 @@ router.get("/enable/:engId", requireAuth, async (req, res): Promise<void> => {
   const user = req.user!;
   const isConsultant = ["actimise_admin","actimise_consultant"].includes(user.role);
 
-  const [sops, governance, trainingMaterials] = await Promise.all([
+  const [sops, governance, trainingMaterials, stakeholders] = await Promise.all([
     db.select().from(sopEntriesTable).where(eq(sopEntriesTable.engagementId, engId)).orderBy(asc(sopEntriesTable.id)),
     db.select().from(governanceModelTable).where(eq(governanceModelTable.engagementId, engId)).then(rows => rows[0] ?? null),
     db.select().from(trainingMaterialsTable).where(eq(trainingMaterialsTable.engagementId, engId)).orderBy(asc(trainingMaterialsTable.id)),
+    db.select({ id: stakeholdersTable.id, name: stakeholdersTable.name, role: stakeholdersTable.role }).from(stakeholdersTable).where(eq(stakeholdersTable.engagementId, engId)).orderBy(asc(stakeholdersTable.id)),
   ]);
 
   let filteredSops = sops;
@@ -73,6 +75,7 @@ router.get("/enable/:engId", requireAuth, async (req, res): Promise<void> => {
     sops: decryptMany(filteredSops, SOP_FIELDS),
     governance: governance ? decryptFields(governance, GOV_FIELDS) : null,
     trainingMaterials: decryptMany(filteredTraining, TRAINING_FIELDS),
+    stakeholders,
   });
 });
 
@@ -389,9 +392,44 @@ Be highly specific. Use exact role names from the context. Number all procedure 
 });
 
 router.patch("/enable/:engId/sops/:id", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  const user = req.user!;
+  const [current] = await db.select().from(sopEntriesTable).where(eq(sopEntriesTable.id, id));
+  if (!current) { res.status(404).json({ error: "Not found" }); return; }
+  if (current.procedure) {
+    await db.insert(sopVersionsTable).values({
+      sopId: id,
+      engagementId: engId,
+      procedure: current.procedure,
+      changedBy: user.userId,
+      changedByName: user.name ?? user.email ?? "Unknown",
+    });
+  }
   const [sop] = await db.update(sopEntriesTable).set(encryptFields(req.body as any, SOP_FIELDS)).where(eq(sopEntriesTable.id, id)).returning();
-  if (!sop) { res.status(404).json({ error: "Not found" }); return; }
+  res.json(decryptFields(sop, SOP_FIELDS));
+});
+
+router.get("/enable/:engId/sops/:id/versions", requireAuth, async (req, res): Promise<void> => {
+  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  const versions = await db.select().from(sopVersionsTable).where(eq(sopVersionsTable.sopId, id)).orderBy(asc(sopVersionsTable.changedAt));
+  res.json(versions.reverse());
+});
+
+router.post("/enable/:engId/sops/:id/restore", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  const { procedure } = req.body as { procedure: string };
+  const user = req.user!;
+  const [current] = await db.select().from(sopEntriesTable).where(eq(sopEntriesTable.id, id));
+  if (!current) { res.status(404).json({ error: "Not found" }); return; }
+  if (current.procedure) {
+    await db.insert(sopVersionsTable).values({
+      sopId: id, engagementId: engId, procedure: current.procedure,
+      changedBy: user.userId, changedByName: user.name ?? user.email ?? "Unknown",
+    });
+  }
+  const [sop] = await db.update(sopEntriesTable).set(encryptFields({ procedure } as any, SOP_FIELDS)).where(eq(sopEntriesTable.id, id)).returning();
   res.json(decryptFields(sop, SOP_FIELDS));
 });
 
