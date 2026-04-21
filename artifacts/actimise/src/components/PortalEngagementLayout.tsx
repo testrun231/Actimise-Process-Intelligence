@@ -434,11 +434,10 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
         open={showDisclaimerGate}
         onAccept={handleDisclaimerAccept}
         onCancel={() => {
-          // Go back to wherever the user came from; fall back to portal dashboard
           if (window.history.length > 1) {
             window.history.back();
           } else {
-            setLocation("/portal");
+            setLocation(isConsultantRole ? "/console/engagements" : "/portal");
           }
         }}
         loading={disclaimerSigning}
@@ -460,7 +459,7 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
       {/* Top header */}
       <header className="border-b bg-card sticky top-0 z-40">
         <div className="flex items-center h-14 px-4 gap-3">
-          <Button variant="ghost" size="sm" onClick={() => setLocation("/portal")} className="shrink-0">
+          <Button variant="ghost" size="sm" onClick={() => setLocation(isConsultantRole ? "/console/engagements" : "/portal")} className="shrink-0">
             <ChevronLeft className="h-4 w-4 mr-1" />
             <span className="hidden sm:inline">Engagements</span>
           </Button>
