@@ -35,27 +35,43 @@ interface Props { params: { engId: string } }
 // ── Interview progress topics ─────────────────────────────────────────────
 
 const TOPICS = [
-  { key: "business", label: "Business Overview", keywords: ["sector", "industry", "company", "organisation", "organization", "we do", "we are", "business"] },
-  { key: "size", label: "Size & Geography", keywords: ["staff", "employees", "team", "size", "location", "country", "region", "geography", "office"] },
-  { key: "process", label: "Target Process", keywords: ["process", "workflow", "procedure", "step", "how we", "currently"] },
-  { key: "problem", label: "Problem Statement", keywords: ["problem", "challenge", "issue", "pain", "frustrat", "struggle", "difficult", "slow", "error"] },
-  { key: "systems", label: "Systems & Tools", keywords: ["system", "software", "tool", "platform", "excel", "sap", "crm", "erp", "app", "manual"] },
-  { key: "people", label: "Stakeholders", keywords: ["team", "manager", "director", "who is", "person", "responsible", "owner", "lead"] },
-  { key: "constraints", label: "Constraints", keywords: ["budget", "time", "constraint", "limit", "cannot", "restriction", "regulation", "compliance"] },
-  { key: "success", label: "Success Criteria", keywords: ["success", "goal", "target", "improve", "reduce", "increase", "measure", "kpi", "metric"] },
+  { key: "business", label: "Business Overview" },
+  { key: "size",     label: "Size & Geography" },
+  { key: "process",  label: "Target Process" },
+  { key: "problem",  label: "Problem Statement" },
+  { key: "systems",  label: "Systems & Tools" },
+  { key: "people",   label: "Stakeholders" },
+  { key: "constraints", label: "Constraints" },
+  { key: "success",  label: "Success Criteria" },
 ];
 
-function detectCoveredTopics(messages: { role: string; content: string }[]): Set<string> {
-  // Only scan user messages — scanning assistant messages causes false positives
-  // because Alex's questions contain the very keywords we're looking for.
-  const userTranscript = messages
-    .filter(m => m.role === "user")
-    .map(m => m.content.toLowerCase())
-    .join(" ");
+type ContextShape = {
+  businessDescription?: string | null; sector?: string | null;
+  companySize?: string | null; geography?: string | null;
+  targetProcess?: string | null;
+  problemStatement?: string | null; painPoints?: string | null;
+  systemsInUse?: string | null;
+  accountableOwner?: string | null; programSponsor?: string | null; captureSessionCandidates?: string | null;
+  constraints?: string | null; regulatoryContext?: string | null;
+  successCriteria?: string | null;
+} | null | undefined;
+
+/**
+ * A topic is covered only when the AI has successfully extracted the relevant
+ * structured field(s) from the conversation — not by keyword matching,
+ * which fires on Alex's own questions and produces false positives.
+ */
+function detectCoveredTopics(ctx: ContextShape, stakeholders: { id: number }[]): Set<string> {
+  const has = (v?: string | null) => !!v?.trim();
   const covered = new Set<string>();
-  for (const topic of TOPICS) {
-    if (topic.keywords.some(kw => userTranscript.includes(kw))) covered.add(topic.key);
-  }
+  if (has(ctx?.businessDescription) || has(ctx?.sector))                                               covered.add("business");
+  if (has(ctx?.companySize) || has(ctx?.geography))                                                    covered.add("size");
+  if (has(ctx?.targetProcess))                                                                         covered.add("process");
+  if (has(ctx?.problemStatement) || has(ctx?.painPoints))                                              covered.add("problem");
+  if (has(ctx?.systemsInUse))                                                                          covered.add("systems");
+  if (has(ctx?.accountableOwner) || has(ctx?.programSponsor) || has(ctx?.captureSessionCandidates) || stakeholders.length > 0) covered.add("people");
+  if (has(ctx?.constraints) || has(ctx?.regulatoryContext))                                            covered.add("constraints");
+  if (has(ctx?.successCriteria))                                                                       covered.add("success");
   return covered;
 }
 
@@ -240,7 +256,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
   const session = data?.session;
   const context = data?.clientContext;
   const stakeholders = data?.stakeholders ?? [];
-  const covered = detectCoveredTopics(chatMessages);
+  const covered = detectCoveredTopics(context, stakeholders);
   const progressPct = Math.round((covered.size / TOPICS.length) * 100);
   // True when messages have been added/changed since the summary was last saved
   const summaryStale = context != null && msgCountAtLastSave != null && chatMessages.length > msgCountAtLastSave;
