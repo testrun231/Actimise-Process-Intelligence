@@ -26,7 +26,7 @@ import {
   MessageSquare, Users, RefreshCw, Plus, Trash2,
   Mic, MicOff, Volume2, VolumeX, Send, Sparkles, CheckCircle2,
   Brain, Loader2, RotateCcw, Info, Paperclip, X, ImageIcon,
-  ArrowRight, Lock, BarChart2,
+  ArrowRight, Lock, BarChart2, AlertTriangle,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -802,6 +802,107 @@ export default function PortalDiscoveryPage({ params }: Props) {
           </div>
         )}
 
+        {/* ── FREE TRIAL DIAGNOSTIC RESULTS ────────────────────────────── */}
+        {isFreeTrialEngagement && context && readinessScore !== null && readinessScore !== undefined && (() => {
+          const gaps: string[] = [];
+          if (!context.accountableOwner) gaps.push("No named process owner identified");
+          if (!context.regulatoryContext) gaps.push("Regulatory context not yet captured");
+          if (!context.processVolume) gaps.push("Process volume unknown — needed for business case");
+          if (!context.estimatedCycleTime) gaps.push("Cycle time not captured — key performance metric");
+          if (!context.successCriteria) gaps.push("Success criteria not yet defined");
+          const topGaps = gaps.slice(0, 3);
+
+          const insights: { label: string; value: string }[] = [
+            context.sector ? { label: "Sector", value: context.sector } : null,
+            context.targetProcess ? { label: "Process analysed", value: context.targetProcess.split(" ").slice(0, 5).join(" ") + (context.targetProcess.split(" ").length > 5 ? "…" : "") } : null,
+            context.companySize ? { label: "Organisation size", value: context.companySize } : null,
+            context.systemsInUse ? { label: "Systems documented", value: context.systemsInUse.split(/,|and/)[0].trim() + (context.systemsInUse.includes(",") || context.systemsInUse.toLowerCase().includes(" and ") ? " + more" : "") } : null,
+          ].filter(Boolean) as { label: string; value: string }[];
+          const topInsights = insights.slice(0, 3);
+
+          const scoreColour = readinessScore >= 70 ? "text-green-600" : readinessScore >= 40 ? "text-amber-500" : "text-red-500";
+          const scoreLabel = readinessScore >= 70 ? "Good foundation — some gaps identified" : readinessScore >= 40 ? "Significant gaps identified" : "Critical gaps — immediate action needed";
+
+          return (
+            <div className="space-y-4">
+              {/* Health score */}
+              <div className="bg-white dark:bg-card border rounded-xl shadow-sm overflow-hidden">
+                <div className="px-6 py-7 text-center">
+                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-3">Your Process Health Score</p>
+                  <p className={cn("text-8xl font-bold leading-none", scoreColour)}>
+                    {readinessScore}
+                    <span className="text-4xl font-normal text-muted-foreground">/100</span>
+                  </p>
+                  <p className="text-sm text-muted-foreground mt-3">{scoreLabel}</p>
+                </div>
+                {topInsights.length > 0 && (
+                  <div className={cn("grid divide-x border-t", `grid-cols-${topInsights.length}`)}>
+                    {topInsights.map(ins => (
+                      <div key={ins.label} className="px-4 py-3 text-center">
+                        <p className="text-xs text-muted-foreground">{ins.label}</p>
+                        <p className="text-sm font-semibold mt-0.5 truncate">{ins.value}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Focus areas */}
+              {topGaps.length > 0 && (
+                <div className="rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 px-4 py-3">
+                  <div className="flex items-center gap-2 mb-2">
+                    <span className="inline-flex items-center justify-center h-5 min-w-5 rounded-full bg-amber-500 text-white text-[10px] font-bold px-1">{gaps.length}</span>
+                    <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">
+                      priority focus area{gaps.length !== 1 ? "s" : ""} identified
+                    </p>
+                  </div>
+                  <ul className="space-y-1.5">
+                    {topGaps.map((gap, i) => (
+                      <li key={i} className="flex items-start gap-2 text-xs text-amber-700 dark:text-amber-400">
+                        <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-px" />
+                        <span>{gap}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  {gaps.length > 3 && (
+                    <p className="text-xs text-amber-600 dark:text-amber-500 mt-1.5 pl-5 italic">+ {gaps.length - 3} more uncovered in the full analysis</p>
+                  )}
+                </div>
+              )}
+
+              {/* What a consultation unlocks */}
+              <div className="bg-white dark:bg-card border rounded-xl p-4 shadow-sm">
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">What a consultation unlocks</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-4">
+                  {[
+                    { icon: "🔍", title: "Root cause analysis", desc: "Why this process breaks down and where the real bottlenecks sit" },
+                    { icon: "💷", title: "Cost of inaction", desc: "What this is costing your business in time, resource, and missed revenue" },
+                    { icon: "🗺️", title: "Improvement roadmap", desc: "A prioritised plan tailored to your organisation and constraints" },
+                    { icon: "⚡", title: "Quick wins", desc: "Changes you can act on immediately — no large project required" },
+                  ].map(item => (
+                    <div key={item.title} className="flex gap-3 p-3 rounded-lg bg-slate-50 dark:bg-muted/30 border">
+                      <span className="text-lg shrink-0 leading-none mt-0.5">{item.icon}</span>
+                      <div>
+                        <p className="text-sm font-semibold">{item.title}</p>
+                        <p className="text-xs text-muted-foreground mt-0.5">{item.desc}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <button
+                  onClick={handleBookingClick}
+                  className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold transition-colors"
+                >
+                  {bookingEmailCopied ? "Email copied! — info@actimise.co.uk" : trialBookingUrl ? <><span>Book a free consultation</span><ArrowRight className="h-4 w-4" /></> : "Get in touch →"}
+                </button>
+                {trialBookingUrl && (
+                  <p className="text-center text-xs text-muted-foreground mt-2">30 minutes · No commitment · Completely free</p>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+
         <Tabs value={activeTab} onValueChange={setActiveTab}>
           <TabsList className="grid grid-cols-4">
             <TabsTrigger value="interview" className="gap-1.5">
@@ -1205,61 +1306,6 @@ export default function PortalDiscoveryPage({ params }: Props) {
                   </Button>
                 )}
               </CardHeader>
-
-              {/* Process health score — visible above blur for trial users */}
-              {isFreeTrialEngagement && context && readinessScore !== null && readinessScore !== undefined && (
-                <div className="px-6 pb-2 space-y-3">
-                  <div className="p-5 rounded-xl border bg-slate-50 dark:bg-muted/30 text-center space-y-1.5">
-                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Your Process Health Score</p>
-                    <p className={cn(
-                      "text-6xl font-bold",
-                      readinessScore >= 70 ? "text-green-600" :
-                      readinessScore >= 40 ? "text-amber-500" : "text-red-500"
-                    )}>
-                      {readinessScore}<span className="text-3xl text-muted-foreground font-normal">/100</span>
-                    </p>
-                    <p className="text-sm text-muted-foreground">
-                      {readinessScore >= 70
-                        ? "Good foundation — some gaps identified"
-                        : readinessScore >= 40
-                        ? "Significant gaps identified in your process"
-                        : "Critical gaps found — immediate action recommended"}
-                    </p>
-                  </div>
-
-                  {/* Gap teaser — 2–3 real gaps above the blur */}
-                  {(() => {
-                    const gaps: string[] = [];
-                    if (!context.accountableOwner) gaps.push("No named process owner identified");
-                    if (!context.regulatoryContext) gaps.push("Regulatory context not yet established");
-                    if (!context.processVolume) gaps.push("Process volume not captured — needed for business case");
-                    if (!context.estimatedCycleTime) gaps.push("Cycle time unknown — key metric missing");
-                    if (!context.successCriteria) gaps.push("Success criteria not defined");
-                    const topGaps = gaps.slice(0, 3);
-                    if (!topGaps.length) return null;
-                    return (
-                      <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30">
-                        <p className="text-xs font-semibold text-amber-800 dark:text-amber-300 mb-2">
-                          {gaps.length} gap{gaps.length !== 1 ? "s" : ""} identified in your Discovery
-                        </p>
-                        <ul className="space-y-1">
-                          {topGaps.map((gap, i) => (
-                            <li key={i} className="flex items-start gap-2 text-xs text-amber-700 dark:text-amber-400">
-                              <span className="shrink-0 mt-0.5">•</span>
-                              <span>{gap}</span>
-                            </li>
-                          ))}
-                        </ul>
-                        {gaps.length > 3 && (
-                          <p className="text-xs text-amber-600 dark:text-amber-500 mt-1.5 italic">
-                            + {gaps.length - 3} more in the full analysis
-                          </p>
-                        )}
-                      </div>
-                    );
-                  })()}
-                </div>
-              )}
 
               <CardContent className="relative">
                 {!context ? (
