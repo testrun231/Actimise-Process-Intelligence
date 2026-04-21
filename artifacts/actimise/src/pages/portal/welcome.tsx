@@ -29,6 +29,7 @@ const BENEFITS = [
 
 export default function WelcomePage() {
   const { user, updateUser } = useAuth();
+  const isTrial = (user as any)?.isFreeTrialUser === true;
   const [, setLocation] = useLocation();
   const [activePhase, setActivePhase] = useState(0);
   const [marking, setMarking] = useState(false);
@@ -90,7 +91,10 @@ export default function WelcomePage() {
           <span className="text-primary">{firstName}.</span>
         </h1>
         <p className="text-lg text-slate-500 max-w-2xl mx-auto mb-10 leading-relaxed">
-          You've been invited to a structured process improvement programme. This is where your journey unfolds — from discovery all the way through to measurable results.
+          {isTrial
+            ? "You've started a free process diagnostic with Actimise. Answer a few questions with Alex — our AI consultant — and get your process health score and gap analysis immediately."
+            : "You've been invited to a structured process improvement programme. This is where your journey unfolds — from discovery all the way through to measurable results."
+          }
         </p>
         <Button
           size="lg"
@@ -98,13 +102,42 @@ export default function WelcomePage() {
           disabled={marking}
           className="h-12 px-8 text-base font-semibold rounded-xl gap-2 shadow-md shadow-primary/20"
         >
-          {marking ? "Getting started…" : "Enter your portal"}
+          {marking ? "Getting started…" : isTrial ? "Start my diagnostic" : "Enter your portal"}
           <ArrowRight className="h-4 w-4" />
         </Button>
         <p className="mt-4 text-xs text-slate-400">Takes less than a minute to get oriented</p>
       </section>
 
-      {/* Journey section */}
+      {/* Trial: Meet Alex section */}
+      {isTrial && (
+        <section className="max-w-2xl mx-auto px-6 pb-12">
+          <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm space-y-4">
+            <div className="w-14 h-14 rounded-2xl bg-blue-50 flex items-center justify-center mx-auto">
+              <span className="text-2xl font-bold text-blue-600">A</span>
+            </div>
+            <h2 className="text-xl font-semibold text-slate-900">Meet Alex</h2>
+            <p className="text-slate-500 text-sm leading-relaxed">
+              Alex is your Actimise consultant AI. He'll guide you through a structured conversation about the process you want to improve — covering your organisation, the problem, the numbers, and what success looks like. Most people finish in 15–20 minutes.
+            </p>
+            <div className="flex flex-col gap-2 text-sm text-left bg-slate-50 rounded-xl p-4 border">
+              {[
+                "No technical knowledge needed — just answer naturally",
+                "You can pick up where you left off at any time",
+                "Your process health score is generated automatically when done",
+                "Book a call after to unlock the full diagnostic findings",
+              ].map((item, i) => (
+                <div key={i} className="flex items-start gap-2.5">
+                  <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0 mt-0.5" />
+                  <span className="text-slate-600">{item}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Journey section — hidden for trial users */}
+      {!isTrial && (
       <section className="max-w-6xl mx-auto px-6 pb-16">
         {/* Decorative divider */}
         <div className="flex items-center gap-4 mb-10">
@@ -156,6 +189,7 @@ export default function WelcomePage() {
           <p className="text-slate-500 leading-relaxed text-sm">{phase.desc}</p>
         </div>
       </section>
+      )}
 
       {/* Benefits */}
       <section className="bg-white border-t border-slate-200">

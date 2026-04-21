@@ -4,7 +4,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
-import { Loader2, CheckCircle2, ArrowRight, ArrowLeft, Sparkles, Shield, BarChart3, FileText } from "lucide-react";
+import { Loader2, CheckCircle2, ArrowRight, ArrowLeft, Sparkles, Shield, BarChart3, MessageSquare, AlertCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const API_BASE = import.meta.env.VITE_API_BASE ?? "";
@@ -30,10 +30,10 @@ const ROLES = [
 const STEPS = ["Your name", "Email address", "Organisation", "Your role"];
 
 const FEATURES = [
-  { icon: BarChart3, title: "Full process discovery", desc: "8-phase structured diagnostic guided by your consultant" },
-  { icon: FileText, title: "AI-powered analysis", desc: "Instant insights on your process maturity and gaps" },
-  { icon: Shield, title: "FCA-compliant workflow", desc: "Built for regulated UK financial services firms" },
-  { icon: Sparkles, title: "White-glove onboarding", desc: "Your consultant activates the engagement personally" },
+  { icon: MessageSquare, title: "AI discovery interview", desc: "15–20 minute guided conversation with Alex, your AI consultant" },
+  { icon: BarChart3, title: "Process health score", desc: "Instant 0–100 score showing how mature and well-defined your process is" },
+  { icon: AlertCircle, title: "Gap analysis", desc: "Specific gaps identified in your process — ownership, data, regulatory exposure" },
+  { icon: Shield, title: "FCA-compliant framework", desc: "Built specifically for UK financial services firms" },
 ];
 
 export default function StartFreePage() {
@@ -151,10 +151,10 @@ export default function StartFreePage() {
               <span className="text-white font-bold text-lg">Actimise</span>
             </div>
             <h1 className="text-3xl font-bold text-white leading-tight">
-              Start your free<br />process intelligence trial
+              Get your free<br />process health score
             </h1>
             <p className="text-slate-400 mt-3 leading-relaxed">
-              Get a structured, consultant-guided diagnostic of your business processes. No credit card required.
+              Answer 15 minutes of questions with our AI consultant. Get an instant process health score and gap analysis — no credit card, no commitment.
             </p>
           </div>
           <div className="space-y-4">

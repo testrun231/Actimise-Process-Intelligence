@@ -146,6 +146,7 @@ async function runStalenessCheck(): Promise<void> {
         title: engagementsTable.title,
         freeTrialEmail: engagementsTable.freeTrialEmail,
         createdAt: engagementsTable.createdAt,
+        trialReminderSentAt: engagementsTable.trialReminderSentAt,
       })
       .from(engagementsTable)
       .where(
@@ -153,6 +154,7 @@ async function runStalenessCheck(): Promise<void> {
           eq(engagementsTable.isFreeTrialEngagement, true),
           eq(engagementsTable.status, "active"),
           lt(engagementsTable.createdAt, twoDaysAgo),
+          isNull(engagementsTable.trialReminderSentAt),  // only unsent reminders
         )
       );
 
@@ -173,13 +175,35 @@ async function runStalenessCheck(): Promise<void> {
         : 0;
 
       if (messageCount <= 4) {
+        const accessRow = await db
+          .select({ userId: engagementAccessTable.userId })
+          .from(engagementAccessTable)
+          .where(eq(engagementAccessTable.engagementId, trial.engId))
+          .limit(1)
+          .then(r => r[0] ?? null);
+
+        const userName = accessRow
+          ? await db
+              .select({ name: usersTable.name })
+              .from(usersTable)
+              .where(eq(usersTable.id, accessRow.userId))
+              .limit(1)
+              .then(r => r[0]?.name ?? "there")
+          : "there";
+
         const appUrl = process.env.APP_URL ?? "https://actimise.replit.app";
+
         await sendTrialReminderEmail({
           to: trial.freeTrialEmail,
-          name: "there",
+          name: userName,
           companyName: trial.title.replace(" — Free Process Diagnostic", ""),
           portalUrl: `${appUrl}/portal/login`,
         }).catch(err => console.error("[scheduler] Trial reminder failed:", err));
+
+        await db
+          .update(engagementsTable)
+          .set({ trialReminderSentAt: new Date() })
+          .where(eq(engagementsTable.id, trial.engId));
       }
     }
 

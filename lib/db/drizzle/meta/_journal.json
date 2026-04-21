@@ -15,6 +15,13 @@
       "when": 1776703872828,
       "tag": "0001_lazy_silver_sable",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1776737581863,
+      "tag": "0002_jazzy_mojo",
+      "breakpoints": true
     }
   ]
 }

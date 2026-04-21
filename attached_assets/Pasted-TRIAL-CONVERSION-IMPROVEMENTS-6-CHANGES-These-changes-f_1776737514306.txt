@@ -1,0 +1,301 @@
+TRIAL CONVERSION IMPROVEMENTS — 6 CHANGES
+
+These changes fix real conversion problems in the free trial flow. Work through all parts. Do not change any core methodology, security logic, auth, or non-trial flows.
+
+---
+
+PART 1 — Fix the score field mismatch (the health score bar never shows)
+
+In artifacts/actimise/src/pages/portal/engagement/discovery.tsx, find:
+
+  .then(r => { if (r?.score !== undefined) setReadinessScore(r.score); })
+
+Replace with:
+
+  .then(r => { if (r?.total !== undefined) setReadinessScore(r.total); })
+
+That is the only change in this part. The endpoint returns { total } not { score }.
+
+---
+
+PART 2 — Fix the 48-hour reminder to send only once per trial
+
+The current scheduler sends the reminder every single day to every incomplete trial that is more than 48 hours old. This will spam users. It must only fire once.
+
+In lib/db/src/schema/engagements.ts, add one new column to engagementsTable:
+
+  trialReminderSentAt: timestamp("trial_reminder_sent_at", { withTimezone: true }),
+
+Run pnpm --filter @workspace/db run generate then pnpm --filter @workspace/db run push.
+
+In artifacts/api-server/src/index.ts, in the trial reminder section of the scheduler (the "Check 5" block), replace the entire trial reminder loop with this version that uses the new column as a deduplication flag and also looks up the user's real name:
+
+    // Check 5: Auto-remind trial users who signed up 48+ hours ago but haven't completed Discovery
+    const twoDaysAgo = new Date(Date.now() - 48 * 60 * 60 * 1000);
+    const incompleteTrials = await db
+      .select({
+        engId: engagementsTable.id,
+        title: engagementsTable.title,
+        freeTrialEmail: engagementsTable.freeTrialEmail,
+        createdAt: engagementsTable.createdAt,
+        trialReminderSentAt: engagementsTable.trialReminderSentAt,
+      })
+      .from(engagementsTable)
+      .where(
+        and(
+          eq(engagementsTable.isFreeTrialEngagement, true),
+          eq(engagementsTable.status, "active"),
+          lt(engagementsTable.createdAt, twoDaysAgo),
+          isNull(engagementsTable.trialReminderSentAt),  // only unsent reminders
+        )
+      );
+
+    for (const trial of incompleteTrials) {
+      if (!trial.freeTrialEmail) continue;
+
+      // Check if they have a meaningful discovery session
+      const [session] = await db
+        .select({ id: discoverySessionsTable.id })
+        .from(discoverySessionsTable)
+        .where(eq(discoverySessionsTable.engagementId, trial.engId));
+
+      const messageCount = session
+        ? await db
+            .select({ id: discoveryMessagesTable.id })
+            .from(discoveryMessagesTable)
+            .where(eq(discoveryMessagesTable.sessionId, session.id))
+            .then(r => r.length)
+        : 0;
+
+      // Only remind if they haven't had a meaningful interview (more than 4 messages = they started properly)
+      if (messageCount <= 4) {
+        // Look up the user's real name
+        const accessRow = await db
+          .select({ userId: engagementAccessTable.userId })
+          .from(engagementAccessTable)
+          .where(eq(engagementAccessTable.engagementId, trial.engId))
+          .limit(1)
+          .then(r => r[0] ?? null);
+
+        const userName = accessRow
+          ? await db
+              .select({ name: usersTable.name })
+              .from(usersTable)
+              .where(eq(usersTable.id, accessRow.userId))
+              .limit(1)
+              .then(r => r[0]?.name ?? "there")
+          : "there";
+
+        const appUrl = process.env.APP_URL ?? "https://actimise.replit.app";
+
+        await sendTrialReminderEmail({
+          to: trial.freeTrialEmail,
+          name: userName,
+          companyName: trial.title.replace(" — Free Process Diagnostic", ""),
+          portalUrl: `${appUrl}/portal/login`,
+        }).catch(err => console.error("[scheduler] Trial reminder failed:", err));
+
+        // Mark as sent so it never fires again for this engagement
+        await db
+          .update(engagementsTable)
+          .set({ trialReminderSentAt: new Date() })
+          .where(eq(engagementsTable.id, trial.engId));
+      }
+    }
+
+Make sure engagementAccessTable and usersTable are imported at the top of index.ts if not already there. Also import isNull from drizzle-orm if not already imported.
+
+---
+
+PART 3 — Fix the welcome page for trial users
+
+The welcome page currently says "You've been invited to a structured process improvement programme" and shows all 8 phases — which is misleading for a self-serve trial user who only has Phase 1 access.
+
+A) In lib/db/src/schema/users.ts, confirm isFreeTrialUser already exists. It does.
+
+B) In artifacts/actimise/src/pages/portal/welcome.tsx, the page needs to know if the current user is a free trial user. Add a check at the top of the WelcomePage component:
+
+  const isTrial = (user as any)?.isFreeTrialUser === true;
+
+C) Change the hero section text conditionally:
+
+Find the paragraph:
+  "You've been invited to a structured process improvement programme. This is where your journey unfolds — from discovery all the way through to measurable results."
+
+Replace with a conditional:
+  {isTrial
+    ? "You've started a free process diagnostic with Actimise. Answer a few questions with Alex — our AI consultant — and get your process health score and gap analysis immediately."
+    : "You've been invited to a structured process improvement programme. This is where your journey unfolds — from discovery all the way through to measurable results."
+  }
+
+D) Change the "Enter your portal" button text for trial users:
+
+Find the button text:
+  {marking ? "Getting started…" : "Enter your portal"}
+
+Replace with:
+  {marking ? "Getting started…" : isTrial ? "Start my diagnostic" : "Enter your portal"}
+
+E) For trial users, hide the full 8-phase journey section entirely. Wrap the entire "Your 8-phase journey" section in:
+
+  {!isTrial && ( ... )} 
+
+F) Add a trial-specific section in its place (only when isTrial is true), between the hero and the benefits section:
+
+  {isTrial && (
+    <section className="max-w-2xl mx-auto px-6 pb-12">
+      <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm space-y-4">
+        <div className="w-14 h-14 rounded-2xl bg-blue-50 flex items-center justify-center mx-auto">
+          <span className="text-2xl font-bold text-blue-600">A</span>
+        </div>
+        <h2 className="text-xl font-semibold text-slate-900">Meet Alex</h2>
+        <p className="text-slate-500 text-sm leading-relaxed">
+          Alex is your Actimise consultant AI. He'll guide you through a structured conversation about the process you want to improve — covering your organisation, the problem, the numbers, and what success looks like. Most people finish in 15–20 minutes.
+        </p>
+        <div className="flex flex-col gap-2 text-sm text-left bg-slate-50 rounded-xl p-4 border">
+          {[
+            "No technical knowledge needed — just answer naturally",
+            "You can pick up where you left off at any time",
+            "Your process health score is generated automatically when done",
+            "Book a call after to unlock the full diagnostic findings",
+          ].map((item, i) => (
+            <div key={i} className="flex items-start gap-2.5">
+              <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0 mt-0.5" />
+              <span className="text-slate-600">{item}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  )}
+
+---
+
+PART 4 — Fix the start-free features to describe what trials actually get
+
+In artifacts/actimise/src/pages/start-free.tsx, the FEATURES array currently describes the full 8-phase programme as if trial users get all of it. Replace the FEATURES array with accurate trial-specific descriptions:
+
+const FEATURES = [
+  { icon: MessageSquare, title: "AI discovery interview", desc: "15–20 minute guided conversation with Alex, your AI consultant" },
+  { icon: BarChart3, title: "Process health score", desc: "Instant 0–100 score showing how mature and well-defined your process is" },
+  { icon: AlertCircle, title: "Gap analysis", desc: "Specific gaps identified in your process — ownership, data, regulatory exposure" },
+  { icon: Shield, title: "FCA-compliant framework", desc: "Built specifically for UK financial services firms" },
+];
+
+Import MessageSquare and AlertCircle from lucide-react at the top of the file (they may already be imported — check first, only add what's missing).
+
+Also update the headline and subheadline to accurately describe what the trial delivers:
+
+Find:
+  <h1 className="text-3xl font-bold text-white leading-tight">
+    Start your free<br />process intelligence trial
+  </h1>
+  <p className="text-slate-400 mt-3 leading-relaxed">
+    Get a structured, consultant-guided diagnostic of your business processes. No credit card required.
+  </p>
+
+Replace with:
+  <h1 className="text-3xl font-bold text-white leading-tight">
+    Get your free<br />process health score
+  </h1>
+  <p className="text-slate-400 mt-3 leading-relaxed">
+    Answer 15 minutes of questions with our AI consultant. Get an instant process health score and gap analysis — no credit card, no commitment.
+  </p>
+
+---
+
+PART 5 — Add a persistent booking CTA in the sidebar for trial users
+
+In artifacts/actimise/src/components/PortalEngagementLayout.tsx, the sidebar shows locked phases with a tooltip but no actual booking link. Add a proper CTA block in the sidebar for trial users.
+
+Find the section in the sidebar that renders the phase navigation (the nav element with PHASES.map). Immediately AFTER the closing </nav> tag and before the AI Assistant button section, add:
+
+  {/* Trial booking CTA — shown in sidebar for free trial users */}
+  {isFreeTrialEngagement && isClientRole && (
+    <div className="mt-4 rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 p-4 space-y-3">
+      <div>
+        <p className="text-xs font-semibold text-amber-900 dark:text-amber-200 leading-tight">Ready to unlock the full diagnostic?</p>
+        <p className="text-xs text-amber-700 dark:text-amber-400 mt-1 leading-relaxed">Root causes, business case, and a tailored improvement roadmap.</p>
+      </div>
+      {trialBookingUrl ? (
+        <a
+          href={trialBookingUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center justify-center gap-1.5 w-full px-3 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold transition-colors"
+        >
+          Book a consultation <ArrowRight className="h-3 w-3" />
+        </a>
+      ) : (
+        <a
+          href="mailto:info@actimise.co.uk"
+          className="flex items-center justify-center gap-1.5 w-full px-3 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold transition-colors"
+        >
+          Get in touch <ArrowRight className="h-3 w-3" />
+        </a>
+      )}
+    </div>
+  )}
+
+The trialBookingUrl is already fetched and stored in state in PortalEngagementLayout — it comes from the brand settings. Make sure the state variable is accessible at this point in the render (it should already be — it's used elsewhere in the same component for the Discovery page CTA).
+
+Also import ArrowRight from lucide-react if not already imported in PortalEngagementLayout.tsx.
+
+---
+
+PART 6 — Fix the portal dashboard card for trial users
+
+In artifacts/actimise/src/pages/portal/dashboard.tsx, the engagement card for a trial user shows "Currently in: Phase 1 — Discovery" with a progress bar showing 0% across 8 phases, which is demoralising and misleading.
+
+A) Add isFreeTrialEngagement to the Engagement interface:
+
+  isFreeTrialEngagement: boolean;
+
+B) In baseQuery (or wherever GET /engagements fetches data in engagements.ts), confirm isFreeTrialEngagement is already returned — it should be, as it was added in an earlier session. If not, add it.
+
+C) In the portal dashboard renderEng function, replace the progress bar section for trial engagements:
+
+Find:
+  <div className="space-y-2 mb-4">
+    <div className="flex justify-between text-sm">
+      <span className="font-medium text-primary">Currently in: Phase {eng.currentPhase} — {currentPhaseName}</span>
+      <span className="text-muted-foreground">{progressPct}%</span>
+    </div>
+    <Progress value={progressPct} className="h-2 [&>div]:bg-amber-400" />
+  </div>
+
+Replace with:
+  {eng.isFreeTrialEngagement ? (
+    <div className="mb-4 rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 px-4 py-3 flex items-center justify-between gap-3">
+      <div>
+        <p className="text-xs font-semibold text-amber-900 dark:text-amber-200">Free Trial — Discovery Phase</p>
+        <p className="text-xs text-amber-700 dark:text-amber-400 mt-0.5">Complete your discovery interview to get your process health score</p>
+      </div>
+      <span className="shrink-0 text-[10px] font-bold px-2 py-1 rounded-full bg-amber-200 dark:bg-amber-500/30 text-amber-800 dark:text-amber-300">
+        FREE
+      </span>
+    </div>
+  ) : (
+    <div className="space-y-2 mb-4">
+      <div className="flex justify-between text-sm">
+        <span className="font-medium text-primary">Currently in: Phase {eng.currentPhase} — {currentPhaseName}</span>
+        <span className="text-muted-foreground">{progressPct}%</span>
+      </div>
+      <Progress value={progressPct} className="h-2 [&>div]:bg-amber-400" />
+    </div>
+  )}
+
+---
+
+VERIFICATION
+
+After completing all parts:
+
+1. pnpm run typecheck — must pass with zero errors
+2. pnpm --filter @workspace/db run generate && pnpm --filter @workspace/db run push — apply the trialReminderSentAt migration
+3. Test the score bar: sign up as a trial, complete the Alex interview, trigger context extraction — the health score should appear above the blur on the Summary tab
+4. Test the welcome page: a trial user should see the "Meet Alex" card instead of the 8-phase journey
+5. Test the start-free page: features should now describe the trial accurately
+6. Test the sidebar CTA: the amber booking card should appear below the locked phases in the portal sidebar
+7. Test the dashboard card: a trial engagement should show the amber "Free Trial — Discovery Phase" card instead of the 0% progress bar
+8. Test the reminder deduplication: confirm trialReminderSentAt is set after a reminder fires and the same engagement does not receive a second reminder

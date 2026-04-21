@@ -242,8 +242,8 @@ export default function PortalDiscoveryPage({ params }: Props) {
       if (engData?.isFreeTrialEngagement) {
         setIsFreeTrialEngagement(true);
         // Fetch readiness score for trial users
-        apiFetch<{ score: number }>(`/discovery/${engId}/readiness-score`, token)
-          .then(r => { if (r?.score !== undefined) setReadinessScore(r.score); })
+        apiFetch<{ total: number }>(`/discovery/${engId}/readiness-score`, token)
+          .then(r => { if (r?.total !== undefined) setReadinessScore(r.total); })
           .catch(() => {});
       }
       if (brandData?.trialBookingUrl) setTrialBookingUrl(brandData.trialBookingUrl);

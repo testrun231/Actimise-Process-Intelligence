@@ -226,6 +226,7 @@ interface Engagement {
   completionSummary: string | null;
   parentEngagementId: number | null;
   clientCanAdvancePhase: boolean;
+  isFreeTrialEngagement: boolean;
 }
 
 const MAX_ENGAGEMENTS = 10;
@@ -551,13 +552,25 @@ export default function PortalDashboard() {
                         </Button>
                       </div>
 
-                      <div className="space-y-2 mb-4">
-                        <div className="flex justify-between text-sm">
-                          <span className="font-medium text-primary">Currently in: Phase {eng.currentPhase} — {currentPhaseName}</span>
-                          <span className="text-muted-foreground">{progressPct}%</span>
+                      {eng.isFreeTrialEngagement ? (
+                        <div className="mb-4 rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 px-4 py-3 flex items-center justify-between gap-3">
+                          <div>
+                            <p className="text-xs font-semibold text-amber-900 dark:text-amber-200">Free Trial — Discovery Phase</p>
+                            <p className="text-xs text-amber-700 dark:text-amber-400 mt-0.5">Complete your discovery interview to get your process health score</p>
+                          </div>
+                          <span className="shrink-0 text-[10px] font-bold px-2 py-1 rounded-full bg-amber-200 dark:bg-amber-500/30 text-amber-800 dark:text-amber-300">
+                            FREE
+                          </span>
                         </div>
-                        <Progress value={progressPct} className="h-2 [&>div]:bg-amber-400" />
-                      </div>
+                      ) : (
+                        <div className="space-y-2 mb-4">
+                          <div className="flex justify-between text-sm">
+                            <span className="font-medium text-primary">Currently in: Phase {eng.currentPhase} — {currentPhaseName}</span>
+                            <span className="text-muted-foreground">{progressPct}%</span>
+                          </div>
+                          <Progress value={progressPct} className="h-2 [&>div]:bg-amber-400" />
+                        </div>
+                      )}
 
                       {/* Completion banner */}
                       {eng.status === "complete" && (

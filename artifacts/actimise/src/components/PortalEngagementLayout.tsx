@@ -14,7 +14,7 @@ import {
   ChevronRight, Shield, AlertTriangle, X, History,
   Users, Clock, UserCircle2, ArrowRightLeft, FileText, Flag, Loader2,
   UserPlus, Mail, Copy, Check, MailCheck, MailX, Sun, Moon, Zap, Star,
-  Eye, Settings,
+  Eye, Settings, ArrowRight,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Logo } from "@/components/Logo";
@@ -132,6 +132,7 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
   const [showHistory, setShowHistory] = useState(false);
 
   // Disclaimer gate state
+  const [trialBookingUrl, setTrialBookingUrl] = useState<string | null>(null);
   const [disclaimerChecked, setDisclaimerChecked] = useState(false);
   const [showDisclaimerGate, setShowDisclaimerGate] = useState(false);
   const [disclaimerSigning, setDisclaimerSigning] = useState(false);
@@ -251,6 +252,15 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
   }, [engagementId, token]);
 
   useEffect(() => { loadEngagement(); }, [engagementId, token]);
+
+  // Fetch trial booking URL from brand settings once we know it's a trial
+  useEffect(() => {
+    if (engagement?.isFreeTrialEngagement) {
+      apiFetch<any>("/settings/brand", null)
+        .then(brand => { if (brand?.trialBookingUrl) setTrialBookingUrl(brand.trialBookingUrl); })
+        .catch(() => {});
+    }
+  }, [engagement?.isFreeTrialEngagement]);
 
   // Check if this user has signed the disclaimer for this engagement.
   // Fail-closed: if the check errors, show the gate — this ensures every user
@@ -642,6 +652,33 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
                 );
               })}
             </nav>
+
+            {/* Trial booking CTA — shown in sidebar for free trial users */}
+            {isFreeTrialEngagement && isClientRole && (
+              <div className="mt-4 rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 p-4 space-y-3">
+                <div>
+                  <p className="text-xs font-semibold text-amber-900 dark:text-amber-200 leading-tight">Ready to unlock the full diagnostic?</p>
+                  <p className="text-xs text-amber-700 dark:text-amber-400 mt-1 leading-relaxed">Root causes, business case, and a tailored improvement roadmap.</p>
+                </div>
+                {trialBookingUrl ? (
+                  <a
+                    href={trialBookingUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center justify-center gap-1.5 w-full px-3 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold transition-colors"
+                  >
+                    Book a consultation <ArrowRight className="h-3 w-3" />
+                  </a>
+                ) : (
+                  <a
+                    href="mailto:info@actimise.co.uk"
+                    className="flex items-center justify-center gap-1.5 w-full px-3 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold transition-colors"
+                  >
+                    Get in touch <ArrowRight className="h-3 w-3" />
+                  </a>
+                )}
+              </div>
+            )}
 
             {/* AI Assistant button */}
             <div className="mt-4 pt-4 border-t space-y-1">
