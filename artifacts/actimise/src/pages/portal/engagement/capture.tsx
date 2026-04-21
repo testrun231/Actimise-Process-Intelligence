@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import * as XLSX from "xlsx";
+import readXlsxFile from "read-excel-file";
 import { PortalEngagementLayout } from "@/components/PortalEngagementLayout";
 import { PhaseGuide } from "@/components/PhaseGuide";
 import { EventLogExportGuide } from "@/components/EventLogExportGuide";
@@ -709,18 +709,9 @@ export default function PortalCapturePage({ params }: Props) {
     const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
 
     if (ext === "xlsx" || ext === "xls") {
-      return new Promise((resolve) => {
-        const reader = new FileReader();
-        reader.onload = e => {
-          const data = new Uint8Array(e.target?.result as ArrayBuffer);
-          const workbook = XLSX.read(data, { type: "array" });
-          const sheet = workbook.Sheets[workbook.SheetNames[0]];
-          const csv = XLSX.utils.sheet_to_csv(sheet);
-          const rows = csv.split("\n").filter(l => l.trim()).length - 1;
-          resolve({ text: csv, rowCount: Math.max(0, rows) });
-        };
-        reader.readAsArrayBuffer(file);
-      });
+      const rows = await readXlsxFile(file);
+      const csv = rows.map(row => row.map(cell => String(cell ?? "")).join(",")).join("\n");
+      return { text: csv, rowCount: Math.max(0, rows.length - 1) };
     }
 
     return new Promise((resolve) => {
