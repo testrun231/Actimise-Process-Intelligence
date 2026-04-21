@@ -1046,12 +1046,19 @@ router.post("/discovery/:engId/suggest-scope", requireConsultant, async (req, re
 
   const raw = await generateText(
     "You are a senior business analyst defining the scope for a process improvement engagement. Return only valid JSON.",
-    `Based on the following engagement context, suggest a clear scope definition. In-scope should be specific and bounded. Out-of-scope should explicitly exclude adjacent processes to prevent scope creep. Boundary notes should flag genuine ambiguities.
+    `Based on the following engagement context, suggest a clear scope definition.
+
+Rules:
+- inScope: specific, bounded bullet points of what IS covered. Each item on its own line starting with "- ".
+- outOfScope: explicit exclusions that prevent scope creep. Each item on its own line starting with "- ".
+- boundaryNotes: genuine ambiguities or things that need clarifying with the client. Each item on its own line starting with "- ".
+
+Keep each bullet concise (one line). Aim for 4–8 bullets per field.
 
 CLIENT CONTEXT:
 ${JSON.stringify(context)}
 
-Return JSON: { "inScope": "...", "outOfScope": "...", "boundaryNotes": "..." }`
+Return JSON: { "inScope": "- item\\n- item\\n...", "outOfScope": "- item\\n- item\\n...", "boundaryNotes": "- item\\n- item\\n..." }`
   );
 
   let suggestion: Record<string, string> = {};

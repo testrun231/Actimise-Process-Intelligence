@@ -31,6 +31,21 @@ import { ConsultantAssistPanel } from "@/components/ConsultantAssistPanel";
 
 interface DiscoveryPageProps { params: { engId: string } }
 
+function ScopeBulletList({ text }: { text: string }) {
+  const lines = text.split("\n").map(l => l.replace(/^[-•*]\s*/, "").trim()).filter(Boolean);
+  if (!lines.length) return <p className="text-sm text-muted-foreground italic">None specified.</p>;
+  return (
+    <ul className="space-y-1.5">
+      {lines.map((line, i) => (
+        <li key={i} className="flex items-start gap-2 text-sm">
+          <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-current shrink-0 opacity-50" />
+          <span>{line}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function SourceBadge({ source }: { source: "interview" | "confirmed" | "inferred" | "missing" }) {
   const config = {
     interview: { label: "From interview", color: "bg-blue-50 dark:bg-blue-500/10 border-blue-200 dark:border-blue-500/30 text-blue-700 dark:text-blue-400" },
@@ -1451,8 +1466,8 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                           <div>
                             <p className="text-xs font-medium text-green-700 dark:text-green-400 mb-1">In scope</p>
                             <div className="flex flex-wrap gap-1">
-                              {(context as any).scopeInScope.split(/,\s*|\n/).filter(Boolean).map((s: string, i: number) => (
-                                <span key={i} className="text-xs bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-500/30 text-green-800 dark:text-green-300 rounded-full px-2.5 py-0.5">{s.trim()}</span>
+                              {(context as any).scopeInScope.split(/\n/).map((s: string) => s.replace(/^[-•*]\s*/, "").trim()).filter(Boolean).map((s: string, i: number) => (
+                                <span key={i} className="text-xs bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-500/30 text-green-800 dark:text-green-300 rounded-full px-2.5 py-0.5">{s}</span>
                               ))}
                             </div>
                           </div>
@@ -1461,8 +1476,8 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                           <div>
                             <p className="text-xs font-medium text-slate-500 mb-1">Out of scope</p>
                             <div className="flex flex-wrap gap-1">
-                              {(context as any).scopeOutOfScope.split(/,\s*|\n/).filter(Boolean).map((s: string, i: number) => (
-                                <span key={i} className="text-xs bg-slate-100 dark:bg-muted/50 border border-slate-200 dark:border-slate-700 text-slate-500 line-through rounded-full px-2.5 py-0.5">{s.trim()}</span>
+                              {(context as any).scopeOutOfScope.split(/\n/).map((s: string) => s.replace(/^[-•*]\s*/, "").trim()).filter(Boolean).map((s: string, i: number) => (
+                                <span key={i} className="text-xs bg-slate-100 dark:bg-muted/50 border border-slate-200 dark:border-slate-700 text-slate-500 line-through rounded-full px-2.5 py-0.5">{s}</span>
                               ))}
                             </div>
                           </div>
@@ -1505,24 +1520,24 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                     {(context as any)?.scopeInScope && (
                       <Card className="border-l-4 border-l-green-500">
                         <CardContent className="pt-4 pb-4">
-                          <p className="text-xs font-semibold text-green-700 dark:text-green-400 uppercase tracking-wide mb-2">In Scope</p>
-                          <p className="text-sm whitespace-pre-line">{(context as any).scopeInScope}</p>
+                          <p className="text-xs font-semibold text-green-700 dark:text-green-400 uppercase tracking-wide mb-2.5">In Scope</p>
+                          <ScopeBulletList text={(context as any).scopeInScope} />
                         </CardContent>
                       </Card>
                     )}
                     {(context as any)?.scopeOutOfScope && (
                       <Card className="border-l-4 border-l-red-400">
                         <CardContent className="pt-4 pb-4">
-                          <p className="text-xs font-semibold text-red-700 dark:text-red-400 uppercase tracking-wide mb-2">Out of Scope</p>
-                          <p className="text-sm whitespace-pre-line">{(context as any).scopeOutOfScope}</p>
+                          <p className="text-xs font-semibold text-red-700 dark:text-red-400 uppercase tracking-wide mb-2.5">Out of Scope</p>
+                          <ScopeBulletList text={(context as any).scopeOutOfScope} />
                         </CardContent>
                       </Card>
                     )}
                     {(context as any)?.scopeBoundaryNotes && (
                       <Card className="border-l-4 border-l-amber-400">
                         <CardContent className="pt-4 pb-4">
-                          <p className="text-xs font-semibold text-amber-700 dark:text-amber-400 uppercase tracking-wide mb-2">Boundary Notes</p>
-                          <p className="text-sm whitespace-pre-line">{(context as any).scopeBoundaryNotes}</p>
+                          <p className="text-xs font-semibold text-amber-700 dark:text-amber-400 uppercase tracking-wide mb-2.5">Boundary Notes &amp; Ambiguities</p>
+                          <ScopeBulletList text={(context as any).scopeBoundaryNotes} />
                         </CardContent>
                       </Card>
                     )}
@@ -1540,28 +1555,31 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                     <div className="space-y-1.5">
                       <Label>What's in scope</Label>
                       <Textarea
-                        placeholder="e.g. The end-to-end client onboarding process from application submission to account activation, for retail clients only"
+                        placeholder={"- The end-to-end client onboarding process from application to activation\n- Retail clients only\n- Current-state process mapping and issue taxonomy"}
                         value={scopeForm.scopeInScope}
                         onChange={e => setScopeForm(f => ({ ...f, scopeInScope: e.target.value }))}
-                        rows={4}
+                        rows={7}
+                        className="font-mono text-sm leading-relaxed"
                       />
                     </div>
                     <div className="space-y-1.5">
                       <Label>What's explicitly out of scope</Label>
                       <Textarea
-                        placeholder="e.g. Business banking clients; the KYC/AML process (handled by compliance); IT infrastructure changes"
+                        placeholder={"- Business banking clients\n- KYC/AML process (handled by compliance)\n- IT infrastructure changes"}
                         value={scopeForm.scopeOutOfScope}
                         onChange={e => setScopeForm(f => ({ ...f, scopeOutOfScope: e.target.value }))}
-                        rows={4}
+                        rows={7}
+                        className="font-mono text-sm leading-relaxed"
                       />
                     </div>
                     <div className="space-y-1.5">
                       <Label>Boundary notes and ambiguities</Label>
                       <Textarea
-                        placeholder="e.g. It is unclear whether the document collection step falls under compliance or operations — needs clarifying"
+                        placeholder={"- Unclear whether document collection falls under compliance or operations — needs clarifying\n- Automation scope TBC with client"}
                         value={scopeForm.scopeBoundaryNotes}
                         onChange={e => setScopeForm(f => ({ ...f, scopeBoundaryNotes: e.target.value }))}
-                        rows={3}
+                        rows={5}
+                        className="font-mono text-sm leading-relaxed"
                       />
                     </div>
                     <div className="flex gap-2">
