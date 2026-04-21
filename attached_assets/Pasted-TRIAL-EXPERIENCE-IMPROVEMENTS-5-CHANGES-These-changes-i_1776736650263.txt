@@ -1,0 +1,207 @@
+TRIAL EXPERIENCE IMPROVEMENTS — 5 CHANGES
+
+These changes improve conversion from trial signup to booked consultation. Do not change any core methodology, security logic, or non-trial flows.
+
+---
+
+CHANGE 1 — Fix the welcome email to create urgency
+
+In artifacts/api-server/src/lib/email.ts, in the sendTrialWelcomeEmail function, replace the paragraph:
+
+  <p style="font-size:13px;color:#6b7280">This trial gives you access to Phase 1 (Discovery) of the Actimise Process Intelligence Platform. Your consultant will review your responses and be in touch with next steps.</p>
+
+With:
+
+  <p style="font-size:13px;color:#6b7280">Once you complete the interview, your process health score and gap summary are generated immediately — no waiting. Book a consultation from inside the portal to unlock the full root cause analysis and recommendations.</p>
+
+Also replace the subject line:
+
+FROM: "Your Actimise free process diagnostic is ready — sign in now"
+TO:   "You're in — start your free process diagnostic now"
+
+---
+
+CHANGE 2 — Trial-aware SmartNextStep when Discovery is complete
+
+In artifacts/actimise/src/pages/portal/engagement/discovery.tsx, the portal Discovery page already receives isFreeTrialEngagement as state.
+
+Find the SmartNextStep steps array. Find the last step object — the "all-done" step:
+
+    {
+      id: "all-done",
+      condition: !!context && stakeholders.length > 0,
+      emoji: "✅",
+      title: "Discovery is looking great!",
+      description: "You've completed the discovery phase. Your consultant will review your answers and get started on the analysis. You can advance to the next phase when prompted.",
+    },
+
+Replace it with TWO separate steps — one for trial users, one for regular clients:
+
+    {
+      id: "all-done-trial",
+      condition: !!context && stakeholders.length > 0 && isFreeTrialEngagement,
+      emoji: "✅",
+      priority: "urgent" as const,
+      title: "Your discovery is complete — book your consultation",
+      description: "You've captured everything Alex needs to diagnose your process. Your process health score and gap analysis are ready. Book a consultation to unlock the full findings — root causes, business case, and a tailored improvement roadmap.",
+      tip: "Most consultations take 30 minutes. You'll leave knowing exactly what's wrong, what it's costing you, and what to do about it.",
+    },
+    {
+      id: "all-done",
+      condition: !!context && stakeholders.length > 0 && !isFreeTrialEngagement,
+      emoji: "✅",
+      title: "Discovery is looking great!",
+      description: "You've completed the discovery phase. Your consultant will review your answers and get started on the analysis. You can advance to the next phase when prompted.",
+    },
+
+---
+
+CHANGE 3 — Show readiness score headline above the blur
+
+In artifacts/actimise/src/pages/portal/engagement/discovery.tsx, the Discovery page already loads readiness data. Find the fetch that loads readiness (it will be a GET to /discovery/:engId/readiness or similar). Make sure the readiness score is available as a state variable — it likely already is as something like readinessScore or readiness?.score.
+
+Find the Summary tab content (TabsContent value="context"). At the very top of the CardContent — BEFORE the blur overlay div — add this block that only shows when isFreeTrialEngagement is true AND context exists AND readinessScore is available:
+
+  {isFreeTrialEngagement && context && readinessScore !== undefined && readinessScore !== null && (
+    <div className="mb-4 p-4 rounded-xl border bg-slate-50 dark:bg-muted/30 text-center space-y-1">
+      <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Your Process Health Score</p>
+      <p className={cn(
+        "text-5xl font-bold",
+        readinessScore >= 70 ? "text-green-600" :
+        readinessScore >= 40 ? "text-amber-600" : "text-red-500"
+      )}>
+        {readinessScore}<span className="text-2xl text-muted-foreground">/100</span>
+      </p>
+      <p className="text-sm text-muted-foreground">
+        {readinessScore >= 70
+          ? "Good foundation — some gaps identified"
+          : readinessScore >= 40
+          ? "Significant gaps identified in your process"
+          : "Critical gaps found — immediate action recommended"}
+      </p>
+    </div>
+  )}
+
+This renders above the blur overlay so the score is always visible. The detailed breakdown remains blurred behind the overlay.
+
+To find what the readiness score variable is called: search the discovery.tsx file for "readiness" — it is likely fetched with something like apiFetch(`/discovery/${engId}/readiness`, ...) and stored in state. Use whatever variable name is already there.
+
+---
+
+CHANGE 4 — Automatic 48-hour re-engagement email for incomplete trials
+
+A) In artifacts/api-server/src/lib/email.ts, find the existing sendTrialReminderEmail function. It already exists. Leave it unchanged.
+
+B) In artifacts/api-server/src/routes/settings.ts (or wherever the scheduled nudge jobs run — search for "scheduler" or "setInterval" or "cron" or "nudge" in the api-server routes), find the existing scheduler that runs daily checks. It should already exist because sendDiscoveryReminderEmail and sendPhaseStallNudge are scheduled.
+
+In that scheduler, add a new check for incomplete free trials:
+
+// Auto-remind trial users who signed up 48+ hours ago but haven't completed Discovery
+const twoDaysAgo = new Date(Date.now() - 48 * 60 * 60 * 1000);
+const incompleteTrials = await db
+  .select({
+    engId: engagementsTable.id,
+    title: engagementsTable.title,
+    freeTrialEmail: engagementsTable.freeTrialEmail,
+    createdAt: engagementsTable.createdAt,
+  })
+  .from(engagementsTable)
+  .where(
+    and(
+      eq(engagementsTable.isFreeTrialEngagement, true),
+      eq(engagementsTable.status, "active"),
+      lt(engagementsTable.createdAt, twoDaysAgo),
+    )
+  );
+
+for (const trial of incompleteTrials) {
+  if (!trial.freeTrialEmail) continue;
+
+  // Check if they have an existing discovery session with messages
+  const [session] = await db
+    .select({ id: discoverySessionsTable.id })
+    .from(discoverySessionsTable)
+    .where(eq(discoverySessionsTable.engagementId, trial.engId));
+
+  const messageCount = session
+    ? await db
+        .select({ id: discoveryMessagesTable.id })
+        .from(discoveryMessagesTable)
+        .where(eq(discoveryMessagesTable.sessionId, session.id))
+        .then(r => r.length)
+    : 0;
+
+  // Only remind if they haven't had more than 4 messages (incomplete)
+  // and if they haven't already been reminded (check a flag or just send once)
+  if (messageCount <= 4) {
+    const appUrl = process.env.APP_URL ?? "https://actimise.replit.app";
+    await sendTrialReminderEmail({
+      to: trial.freeTrialEmail,
+      name: "there", // generic fallback — we don't have name easily here
+      companyName: trial.title.replace(" — Free Process Diagnostic", ""),
+      portalUrl: `${appUrl}/portal/login`,
+    }).catch(err => console.error("[scheduler] Trial reminder failed:", err));
+  }
+}
+
+Make sure to import all required tables at the top of the scheduler file if not already imported: engagementsTable, discoverySessionsTable, discoveryMessagesTable, and the sendTrialReminderEmail function.
+
+NOTE: This will re-send the reminder every day if they remain incomplete. That is intentional for now — they only need one nudge because you will follow up personally once you receive the notification email from Change 1 in the trial-fixes prompt. If this becomes a problem later, add a reminderSentAt timestamp column to track whether a reminder has been sent.
+
+C) Also: look at the existing sendTrialReminderEmail in email.ts. If it says "hello@actimise.co.uk" anywhere, update it to "info@actimise.co.uk" for consistency.
+
+---
+
+CHANGE 5 — Show a partial teaser above the blur on the Summary tab
+
+In artifacts/actimise/src/pages/portal/engagement/discovery.tsx, in the Summary tab CardContent, after the readiness score block from Change 3 and before the blur overlay, add a teaser that shows 2-3 of the most important gaps in plain text.
+
+This should only render when isFreeTrialEngagement is true AND context exists.
+
+Add this block immediately before the blur overlay div (the one with className containing "absolute inset-0"):
+
+  {isFreeTrialEngagement && context && (() => {
+    const gaps: string[] = [];
+    if (!context.accountableOwner) gaps.push("No named process owner identified");
+    if (!context.regulatoryContext) gaps.push("Regulatory context not yet established");
+    if (!context.processVolume) gaps.push("Process volume not captured — needed for business case");
+    if (!context.estimatedCycleTime) gaps.push("Cycle time unknown — key metric missing");
+    if (!context.successCriteria) gaps.push("Success criteria not defined");
+    const topGaps = gaps.slice(0, 3);
+    if (topGaps.length === 0) return null;
+    return (
+      <div className="mb-3 p-3 rounded-lg bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30">
+        <p className="text-xs font-semibold text-amber-800 dark:text-amber-300 mb-2">
+          {gaps.length} gap{gaps.length !== 1 ? "s" : ""} identified in your Discovery
+        </p>
+        <ul className="space-y-1">
+          {topGaps.map((gap, i) => (
+            <li key={i} className="flex items-start gap-2 text-xs text-amber-700 dark:text-amber-400">
+              <span className="shrink-0 mt-0.5">•</span>
+              <span>{gap}</span>
+            </li>
+          ))}
+        </ul>
+        {gaps.length > 3 && (
+          <p className="text-xs text-amber-600 dark:text-amber-500 mt-1.5 italic">
+            + {gaps.length - 3} more in the full analysis
+          </p>
+        )}
+      </div>
+    );
+  })()}
+
+This renders above the blur so the trial user can see real specific gaps from their own data before being asked to book. It makes the locked content feel genuinely valuable rather than just hidden.
+
+---
+
+VERIFICATION
+
+After completing all changes:
+1. pnpm run typecheck — must pass with zero errors
+2. Test the full trial flow: sign up, complete the Alex interview, trigger context extraction
+3. Confirm the readiness score appears above the blur on the Summary tab
+4. Confirm the gap teaser shows 2-3 real gaps above the blur
+5. Confirm the SmartNextStep shows the trial-specific CTA after context is complete
+6. Confirm the welcome email subject line is updated
+7. Confirm the scheduler includes the 48-hour trial reminder logic

@@ -832,7 +832,7 @@ export async function sendTrialWelcomeEmail(opts: {
       <tr><td>Password</td><td><code style="background:#f3f4f6;padding:2px 6px;border-radius:3px;font-size:13px">${opts.password}</code></td></tr>
     </table>
     <div class="cta-wrap"><a class="cta" href="${opts.portalUrl}">Sign in &amp; start your diagnostic →</a></div>
-    <p style="font-size:13px;color:#6b7280">This trial gives you access to Phase 1 (Discovery) of the Actimise Process Intelligence Platform. Your consultant will review your responses and be in touch with next steps.</p>
+    <p style="font-size:13px;color:#6b7280">Once you complete the interview, your process health score and gap summary are generated immediately — no waiting. Book a consultation from inside the portal to unlock the full root cause analysis and recommendations.</p>
     `,
     `Questions? Reply to this email or contact us at <a href="mailto:hello@actimise.co.uk">hello@actimise.co.uk</a> — we respond within one business day.`,
   );
@@ -856,7 +856,7 @@ export async function sendTrialWelcomeEmail(opts: {
 
   return sendMail({
     to: opts.to,
-    subject: "Your Actimise free process diagnostic is ready — sign in now",
+    subject: "You're in — start your free process diagnostic now",
     html,
     text,
   });
@@ -879,7 +879,7 @@ export async function sendTrialReminderEmail(opts: {
     <div class="cta-wrap"><a class="cta" href="${opts.portalUrl}">Resume your diagnostic →</a></div>
     <p style="font-size:13px;color:#6b7280">If you have any questions before starting, reply to this email and we'll help you get set up.</p>
     `,
-    `Actimise Process Intelligence | <a href="mailto:hello@actimise.co.uk">hello@actimise.co.uk</a>`,
+    `Actimise Process Intelligence | <a href="mailto:info@actimise.co.uk">info@actimise.co.uk</a>`,
   );
 
   const text = [

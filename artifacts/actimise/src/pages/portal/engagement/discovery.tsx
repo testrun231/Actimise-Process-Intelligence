@@ -180,6 +180,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isFreeTrialEngagement, setIsFreeTrialEngagement] = useState(false);
   const [trialBookingUrl, setTrialBookingUrl] = useState<string | null>(null);
+  const [readinessScore, setReadinessScore] = useState<number | null>(null);
   const [ctaDismissed, setCtaDismissed] = useState(false);
 
   // Stakeholder dialog
@@ -217,7 +218,13 @@ export default function PortalDiscoveryPage({ params }: Props) {
         setChatMessages(d.session.messages);
         if (d.clientContext) setMsgCountAtLastSave(d.session.messages.length);
       }
-      if (engData?.isFreeTrialEngagement) setIsFreeTrialEngagement(true);
+      if (engData?.isFreeTrialEngagement) {
+        setIsFreeTrialEngagement(true);
+        // Fetch readiness score for trial users
+        apiFetch<{ score: number }>(`/discovery/${engId}/readiness-score`, token)
+          .then(r => { if (r?.score !== undefined) setReadinessScore(r.score); })
+          .catch(() => {});
+      }
       if (brandData?.trialBookingUrl) setTrialBookingUrl(brandData.trialBookingUrl);
     } catch { } finally { setLoading(false); }
   };
@@ -562,8 +569,17 @@ export default function PortalDiscoveryPage({ params }: Props) {
               description: "Good progress! Now switch to the People tab and add the colleagues who are involved in this process. Include anyone who does a step, approves something, or is affected by how it works.",
             },
             {
+              id: "all-done-trial",
+              condition: !!context && stakeholders.length > 0 && isFreeTrialEngagement,
+              emoji: "✅",
+              priority: "urgent" as const,
+              title: "Your discovery is complete — book your consultation",
+              description: "You've captured everything Alex needs to diagnose your process. Your process health score and gap analysis are ready. Book a consultation to unlock the full findings — root causes, business case, and a tailored improvement roadmap.",
+              tip: "Most consultations take 30 minutes. You'll leave knowing exactly what's wrong, what it's costing you, and what to do about it.",
+            },
+            {
               id: "all-done",
-              condition: !!context && stakeholders.length > 0,
+              condition: !!context && stakeholders.length > 0 && !isFreeTrialEngagement,
               emoji: "✅",
               title: "Discovery is looking great!",
               description: "You've completed the discovery phase. Your consultant will review your answers and get started on the analysis. You can advance to the next phase when prompted.",
@@ -1023,6 +1039,59 @@ export default function PortalDiscoveryPage({ params }: Props) {
                     </div>
                   </div>
                 )}
+                {/* Process health score — shown above the blur for trial users */}
+                {isFreeTrialEngagement && context && readinessScore !== undefined && readinessScore !== null && (
+                  <div className="mb-4 p-4 rounded-xl border bg-slate-50 dark:bg-muted/30 text-center space-y-1">
+                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Your Process Health Score</p>
+                    <p className={cn(
+                      "text-5xl font-bold",
+                      readinessScore >= 70 ? "text-green-600" :
+                      readinessScore >= 40 ? "text-amber-600" : "text-red-500"
+                    )}>
+                      {readinessScore}<span className="text-2xl text-muted-foreground">/100</span>
+                    </p>
+                    <p className="text-sm text-muted-foreground">
+                      {readinessScore >= 70
+                        ? "Good foundation — some gaps identified"
+                        : readinessScore >= 40
+                        ? "Significant gaps identified in your process"
+                        : "Critical gaps found — immediate action recommended"}
+                    </p>
+                  </div>
+                )}
+
+                {/* Gap teaser — shows 2-3 real gaps above the blur */}
+                {isFreeTrialEngagement && context && (() => {
+                  const gaps: string[] = [];
+                  if (!context.accountableOwner) gaps.push("No named process owner identified");
+                  if (!context.regulatoryContext) gaps.push("Regulatory context not yet established");
+                  if (!context.processVolume) gaps.push("Process volume not captured — needed for business case");
+                  if (!context.estimatedCycleTime) gaps.push("Cycle time unknown — key metric missing");
+                  if (!context.successCriteria) gaps.push("Success criteria not defined");
+                  const topGaps = gaps.slice(0, 3);
+                  if (topGaps.length === 0) return null;
+                  return (
+                    <div className="mb-3 p-3 rounded-lg bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30">
+                      <p className="text-xs font-semibold text-amber-800 dark:text-amber-300 mb-2">
+                        {gaps.length} gap{gaps.length !== 1 ? "s" : ""} identified in your Discovery
+                      </p>
+                      <ul className="space-y-1">
+                        {topGaps.map((gap, i) => (
+                          <li key={i} className="flex items-start gap-2 text-xs text-amber-700 dark:text-amber-400">
+                            <span className="shrink-0 mt-0.5">•</span>
+                            <span>{gap}</span>
+                          </li>
+                        ))}
+                      </ul>
+                      {gaps.length > 3 && (
+                        <p className="text-xs text-amber-600 dark:text-amber-500 mt-1.5 italic">
+                          + {gaps.length - 3} more in the full analysis
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
+
                 {/* Free trial blur overlay — locks detailed summary content */}
                 {isFreeTrialEngagement && context && (
                   <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 rounded-b-lg bg-white/70 dark:bg-card/70 backdrop-blur-sm px-6 py-10 text-center">

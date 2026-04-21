@@ -1,8 +1,8 @@
 import app from "./app";
 import { logger } from "./lib/logger";
-import { verifySmtpConnection, sendStaleLoginNudge, sendAnalysisReadyNudge, sendPhaseStallNudge, sendDiscoveryReminderEmail } from "./lib/email";
+import { verifySmtpConnection, sendStaleLoginNudge, sendAnalysisReadyNudge, sendPhaseStallNudge, sendDiscoveryReminderEmail, sendTrialReminderEmail } from "./lib/email";
 import { db } from "@workspace/db";
-import { engagementsTable, engagementAccessTable, usersTable, analysisResultsTable, stalenessNudgesTable, settingsTable, discoverySessionsTable } from "@workspace/db";
+import { engagementsTable, engagementAccessTable, usersTable, analysisResultsTable, stalenessNudgesTable, settingsTable, discoverySessionsTable, discoveryMessagesTable } from "@workspace/db";
 import { eq, and, lte, isNull, lt } from "drizzle-orm";
 
 const REQUIRED_VARS = ["DATABASE_URL", "SESSION_SECRET", "ENCRYPTION_KEY"];
@@ -135,6 +135,51 @@ async function runStalenessCheck(): Promise<void> {
           await recordNudge(eng.id, u.userId, "discovery_reminder", eng.currentPhase);
           logger.info({ engId: eng.id, userId: u.userId }, "Sent discovery reminder nudge");
         }
+      }
+    }
+
+    // Check 5: Auto-remind trial users who signed up 48+ hours ago but haven't completed Discovery
+    const twoDaysAgo = new Date(Date.now() - 48 * 60 * 60 * 1000);
+    const incompleteTrials = await db
+      .select({
+        engId: engagementsTable.id,
+        title: engagementsTable.title,
+        freeTrialEmail: engagementsTable.freeTrialEmail,
+        createdAt: engagementsTable.createdAt,
+      })
+      .from(engagementsTable)
+      .where(
+        and(
+          eq(engagementsTable.isFreeTrialEngagement, true),
+          eq(engagementsTable.status, "active"),
+          lt(engagementsTable.createdAt, twoDaysAgo),
+        )
+      );
+
+    for (const trial of incompleteTrials) {
+      if (!trial.freeTrialEmail) continue;
+
+      const [session] = await db
+        .select({ id: discoverySessionsTable.id })
+        .from(discoverySessionsTable)
+        .where(eq(discoverySessionsTable.engagementId, trial.engId));
+
+      const messageCount = session
+        ? await db
+            .select({ id: discoveryMessagesTable.id })
+            .from(discoveryMessagesTable)
+            .where(eq(discoveryMessagesTable.sessionId, session.id))
+            .then(r => r.length)
+        : 0;
+
+      if (messageCount <= 4) {
+        const appUrl = process.env.APP_URL ?? "https://actimise.replit.app";
+        await sendTrialReminderEmail({
+          to: trial.freeTrialEmail,
+          name: "there",
+          companyName: trial.title.replace(" — Free Process Diagnostic", ""),
+          portalUrl: `${appUrl}/portal/login`,
+        }).catch(err => console.error("[scheduler] Trial reminder failed:", err));
       }
     }
 
