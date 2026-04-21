@@ -970,9 +970,16 @@ router.post("/capture/:engId/import-event-log", requireAuth, async (req, res): P
 
   const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
   const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
-  const contextStr = context
-    ? `Target process: ${context.targetProcess ?? "N/A"}\nSector: ${context.sector ?? "N/A"}\nProblem: ${context.problemStatement ?? "N/A"}\nSystems in use: ${context.systemsInUse ?? "N/A"}`
-    : "";
+  const contextStr = context ? [
+    `Target process: ${context.targetProcess ?? "N/A"}`,
+    `Sector: ${context.sector ?? "N/A"}`,
+    `Company size: ${context.companySize ?? "N/A"}`,
+    `Problem / pain: ${context.problemStatement ?? "N/A"}`,
+    `Systems in use: ${context.systemsInUse ?? "N/A"}`,
+    context.successCriteria ? `Success criteria: ${context.successCriteria}` : null,
+    context.painPoints ? `Known pain points: ${context.painPoints}` : null,
+    context.constraints ? `Constraints: ${context.constraints}` : null,
+  ].filter(Boolean).join("\n") : "";
   const sourceSystemStr = sourceSystem ? `\nSource system for this data: ${sourceSystem}` : "";
 
   const lines = csvText.split("\n").filter(l => l.trim());
@@ -996,58 +1003,106 @@ router.post("/capture/:engId/import-event-log", requireAuth, async (req, res): P
     ? `Column mapping provided by user: CaseID="${columnHints.caseId ?? "auto-detect"}", Activity="${columnHints.activity ?? "auto-detect"}", Timestamp="${columnHints.timestamp ?? "auto-detect"}", Resource="${columnHints.resource ?? "auto-detect"}"`
     : "Auto-detect column mapping from headers.";
 
-  // Stage 1: AI extracts raw items with advisory hints — NO classification
-  const prompt = `You are a process data analyst. Extract every distinct activity, event, or task name from this event log.
+  // Stage 1: AI infers process steps from data — data-type-aware extraction
+  const prompt = `You are a senior process improvement consultant analysing data to build a process map. Your job is to identify the PROCESS STEPS that this data reveals — not to repeat the data back.
 
-${contextStr ? `CLIENT CONTEXT:\n${contextStr}${sourceSystemStr}\n\n` : sourceSystemStr ? `SOURCE SYSTEM: ${sourceSystem}\n\n` : ""}${hintText}
+${contextStr ? `ENGAGEMENT CONTEXT (read this first — it tells you what process you are mapping):\n${contextStr}${sourceSystemStr}\n\n` : sourceSystemStr ? `SOURCE SYSTEM: ${sourceSystem}\n\n` : ""}${hintText}
 ${rowStats}
 
-DATA HANDLING:
-- Parse the data regardless of format (CSV, JSON, XES, etc.)
-- Clean activity names: trim whitespace, normalise case
-- If an activity appears N times, return it ONCE with frequencyCount = N
-- Do NOT filter, merge, or classify activities — return them all
+━━━ STEP 1: IDENTIFY DATA TYPE ━━━
+First, understand what kind of data this is:
 
-EVENT LOG:
+A) NAMED ACTIVITY LOG — has a column containing recognised process step names (e.g. "Application received", "Credit check run", "Approval sent"). If so, extract those named activities directly.
+
+B) COMMUNICATIONS / MESSAGE / TICKET LOG — rows represent individual messages, conversations, support tickets, or interactions. The text in message/description/notes columns is CUSTOMER CONTENT, not process step names. If so, you must INFER the process from the patterns.
+
+C) METRICS / KPI DATA — aggregates, counts, rates, percentages that describe process performance. Extract the process stages these metrics relate to.
+
+D) REFERENCE / CONFIGURATION DATA — lookup tables, master data, configuration. Extract any process-relevant concepts.
+
+━━━ STEP 2: INFER THE PROCESS ━━━
+For type B (communications/ticket logs), do NOT use raw message text as step names. Instead:
+- Look at columns like: status, channel, agent, category, priority, outcome, type
+- Group message content into categories (e.g. "check-in queries", "maintenance issues", "booking enquiries")
+- Each category → a process step (e.g. "Handle check-in query", not "Hi is early check in possible?")
+- Identify the STAGES a case goes through: receive → classify → assign → handle → resolve/escalate
+- Identify EXCEPTION PATHS from status/escalation fields
+- Identify CHANNEL variants if a channel column exists (e.g. Airbnb, WhatsApp, Instagram)
+- Identify MULTI-CHANNEL CASES where the same case_id appears across different channels (this is a process pain point — cases switching channels mid-journey)
+
+━━━ STEP 3: ABSTRACTION RULES ━━━
+Process steps must be at the right level for a process map:
+✓ CORRECT step names: "Receive guest enquiry", "Classify issue type", "Assign to agent", "Resolve urgent maintenance request", "Handle channel-switch case", "Escalate unresolved issue"
+✗ WRONG step names: "Hi is early check in possible?", "Door code not working", "Still cold" — these are customer messages, not steps
+✓ CORRECT: one step covers all instances of that type of action (e.g. all urgency assessments → one step "Assess urgency and assign priority")
+✗ WRONG: one step per data row
+
+━━━ STEP 4: MULTI-CHANNEL HANDLING ━━━
+If you see a case_id appearing across multiple channels:
+- This is ONE case that switched channels — it represents a specific step or pain point ("Handle cross-channel case escalation")
+- Count how many cases are multi-channel — this is a KPI
+- Note which channel combinations are most common
+- This usually indicates a gap in the process (no unified inbox, guest switching platform to get a response)
+
+━━━ STEP 5: USE THE ENGAGEMENT CONTEXT ━━━
+The engagement context tells you exactly what process you are mapping. Use it to:
+- Name steps in domain-appropriate language
+- Know what a "done" state looks like for this process
+- Understand what types of exception are expected
+- Assign the right owner roles (e.g. property manager, agent, guest)
+- Identify which system/channel each step relates to
+
+DATA:
 ${csvSample}
 
-Return ONLY valid JSON. No markdown, no explanation outside the JSON:
+Return ONLY valid JSON. No markdown, no explanation outside JSON:
 {
+  "dataType": "named_activity_log|communications_log|metrics|reference|mixed",
+  "dataTypeRationale": "One sentence explaining why you classified it this way",
   "columnsDetected": {
     "caseId": "column name or null",
     "activity": "column name or null",
     "timestamp": "column name or null",
-    "resource": "column name or null"
+    "resource": "column name or null",
+    "channel": "column name or null",
+    "status": "column name or null"
   },
   "stats": {
     "totalCases": 0,
     "totalEvents": 0,
     "uniqueActivities": 0,
-    "dateRange": "YYYY-MM-DD to YYYY-MM-DD or null"
+    "multiChannelCases": 0,
+    "dateRange": "YYYY-MM-DD to YYYY-MM-DD or null",
+    "channels": ["channel1", "channel2"],
+    "statusValues": ["open", "urgent"]
   },
-  "processName": "Short inferred process name",
-  "summary": "2-3 sentence summary of what this log reveals",
-  "keyInsights": ["insight 1", "insight 2"],
-  "warnings": ["warning 1", "warning 2"],
+  "processName": "Short inferred process name (e.g. 'Guest enquiry and issue management')",
+  "summary": "2-3 sentences describing what this data reveals about the process — not describing the data itself",
+  "keyInsights": [
+    "Specific insight about the process (e.g. '30% of cases switch channel mid-journey, suggesting no unified inbox')"
+  ],
+  "warnings": [
+    "Data quality issue or gap (e.g. 'Agent field blank for 40% of rows — unclear who handled these cases')"
+  ],
   "items": [
     {
-      "rawLabel": "Exact activity name from the log",
+      "rawLabel": "Step name at the right abstraction level (verb + noun, process map language)",
       "hint": "action|issue|label|change|stakeholder|fragment",
       "abstractionHint": "action-level|issue-level|initiative-level|label-level|fragment",
-      "ownerRole": "Most common resource for this activity or null",
-      "systemTool": "System implied by name or null",
+      "ownerRole": "Role responsible for this step (e.g. 'Agent', 'Property manager', 'Guest') or null",
+      "systemTool": "Channel or system this step uses (e.g. 'Airbnb', 'WhatsApp', 'CRM') or null",
       "frequencyCount": 0,
       "avgDurationMinutes": null,
-      "description": "Brief note about what this represents",
-      "painPoints": "Visible problems or null"
+      "description": "What happens in this step, what types of case trigger it, what the output is",
+      "painPoints": "Pain points visible from the data (e.g. delays, no-response cases, cross-channel confusion) or null"
     }
   ]
 }
 
-Order items by approximate process sequence. Return ALL distinct activities including rework, waiting, and exception activities.`;
+Order items by process sequence (trigger → main path → exceptions → resolution). Include main path steps, exception paths, waiting steps, and rework steps separately. Do NOT include raw customer message text as step names.`;
 
   const raw = await generateText(
-    "You are a process data analyst. Extract raw activities from event logs. Return only valid JSON.",
+    "You are a senior process improvement consultant. Identify process steps from data — never repeat raw message text as step names. Return only valid JSON.",
     prompt,
     8192
   );
@@ -1306,9 +1361,16 @@ router.post("/capture/:engId/data-sources/import", requireAuth, async (req, res)
 
   const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
   const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
-  const contextStr = context
-    ? `Target process: ${context.targetProcess ?? "N/A"}\nSector: ${context.sector ?? "N/A"}\nProblem: ${context.problemStatement ?? "N/A"}\nSystems in use: ${context.systemsInUse ?? "N/A"}`
-    : "";
+  const contextStr = context ? [
+    `Target process: ${context.targetProcess ?? "N/A"}`,
+    `Sector: ${context.sector ?? "N/A"}`,
+    `Company size: ${context.companySize ?? "N/A"}`,
+    `Problem / pain: ${context.problemStatement ?? "N/A"}`,
+    `Systems in use: ${context.systemsInUse ?? "N/A"}`,
+    context.successCriteria ? `Success criteria: ${context.successCriteria}` : null,
+    context.painPoints ? `Known pain points: ${context.painPoints}` : null,
+    context.constraints ? `Constraints: ${context.constraints}` : null,
+  ].filter(Boolean).join("\n") : "";
 
   const lines = csvText.split("\n").filter(l => l.trim());
   const header = lines[0] ?? "";
@@ -1321,72 +1383,108 @@ router.post("/capture/:engId/data-sources/import", requireAuth, async (req, res)
   const csvSample = [header, ...sampledLines].join("\n");
   const rowStats = `Total rows: ${dataLines.length.toLocaleString()} | Sent for analysis: ${sampledLines.length}${truncated ? " (sampled)" : ""}`;
 
-  // Stage 1: AI classifies file type and extracts raw items with hints — no BPMN classification
-  const prompt = `You are a process data analyst. A consultant uploaded "${fileName}" for process analysis.
+  // Stage 1: AI classifies file type and infers process steps — data-type-aware
+  const prompt = `You are a senior process improvement consultant. A consultant uploaded "${fileName}" for process mapping. Your job is to identify the PROCESS STEPS this data reveals — not to repeat the data back.
 
-${contextStr ? `ENGAGEMENT CONTEXT:\n${contextStr}\n\n` : ""}FILENAME: ${fileName}
+${contextStr ? `ENGAGEMENT CONTEXT (read this first — it tells you what process you are mapping):\n${contextStr}\n\n` : ""}FILENAME: ${fileName}
 ${rowStats}
 
-STEP 1 — CLASSIFY the file type:
-- "event_log": events with case IDs, activity names, timestamps
-- "metrics": aggregate KPI/funnel data with counts or rates
-- "survey": responses or ratings
-- "reference": lookup/master data
-- "document": text/notes
-- "other": anything else
+━━━ STEP 1: CLASSIFY THE DATA TYPE ━━━
+Determine what kind of data this is:
 
-STEP 2 — Understand what business process this data reveals.
+A) NAMED ACTIVITY LOG ("event_log") — has a column of recognised process step names (e.g. "Application received", "Credit check run"). Extract those activities directly.
 
-STEP 3 — EXTRACT RAW ITEMS. For each distinct activity, step, stage, or KPI visible in the data:
-- Return the raw text label exactly as seen
-- Give an advisory type hint (action|issue|label|change|stakeholder|fragment)
-- Count how often it appears
+B) COMMUNICATIONS / MESSAGE / TICKET LOG ("communications_log") — rows are messages, support tickets, conversations, or interactions. Raw message/description text is CUSTOMER CONTENT, not process step names. You must INFER the process from patterns.
 
-Do NOT assign BPMN types, do NOT filter items, do NOT merge similar items.
+C) METRICS / KPI DATA ("metrics") — aggregates, counts, rates, percentages. Extract the process stages these metrics describe.
 
-STEP 4 — Note data quality issues.
+D) REFERENCE DATA ("reference") — lookup tables, master data, configuration.
+
+E) DOCUMENT / NOTES ("document") — free text, procedures, policies.
+
+F) OTHER ("other").
+
+━━━ STEP 2: INFER THE PROCESS ━━━
+For communications/ticket logs (type B), do NOT use raw message text as step names. Instead:
+- Analyse columns like: status, channel, agent, category, priority, outcome, type
+- Group message content into issue/request categories by semantic meaning
+- Map each category to a process step with a proper verb+noun name
+- Identify the journey stages: receive → triage → assign → handle → resolve/escalate
+- Identify EXCEPTION PATHS from status escalation or priority fields
+- Identify CHANNEL variants (e.g. Airbnb, WhatsApp, Instagram, email)
+- Detect MULTI-CHANNEL CASES: same case_id appearing across multiple channels = guest switching channel mid-journey (this is a process pain point — flag it and count it)
+- Identify cases with no agent assigned, no response, or repeated messages (waiting/rework steps)
+
+━━━ STEP 3: ABSTRACTION RULES ━━━
+Steps must be at process-map level:
+✓ CORRECT: "Receive guest enquiry via Airbnb", "Classify issue type", "Handle urgent maintenance request", "Manage cross-channel case", "Escalate unresolved issue", "Resolve booking query"
+✗ WRONG: "Hi is early check in possible?", "Door code not working", "Still cold", "??" — these are message contents, NOT steps
+✓ ONE step covers ALL instances of that action type
+✗ NOT one step per data row
+
+━━━ STEP 4: MULTI-CHANNEL ━━━
+If the same case_id appears across multiple channels:
+- This is ONE case that switched channel — count these multi-channel cases
+- Create a specific step or pain point capturing this (e.g. "Manage cross-channel case escalation")
+- Note which channel combinations appear (e.g. Airbnb → WhatsApp most common)
+- This typically signals a process gap: no unified inbox, slow response on primary channel
+
+━━━ STEP 5: DATA QUALITY ━━━
+Note in warnings: missing agents, missing case IDs, duplicate rows, fields that are mostly blank, ambiguous statuses, cases with no resolution recorded.
 
 DATA:
 ${csvSample}
 
 Return ONLY valid JSON (no markdown):
 {
-  "sourceType": "event_log|metrics|survey|reference|document|other",
-  "processName": "Short name for what process this covers",
-  "description": "2-3 sentences describing the file and the process it reveals",
-  "aiSummary": "Detailed summary: key patterns, volumes, timeframes",
-  "keyInsights": ["insight 1", "insight 2"],
-  "warnings": ["warning 1", "warning 2"],
+  "sourceType": "event_log|communications_log|metrics|reference|document|other",
+  "dataTypeRationale": "One sentence explaining why you classified this data type",
+  "processName": "Short name for the process this data covers (e.g. 'Guest enquiry and issue management')",
+  "description": "2-3 sentences describing the process this data reveals — not the data itself",
+  "aiSummary": "Detailed analysis: key process patterns, volume, channels, issue types, response performance, and what this data tells us about how the process actually works",
+  "keyInsights": [
+    "Process-level insight (e.g. '~40% of cases involve a guest switching channel, suggesting slow first response on Airbnb')"
+  ],
+  "warnings": [
+    "Data quality or process gap (e.g. 'Agent field blank for 35% of rows — unclear ownership across cases')"
+  ],
   "dateRange": "YYYY-MM-DD to YYYY-MM-DD or null",
   "rowCount": ${dataLines.length},
   "columnsDetected": {
     "caseId": "column or null",
     "activity": "column or null",
     "timestamp": "column or null",
-    "resource": "column or null"
+    "resource": "column or null",
+    "channel": "column or null",
+    "status": "column or null"
   },
   "stats": {
     "totalCases": 0,
     "totalEvents": 0,
-    "uniqueActivities": 0
+    "uniqueActivities": 0,
+    "multiChannelCases": 0,
+    "channels": [],
+    "statusValues": []
   },
   "items": [
     {
-      "rawLabel": "Exact label as seen in the data",
+      "rawLabel": "Process step name — verb + noun, map-level abstraction (NOT raw message text)",
       "hint": "action|issue|label|change|stakeholder|fragment",
       "abstractionHint": "action-level|issue-level|initiative-level|label-level|fragment",
-      "ownerRole": "Role/resource or null",
-      "systemTool": "System implied or null",
+      "ownerRole": "Role responsible (e.g. 'Agent', 'Property manager', 'Guest') or null",
+      "systemTool": "Channel or system (e.g. 'Airbnb', 'WhatsApp', 'CRM') or null",
       "frequencyCount": 0,
       "avgDurationMinutes": null,
-      "description": "Brief note",
-      "painPoints": "Problems visible or null"
+      "description": "What happens in this step, what triggers it, what the output is, and what issue types it covers",
+      "painPoints": "Pain points visible from data (delays, no-response, cross-channel confusion, missing agents) or null"
     }
   ]
-}`;
+}
+
+Order items by process sequence: trigger → main path → exception paths → resolution/escalation. Do NOT put raw customer message text in rawLabel.`;
 
   const raw = await generateText(
-    "You are a process intelligence expert. Classify data files and extract process insights. Return only valid JSON.",
+    "You are a senior process improvement consultant. Classify data files, then infer process steps from patterns — never use raw message text as step names. Return only valid JSON.",
     prompt,
     8192
   );
