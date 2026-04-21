@@ -1689,7 +1689,7 @@ router.patch("/engagements/:engId/post-diagnostic-proposal", requireConsultant, 
 
 // 8A — Per-phase health overview for a single engagement
 router.get("/engagements/:engId/health-overview", requireConsultant, async (req, res): Promise<void> => {
-  const engId = parseInt(req.params.engId, 10);
+  const engId = parseInt(req.params.engId as string, 10);
   if (isNaN(engId)) { res.status(400).json({ error: "Invalid id" }); return; }
 
   const [
