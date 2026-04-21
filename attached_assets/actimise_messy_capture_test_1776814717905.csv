@@ -1,0 +1,29 @@
+case_id,guest_name,channel,message,timestamp,agent,property,status,notes
+1001,John Smith,Airbnb,Hi is early check in possible?,2026-04-01 09:12,,Flat 2A,open,
+1001,John Smith,Instagram,Hi just messaged on Airbnb as well,2026-04-01 09:14,Emma,,open,duplicate channel?
+1002,Sarah Lee,WhatsApp,Door code not working,2026-04-01 18:45,Mark,Flat 1B,urgent,
+1003,,Airbnb,What time is checkout?,2026-04-02 11:02,,Flat 3C,open,
+1002,Sarah Lee,WhatsApp,Still locked out??,2026-04-01 19:02,,Flat 1B,urgent,no response yet
+1004,Alex Green,Instagram,Is parking included,2026-04-02 08:22,Emma,,open,
+1005,Chris Brown,Airbnb,WiFi not working,2026-04-02 21:10,Mark,Flat 2A,open,
+1005,Chris Brown,WhatsApp,wifi still down,2026-04-02 21:25,,Flat 2A,open,switched channel
+1006,Emily Stone,Airbnb,Can I get late checkout?,2026-04-03 10:00,,Flat 4D,open,
+1007,Michael Tan,Airbnb,Request refund,2026-04-03 12:14,Emma,Flat 5E,open,
+1007,Michael Tan,WhatsApp,Refund?? no reply,2026-04-03 13:40,,Flat 5E,escalated,
+1008,David King,Instagram,Hi availability next weekend?,2026-04-03 15:03,,,,
+1009,Laura White,Airbnb,Heating not working,2026-04-03 22:11,Mark,Flat 1B,urgent,
+1009,Laura White,Airbnb,Still cold,2026-04-03 23:02,,Flat 1B,urgent,duplicate msg
+1010,,WhatsApp,Cleaner hasn’t arrived,2026-04-04 14:20,,Flat 3C,open,
+1011,Tom Hardy,Airbnb,Check in instructions?,2026-04-04 16:55,Emma,,open,
+1012,Sophie Turner,Instagram,Do you allow pets,2026-04-04 18:10,,Flat 6F,open,
+1012,Sophie Turner,Airbnb,Also messaged on IG,2026-04-04 18:12,Emma,Flat 6F,open,duplicate enquiry
+1013,Daniel Craig,WhatsApp,Lockbox empty,2026-04-04 20:45,Mark,Flat 2A,urgent,
+1014,Olivia Wilde,Airbnb,Extend stay?,2026-04-05 09:05,,Flat 4D,open,
+1014,Olivia Wilde,WhatsApp,Need answer ASAP,2026-04-05 09:50,,Flat 4D,urgent,
+1015,James Bond,Instagram,Price for 3 nights?,2026-04-05 11:11,,,,
+1016,,Airbnb,Where is the parking?,2026-04-05 13:33,Emma,Flat 5E,open,
+1017,Anna Bell,WhatsApp,TV not working,2026-04-05 21:02,,Flat 3C,open,
+1017,Anna Bell,WhatsApp,??,2026-04-05 21:30,,Flat 3C,urgent,no response
+1018,Peter Parker,Airbnb,Lost keys,2026-04-06 02:14,Mark,Flat 1B,critical,
+1019,Bruce Wayne,Instagram,Luxury stay options?,2026-04-06 10:45,,,,
+1020,Clark Kent,Airbnb,Invoice needed,2026-04-06 12:01,Emma,Flat 6F,open,
