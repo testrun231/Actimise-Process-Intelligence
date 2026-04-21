@@ -221,6 +221,18 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
     }
   }, [(data as any)?.clientContextRaw]);
 
+  // Pre-load gap analysis from saved knownGaps JSON
+  useEffect(() => {
+    if (context?.knownGaps && !gapAnalysis) {
+      try {
+        const parsed = JSON.parse(context.knownGaps);
+        if (parsed && (Array.isArray(parsed.gaps) || parsed.coverageScore !== undefined)) {
+          setGapAnalysis(parsed);
+        }
+      } catch { }
+    }
+  }, [context?.knownGaps]);
+
   const loadReadinessScore = async () => {
     setLoadingReadiness(true);
     try {
@@ -1270,31 +1282,80 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                       </div>
                       <SourceBadge source={(context as any).knownGaps ? "inferred" : "missing"} />
                     </div>
-                    <div className="space-y-2 text-sm">
-                      {(context as any).knownGaps ? (
-                        <ul className="space-y-1.5">
-                          {(context as any).knownGaps.split(/,\s*|\n/).filter(Boolean).map((g: string, i: number) => (
-                            <li key={i} className="flex items-start gap-2">
-                              <span className="text-amber-500 mt-0.5 shrink-0">?</span>
-                              <span>{g.trim()}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      ) : null}
+                    <div className="space-y-3 text-sm">
+                      {(context as any).knownGaps ? (() => {
+                        const SEVERITY_ORDER: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 };
+                        const SEVERITY_STYLES: Record<string, string> = {
+                          critical: "text-red-700 dark:text-red-300 bg-red-100 dark:bg-red-500/20 border-red-200 dark:border-red-500/30",
+                          high: "text-amber-700 dark:text-amber-300 bg-amber-100 dark:bg-amber-500/20 border-amber-200 dark:border-amber-500/30",
+                          medium: "text-yellow-700 dark:text-yellow-300 bg-yellow-100 dark:bg-yellow-500/20 border-yellow-200 dark:border-yellow-500/30",
+                          low: "text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-muted/30 border-slate-200 dark:border-slate-700",
+                        };
+                        let parsed: any = null;
+                        try { parsed = JSON.parse((context as any).knownGaps); } catch { }
+
+                        if (parsed && Array.isArray(parsed.gaps) && parsed.gaps.length > 0) {
+                          const sorted = [...parsed.gaps].sort((a: any, b: any) =>
+                            (SEVERITY_ORDER[a.severity] ?? 4) - (SEVERITY_ORDER[b.severity] ?? 4)
+                          );
+                          return (
+                            <div className="space-y-2.5">
+                              {parsed.coverageSummary && (
+                                <p className="text-xs text-muted-foreground italic pb-1 border-b">{parsed.coverageSummary}</p>
+                              )}
+                              {sorted.map((gap: any, i: number) => (
+                                <div key={i} className="space-y-1.5">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <span className={cn("text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded border", SEVERITY_STYLES[gap.severity] ?? SEVERITY_STYLES.low)}>
+                                      {gap.severity}
+                                    </span>
+                                    <span className="text-sm font-semibold">{gap.area}</span>
+                                  </div>
+                                  {gap.gapDescription && (
+                                    <p className="text-xs text-muted-foreground leading-relaxed">
+                                      <span className="font-medium text-slate-600 dark:text-slate-400">Why it matters: </span>
+                                      {gap.gapDescription}
+                                    </p>
+                                  )}
+                                  {gap.recommendation && (
+                                    <p className="text-xs leading-relaxed text-blue-700 dark:text-blue-400">
+                                      <span className="font-medium">Action: </span>
+                                      {gap.recommendation}
+                                    </p>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          );
+                        }
+
+                        // Fallback: plain text bullets
+                        return (
+                          <ul className="space-y-1.5">
+                            {(context as any).knownGaps.split(/\n/).filter(Boolean).map((g: string, i: number) => (
+                              <li key={i} className="flex items-start gap-2">
+                                <span className="text-amber-500 mt-0.5 shrink-0">?</span>
+                                <span className="text-xs">{g.trim()}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        );
+                      })() : null}
+
                       {context.constraints && (
-                        <div className="mt-2 p-2.5 bg-amber-50 dark:bg-amber-500/10 border border-amber-100 dark:border-amber-500/20 rounded-lg">
+                        <div className="p-2.5 bg-amber-50 dark:bg-amber-500/10 border border-amber-100 dark:border-amber-500/20 rounded-lg">
                           <p className="text-xs font-medium text-amber-800 dark:text-amber-300 mb-1">Constraints identified</p>
                           <p className="text-xs text-amber-700 dark:text-amber-400">{context.constraints}</p>
                         </div>
                       )}
                       {context.previousAttempts && context.previousAttempts !== "None" && (
-                        <div className="mt-2 p-2.5 bg-slate-50 dark:bg-muted/30 border border-slate-100 dark:border-slate-800 rounded-lg">
+                        <div className="p-2.5 bg-slate-50 dark:bg-muted/30 border border-slate-100 dark:border-slate-800 rounded-lg">
                           <p className="text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Previous improvement attempts</p>
                           <p className="text-xs text-slate-600">{context.previousAttempts}</p>
                         </div>
                       )}
                       {!(context as any).knownGaps && !context.constraints && (
-                        <p className="text-muted-foreground italic">No gaps or constraints identified — consider re-extracting or adding manually</p>
+                        <p className="text-muted-foreground italic text-xs">No gaps or constraints identified — consider running the Gap Analysis below</p>
                       )}
                     </div>
                   </CardContent>
