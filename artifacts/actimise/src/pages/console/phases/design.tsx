@@ -89,7 +89,7 @@ export default function DesignPage({ params }: Props) {
   const { token } = useAuth();
   const { toast } = useToast();
   const [, setLocation] = useLocation();
-  const { data: engagement } = useGetEngagement(engId);
+  const { data: _engagementQuery } = useGetEngagement(engId);
   const iterInputRef = useRef<HTMLTextAreaElement>(null);
 
   const [data, setData] = useState<any>(null);
