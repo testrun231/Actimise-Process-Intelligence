@@ -1070,68 +1070,75 @@ export default function PortalDiscoveryPage({ params }: Props) {
                     </div>
                   )}
 
-                  <div className="flex gap-2 items-end">
-                    <div className="relative flex-1">
+                  <div className="rounded-lg border bg-background focus-within:ring-1 focus-within:ring-ring overflow-hidden">
+                    <div className="relative">
                       <Textarea
                         placeholder={isRecording ? "Listening — speak now..." : "Type your answer... (Enter to send)"}
                         value={isRecording && interimTranscript ? (message ? message + " " + interimTranscript : interimTranscript) : message}
                         onChange={e => { if (!isRecording) setMessage(e.target.value); }}
                         onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); } }}
-                        rows={2}
-                        className={cn("resize-none text-sm w-full", isRecording && interimTranscript && "text-slate-400 italic")}
+                        rows={3}
+                        className={cn("resize-none text-sm w-full border-0 shadow-none focus-visible:ring-0 rounded-none px-3 pt-3 pb-2", isRecording && interimTranscript && "text-slate-400 italic")}
                         disabled={sending}
                         readOnly={isRecording}
                       />
                       {isRecording && (
-                        <span className="absolute top-2 right-2 flex items-center gap-1 text-xs text-red-500 bg-white dark:bg-card/80 rounded px-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-red-50 dark:bg-red-500/100 animate-pulse" />
+                        <span className="absolute top-2 right-2 flex items-center gap-1 text-xs text-red-500 bg-background/90 rounded px-1.5 py-0.5">
+                          <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
                           Live
                         </span>
                       )}
                     </div>
-                    <div className="flex flex-col gap-2">
+                    <div className="flex items-center justify-between px-2 pb-2 pt-1">
+                      <div className="flex items-center gap-1">
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          onClick={() => fileInputRef.current?.click()}
+                          disabled={sending || attachedImages.length >= 4}
+                          title="Attach images (up to 4)"
+                          className={cn("h-8 w-8 text-muted-foreground hover:text-foreground", attachedImages.length > 0 && "text-blue-600 dark:text-blue-400")}
+                        >
+                          <Paperclip className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          onClick={handleMicButton}
+                          disabled={sending}
+                          title={isRecording ? "Stop listening" : "Speak your answer"}
+                          className={cn("h-8 w-8 text-muted-foreground hover:text-foreground", isRecording && "text-red-500 hover:text-red-600")}
+                        >
+                          {isRecording ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+                        </Button>
+                        {isRecording && (
+                          <span className="text-xs text-red-500 flex items-center gap-1 ml-1">
+                            <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
+                            Tap mic to stop
+                          </span>
+                        )}
+                        {!isRecording && attachedImages.length === 0 && (
+                          <span className="text-xs text-muted-foreground ml-1 hidden sm:inline">
+                            Attach screenshots or diagrams
+                          </span>
+                        )}
+                        {attachedImages.length > 0 && (
+                          <span className="text-xs text-blue-600 dark:text-blue-400 ml-1">
+                            {attachedImages.length}/4 attached
+                          </span>
+                        )}
+                      </div>
                       <Button
-                        size="icon"
-                        variant="outline"
-                        onClick={() => fileInputRef.current?.click()}
-                        disabled={sending || attachedImages.length >= 4}
-                        title="Attach images (up to 4)"
-                        className={cn("h-10 w-10 shrink-0", attachedImages.length > 0 && "border-blue-400 text-blue-600 bg-blue-50 dark:bg-blue-500/10")}
-                      >
-                        <Paperclip className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        size="icon"
-                        variant={isRecording ? "destructive" : "outline"}
-                        onClick={handleMicButton}
-                        disabled={sending}
-                        title={isRecording ? "Stop listening" : "Speak your answer"}
-                        className={cn("h-10 w-10 shrink-0", isRecording && "ring-2 ring-red-300")}
-                      >
-                        {isRecording ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-                      </Button>
-                      <Button
-                        size="icon"
+                        size="sm"
                         onClick={sendMessage}
                         disabled={sending || (!message.trim() && attachedImages.length === 0)}
-                        className="h-10 w-10 shrink-0"
+                        className="h-8 gap-1.5"
                       >
-                        <Send className="h-4 w-4" />
+                        <Send className="h-3.5 w-3.5" />
+                        Send
                       </Button>
                     </div>
                   </div>
-                  {isRecording && (
-                    <div className="flex items-center gap-2 mt-2 text-xs text-red-600">
-                      <span className="w-2 h-2 rounded-full bg-red-50 dark:bg-red-500/100 animate-pulse" />
-                      Listening — tap mic again when you've finished, then review and send
-                    </div>
-                  )}
-                  {attachedImages.length === 0 && !isRecording && (
-                    <p className="text-xs text-muted-foreground mt-1.5 flex items-center gap-1">
-                      <ImageIcon className="h-3 w-3" />
-                      You can attach screenshots, process diagrams, or documents to help Alex understand your process
-                    </p>
-                  )}
                 </div>
 
                 {/* Hidden file input */}
