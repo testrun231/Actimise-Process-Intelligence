@@ -1706,6 +1706,8 @@ router.get("/engagements/:engId/health-overview", requireConsultant, async (req,
     postImplReviews,
     [roiSummary],
     [measureReport],
+    baselineMetrics,
+    accessRows,
   ] = await Promise.all([
     db.select({ currentPhase: engagementsTable.currentPhase, title: engagementsTable.title }).from(engagementsTable).where(eq(engagementsTable.id, engId)),
     db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId)),
@@ -1720,6 +1722,8 @@ router.get("/engagements/:engId/health-overview", requireConsultant, async (req,
     db.select({ id: postImplReviewsTable.id }).from(postImplReviewsTable).where(eq(postImplReviewsTable.engagementId, engId)),
     db.select({ id: roiSummaryTable.id }).from(roiSummaryTable).where(eq(roiSummaryTable.engagementId, engId)),
     db.select({ id: measureReportsTable.id }).from(measureReportsTable).where(eq(measureReportsTable.engagementId, engId)),
+    db.select({ id: baselineMetricsTable.id }).from(baselineMetricsTable).where(eq(baselineMetricsTable.engagementId, engId)),
+    db.select({ id: engagementAccessTable.id }).from(engagementAccessTable).where(eq(engagementAccessTable.engagementId, engId)),
   ]);
 
   if (!eng) { res.status(404).json({ error: "Not found" }); return; }
@@ -1744,6 +1748,17 @@ router.get("/engagements/:engId/health-overview", requireConsultant, async (req,
   const roadmapBlocked = roadmapItems.filter(r => r.status === "blocked").length;
   const roadmapInProgress = roadmapItems.filter(r => r.status === "in_progress").length;
 
+  // Client engagement score (same 7 signals as baseQuery)
+  const contextFullyFilled = ctxRow && contextFields.every(f => (ctxRow as any)[f]);
+  const clientEngagementScore =
+    (stakeholders.length > 0 ? 15 : 0) +
+    (contextFullyFilled ? 20 : 0) +
+    (rcWithClientFeedback > 0 ? 15 : 0) +
+    (approvedRecs > 0 ? 15 : 0) +
+    (baselineMetrics.length > 0 ? 10 : 0) +
+    (postImplReviews.length > 0 ? 10 : 0) +
+    (accessRows.length > 1 ? 5 : 0);
+
   // Weekly update recency
   const wuRows = await db.execute(
     sql`SELECT COUNT(*)::int AS count, MAX(created_at) AS last_at FROM implement_weekly_updates WHERE engagement_id = ${engId}`
@@ -1756,6 +1771,7 @@ router.get("/engagements/:engId/health-overview", requireConsultant, async (req,
   res.json({
     currentPhase: eng.currentPhase,
     title: eng.title,
+    clientEngagementScore,
     phases: {
       discovery: {
         stakeholderCount: stakeholders.length,

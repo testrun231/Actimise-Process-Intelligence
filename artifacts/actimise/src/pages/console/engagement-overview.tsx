@@ -27,13 +27,11 @@ const PHASES = [
   { key: "measure",   num: 8, label: "Measure",     icon: TrendingUp, path: "measure"     },
 ] as const;
 
-function phaseStatus(phaseKey: string, currentPhase: number, phases: any) {
+function phaseStatus(phaseKey: string, currentPhase: number) {
   const phaseNum = PHASES.find(p => p.key === phaseKey)?.num ?? 0;
-  const d = phases?.[phaseKey];
-  if (!d) return "locked";
-  if (phaseNum > currentPhase) return "locked";
   if (phaseNum < currentPhase) return "complete";
-  return "active";
+  if (phaseNum === currentPhase) return "active";
+  return "upcoming";
 }
 
 function phaseSignals(phaseKey: string, phases: any): Array<{ label: string; status: "ok" | "warn" | "missing" }> {
@@ -122,20 +120,24 @@ export default function EngagementOverviewPage({ params }: Props) {
   const engId = parseInt(params.engId, 10);
   const { token } = useAuth();
   const [, setLocation] = useLocation();
-  const { data: engagement, isLoading: engLoading } = useGetEngagement(engId);
+  const { data: engagement } = useGetEngagement(engId);
   const [overview, setOverview] = useState<any>(null);
   const [loadingOverview, setLoadingOverview] = useState(true);
 
   useEffect(() => {
-    if (!token) return;
+    if (!token) {
+      setLoadingOverview(false);
+      return;
+    }
+    setLoadingOverview(true);
     apiFetch<any>(`/engagements/${engId}/health-overview`, token)
       .then(d => setOverview(d))
-      .catch(() => {})
+      .catch(() => setOverview(null))
       .finally(() => setLoadingOverview(false));
   }, [engId, token]);
 
-  const currentPhase = overview?.currentPhase ?? 0;
-  const clientScore = (engagement as any)?.clientEngagementScore ?? 0;
+  const currentPhase = overview?.currentPhase ?? 1;
+  const clientScore = overview?.clientEngagementScore ?? 0;
 
   return (
     <EngagementLayout engagementId={engId} phaseName="Programme Overview" phaseKey="overview">
@@ -148,7 +150,7 @@ export default function EngagementOverviewPage({ params }: Props) {
           </div>
           <div className="flex items-center gap-3">
             {/* Client engagement score */}
-            {!engLoading && (
+            {!loadingOverview && (
               <div className={cn("flex flex-col items-center px-4 py-2 rounded-xl border", scoreBg(clientScore))}>
                 <span className={cn("text-2xl font-bold tabular-nums leading-none", scoreColor(clientScore))}>{clientScore}</span>
                 <span className="text-[10px] text-muted-foreground mt-0.5">Client score</span>
@@ -173,10 +175,10 @@ export default function EngagementOverviewPage({ params }: Props) {
             ) : (
               <div className="divide-y">
                 {PHASES.map(phase => {
-                  const status = phaseStatus(phase.key, currentPhase, overview?.phases);
+                  const status = phaseStatus(phase.key, currentPhase);
                   const signals = phaseSignals(phase.key, overview?.phases);
                   const Icon = phase.icon;
-                  const isLocked = status === "locked";
+                  const isUpcoming = status === "upcoming";
                   const isActive = status === "active";
                   const isDone = status === "complete";
 
@@ -185,9 +187,9 @@ export default function EngagementOverviewPage({ params }: Props) {
                       key={phase.key}
                       className={cn(
                         "flex items-center gap-4 px-5 py-3.5 transition-colors",
-                        !isLocked && "hover:bg-muted/30 cursor-pointer"
+                        !isUpcoming && "hover:bg-muted/30 cursor-pointer"
                       )}
-                      onClick={() => { if (!isLocked) setLocation(`/console/engagement/${engId}/${phase.path}`); }}
+                      onClick={() => { if (!isUpcoming) setLocation(`/console/engagement/${engId}/${phase.path}`); }}
                     >
                       {/* Phase number dot */}
                       <div className={cn(
@@ -201,17 +203,18 @@ export default function EngagementOverviewPage({ params }: Props) {
 
                       {/* Phase icon + name */}
                       <div className="flex items-center gap-2 w-32 shrink-0">
-                        <Icon className={cn("h-4 w-4 shrink-0", isLocked ? "text-muted-foreground/40" : isActive ? "text-primary" : "text-muted-foreground")} />
-                        <span className={cn("text-sm font-medium", isLocked && "text-muted-foreground/50")}>{phase.label}</span>
+                        <Icon className={cn("h-4 w-4 shrink-0", isUpcoming ? "text-muted-foreground" : isActive ? "text-primary" : "text-muted-foreground")} />
+                        <span className={cn("text-sm font-medium", isUpcoming ? "text-muted-foreground" : "")}>{phase.label}</span>
                         {isActive && <Badge className="text-[9px] px-1 py-0 h-4 ml-1 bg-primary/10 text-primary border-primary/20 border">Current</Badge>}
+                        {isUpcoming && <Badge className="text-[9px] px-1 py-0 h-4 ml-1 bg-muted text-muted-foreground border-0">Upcoming</Badge>}
                       </div>
 
                       {/* Signals */}
                       <div className="flex-1 flex flex-wrap gap-x-4 gap-y-1">
-                        {isLocked ? (
-                          <span className="text-xs text-muted-foreground/40 italic">Not yet started</span>
+                        {isUpcoming ? (
+                          <span className="text-xs text-muted-foreground italic">Not yet started</span>
                         ) : signals.length === 0 ? (
-                          <span className="text-xs text-muted-foreground italic">No data</span>
+                          <span className="text-xs text-muted-foreground italic">No data recorded yet</span>
                         ) : (
                           signals.map((s, i) => (
                             <div key={i} className="flex items-start gap-1.5">
@@ -225,7 +228,7 @@ export default function EngagementOverviewPage({ params }: Props) {
                         )}
                       </div>
 
-                      {!isLocked && <ChevronRight className="h-4 w-4 text-muted-foreground/40 shrink-0" />}
+                      {!isUpcoming && <ChevronRight className="h-4 w-4 text-muted-foreground/40 shrink-0" />}
                     </div>
                   );
                 })}
@@ -235,7 +238,7 @@ export default function EngagementOverviewPage({ params }: Props) {
         </Card>
 
         {/* Client engagement score breakdown */}
-        {!engLoading && (
+        {!loadingOverview && (
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="text-base flex items-center gap-2">
