@@ -1,0 +1,31 @@
+kind = "slides"
+previewPath = "/arch-ref/"
+title = "Actimise Architecture Reference"
+version = "1.0.0"
+id = "artifacts/arch-ref"
+router = "path"
+
+[[integratedSkills]]
+name = "slides"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/arch-ref/" ]
+localPort = 20281
+
+[services.development]
+run = "pnpm --filter @workspace/arch-ref run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/arch-ref", "run", "build" ]
+publicDir = "artifacts/arch-ref/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "20281"
+BASE_PATH = "/arch-ref/"

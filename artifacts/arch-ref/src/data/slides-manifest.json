@@ -1,0 +1,66 @@
+[
+  {
+    "id": "f1a23456-7890-abcd-ef01-234567890abc",
+    "position": 1,
+    "filepath": "src/pages/slides/SystemTitle.tsx",
+    "title": "Cover — Architecture Reference",
+    "description": "Title slide for the Actimise Full System Architecture and Developer Reference document",
+    "speakerNotes": ""
+  },
+  {
+    "id": "a2b34567-8901-bcde-f012-34567890abcd",
+    "position": 2,
+    "filepath": "src/pages/slides/PlatformOverview.tsx",
+    "title": "Platform Overview",
+    "description": "Three user-facing surfaces: Consultant Console, Client Portal, and API Server",
+    "speakerNotes": ""
+  },
+  {
+    "id": "b3c45678-9012-cdef-0123-4567890abcde",
+    "position": 3,
+    "filepath": "src/pages/slides/TechStack.tsx",
+    "title": "Technology Stack",
+    "description": "Full layered tech stack from browser to database",
+    "speakerNotes": ""
+  },
+  {
+    "id": "c4d56789-0123-def0-1234-567890abcdef",
+    "position": 4,
+    "filepath": "src/pages/slides/MonorepoStructure.tsx",
+    "title": "Monorepo Structure",
+    "description": "pnpm workspace layout, package boundaries, and dependency overview",
+    "speakerNotes": ""
+  },
+  {
+    "id": "d5e67890-1234-ef01-2345-67890abcdef0",
+    "position": 5,
+    "filepath": "src/pages/slides/DatabaseSchema.tsx",
+    "title": "Database Schema",
+    "description": "PostgreSQL schema grouped by engagement lifecycle phase across 5 groups",
+    "speakerNotes": ""
+  },
+  {
+    "id": "e6f78901-2345-f012-3456-7890abcdef01",
+    "position": 6,
+    "filepath": "src/pages/slides/APIRoutes.tsx",
+    "title": "API Routes",
+    "description": "Key REST API endpoints with method, path, and description",
+    "speakerNotes": ""
+  },
+  {
+    "id": "f7a89012-3456-0123-4567-890abcdef012",
+    "position": 7,
+    "filepath": "src/pages/slides/AISecuritySlide.tsx",
+    "title": "AI Engine & Security",
+    "description": "OpenAI model usage and defence-in-depth security controls",
+    "speakerNotes": ""
+  },
+  {
+    "id": "a8b90123-4567-1234-5678-90abcdef0123",
+    "position": 8,
+    "filepath": "src/pages/slides/EngagementLifecycle.tsx",
+    "title": "Engagement Lifecycle",
+    "description": "8-phase end-to-end engagement workflow from Discovery to Measure",
+    "speakerNotes": ""
+  }
+]
