@@ -7,7 +7,7 @@ import { SmartNextStep } from "@/components/SmartNextStep";
 import { StalenessAlert } from "@/components/StalenessAlert";
 import { ProgrammeApproach, type ApproachType } from "@/components/ProgrammeApproach";
 import { AnnotationButton } from "@/components/AnnotationButton";
-import { Layers, EyeOff, Loader2 } from "lucide-react";
+import { Layers, EyeOff, Loader2, LayoutList, BarChart3, ArrowDown, SortAsc } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -28,6 +28,52 @@ import {
 } from "lucide-react";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
+
+// ── 4A helpers ────────────────────────────────────────────────────────────
+function parseTimelineWeeks(timeline: string): { start: number; end: number } {
+  if (!timeline) return { start: 1, end: 4 };
+  const t = timeline.toLowerCase().trim();
+  const weekRange = t.match(/weeks?\s*(\d+)\s*[-–]\s*(\d+)/);
+  if (weekRange) return { start: parseInt(weekRange[1]), end: parseInt(weekRange[2]) };
+  const week = t.match(/weeks?\s*(\d+)/);
+  if (week) { const w = parseInt(week[1]); return { start: w, end: w + 1 }; }
+  const monthRange = t.match(/months?\s*(\d+)\s*[-–]\s*(\d+)/);
+  if (monthRange) return { start: (parseInt(monthRange[1]) - 1) * 4 + 1, end: parseInt(monthRange[2]) * 4 };
+  const month = t.match(/months?\s*(\d+)/);
+  if (month) { const m = parseInt(month[1]); return { start: (m - 1) * 4 + 1, end: m * 4 }; }
+  if (t.includes("immediate") || t.includes("now")) return { start: 1, end: 2 };
+  if (t.includes("quarter")) return { start: 1, end: 12 };
+  return { start: 1, end: 4 };
+}
+
+// ── 4B helpers ────────────────────────────────────────────────────────────
+function topoSortRoadmap(items: any[]): any[] {
+  const noDep = items.filter(i => !i.dependencies?.trim());
+  const hasDep = items.filter(i => !!i.dependencies?.trim());
+  return [...noDep, ...hasDep];
+}
+
+// ── 4C helpers ────────────────────────────────────────────────────────────
+function riskToNum(val: any): number {
+  if (typeof val === "number" && val >= 1 && val <= 5) return val;
+  if (typeof val === "string") {
+    const v = val.toLowerCase();
+    if (v.includes("very high") || v.includes("critical")) return 5;
+    if (v.includes("high")) return 4;
+    if (v.includes("medium") || v.includes("moderate")) return 3;
+    if (v.includes("low") && v.includes("very")) return 1;
+    if (v.includes("low")) return 2;
+  }
+  return 3;
+}
+
+const HEATMAP_CELL_COLOR = (l: number, i: number): string => {
+  const score = l * i;
+  if (score >= 16) return "bg-red-500/80 dark:bg-red-600/70";
+  if (score >= 9)  return "bg-orange-400/70 dark:bg-orange-500/60";
+  if (score >= 4)  return "bg-amber-300/70 dark:bg-amber-400/60";
+  return "bg-emerald-200/70 dark:bg-emerald-500/40";
+};
 
 interface Props { params: { engId: string } }
 
@@ -97,6 +143,11 @@ export default function PlanPage({ params }: Props) {
       toast({ title: "Failed to save approach", description: err.message, variant: "destructive" });
     } finally { setSavingApproach(false); }
   };
+
+  // 4A/4B view modes
+  const [roadmapView, setRoadmapView] = useState<"list" | "timeline">("list");
+  const [depSort, setDepSort] = useState(false);
+  const [timelineClickItem, setTimelineClickItem] = useState<any>(null);
 
   // Risk dialog
   const [showRiskDialog, setShowRiskDialog] = useState(false);
@@ -290,12 +341,43 @@ export default function PlanPage({ params }: Props) {
 
           {/* ── ROADMAP ──────────────────────────────────────────────────────── */}
           <TabsContent value="roadmap" className="mt-4 space-y-4">
-            <div className="flex justify-between items-center">
+            <div className="flex justify-between items-center flex-wrap gap-2">
               <p className="text-sm text-muted-foreground">Implementation roadmap phased by effort and impact</p>
-              <Button size="sm" onClick={generateRoadmap} disabled={generating}>
-                <Play className={cn("h-4 w-4 mr-2", generating && "animate-pulse")} />
-                {generating ? "Generating…" : roadmap.length ? "Regenerate" : "Generate Roadmap"}
-              </Button>
+              <div className="flex items-center gap-2 flex-wrap">
+                {roadmap.length > 0 && (
+                  <>
+                    <div className="flex items-center rounded-lg border overflow-hidden">
+                      <button
+                        onClick={() => setRoadmapView("list")}
+                        className={cn("px-2.5 py-1.5 text-xs flex items-center gap-1.5 transition-colors",
+                          roadmapView === "list" ? "bg-primary text-primary-foreground" : "hover:bg-muted text-muted-foreground")}
+                      >
+                        <LayoutList className="h-3.5 w-3.5" />List
+                      </button>
+                      <button
+                        onClick={() => setRoadmapView("timeline")}
+                        className={cn("px-2.5 py-1.5 text-xs flex items-center gap-1.5 transition-colors",
+                          roadmapView === "timeline" ? "bg-primary text-primary-foreground" : "hover:bg-muted text-muted-foreground")}
+                      >
+                        <BarChart3 className="h-3.5 w-3.5" />Timeline
+                      </button>
+                    </div>
+                    {roadmapView === "list" && (
+                      <button
+                        onClick={() => setDepSort(v => !v)}
+                        className={cn("flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg border transition-colors",
+                          depSort ? "bg-violet-50 dark:bg-violet-500/10 border-violet-300 dark:border-violet-500/40 text-violet-700 dark:text-violet-400" : "hover:bg-muted text-muted-foreground")}
+                      >
+                        <SortAsc className="h-3.5 w-3.5" />Dependency order
+                      </button>
+                    )}
+                  </>
+                )}
+                <Button size="sm" onClick={generateRoadmap} disabled={generating}>
+                  <Play className={cn("h-4 w-4 mr-2", generating && "animate-pulse")} />
+                  {generating ? "Generating…" : roadmap.length ? "Regenerate" : "Generate Roadmap"}
+                </Button>
+              </div>
             </div>
 
             {roadmap.length === 0 ? (
@@ -304,7 +386,91 @@ export default function PlanPage({ params }: Props) {
                 <p className="font-medium mb-1">No roadmap generated yet</p>
                 <p className="text-sm">Complete the Design phase first, then generate your roadmap</p>
               </div>
+            ) : roadmapView === "timeline" ? (
+              /* ── 4A: Timeline / Gantt view ─────────────────────────────── */
+              (() => {
+                const allWithTime = roadmap.map((item: any) => ({
+                  ...item,
+                  _weeks: parseTimelineWeeks(item.timeline ?? ""),
+                }));
+                const maxWeek = Math.max(...allWithTime.map((i: any) => i._weeks.end), 12);
+                const phases: { phase: string; label: string; color: string; barColor: string; items: any[] }[] = [
+                  { phase: "quick_wins",  label: "Quick Wins",  color: "text-emerald-700 dark:text-emerald-400", barColor: "bg-emerald-500 dark:bg-emerald-600", items: allWithTime.filter((i: any) => i.phase === "quick_wins") },
+                  { phase: "medium_term", label: "Medium Term", color: "text-amber-700 dark:text-amber-400",   barColor: "bg-amber-400 dark:bg-amber-500",   items: allWithTime.filter((i: any) => i.phase === "medium_term") },
+                  { phase: "long_term",   label: "Long Term",   color: "text-blue-700 dark:text-blue-400",     barColor: "bg-blue-500 dark:bg-blue-600",     items: allWithTime.filter((i: any) => i.phase === "long_term") },
+                ];
+                const weekLabels: number[] = [];
+                for (let w = 1; w <= maxWeek; w += (maxWeek > 16 ? 4 : 2)) weekLabels.push(w);
+                return (
+                  <Card>
+                    <CardHeader className="pb-2 pt-3 px-4">
+                      <CardTitle className="text-sm flex items-center gap-2">
+                        <BarChart3 className="h-4 w-4 text-primary" />
+                        Gantt Timeline
+                      </CardTitle>
+                      <CardDescription className="text-xs">Click any bar to see item details</CardDescription>
+                    </CardHeader>
+                    <CardContent className="px-4 pb-4 overflow-x-auto">
+                      <div className="min-w-[520px]">
+                        {/* Week axis header */}
+                        <div className="flex mb-2 ml-40">
+                          {weekLabels.map(w => (
+                            <div key={w} className="flex-1 text-center text-xs text-muted-foreground border-l border-border/40 pb-1">
+                              W{w}
+                            </div>
+                          ))}
+                          <div className="flex-1" />
+                        </div>
+                        {/* Phase rows */}
+                        <div className="space-y-4">
+                          {phases.map(({ phase, label, color, barColor, items }) => (
+                            <div key={phase}>
+                              <p className={cn("text-xs font-semibold uppercase tracking-wider mb-2", color)}>{label}</p>
+                              {items.length === 0 ? (
+                                <p className="text-xs text-muted-foreground italic pl-1">No items</p>
+                              ) : (
+                                <div className="space-y-1.5">
+                                  {items.map((item: any) => {
+                                    const startPct = ((item._weeks.start - 1) / maxWeek) * 100;
+                                    const widthPct = Math.max(((item._weeks.end - item._weeks.start + 1) / maxWeek) * 100, 4);
+                                    return (
+                                      <div key={item.id} className="flex items-center gap-2">
+                                        <div className="w-40 shrink-0 text-xs text-foreground/80 truncate text-right pr-2">{item.description}</div>
+                                        <div className="flex-1 relative h-7 bg-muted/30 rounded overflow-hidden border border-border/30">
+                                          {/* Grid lines */}
+                                          {weekLabels.map(w => (
+                                            <div key={w} className="absolute top-0 bottom-0 border-l border-border/20" style={{ left: `${((w - 1) / maxWeek) * 100}%` }} />
+                                          ))}
+                                          <button
+                                            onClick={() => setTimelineClickItem(item)}
+                                            title={item.description}
+                                            className={cn("absolute top-1 bottom-1 rounded text-white text-xs font-medium flex items-center px-2 overflow-hidden hover:opacity-90 transition-opacity", barColor)}
+                                            style={{ left: `${startPct}%`, width: `${widthPct}%` }}
+                                          >
+                                            <span className="truncate">{item.timeline ?? ""}</span>
+                                          </button>
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                        {/* Legend */}
+                        <div className="flex items-center gap-4 mt-4 pt-3 border-t text-xs text-muted-foreground">
+                          <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-sm bg-emerald-500 dark:bg-emerald-600" />Quick wins</span>
+                          <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-sm bg-amber-400 dark:bg-amber-500" />Medium term</span>
+                          <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-sm bg-blue-500 dark:bg-blue-600" />Long term</span>
+                        </div>
+                      </div>
+                    </CardContent>
+                  </Card>
+                );
+              })()
             ) : (
+              /* ── List view (with optional 4B dep sort) ─────────────────── */
               <div className="space-y-6">
                 {/* Quick Wins callout */}
                 {quickWins.length > 0 && (
@@ -336,85 +502,151 @@ export default function PlanPage({ params }: Props) {
                   ))}
                 </div>
 
-                {roadmapByPhase.map(({ phase, label, description, items }) => (
-                  <div key={phase}>
-                    <div className="flex items-center gap-2 mb-1">
-                      <h3 className="font-semibold text-sm uppercase tracking-wider text-muted-foreground">{label}</h3>
-                      <span className="bg-slate-100 dark:bg-muted/50 text-slate-600 text-xs font-medium px-2 py-0.5 rounded-full">{items.length}</span>
-                      {phase === "quick_wins" && items.length > 0 && (
-                        <span className="bg-emerald-100 text-emerald-700 dark:text-emerald-400 text-xs font-medium px-2 py-0.5 rounded-full flex items-center gap-1">
-                          <Zap className="h-3 w-3" />Start now
-                        </span>
-                      )}
+                {depSort ? (
+                  /* 4B — Dependency-sorted flat list */
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-2 text-xs text-violet-700 dark:text-violet-400 mb-1">
+                      <SortAsc className="h-3.5 w-3.5" />Items without dependencies first, then dependent items
                     </div>
-                    <p className="text-xs text-muted-foreground mb-3">{description}</p>
-                    {items.length === 0 ? (
-                      <p className="text-sm text-muted-foreground italic pl-2">No items in this phase</p>
-                    ) : (
-                      <div className="space-y-2">
-                        {items.map((item: any) => (
-                          <details key={item.id} className="group">
-                            <summary className={cn(
-                              "flex items-start gap-3 pl-3 border-l-4 p-3 rounded-r-lg bg-muted/30 cursor-pointer list-none",
-                              IMPACT_COLORS[item.impactLevel] ?? "border-l-gray-300"
-                            )}>
-                              <div className="flex-1 min-w-0">
-                                <div className="flex items-center gap-2 flex-wrap">
-                                  <p className="text-sm font-medium">{item.description}</p>
-                                  {item.impactLevel === "high" && item.effortLevel === "low" && (
-                                    <span className="bg-emerald-100 text-emerald-700 dark:text-emerald-400 text-xs font-medium px-1.5 py-0.5 rounded flex items-center gap-0.5">
-                                      <Zap className="h-2.5 w-2.5" />Quick Win
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="flex items-center gap-2 mt-1.5 text-xs text-muted-foreground flex-wrap">
-                                  {item.owner && <span className="flex items-center gap-1"><User className="h-3 w-3" />{item.owner}</span>}
-                                  {item.timeline && <span className="flex items-center gap-1"><Clock className="h-3 w-3" />{item.timeline}</span>}
-                                  <span className={cn("px-1.5 py-0.5 rounded text-xs font-medium capitalize",
-                                    item.impactLevel === "high" ? "bg-red-100 text-red-700 dark:text-red-400" :
-                                    item.impactLevel === "medium" ? "bg-amber-100 text-amber-700 dark:text-amber-400" : "bg-green-100 text-green-700 dark:text-green-400"
-                                  )}>{item.impactLevel} impact</span>
-                                  <span className={cn("px-1.5 py-0.5 rounded text-xs font-medium capitalize",
-                                    item.effortLevel === "high" ? "bg-red-100 text-red-700 dark:text-red-400" :
-                                    item.effortLevel === "medium" ? "bg-amber-100 text-amber-700 dark:text-amber-400" : "bg-green-100 text-green-700 dark:text-green-400"
-                                  )}>{item.effortLevel} effort</span>
-                                </div>
-                              </div>
-                              <div className="flex items-center gap-2 ml-2 shrink-0">
-                                <Badge variant="outline" className="text-xs capitalize">{item.status?.replace("_", " ")}</Badge>
-                                <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform group-open:rotate-180" />
-                              </div>
-                            </summary>
-                            <div className={cn(
-                              "ml-3 mt-0 pl-4 border-l-4 py-3 space-y-2 text-xs rounded-r-lg bg-white dark:bg-card",
-                              IMPACT_COLORS[item.impactLevel] ?? "border-l-gray-300"
-                            )}>
-                              {item.dependencies && (
-                                <div className="flex items-start gap-1.5 text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10 border border-amber-100 dark:border-amber-500/20 rounded p-2">
-                                  <GitBranch className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-                                  <div>
-                                    <p className="font-semibold mb-0.5">Preconditions / depends on</p>
-                                    <p>{item.dependencies}</p>
+                    {topoSortRoadmap(roadmap).map((item: any, idx: number) => (
+                      <div key={item.id} className={cn(
+                        "flex items-start gap-3 pl-3 border-l-4 p-3 rounded-r-lg bg-muted/30",
+                        item.dependencies ? "ml-6 border-violet-300 dark:border-violet-500/50" : IMPACT_COLORS[item.impactLevel] ?? "border-l-gray-300"
+                      )}>
+                        {item.dependencies && (
+                          <ArrowDown className="h-3.5 w-3.5 text-violet-500 shrink-0 mt-0.5" />
+                        )}
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-xs text-muted-foreground font-mono">#{idx + 1}</span>
+                            <p className="text-sm font-medium">{item.description}</p>
+                            <Badge variant="outline" className="text-xs capitalize">{PHASE_LABELS[item.phase]?.split(" ")[0] ?? item.phase}</Badge>
+                          </div>
+                          {item.dependencies && (
+                            <p className="text-xs text-violet-600 dark:text-violet-400 mt-1 flex items-center gap-1">
+                              <GitBranch className="h-3 w-3 shrink-0" />Depends on: {item.dependencies}
+                            </p>
+                          )}
+                          <div className="flex items-center gap-2 mt-1.5 text-xs text-muted-foreground flex-wrap">
+                            {item.owner && <span className="flex items-center gap-1"><User className="h-3 w-3" />{item.owner}</span>}
+                            {item.timeline && <span className="flex items-center gap-1"><Clock className="h-3 w-3" />{item.timeline}</span>}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  /* Standard phase-grouped list */
+                  roadmapByPhase.map(({ phase, label, description, items }) => (
+                    <div key={phase}>
+                      <div className="flex items-center gap-2 mb-1">
+                        <h3 className="font-semibold text-sm uppercase tracking-wider text-muted-foreground">{label}</h3>
+                        <span className="bg-slate-100 dark:bg-muted/50 text-slate-600 text-xs font-medium px-2 py-0.5 rounded-full">{items.length}</span>
+                        {phase === "quick_wins" && items.length > 0 && (
+                          <span className="bg-emerald-100 text-emerald-700 dark:text-emerald-400 text-xs font-medium px-2 py-0.5 rounded-full flex items-center gap-1">
+                            <Zap className="h-3 w-3" />Start now
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-muted-foreground mb-3">{description}</p>
+                      {items.length === 0 ? (
+                        <p className="text-sm text-muted-foreground italic pl-2">No items in this phase</p>
+                      ) : (
+                        <div className="space-y-2">
+                          {items.map((item: any) => (
+                            <details key={item.id} className="group">
+                              <summary className={cn(
+                                "flex items-start gap-3 pl-3 border-l-4 p-3 rounded-r-lg bg-muted/30 cursor-pointer list-none",
+                                IMPACT_COLORS[item.impactLevel] ?? "border-l-gray-300"
+                              )}>
+                                <div className="flex-1 min-w-0">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <p className="text-sm font-medium">{item.description}</p>
+                                    {item.impactLevel === "high" && item.effortLevel === "low" && (
+                                      <span className="bg-emerald-100 text-emerald-700 dark:text-emerald-400 text-xs font-medium px-1.5 py-0.5 rounded flex items-center gap-0.5">
+                                        <Zap className="h-2.5 w-2.5" />Quick Win
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="flex items-center gap-2 mt-1.5 text-xs text-muted-foreground flex-wrap">
+                                    {item.owner && <span className="flex items-center gap-1"><User className="h-3 w-3" />{item.owner}</span>}
+                                    {item.timeline && <span className="flex items-center gap-1"><Clock className="h-3 w-3" />{item.timeline}</span>}
+                                    <span className={cn("px-1.5 py-0.5 rounded text-xs font-medium capitalize",
+                                      item.impactLevel === "high" ? "bg-red-100 text-red-700 dark:text-red-400" :
+                                      item.impactLevel === "medium" ? "bg-amber-100 text-amber-700 dark:text-amber-400" : "bg-green-100 text-green-700 dark:text-green-400"
+                                    )}>{item.impactLevel} impact</span>
+                                    <span className={cn("px-1.5 py-0.5 rounded text-xs font-medium capitalize",
+                                      item.effortLevel === "high" ? "bg-red-100 text-red-700 dark:text-red-400" :
+                                      item.effortLevel === "medium" ? "bg-amber-100 text-amber-700 dark:text-amber-400" : "bg-green-100 text-green-700 dark:text-green-400"
+                                    )}>{item.effortLevel} effort</span>
                                   </div>
                                 </div>
-                              )}
-                              <div className="grid grid-cols-2 gap-2">
-                                {item.owner && <div><p className="text-muted-foreground">Accountable owner</p><p className="font-medium">{item.owner}</p></div>}
-                                {item.timeline && <div><p className="text-muted-foreground">Target timeline</p><p className="font-medium">{item.timeline}</p></div>}
-                                <div><p className="text-muted-foreground">Expected impact</p><p className="font-medium capitalize">{item.impactLevel}</p></div>
-                                <div><p className="text-muted-foreground">Delivery effort</p><p className="font-medium capitalize">{item.effortLevel}</p></div>
+                                <div className="flex items-center gap-2 ml-2 shrink-0">
+                                  <Badge variant="outline" className="text-xs capitalize">{item.status?.replace("_", " ")}</Badge>
+                                  <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform group-open:rotate-180" />
+                                </div>
+                              </summary>
+                              <div className={cn(
+                                "ml-3 mt-0 pl-4 border-l-4 py-3 space-y-2 text-xs rounded-r-lg bg-white dark:bg-card",
+                                IMPACT_COLORS[item.impactLevel] ?? "border-l-gray-300"
+                              )}>
+                                {item.dependencies && (
+                                  <div className="flex items-start gap-1.5 text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10 border border-amber-100 dark:border-amber-500/20 rounded p-2">
+                                    <GitBranch className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                                    <div>
+                                      <p className="font-semibold mb-0.5">Preconditions / depends on</p>
+                                      <p>{item.dependencies}</p>
+                                    </div>
+                                  </div>
+                                )}
+                                <div className="grid grid-cols-2 gap-2">
+                                  {item.owner && <div><p className="text-muted-foreground">Accountable owner</p><p className="font-medium">{item.owner}</p></div>}
+                                  {item.timeline && <div><p className="text-muted-foreground">Target timeline</p><p className="font-medium">{item.timeline}</p></div>}
+                                  <div><p className="text-muted-foreground">Expected impact</p><p className="font-medium capitalize">{item.impactLevel}</p></div>
+                                  <div><p className="text-muted-foreground">Delivery effort</p><p className="font-medium capitalize">{item.effortLevel}</p></div>
+                                </div>
+                                <div className="flex justify-end pt-1">
+                                  <AnnotationButton engId={engId} targetType="roadmap_item" targetId={item.id} />
+                                </div>
                               </div>
-                              <div className="flex justify-end pt-1">
-                                <AnnotationButton engId={engId} targetType="roadmap_item" targetId={item.id} />
-                              </div>
-                            </div>
-                          </details>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                ))}
+                            </details>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ))
+                )}
               </div>
+            )}
+
+            {/* 4A — Timeline item detail dialog */}
+            {timelineClickItem && (
+              <Dialog open={!!timelineClickItem} onOpenChange={() => setTimelineClickItem(null)}>
+                <DialogContent className="max-w-md">
+                  <DialogHeader>
+                    <DialogTitle className="text-base">{timelineClickItem.description}</DialogTitle>
+                    <DialogDescription>{PHASE_LABELS[timelineClickItem.phase] ?? timelineClickItem.phase}</DialogDescription>
+                  </DialogHeader>
+                  <div className="space-y-2 text-sm">
+                    {timelineClickItem.owner && <div><span className="text-muted-foreground">Owner: </span>{timelineClickItem.owner}</div>}
+                    {timelineClickItem.timeline && <div><span className="text-muted-foreground">Timeline: </span>{timelineClickItem.timeline}</div>}
+                    {timelineClickItem.dependencies && <div><span className="text-muted-foreground">Depends on: </span>{timelineClickItem.dependencies}</div>}
+                    <div className="flex gap-3 pt-1">
+                      <span className={cn("px-2 py-0.5 rounded text-xs font-medium capitalize",
+                        timelineClickItem.impactLevel === "high" ? "bg-red-100 text-red-700" :
+                        timelineClickItem.impactLevel === "medium" ? "bg-amber-100 text-amber-700" : "bg-green-100 text-green-700"
+                      )}>{timelineClickItem.impactLevel} impact</span>
+                      <span className={cn("px-2 py-0.5 rounded text-xs font-medium capitalize",
+                        timelineClickItem.effortLevel === "high" ? "bg-red-100 text-red-700" :
+                        timelineClickItem.effortLevel === "medium" ? "bg-amber-100 text-amber-700" : "bg-green-100 text-green-700"
+                      )}>{timelineClickItem.effortLevel} effort</span>
+                    </div>
+                  </div>
+                  <DialogFooter>
+                    <Button variant="ghost" size="sm" onClick={() => setTimelineClickItem(null)}>Close</Button>
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
             )}
           </TabsContent>
 
@@ -432,6 +664,86 @@ export default function PlanPage({ params }: Props) {
                 </Button>
               </div>
             </div>
+
+            {/* 4C — Risk heat map */}
+            {risks.length > 0 && (() => {
+              const SIZE = 5;
+              const cells: { l: number; i: number; risks: any[] }[] = [];
+              for (let l = 1; l <= SIZE; l++) {
+                for (let i = 1; i <= SIZE; i++) {
+                  cells.push({ l, i, risks: [] });
+                }
+              }
+              for (const r of risks) {
+                const l = riskToNum(r.likelihood);
+                const i = riskToNum(r.impact);
+                const cell = cells.find(c => c.l === l && c.i === i);
+                if (cell) cell.risks.push(r);
+              }
+              return (
+                <Card className="overflow-hidden">
+                  <CardHeader className="pb-2 pt-3 px-4">
+                    <CardTitle className="text-sm flex items-center gap-2">
+                      <ShieldAlert className="h-4 w-4 text-primary" />
+                      Risk Heat Map
+                    </CardTitle>
+                    <CardDescription className="text-xs">Likelihood (X) vs Impact (Y) · 5×5 grid</CardDescription>
+                  </CardHeader>
+                  <CardContent className="px-4 pb-4">
+                    <div className="flex gap-3 items-start">
+                      {/* Y-axis label */}
+                      <div className="flex flex-col justify-center h-full">
+                        <div className="text-xs text-muted-foreground writing-vertical rotate-180 h-[200px] flex items-center justify-center" style={{ writingMode: "vertical-rl" }}>
+                          ↑ Impact
+                        </div>
+                      </div>
+                      <div className="flex-1">
+                        {/* Grid (impact rows top=high, likelihood cols left=low) */}
+                        <div className="grid gap-0.5" style={{ gridTemplateColumns: `repeat(${SIZE}, 1fr)` }}>
+                          {Array.from({ length: SIZE }, (_, rowIdx) => {
+                            const impact = SIZE - rowIdx; // 5 at top, 1 at bottom
+                            return Array.from({ length: SIZE }, (_, colIdx) => {
+                              const likelihood = colIdx + 1;
+                              const cell = cells.find(c => c.l === likelihood && c.i === impact)!;
+                              return (
+                                <div key={`${likelihood}-${impact}`}
+                                  className={cn("h-10 rounded-sm flex flex-wrap items-center justify-center gap-0.5 p-0.5 relative group", HEATMAP_CELL_COLOR(likelihood, impact))}
+                                  title={cell.risks.map(r => r.title).join(", ")}
+                                >
+                                  {cell.risks.slice(0, 3).map(r => (
+                                    <div key={r.id} className="w-3 h-3 rounded-full bg-white/80 dark:bg-black/40 shadow-sm flex items-center justify-center" title={r.title}>
+                                      <span className="text-[7px] font-bold leading-none text-gray-700 dark:text-gray-200">
+                                        {(r.title ?? "R").charAt(0).toUpperCase()}
+                                      </span>
+                                    </div>
+                                  ))}
+                                  {cell.risks.length > 3 && (
+                                    <span className="text-[8px] text-white font-bold">+{cell.risks.length - 3}</span>
+                                  )}
+                                </div>
+                              );
+                            });
+                          })}
+                        </div>
+                        {/* X-axis labels */}
+                        <div className="grid mt-1" style={{ gridTemplateColumns: `repeat(${SIZE}, 1fr)` }}>
+                          {Array.from({ length: SIZE }, (_, i) => (
+                            <div key={i} className="text-center text-[10px] text-muted-foreground">{i + 1}</div>
+                          ))}
+                        </div>
+                        <div className="text-center text-xs text-muted-foreground mt-0.5">Likelihood →</div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-3 mt-3 text-[10px] text-muted-foreground flex-wrap">
+                      <span className="flex items-center gap-1"><span className="w-3 h-3 rounded-sm bg-emerald-200/70" />Low risk</span>
+                      <span className="flex items-center gap-1"><span className="w-3 h-3 rounded-sm bg-amber-300/70" />Moderate</span>
+                      <span className="flex items-center gap-1"><span className="w-3 h-3 rounded-sm bg-orange-400/70" />High</span>
+                      <span className="flex items-center gap-1"><span className="w-3 h-3 rounded-sm bg-red-500/80" />Critical</span>
+                    </div>
+                  </CardContent>
+                </Card>
+              );
+            })()}
 
             {risks.length === 0 ? (
               <div className="text-center py-12 border-2 border-dashed rounded-lg text-muted-foreground">
