@@ -1,0 +1,37 @@
+THREE IMPROVEMENTS TO IMPLEMENT:
+ 
+6A — AI-generated weekly update draft
+The weekly update form asks three questions: what was completed, what is coming next week, and what blockers exist. Answering these from scratch each week is friction. The platform already knows which roadmap items changed status this week — use that to pre-populate a draft.
+ 
+In artifacts/actimise/src/pages/console/phases/implement.tsx, when the consultant opens the weekly update form, add a "Draft from roadmap" button that calls a new endpoint POST /implement/:engId/weekly-updates/draft.
+ 
+In artifacts/api-server/src/routes/implement.ts, add this endpoint (requireConsultant). It fetches roadmap items updated in the last 7 days (using updatedAt on roadmapItemsTable), issues completed this week, and any open blockers. Sends them to the AI with a short prompt: "Based on these implementation activities this week, draft a concise weekly update for a client. completedThisWeek should describe what was done in plain English. nextWeek should describe the logical next steps. blockers should list any issues currently blocking progress." Returns { completedThisWeek, nextWeek, blockers } which pre-fills the form. The consultant edits and saves — the draft is just a starting point.
+ 
+6B — Roadmap item notes and commentary
+Each roadmap item has a status (planned/in_progress/complete/blocked) but no field for notes about why it was delayed, what happened, or what changed. When a consultant marks something as blocked, there is no way to record why.
+ 
+Add a notes field (text, nullable, encrypted) to roadmapItemsTable. Schema change required.
+ 
+In the console implement page, when the consultant changes a roadmap item status to "blocked" or "complete", show a small inline textarea asking for a note (optional for complete, recommended for blocked). Save via the existing PATCH /implement/:engId/roadmap/:id/status endpoint (extend it to also accept notes).
+ 
+Show the most recent note as a tooltip or expandable row on the roadmap item card. Show blocked notes in the weekly portal update so clients can see why something is delayed.
+ 
+6C — Implementation health score
+Right now the implement page shows a progress bar (X% of items complete) but no qualitative assessment of how the implementation is going. A consultant looking at an engagement where 60% of items are complete but 30% are blocked needs a different signal than one where 60% are complete with no blockers.
+ 
+Add an implementation health calculation to the console implement page. Compute client-side from the existing roadmap and issue data:
+ 
+Health = starts at 100
+- Each blocked roadmap item: -15
+- Each open issue with priority "critical": -20
+- Each open issue with priority "high": -10
+- Each open issue with priority "medium": -5
+- If no weekly update in 7+ days: -10
+- Each overdue item (timeline has passed but status is not complete): -8
+ 
+Cap at 0, show as:
+- 80-100: green "On track"
+- 50-79: amber "Needs attention"
+- 0-49: red "At risk"
+ 
+Show this health indicator prominently at the top of the implement page alongside the existing progress bar. The consultant sees at a glance whether the programme is healthy. Also surface this in the EngagementHealthPanel component that already exists.

@@ -1,0 +1,36 @@
+THREE IMPROVEMENTS TO DESIGN:
+ 
+3A — Client approval workflow on recommendations (portal)
+The portal design page tells clients "Your feedback shapes the implementation plan" but provides no mechanism to actually give feedback. A client reading a recommendation currently has no way to signal agreement, concern, or a blocker.
+ 
+In artifacts/actimise/src/pages/portal/engagement/design.tsx, add an approval status to each recommendation card on the portal:
+ 
+  [✓ Agreed]  [⚠ Concern]  [✗ Blocked]
+ 
+Clicking "Concern" or "Blocked" opens a textarea: "What's your concern?" with a Save button.
+ 
+Backend: PATCH /design/:engId/recommendations/:id with new fields clientApprovalStatus ("agreed" | "concern" | "blocked" | null) and clientApprovalNote (text | null). Add these columns to recommendationsTable.
+ 
+In the console design page, show the client's approval status as a badge on each recommendation. Flag any "Blocked" items prominently — a blocked recommendation is a delivery risk the consultant needs to know about immediately. Add a filter: "Show only client-flagged items" so the consultant can quickly see what needs discussion.
+ 
+3B — Effort/impact scoring visualisation
+Each recommendation has effort (high/medium/low) and impact (high/medium/low). Right now these are just text labels. Add a 2x2 prioritisation matrix that plots recommendations visually so the consultant and client can quickly identify quick wins (low effort, high impact) vs long-term bets.
+ 
+In artifacts/actimise/src/pages/console/phases/design.tsx, in the Recommendations tab, add a toggle: "List view" / "Matrix view". In matrix view, render a 2x2 grid with:
+- X axis: Effort (Low → High)
+- Y axis: Impact (Low → High)
+- Each recommendation as a named dot in the appropriate quadrant
+- Quadrant labels: "Quick Wins" (low effort, high impact), "Major Projects" (high effort, high impact), "Fill-Ins" (low effort, low impact), "Thankless Tasks" (high effort, low impact)
+- Clicking a dot opens the recommendation detail
+ 
+No new API calls — compute from the existing recommendations data already loaded in state.
+ 
+3C — TO-BE map validation against root causes
+The TO-BE map is generated from recommendations, but there is no check that each root cause has at least one TO-BE step addressing it. A gap here means the design is incomplete.
+ 
+In artifacts/actimise/src/pages/console/phases/design.tsx, in the TO-BE tab, after the map is generated, add a "Root cause coverage" card showing:
+- Each root cause title with a green tick if at least one TO-BE step references it (check tobeStep.improvementNotes or description for the root cause title), amber warning if none do
+- A coverage score: "X of Y root causes addressed in the TO-BE design"
+- For uncovered root causes, a warning: "This root cause has no corresponding TO-BE step — your design may not fully resolve it"
+ 
+Compute this client-side from the existing rootCauses and tobeSteps already in state. No new API call needed.

@@ -1,0 +1,22 @@
+THREE IMPROVEMENTS TO PLAN:
+ 
+4A — Timeline visualisation
+The roadmap generates items with phases (quick_wins / medium_term / long_term) and timelines (e.g. "Week 1-2", "Month 2"). Right now these are shown as a list. A visual timeline makes the plan easier to communicate to the client and easier to manage in delivery.
+ 
+In artifacts/actimise/src/pages/console/phases/plan.tsx, add a "Timeline view" toggle alongside the existing list view. In timeline view, show a simple Gantt-style bar chart using the roadmap items grouped by phase. Each item is a horizontal bar positioned on a week/month axis derived from the timeline field. Use the existing recharts library that is already in the project.
+ 
+Parse timeline strings like "Week 1-2", "Month 2", "Weeks 3-4" into start/end week numbers. Show bars colour-coded by phase: quick_wins = green, medium_term = amber, long_term = blue. Show item description as a label on the bar. Clicking a bar opens the item edit dialog.
+ 
+4B — Dependency chain visualisation
+Roadmap items have a dependencies field (text — "what must happen first"). Right now this is just a free text field that nobody reads. Make dependencies explicit and visible.
+ 
+In artifacts/actimise/src/pages/console/phases/plan.tsx, in the roadmap list view, add dependency arrows. When item B lists item A in its dependencies field, show a small arrow or indent indicating "this follows X." Add a "Show dependency order" toggle that re-sorts the roadmap by dependency chain — items with no dependencies first, then items that depend on them, etc.
+ 
+This is entirely a frontend change using the existing roadmap data. The dependency field already exists.
+ 
+4C — Risk heat map
+The risk register has likelihood and impact fields but they are shown as plain text labels in a list. A heat map makes risk communication much more effective with clients.
+ 
+In artifacts/actimise/src/pages/console/phases/plan.tsx, in the Risks tab, add a 5x5 heat map grid above the risk list. Place each risk as a named dot in the grid based on its likelihood (1-5) and impact (1-5) values. Colour the grid quadrants: green (low likelihood × low impact) through red (high likelihood × high impact). This is a standard risk management visualisation that every operations director will immediately understand.
+ 
+For risks where likelihood/impact are stored as text (high/medium/low), map them to numbers (high=4, medium=2, low=1) for positioning.

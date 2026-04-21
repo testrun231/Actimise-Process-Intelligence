@@ -52,6 +52,13 @@ export const rootCausesTable = pgTable("root_causes", {
   linkedToBeChangeIds: jsonb("linked_tobe_change_ids"),        // string[] of TO-BE step names that address this root cause
   expectedKpiEffect: text("expected_kpi_effect"),              // e.g. "Cycle time reduced by 30–45%" — quantified expected outcome
   sortOrder: integer("sort_order").notNull().default(0),
+  // Client validation (2A)
+  clientFeedbackResponse: text("client_feedback_response"),  // accurate | partial | inaccurate
+  clientFeedbackComment: text("client_feedback_comment"),    // encrypted
+  // Regulatory implication (2B)
+  regulatoryImplication: text("regulatory_implication"),     // encrypted
+  // Hypothesis validation questions (2C)
+  hypothesisQuestions: text("hypothesis_questions"),         // encrypted, JSON array of strings
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });

@@ -16,7 +16,9 @@ import {
   Zap, TrendingDown, DollarSign, BarChart, FlaskConical,
   FileText, Search, Layers, ChevronDown, ChevronUp,
   HelpCircle, AlertTriangle, Target, Info, Download,
+  ThumbsUp, ThumbsDown, Minus, Loader2,
 } from "lucide-react";
+import { Textarea } from "@/components/ui/textarea";
 import { PageSectionNav } from "@/components/PageSectionNav";
 import { MarkdownContent } from "@/components/MarkdownContent";
 import { PhaseApprovalCard } from "@/components/PhaseApprovalCard";
@@ -254,12 +256,37 @@ function IndustryContextCard({ text }: { text: string }) {
 
 // ─── Overview view ────────────────────────────────────────────────────────────
 
-function OverviewView({ result, rootCauses, clientSummary }: { result: any; rootCauses: any[]; clientSummary?: string | null }) {
+function OverviewView({ result, rootCauses, clientSummary, engId, token }: {
+  result: any; rootCauses: any[]; clientSummary?: string | null; engId: number; token: string | null;
+}) {
+  const { toast } = useToast();
   const observations: string[] | null = parseList<string>(result.keyObservations);
   const autoOps: Array<{ step: string; opportunity: string }> | null =
     parseList<{ step: string; opportunity: string }>(result.automationOpportunities);
   let sectionNum = 0;
   const n = () => ++sectionNum;
+
+  // 2A — per-root-cause feedback state
+  const [feedbackMap, setFeedbackMap] = useState<Record<number, { response?: string; comment: string; open: boolean; submitting: boolean }>>({});
+  const selectResponse = (rcId: number, response: string) => {
+    setFeedbackMap(m => ({ ...m, [rcId]: { comment: "", ...m[rcId], response, open: true } }));
+  };
+  const submitFeedback = async (rcId: number) => {
+    const fb = feedbackMap[rcId];
+    if (!fb?.response) return;
+    setFeedbackMap(m => ({ ...m, [rcId]: { ...m[rcId], submitting: true } }));
+    try {
+      await apiFetch(`/analysis/${engId}/root-causes/${rcId}/client-feedback`, token, {
+        method: "POST",
+        body: JSON.stringify({ response: fb.response, comment: fb.comment || null }),
+      });
+      setFeedbackMap(m => ({ ...m, [rcId]: { ...m[rcId], submitting: false, open: false } }));
+      toast({ title: "Thank you — your response has been recorded." });
+    } catch {
+      setFeedbackMap(m => ({ ...m, [rcId]: { ...m[rcId], submitting: false } }));
+      toast({ title: "Could not save response", variant: "destructive" });
+    }
+  };
 
   return (
     <div className="space-y-8">
@@ -374,6 +401,76 @@ function OverviewView({ result, rootCauses, clientSummary }: { result: any; root
                         <span className="font-medium text-slate-600 dark:text-slate-400">Affected steps: </span>{rc.linkedSteps}
                       </p>
                     )}
+
+                    {/* 2B — Regulatory implication */}
+                    {rc.regulatoryImplication && (
+                      <div className="flex items-start gap-2 p-2.5 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-lg">
+                        <AlertTriangle className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                        <div>
+                          <p className="text-[10px] font-bold uppercase tracking-wide text-amber-700 dark:text-amber-400 mb-0.5">Regulatory note</p>
+                          <p className="text-xs text-amber-800 dark:text-amber-300 leading-relaxed">{rc.regulatoryImplication}</p>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 2A — Client validation */}
+                    {(() => {
+                      const fb = feedbackMap[rc.id];
+                      const saved = rc.clientFeedbackResponse as string | undefined;
+                      const current = fb?.response ?? saved;
+                      const isOpen = fb?.open ?? false;
+                      const BTNS = [
+                        { key: "accurate",   label: "Yes, this is accurate",    Icon: ThumbsUp,   sel: "ring-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 border-emerald-300 dark:border-emerald-500/40 text-emerald-700 dark:text-emerald-300", idle: "border-slate-200 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-muted/40 text-slate-600 dark:text-slate-400" },
+                        { key: "partial",    label: "Partially right",          Icon: Minus,      sel: "ring-amber-400 bg-amber-50 dark:bg-amber-500/10 border-amber-300 dark:border-amber-500/40 text-amber-700 dark:text-amber-300",     idle: "border-slate-200 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-muted/40 text-slate-600 dark:text-slate-400" },
+                        { key: "inaccurate", label: "This doesn't match",       Icon: ThumbsDown, sel: "ring-red-400 bg-red-50 dark:bg-red-500/10 border-red-300 dark:border-red-500/40 text-red-700 dark:text-red-300",           idle: "border-slate-200 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-muted/40 text-slate-600 dark:text-slate-400" },
+                      ];
+                      return (
+                        <div className="pt-2 border-t border-slate-100 dark:border-slate-700/50 space-y-2">
+                          {saved && !isOpen ? (
+                            <div className="flex items-center gap-2">
+                              <span className={cn("text-xs font-medium", saved === "accurate" ? "text-emerald-700 dark:text-emerald-400" : saved === "partial" ? "text-amber-700 dark:text-amber-400" : "text-red-700 dark:text-red-400")}>
+                                {saved === "accurate" ? "✓ You marked this as accurate" : saved === "partial" ? "~ Marked as partially right" : "✗ Marked as not matching"}
+                              </span>
+                              <button onClick={() => setFeedbackMap(m => ({ ...m, [rc.id]: { response: saved, comment: "", open: true, submitting: false } }))} className="text-[10px] text-muted-foreground hover:underline">Change</button>
+                            </div>
+                          ) : (
+                            <>
+                              <p className="text-[10px] font-medium text-muted-foreground">Does this resonate?</p>
+                              <div className="flex flex-wrap gap-1.5">
+                                {BTNS.map(({ key, label, Icon }) => (
+                                  <button
+                                    key={key}
+                                    onClick={() => selectResponse(rc.id, key)}
+                                    className={cn("flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg border transition-colors", current === key ? BTNS.find(b => b.key === key)!.sel + " ring-2 ring-offset-1" : BTNS.find(b => b.key === key)!.idle)}
+                                  >
+                                    <Icon className="h-3 w-3" />{label}
+                                  </button>
+                                ))}
+                              </div>
+                              {current && (
+                                <div className="space-y-2">
+                                  <Textarea
+                                    value={fb?.comment ?? ""}
+                                    onChange={e => setFeedbackMap(m => ({ ...m, [rc.id]: { ...m[rc.id]!, comment: e.target.value } }))}
+                                    placeholder="Tell us more (optional) — any context helps your consultant understand your perspective"
+                                    rows={2}
+                                    className="text-xs resize-none"
+                                  />
+                                  <div className="flex gap-2">
+                                    <Button size="sm" onClick={() => submitFeedback(rc.id)} disabled={fb?.submitting}>
+                                      {fb?.submitting ? <><Loader2 className="h-3 w-3 animate-spin mr-1" />Saving…</> : "Save response"}
+                                    </Button>
+                                    {isOpen && saved && (
+                                      <Button size="sm" variant="ghost" onClick={() => setFeedbackMap(m => ({ ...m, [rc.id]: { ...m[rc.id]!, open: false } }))}>Cancel</Button>
+                                    )}
+                                  </div>
+                                </div>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </CardContent>
                 </Card>
               );
@@ -926,7 +1023,7 @@ export default function PortalAnalysisPage({ params }: Props) {
             </p>
 
             {view === "overview"
-              ? <OverviewView result={result} rootCauses={rootCauses} clientSummary={clientSummary} />
+              ? <OverviewView result={result} rootCauses={rootCauses} clientSummary={clientSummary} engId={engId} token={token} />
               : <TechnicalView result={result} rootCauses={rootCauses} />
             }
 

@@ -1,0 +1,24 @@
+THREE IMPROVEMENTS TO ENABLE:
+ 
+5A — SOP version history
+SOPs get edited after generation. Right now there is no record of what changed or when. In a regulated financial services environment, the ability to show that a procedure was updated on a specific date by a specific person is an audit requirement, not a nice-to-have.
+ 
+Add a sopVersionsTable: id, sopId, engagementId, procedure (text, encrypted), changedAt (timestamp), changedBy (integer FK to users). Schema change required.
+ 
+In artifacts/api-server/src/routes/enable.ts, in the PATCH /enable/:engId/sops/:id endpoint, before applying the update, insert the current procedure text into sopVersionsTable as a version record.
+ 
+In artifacts/actimise/src/pages/console/phases/enable.tsx, add a "Version history" button to each SOP card that opens a panel showing previous versions with date, editor name, and the procedure text. Allow the consultant to restore any previous version.
+ 
+5B — Training material export as client-ready document
+The training materials generated in Enable are currently shown as text in the portal. A client who wants to actually run training needs a document they can share with their team.
+ 
+In artifacts/actimise/src/pages/portal/engagement/enable.tsx and the console enable page, add a "Download as PDF" button on each training material card. Use the existing jsPDF pattern already used in the portal analysis, measure, and enable pages. The PDF should include: the training material title, the content sections, role-specific notes, and the Actimise branding.
+ 
+This is a frontend-only change using the jsPDF pattern already established in the codebase.
+ 
+5C — Governance framework owner assignment
+The governance model is generated with role names but in practice each role needs to be mapped to a real named person at the client firm. The stakeholders captured in Discovery already have names and roles — use them.
+ 
+In artifacts/actimise/src/pages/console/phases/enable.tsx, in the Governance tab, after the governance model is generated, add a "Assign owners" section that shows each governance role from the model alongside a dropdown populated from the stakeholders table. The consultant can map each governance role to a named stakeholder. Store as a new column ownerAssignments (text, JSON, nullable) on governanceModelsTable.
+ 
+Show the assigned names on the portal enable page next to each governance role — so the client sees "Process Owner: [Name], Head of Operations" rather than just "Process Owner: Head of Operations."

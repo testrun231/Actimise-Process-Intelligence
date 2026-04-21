@@ -1,0 +1,24 @@
+THREE IMPROVEMENTS TO MEASURE:
+ 
+7A — KPI trend charts
+The post-implementation reviews capture metric actuals at 30, 60, and 90 days. These are stored as JSON arrays in the metricActuals field. But they are only displayed as tables — there are no trend charts showing improvement over time. A chart that shows a metric moving from baseline to 30 days to 60 days to 90 days is far more compelling than a table.
+ 
+In artifacts/actimise/src/pages/console/phases/measure.tsx, in the Reviews tab, add a "Metric trends" card after the review list that appears when 2+ reviews with metric actuals exist. For each metric that appears in at least two reviews, render a line chart using recharts (already in the project) showing: baseline value, then 30/60/90-day actuals. Label each data point with its review period. This requires no new API — compute from the reviews already loaded in state.
+ 
+Also add this chart to the portal measure page so clients can see their own progress visually.
+ 
+7B — Root cause resolution tracker on the final report
+The ROI calculation already tracks rootCauseResolutionSummary (resolved / partially / not_yet for each root cause). But the executive report generated in the Measure phase does not explicitly call out which root causes were resolved and which were not.
+ 
+In artifacts/api-server/src/routes/measure.ts, in the report generation prompt, add an explicit section instruction:
+ 
+"ROOT CAUSE RESOLUTION SECTION: The report must include a section titled 'Root Cause Resolution' that lists each root cause originally identified, its resolution status (Resolved / Partially Resolved / Not Yet Resolved), and the evidence from the post-implementation reviews that supports that status. Be explicit about which problems were fixed and which remain. Never omit an unresolved root cause — if it is not resolved, say so clearly and explain what would be needed to resolve it."
+ 
+This makes the final report more credible and more actionable. A report that only claims success without acknowledging remaining gaps is weaker than one that is honest about what is done and what is still outstanding.
+ 
+7C — Engagement completion certificate
+When a programme is marked complete and the final report is delivered, generate a simple completion certificate the client can keep. This is a low-cost but high-perceived-value output that clients genuinely appreciate — it marks the end of the engagement formally and gives them something to show their board.
+ 
+Add a new endpoint POST /engagements/:engId/certificate (requireConsultant). It generates a PDF using jsPDF that includes: Actimise branding, the client's organisation name, the process that was improved, the programme start and end dates, the key outcomes achieved (from ROI summary), and a statement: "This certifies that [Organisation] has completed the Actimise Process Intelligence Programme for [Process Name] and has achieved the improvements documented in the attached final report."
+ 
+Add a "Generate completion certificate" button to the console Measure page that calls this endpoint and downloads the PDF. Also show a download button on the portal measure page.

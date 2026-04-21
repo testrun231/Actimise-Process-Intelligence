@@ -25,7 +25,7 @@ import {
   HelpCircle, Target, Layers, ArrowRight, Info, Eye, EyeOff, AlertCircle,
   Link2, Unlink, Database, FileText, User, Search, ChevronDown, ChevronUp,
   Loader2, Tag, GitMerge, LayoutList, Clock, Activity, Route, ArrowUpDown,
-  Repeat, Settings, ShieldCheck, XCircle, BarChart3, Users, Copy, Send, BookOpen, Pencil, X, Plus
+  Repeat, Settings, ShieldCheck, XCircle, BarChart3, Users, Copy, Send, BookOpen, Pencil, X, Plus, Minus
 } from "lucide-react";
 import { TraceabilityChainPanel } from "@/components/TraceabilityChainPanel";
 import { AnnotationButton } from "@/components/AnnotationButton";
@@ -364,6 +364,9 @@ export default function AnalysisPage({ params }: Props) {
       toast({ title: "Failed to generate suggestion", description: err.message, variant: "destructive" });
     } finally { setLoadingFollowOn(false); }
   };
+
+  // Hypothesis questions open state (per root cause id)
+  const [hypothesisQsOpen, setHypothesisQsOpen] = useState<Set<number>>(new Set());
 
   // Evidence drilldown state (per root cause id)
   const [evidencePanelIds, setEvidencePanelIds] = useState<Set<number>>(new Set());
@@ -1382,6 +1385,17 @@ export default function AnalysisPage({ params }: Props) {
                                     ? <EvidenceLevelPill confidenceLevel={rc.confidenceLevel} />
                                     : <ConfidencePill level={level} />
                                   }
+                                  {rc.clientFeedbackResponse && (
+                                    <span className={cn(
+                                      "inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-full border",
+                                      rc.clientFeedbackResponse === "accurate"   ? "bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-400" :
+                                      rc.clientFeedbackResponse === "partial"    ? "bg-amber-50  dark:bg-amber-500/10  border-amber-200  dark:border-amber-500/30  text-amber-700  dark:text-amber-400"  :
+                                                                                   "bg-red-50    dark:bg-red-500/10    border-red-200    dark:border-red-500/30    text-red-700    dark:text-red-400"
+                                    )}>
+                                      {rc.clientFeedbackResponse === "accurate" ? <CheckCircle2 className="h-2.5 w-2.5" /> : rc.clientFeedbackResponse === "partial" ? <Minus className="h-2.5 w-2.5" /> : <XCircle className="h-2.5 w-2.5" />}
+                                      Client: {rc.clientFeedbackResponse === "accurate" ? "Accurate" : rc.clientFeedbackResponse === "partial" ? "Partial" : "Disputed"}
+                                    </span>
+                                  )}
                                 </div>
                               </div>
                               <div className="shrink-0 mt-0.5">
@@ -1504,6 +1518,17 @@ export default function AnalysisPage({ params }: Props) {
                                 </div>
                               )}
 
+                              {/* 2B — Regulatory implication */}
+                              {rc.regulatoryImplication && (
+                                <div className="flex items-start gap-2.5 p-3 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-lg">
+                                  <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                                  <div>
+                                    <p className="text-xs font-semibold text-amber-800 dark:text-amber-300 mb-0.5">Regulatory Note</p>
+                                    <p className="text-xs text-amber-700 dark:text-amber-400 leading-relaxed">{rc.regulatoryImplication}</p>
+                                  </div>
+                                </div>
+                              )}
+
                               {/* Canonical step keys from AI */}
                               {Array.isArray(rc.linkedCanonicalStepKeys) && rc.linkedCanonicalStepKeys.length > 0 && (
                                 <div>
@@ -1517,6 +1542,38 @@ export default function AnalysisPage({ params }: Props) {
                                   </div>
                                 </div>
                               )}
+
+                              {/* 2C — Hypothesis validation questions */}
+                              {rc.confidenceLevel === "hypothesis" && rc.hypothesisQuestions && (() => {
+                                let qs: string[] = [];
+                                try { qs = JSON.parse(rc.hypothesisQuestions); } catch { qs = []; }
+                                if (!qs.length) return null;
+                                const isOpen = hypothesisQsOpen.has(rc.id);
+                                return (
+                                  <div className="rounded-lg border border-violet-200 dark:border-violet-500/30 overflow-hidden">
+                                    <button
+                                      onClick={() => setHypothesisQsOpen(s => { const n = new Set(s); isOpen ? n.delete(rc.id) : n.add(rc.id); return n; })}
+                                      className="w-full flex items-center justify-between gap-2 px-3 py-2 bg-violet-50 dark:bg-violet-500/10 text-left hover:bg-violet-100 dark:hover:bg-violet-500/20 transition-colors"
+                                    >
+                                      <span className="flex items-center gap-2 text-xs font-semibold text-violet-800 dark:text-violet-300">
+                                        <HelpCircle className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" />
+                                        How to validate this hypothesis
+                                      </span>
+                                      {isOpen ? <ChevronUp className="h-3.5 w-3.5 text-violet-500" /> : <ChevronDown className="h-3.5 w-3.5 text-violet-500" />}
+                                    </button>
+                                    {isOpen && (
+                                      <ul className="px-3 py-2.5 space-y-2 bg-white dark:bg-card/60">
+                                        {qs.map((q, qi) => (
+                                          <li key={qi} className="flex items-start gap-2 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                                            <span className="shrink-0 font-bold text-violet-600 dark:text-violet-400 mt-0.5">{qi + 1}.</span>
+                                            {q}
+                                          </li>
+                                        ))}
+                                      </ul>
+                                    )}
+                                  </div>
+                                );
+                              })()}
 
                               {/* 5 Whys — visual chain */}
                               {rc.whyChain && (

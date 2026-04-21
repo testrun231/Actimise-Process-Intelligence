@@ -39,7 +39,7 @@ router.use(requireAuth);
 router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next));
 
 const ANALYSIS_FIELDS = ["inefficiencyExplanation","keyObservations","automationOpportunities","businessCaseEstimate","benchmarkComparison","clientVsBenchmark","dataQualityWarning","technicalDetail","whatWeFoundSummary","dataQualityGaps"] as const;
-const RC_FIELDS = ["title","description","whyChain","linkedSteps","linkedStepNames","impactedKpi","opportunitySize","symptomDescription","rootCauseCategory","expectedKpiEffect"] as const;
+const RC_FIELDS = ["title","description","whyChain","linkedSteps","linkedStepNames","impactedKpi","opportunitySize","symptomDescription","rootCauseCategory","expectedKpiEffect","clientFeedbackComment","regulatoryImplication","hypothesisQuestions"] as const;
 const PROC_CTX_FIELDS = ["processName","caseObject","processTrigger","endState","teamsInvolved","systemsInUse","normalPathSummary","exceptionPathSummary","accountableOwner","currentKPIs","scopeBoundaries","inScope","outOfScope","businessArea","rolesInvolved","targetKPIs","complianceRequirements","evidenceGaps","manualToolsUsed","supportingDocuments","approversReviewers","secondaryObjects","objectRelationships","missingRolesToInterview","missingSystemsToCapture","missingDocumentsToCollect"] as const;
 const CTX_FIELDS = [
   "businessDescription","sector","companySize","geography","targetProcess","problemStatement",
@@ -431,6 +431,7 @@ Return valid JSON with this exact structure. All text must be clean British busi
       "opportunitySize": "<Directional language is required unless step timing data supports a specific calculation. For directional_estimate: write 'Likely material reduction in [KPI] if [root cause action] — magnitude not yet quantified'. For assumption_based: show the calculation basis explicitly ('If the [X]-minute wait at [step] is eliminated across all cases, cycle time reduces by [X] minutes per case'). For not_available: write 'Insufficient process data to size this opportunity at this stage'. NEVER invent percentage ranges.>",
       "expectedKpiEffect": "<Use directional language only unless step timing data directly supports a specific figure. Acceptable: 'Expected to reduce cycle time materially once duplicate data entry is eliminated', 'Likely improvement in throughput if approval bottleneck is removed — exact magnitude depends on volume data not yet captured'. NOT acceptable: 'could reduce cycle time by 20–30%' (invented range). If timing data supports a real calculation, show it explicitly.>",
       "linkedCanonicalStepKeys": [<array of step name strings from the AS-IS process steps list above that are directly implicated in this root cause — copy names exactly as given>],
+      "regulatoryImplication": "<null if regulatoryContext is not set or if this root cause has no regulatory dimension. If regulatoryContext IS set AND this root cause has a regulatory dimension, write ONE plain sentence connecting this specific root cause to a concrete regulatory risk — e.g. 'Under SMCR, the absence of a documented handoff creates personal accountability risk for the named Senior Manager.' Write it as a senior consultant would say it in a meeting — direct, plain, not as a legal warning. Return null for root causes with no regulatory dimension.>",
       "sortOrder": <integer, 0 = highest severity, order by severity then opportunity>
     }
   ],
@@ -557,6 +558,7 @@ Return valid JSON with this exact structure. All text must be clean British busi
       rootCauseCategory: rc.rootCauseCategory ?? null,
       expectedKpiEffect: rc.expectedKpiEffect ?? null,
       linkedCanonicalStepKeys: linkedCanonicalStepKeys as any,
+      regulatoryImplication: rc.regulatoryImplication ?? null,
       sortOrder: typeof rc.sortOrder === "number" ? rc.sortOrder : i,
     }, RC_FIELDS));
   }
@@ -585,6 +587,26 @@ Return valid JSON with this exact structure. All text must be clean British busi
     await db.update(analysisResultsTable).set(gapEncrypted).where(eq(analysisResultsTable.engagementId, engId));
     result = { ...result, dataQualityGaps: dataQualityGapsStr } as any;
   }
+
+  // Generate hypothesis questions (2C) — fire async after response is sent
+  const hypothesisRCsForQs = insertedRCs.filter((rc: any) => rc.confidenceLevel === "hypothesis");
+  (async () => {
+    for (const hrc of hypothesisRCsForQs) {
+      try {
+        const d = decryptFields(hrc, RC_FIELDS) as any;
+        const qRaw = await generateText(
+          "You are a management consultant. Return ONLY a JSON array of strings — no other text.",
+          `For this hypothesis-grade root cause that is unproven, write exactly 2-3 specific, targeted questions a consultant should ask in the next client session to confirm or disprove it.\n\nRoot cause: "${d.title}"\nDescription: "${d.description}"\n\nReturn ONLY a JSON array of 2-3 question strings. Example: ["Question 1?", "Question 2?"]`
+        );
+        const arrMatch = qRaw.match(/\[[\s\S]*?\]/);
+        if (arrMatch) {
+          await db.update(rootCausesTable)
+            .set(encryptFields({ hypothesisQuestions: arrMatch[0] } as any, ["hypothesisQuestions"] as any))
+            .where(eq(rootCausesTable.id, hrc.id));
+        }
+      } catch { /* non-critical — silently skip */ }
+    }
+  })();
 
   res.json(decryptFields(result, ANALYSIS_FIELDS));
 });
@@ -616,6 +638,22 @@ router.delete("/analysis/:engId/root-causes/:id", requireAuth, async (req, res):
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
   await db.delete(rootCausesTable).where(eq(rootCausesTable.id, id));
   res.sendStatus(204);
+});
+
+// 2A — Client feedback on root causes
+router.post("/analysis/:engId/root-causes/:id/client-feedback", requireAuth, async (req, res): Promise<void> => {
+  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  const { response, comment } = req.body;
+  if (!["accurate", "partial", "inaccurate"].includes(response)) {
+    res.status(400).json({ error: "response must be accurate | partial | inaccurate" }); return;
+  }
+  const encrypted = encryptFields({ clientFeedbackComment: comment ?? null } as any, ["clientFeedbackComment"] as any);
+  const [updated] = await db.update(rootCausesTable)
+    .set({ clientFeedbackResponse: response, ...encrypted })
+    .where(eq(rootCausesTable.id, id))
+    .returning();
+  if (!updated) { res.status(404).json({ error: "Not found" }); return; }
+  res.json(decryptFields(updated, RC_FIELDS));
 });
 
 // Evidence drilldown — fetch linked evidence sources for a root cause

@@ -1,0 +1,53 @@
+ 
+THREE IMPROVEMENTS THAT SPAN MULTIPLE PHASES:
+ 
+8A — Engagement health dashboard
+Right now the consultant sees individual phase pages but has no single view of the health of an engagement across all phases. The EngagementHealthPanel exists but only shows basic signals.
+ 
+In artifacts/actimise/src/pages/console/engagements.tsx (or a new /console/engagements/:engId page), add an engagement overview panel that shows at a glance:
+- Discovery: readiness score, key gaps
+- Capture: step count, steps missing owners, steps missing handle times, exception path status
+- Analysis: inefficiency score, number of root causes by confidence level
+- Design: number of recommendations, client approval status summary, root cause coverage
+- Plan: roadmap completion %, blocked items count, overdue items count
+- Enable: SOPs generated, training materials generated, governance assigned
+- Implement: health score (from Prompt 6C), weekly update recency
+- Measure: reviews completed, ROI calculated
+ 
+Show each phase as a row with coloured status dots. Click any row to navigate to that phase. This gives the consultant a true programme health view rather than having to click into each phase separately.
+ 
+8B — AI assistant context awareness across phases
+The ConsultantAssistPanel exists on Discovery and Capture pages. Extend it to all phase pages (Analysis, Design, Plan, Enable, Implement, Measure) with phase-appropriate quick prompts.
+ 
+In the consultant-assist.ts route, the system prompt already loads full engagement context. The phase-specific prompts just need to be added to the frontend panel.
+ 
+For each phase, add these quick prompts to the ConsultantAssistPanel:
+- Analysis: "What root causes might I have missed?", "How do I strengthen this business case?", "What should I present to the client first?"
+- Design: "Which recommendations are highest priority?", "What change management risks do I need to address?", "Are there any gaps in my design?"
+- Plan: "What could delay this roadmap?", "Are the dependencies correct?", "What risks am I missing?"
+- Enable: "Is this SOP complete?", "What training is most important?", "Is the governance model appropriate for this size of firm?"
+- Implement: "Why might this be blocked?", "What should I cover in the weekly update?", "What risks are building up?"
+- Measure: "How do I strengthen the ROI case?", "Which root causes are most likely still active?", "What should the final report emphasise?"
+ 
+In artifacts/actimise/src/components/ConsultantAssistPanel.tsx, extend the currentPhase prop handling to include all 8 phases and their prompts. The backend already handles everything — this is a frontend change only.
+ 
+8C — Client engagement score
+There is no single metric that tells the consultant how engaged the client is with their programme. A client who logs in every day, adds stakeholders, responds to root causes, and downloads PDFs is very different from one who has not logged in for two weeks.
+ 
+Add an engagement score calculation to each engagement. Compute server-side on GET /engagements (add to baseQuery or as a separate field):
+ 
+Score starts at 0:
+- Client logged in this week: +20
+- Client has added stakeholders: +15
+- Client has completed Discovery interview: +20
+- Client has responded to root causes (new client feedback from Prompt 2A): +15
+- Client has approved/flagged recommendations (from Prompt 3A): +15
+- Client has added baseline metrics: +10
+- Client has downloaded a PDF in the last 30 days: +5
+ 
+Cap at 100. Display as a coloured engagement score badge on the console engagement card:
+- 80-100: highly engaged (green)
+- 50-79: moderately engaged (amber)  
+- 0-49: low engagement (red — consider sending a nudge)
+ 
+If score is below 50, the EngagementHealthPanel should suggest: "Client engagement is low — consider a check-in call or sending a manual nudge."
