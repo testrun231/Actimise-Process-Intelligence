@@ -37,7 +37,7 @@ const router = Router();
 router.use(requireAuth);
 router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next));
 
-const REC_FIELDS = ["title","description","expectedBenefit","affectedSteps","linkedRootCauseRationale","implementationCategory","changeManagementRisk"] as const;
+const REC_FIELDS = ["title","description","expectedBenefit","affectedSteps","linkedRootCauseRationale","implementationCategory","changeManagementRisk","clientApprovalNote"] as const;
 const TECH_FIELDS = ["productName","problemSolved","integrationConsiderations","alternatives","businessRelevance","keyFeatures","regulatoryNote"] as const;
 const RACI_FIELDS = ["processStep","responsible","accountable","consulted","informed"] as const;
 const CI_FIELDS = ["area","description","affectedRoles","mitigationActions"] as const;
@@ -372,6 +372,22 @@ router.delete("/design/:engId/recommendations/:id", requireAuth, async (req, res
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
   await db.delete(recommendationsTable).where(eq(recommendationsTable.id, id));
   res.sendStatus(204);
+});
+
+// 3A — Client approval on recommendations
+router.post("/design/:engId/recommendations/:id/client-approval", requireAuth, async (req, res): Promise<void> => {
+  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  const { status, note } = req.body;
+  if (!["agreed", "concern", "blocked"].includes(status)) {
+    res.status(400).json({ error: "status must be agreed | concern | blocked" }); return;
+  }
+  const encrypted = encryptFields({ clientApprovalNote: note ?? null } as any, ["clientApprovalNote"] as any);
+  const [updated] = await db.update(recommendationsTable)
+    .set({ clientApprovalStatus: status, ...encrypted })
+    .where(eq(recommendationsTable.id, id))
+    .returning();
+  if (!updated) { res.status(404).json({ error: "Not found" }); return; }
+  res.json(decryptFields(updated, REC_FIELDS));
 });
 
 // Tech Recommendations

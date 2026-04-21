@@ -19,7 +19,8 @@ import {
   RefreshCw, Lightbulb, Cpu, CheckCircle2, GitMerge, History,
   Wand2, ChevronRight, RotateCcw, ArrowRight, Zap, TrendingUp,
   Clock, AlertCircle, Target, FileText, User, Server, Sparkles,
-  ChevronDown, ChevronUp, Database, Printer, ClipboardList, TriangleAlert
+  ChevronDown, ChevronUp, Database, Printer, ClipboardList, TriangleAlert,
+  ThumbsUp, ThumbsDown, Minus, Loader2,
 } from "lucide-react";
 import { Link } from "wouter";
 import { cn } from "@/lib/utils";
@@ -85,6 +86,29 @@ export default function PortalDesignPage({ params }: Props) {
   const [selectedApproach, setSelectedApproach] = useState<ApproachType | null>(null);
   const [savingApproach, setSavingApproach] = useState(false);
   const [generatedWithApproach, setGeneratedWithApproach] = useState<ApproachType | null>(null);
+
+  // 3A — client approval state per recommendation id
+  const [approvalMap, setApprovalMap] = useState<Record<number, { status?: string; note: string; open: boolean; submitting: boolean }>>({});
+  const selectApproval = (recId: number, status: string) => {
+    setApprovalMap(m => ({ ...m, [recId]: { note: "", ...m[recId], status, open: true } }));
+  };
+  const submitApproval = async (recId: number) => {
+    const a = approvalMap[recId];
+    if (!a?.status) return;
+    setApprovalMap(m => ({ ...m, [recId]: { ...m[recId], submitting: true } }));
+    try {
+      await apiFetch(`/design/${engId}/recommendations/${recId}/client-approval`, token, {
+        method: "POST",
+        body: JSON.stringify({ status: a.status, note: a.note || null }),
+      });
+      setApprovalMap(m => ({ ...m, [recId]: { ...m[recId], submitting: false, open: false } }));
+      toast({ title: "Response saved — thank you." });
+      await load();
+    } catch {
+      setApprovalMap(m => ({ ...m, [recId]: { ...m[recId], submitting: false } }));
+      toast({ title: "Could not save — please try again", variant: "destructive" });
+    }
+  };
 
   const selectApproach = async (approach: ApproachType) => {
     setSavingApproach(true);
@@ -389,6 +413,76 @@ export default function PortalDesignPage({ params }: Props) {
                                     )}
                                   </div>
                                 </div>
+
+                                {/* 3A — Client approval */}
+                                {(() => {
+                                  const a = approvalMap[rec.id];
+                                  const saved = rec.clientApprovalStatus as string | undefined;
+                                  const current = a?.status ?? saved;
+                                  const isOpen = a?.open ?? false;
+                                  const needsNote = current === "concern" || current === "blocked";
+                                  const BTNS = [
+                                    { key: "agreed",  label: "Agreed",    Icon: ThumbsUp,   cls: "border-emerald-300 dark:border-emerald-500/40 text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 hover:bg-emerald-100 dark:hover:bg-emerald-500/20" },
+                                    { key: "concern", label: "Concern",   Icon: Minus,      cls: "border-amber-300 dark:border-amber-500/40 text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10 hover:bg-amber-100 dark:hover:bg-amber-500/20" },
+                                    { key: "blocked", label: "Blocked",   Icon: ThumbsDown, cls: "border-red-300 dark:border-red-500/40 text-red-700 dark:text-red-400 bg-red-50 dark:bg-red-500/10 hover:bg-red-100 dark:hover:bg-red-500/20" },
+                                  ];
+                                  return (
+                                    <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-700/50 space-y-2">
+                                      {saved && !isOpen ? (
+                                        <div className="flex items-center gap-2">
+                                          <span className={cn("inline-flex items-center gap-1.5 text-xs font-semibold px-2 py-1 rounded-full border",
+                                            saved === "agreed"  ? "bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-400" :
+                                            saved === "concern" ? "bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30 text-amber-700 dark:text-amber-400" :
+                                                                  "bg-red-50 dark:bg-red-500/10 border-red-200 dark:border-red-500/30 text-red-700 dark:text-red-400"
+                                          )}>
+                                            {saved === "agreed" ? <ThumbsUp className="h-3 w-3" /> : saved === "concern" ? <Minus className="h-3 w-3" /> : <ThumbsDown className="h-3 w-3" />}
+                                            {saved === "agreed" ? "✓ Agreed" : saved === "concern" ? "⚠ Concern raised" : "✗ Blocked"}
+                                          </span>
+                                          <button onClick={() => setApprovalMap(m => ({ ...m, [rec.id]: { status: saved, note: "", open: true, submitting: false } }))} className="text-[10px] text-muted-foreground hover:underline">Change</button>
+                                        </div>
+                                      ) : (
+                                        <>
+                                          <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide">Your response</p>
+                                          <div className="flex flex-wrap gap-1.5">
+                                            {BTNS.map(({ key, label, Icon }) => (
+                                              <button
+                                                key={key}
+                                                onClick={() => selectApproval(rec.id, key)}
+                                                className={cn("flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg border transition-colors", BTNS.find(b=>b.key===key)!.cls, current === key && "ring-2 ring-offset-1 ring-current")}
+                                              >
+                                                <Icon className="h-3 w-3" />{label}
+                                              </button>
+                                            ))}
+                                          </div>
+                                          {current && needsNote && (
+                                            <div className="space-y-2">
+                                              <Textarea
+                                                value={a?.note ?? ""}
+                                                onChange={e => setApprovalMap(m => ({ ...m, [rec.id]: { ...m[rec.id]!, note: e.target.value } }))}
+                                                placeholder={current === "concern" ? "What's your concern? (optional — any detail helps your consultant)" : "What's blocking this? (helps your consultant address it in the plan)"}
+                                                rows={2}
+                                                className="text-xs resize-none"
+                                              />
+                                              <div className="flex gap-2">
+                                                <Button size="sm" onClick={() => submitApproval(rec.id)} disabled={a?.submitting}>
+                                                  {a?.submitting ? <><Loader2 className="h-3 w-3 animate-spin mr-1" />Saving…</> : "Save response"}
+                                                </Button>
+                                                {isOpen && saved && (
+                                                  <Button size="sm" variant="ghost" onClick={() => setApprovalMap(m => ({ ...m, [rec.id]: { ...m[rec.id]!, open: false } }))}>Cancel</Button>
+                                                )}
+                                              </div>
+                                            </div>
+                                          )}
+                                          {current === "agreed" && (
+                                            <Button size="sm" onClick={() => submitApproval(rec.id)} disabled={a?.submitting}>
+                                              {a?.submitting ? <><Loader2 className="h-3 w-3 animate-spin mr-1" />Saving…</> : "Save response"}
+                                            </Button>
+                                          )}
+                                        </>
+                                      )}
+                                    </div>
+                                  );
+                                })()}
                               </CardContent>
                             </Card>
                           );

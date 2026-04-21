@@ -30,6 +30,9 @@ export const recommendationsTable = pgTable("recommendations", {
   implementationCategory: text("implementation_category"), // process_only | requires_system_config | requires_new_technology | requires_org_change
   changeManagementRisk: text("change_management_risk"),    // low | medium | high
   quickWinEligible: boolean("quick_win_eligible").notNull().default(false),
+  // 3A — Client approval
+  clientApprovalStatus: text("client_approval_status"), // agreed | concern | blocked | null
+  clientApprovalNote: text("client_approval_note"),     // encrypted
   isDraft: boolean("is_draft").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),

@@ -25,7 +25,7 @@ import {
   GitMerge, Wand2, History, RotateCcw, Zap, TrendingUp, Clock,
   CheckCircle2, ArrowRight, Target, Cpu, AlertCircle, Globe,
   Building2, BarChart3, Star, Search, ExternalLink, Layers, Loader2, EyeOff, Pencil, X,
-  Trash2, Plus, RefreshCw
+  Trash2, Plus, RefreshCw, LayoutGrid, List, ThumbsUp, ThumbsDown, Minus, XCircle
 } from "lucide-react";
 import { ProgrammeApproach, type ApproachType } from "@/components/ProgrammeApproach";
 import { AnnotationButton } from "@/components/AnnotationButton";
@@ -127,6 +127,11 @@ export default function DesignPage({ params }: Props) {
   const [showAddRecDialog, setShowAddRecDialog] = useState(false);
   const [addRecForm, setAddRecForm] = useState({ title: "", description: "", priority: "medium", effort: "medium", impact: "medium", expectedBenefit: "" });
 
+  // 3A/3B/3C new state
+  const [rootCauses, setRootCauses] = useState<any[]>([]);
+  const [recViewMode, setRecViewMode] = useState<"list" | "matrix">("list");
+  const [clientFlaggedOnly, setClientFlaggedOnly] = useState(false);
+
   const openEditRec = (r: any) => {
     setEditRecForm({ title: r.title ?? "", description: r.description ?? "", priority: r.priority ?? "medium", effort: r.effort ?? "medium", impact: r.impact ?? "medium", expectedBenefit: r.expectedBenefit ?? "" });
     setEditingRec(r);
@@ -158,17 +163,19 @@ export default function DesignPage({ params }: Props) {
 
   const loadAll = async () => {
     try {
-      const [d, mapData, eng, opts, stepsData] = await Promise.all([
+      const [d, mapData, eng, opts, stepsData, rcData] = await Promise.all([
         apiFetch<any>(`/design/${engId}`, token),
         apiFetch<any>(`/design/${engId}/tobe-map`, token).catch(() => ({ steps: [], iterations: [] })),
         apiFetch<any>(`/engagements/${engId}`, token).catch(() => null),
         apiFetch<any>(`/design/${engId}/tobe-map/options`, token).catch(() => ({ lean: null, practical: null, optimal: null })),
         apiFetch<any>(`/capture/${engId}/steps`, token).catch(() => []),
+        apiFetch<any>(`/analysis/${engId}/root-causes`, token).catch(() => []),
       ]);
       setData(d);
       setTobeSteps(mapData?.steps ?? []);
       setIterations(mapData?.iterations ?? []);
       setAsiSteps(Array.isArray(stepsData) ? stepsData : (stepsData?.steps ?? []));
+      setRootCauses(Array.isArray(rcData) ? rcData : []);
       if (eng?.currentPhase) setCurrentPhase(eng.currentPhase);
       if (eng) setEngagement(eng);
       setOptions(opts ?? { lean: null, practical: null, optimal: null });
@@ -498,9 +505,24 @@ export default function DesignPage({ params }: Props) {
 
           {/* ── RECOMMENDATIONS ─────────────────────────────────────────────── */}
           <TabsContent value="recommendations" className="mt-4 space-y-4">
-            <div className="flex justify-between items-center gap-2">
+            <div className="flex justify-between items-center gap-2 flex-wrap">
               <p className="text-sm text-muted-foreground">AI-generated process improvement recommendations</p>
-              <div className="flex gap-2 shrink-0">
+              <div className="flex gap-2 shrink-0 flex-wrap">
+                {recommendations.length > 0 && (
+                  <>
+                    <button
+                      onClick={() => setClientFlaggedOnly(v => !v)}
+                      className={cn("h-8 text-xs px-2.5 rounded-md border font-medium flex items-center gap-1.5 transition-colors",
+                        clientFlaggedOnly ? "bg-amber-100 border-amber-300 text-amber-800 dark:bg-amber-500/20 dark:border-amber-500/40 dark:text-amber-300" : "border-input bg-background text-muted-foreground hover:text-foreground")}
+                    >
+                      <AlertTriangle className="h-3.5 w-3.5" />Client-flagged only
+                    </button>
+                    <div className="flex border border-input rounded-md overflow-hidden h-8">
+                      <button onClick={() => setRecViewMode("list")} className={cn("px-2.5 flex items-center gap-1 text-xs transition-colors", recViewMode === "list" ? "bg-primary text-primary-foreground" : "bg-background text-muted-foreground hover:text-foreground")}><List className="h-3.5 w-3.5" /></button>
+                      <button onClick={() => setRecViewMode("matrix")} className={cn("px-2.5 flex items-center gap-1 text-xs transition-colors", recViewMode === "matrix" ? "bg-primary text-primary-foreground" : "bg-background text-muted-foreground hover:text-foreground")}><LayoutGrid className="h-3.5 w-3.5" /></button>
+                    </div>
+                  </>
+                )}
                 <Button size="sm" variant="outline" className="h-8 text-xs gap-1" onClick={() => setShowAddRecDialog(true)}>
                   <Plus className="h-3.5 w-3.5" />Add
                 </Button>
@@ -515,114 +537,228 @@ export default function DesignPage({ params }: Props) {
                 <Lightbulb className="h-10 w-10 mx-auto mb-3 opacity-40" />
                 <p>No recommendations yet. Complete the Diagnose phase first, then generate recommendations.</p>
               </div>
-            ) : (
-              <div className="space-y-3">
-                <AiDraftBanner />
-                {["high", "medium", "low"].map(priority => {
-                  const group = recommendations.filter((r: any) => r.priority === priority);
-                  if (group.length === 0) return null;
-                  return (
-                    <div key={priority}>
-                      <div className="flex items-center gap-2 mb-2">
-                        <span className={cn("text-xs font-semibold px-2.5 py-0.5 rounded-full capitalize border", PRIORITY_COLORS[priority])}>{priority} priority</span>
+            ) : (() => {
+              const blockedRecs = recommendations.filter((r: any) => r.clientApprovalStatus === "blocked");
+              const displayRecs = clientFlaggedOnly
+                ? recommendations.filter((r: any) => r.clientApprovalStatus === "concern" || r.clientApprovalStatus === "blocked")
+                : recommendations;
+
+              // 3B — matrix view
+              if (recViewMode === "matrix") {
+                const EFFORT_X: Record<string, number> = { low: 22, medium: 50, high: 78 };
+                const IMPACT_Y: Record<string, number> = { high: 22, medium: 50, low: 78 };
+                return (
+                  <div className="space-y-3">
+                    {blockedRecs.length > 0 && (
+                      <div className="flex items-start gap-2.5 p-3 bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 rounded-lg">
+                        <AlertTriangle className="h-4 w-4 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+                        <div>
+                          <p className="text-xs font-semibold text-red-800 dark:text-red-300">Delivery risk — {blockedRecs.length} recommendation{blockedRecs.length > 1 ? "s" : ""} blocked by client</p>
+                          <p className="text-xs text-red-700 dark:text-red-400 mt-0.5">{blockedRecs.map((r: any) => r.title).join(" · ")}</p>
+                        </div>
                       </div>
-                      <div className="space-y-2">
-                        {group.map((r: any, i: number) => {
-                          const cat = CATEGORY_CONFIG[r.category] ?? null;
-                          return (
-                            <Card key={r.id} className="border-l-4" style={{ borderLeftColor: priority === "high" ? "#dc2626" : priority === "medium" ? "#d97706" : "#16a34a" }}>
-                              <CardContent className="pt-4">
-                                <div className="flex items-start gap-3">
-                                  <div className="h-6 w-6 rounded-full bg-primary/10 flex items-center justify-center text-primary text-xs font-bold flex-shrink-0 mt-0.5">
-                                    {i + 1}
-                                  </div>
-                                  <div className="flex-1">
-                                    <p className="font-medium">{r.title}</p>
-                                    <p className="text-sm text-muted-foreground mt-1">{r.description}</p>
-                                    <div className="flex gap-2 mt-2 flex-wrap items-center">
-                                      {cat && (
-                                        <span className={cn("text-xs px-2 py-0.5 rounded-full font-medium flex items-center gap-1", cat.color)}>
-                                          {cat.icon} {cat.label}
-                                        </span>
-                                      )}
-                                      <span className={cn("text-xs px-2 py-0.5 rounded-full font-medium flex items-center gap-1", EFFORT_COLORS[r.effort] ?? "bg-gray-100 text-gray-700")}>
-                                        <Clock className="h-3 w-3" /> {r.effort ?? "?"} effort
-                                      </span>
-                                      <span className={cn("text-xs px-2 py-0.5 rounded-full font-medium flex items-center gap-1", IMPACT_COLORS[r.impact] ?? "bg-gray-100 text-gray-700")}>
-                                        <TrendingUp className="h-3 w-3" /> {r.impact ?? "?"} impact
-                                      </span>
-                                      {r.implementationCategory && (() => {
-                                        const implCatColors: Record<string, string> = {
-                                          quick_fix: "bg-green-100 text-green-700 dark:text-green-400",
-                                          restructure: "bg-blue-100 text-blue-700 dark:text-blue-400",
-                                          technology_change: "bg-purple-100 text-purple-700 dark:text-purple-400",
-                                          governance_change: "bg-amber-100 text-amber-700 dark:text-amber-400",
-                                        };
-                                        const implCatLabels: Record<string, string> = {
-                                          quick_fix: "Quick Fix",
-                                          restructure: "Restructure",
-                                          technology_change: "Tech Change",
-                                          governance_change: "Governance",
-                                        };
-                                        return (
-                                          <span className={cn("text-xs px-2 py-0.5 rounded-full font-medium", implCatColors[r.implementationCategory] ?? "bg-gray-100 text-gray-700")}>
-                                            {implCatLabels[r.implementationCategory] ?? r.implementationCategory}
-                                          </span>
-                                        );
-                                      })()}
-                                      {r.quickWinEligible && (
-                                        <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-emerald-100 text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
-                                          ⚡ Quick Win
-                                        </span>
-                                      )}
-                                    </div>
-                                    {/* Traceability: Finding → Decision → Benefit */}
-                                    <div className="mt-3 border border-slate-200 dark:border-slate-700 rounded-lg overflow-hidden text-xs">
-                                      <div className="bg-slate-50 dark:bg-muted/30 px-3 py-1.5 border-b">
-                                        <span className="font-semibold text-slate-600 uppercase tracking-wider text-[10px]">Traceability</span>
-                                      </div>
-                                      <div className="divide-y">
-                                        {r.affectedSteps && (
-                                          <div className="flex items-start gap-2.5 px-3 py-2">
-                                            <span className="bg-red-100 text-red-700 dark:text-red-400 font-semibold px-1.5 py-0.5 rounded text-[10px] shrink-0 mt-0.5">FINDING</span>
-                                            <p className="text-muted-foreground">{r.affectedSteps}</p>
-                                          </div>
-                                        )}
-                                        <div className="flex items-start gap-2.5 px-3 py-2">
-                                          <span className="bg-blue-100 text-blue-700 dark:text-blue-400 font-semibold px-1.5 py-0.5 rounded text-[10px] shrink-0 mt-0.5">DESIGN</span>
-                                          <p className="text-foreground font-medium">{r.title}</p>
-                                        </div>
-                                        {r.expectedBenefit && (
-                                          <div className="flex items-start gap-2.5 px-3 py-2 bg-green-50 dark:bg-green-500/10">
-                                            <span className="bg-green-200 text-green-800 dark:text-green-300 font-semibold px-1.5 py-0.5 rounded text-[10px] shrink-0 mt-0.5">BENEFIT</span>
-                                            <p className="text-green-700 dark:text-green-400 font-medium">{r.expectedBenefit}</p>
-                                          </div>
-                                        )}
-                                      </div>
-                                    </div>
-                                  </div>
-                                </div>
-                                <div className="flex justify-between items-center mt-2">
-                                  <AnnotationButton engId={engId} targetType="recommendation" targetId={r.id} />
-                                  <div className="flex gap-1">
-                                    <button onClick={() => openEditRec(r)} className="h-6 w-6 flex items-center justify-center rounded hover:bg-black/10 text-muted-foreground hover:text-foreground" title="Edit recommendation">
-                                      <Pencil className="h-3.5 w-3.5" />
-                                    </button>
-                                    <button onClick={() => deleteRec(r.id)} className="h-6 w-6 flex items-center justify-center rounded hover:bg-red-50 dark:hover:bg-red-500/10 text-muted-foreground hover:text-red-600" title="Delete recommendation">
-                                      <Trash2 className="h-3.5 w-3.5" />
-                                    </button>
-                                  </div>
-                                </div>
-                              </CardContent>
-                            </Card>
-                          );
-                        })}
+                    )}
+                    <Card>
+                      <CardHeader className="pb-2">
+                        <CardTitle className="text-sm">Effort / Impact Matrix</CardTitle>
+                        <CardDescription className="text-xs">Each recommendation plotted by effort (X) and impact (Y). Quick Wins are the priority — low effort, high impact.</CardDescription>
+                      </CardHeader>
+                      <CardContent>
+                        <div className="relative rounded-lg overflow-hidden border" style={{ height: 360 }}>
+                          {/* Quadrant backgrounds */}
+                          <div className="absolute inset-0 grid grid-cols-2 grid-rows-2 pointer-events-none">
+                            <div className="bg-emerald-50/80 dark:bg-emerald-500/10 border-b border-r border-slate-200 dark:border-slate-700 flex items-start p-2">
+                              <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">⚡ Quick Wins</span>
+                            </div>
+                            <div className="bg-blue-50/80 dark:bg-blue-500/10 border-b border-slate-200 dark:border-slate-700 flex items-start p-2">
+                              <span className="text-[11px] font-semibold text-blue-700 dark:text-blue-400">🚀 Major Projects</span>
+                            </div>
+                            <div className="bg-slate-50/80 dark:bg-muted/20 border-r border-slate-200 dark:border-slate-700 flex items-start p-2">
+                              <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Fill-Ins</span>
+                            </div>
+                            <div className="bg-red-50/60 dark:bg-red-500/5 flex items-start p-2">
+                              <span className="text-[11px] font-semibold text-red-500 dark:text-red-400">Thankless Tasks</span>
+                            </div>
+                          </div>
+                          {/* Axis labels */}
+                          <div className="absolute bottom-1 left-16 right-4 flex justify-between pointer-events-none">
+                            <span className="text-[10px] text-muted-foreground">← Low effort</span>
+                            <span className="text-[10px] text-muted-foreground">High effort →</span>
+                          </div>
+                          <div className="absolute left-1 top-4 bottom-8 flex flex-col justify-between pointer-events-none" style={{ writingMode: "vertical-rl" }}>
+                            <span className="text-[10px] text-muted-foreground rotate-180">High impact ↑</span>
+                            <span className="text-[10px] text-muted-foreground rotate-180">↓ Low impact</span>
+                          </div>
+                          {/* Dots */}
+                          {displayRecs.map((r: any, idx: number) => {
+                            const x = EFFORT_X[r.effort] ?? 50;
+                            const y = IMPACT_Y[r.impact] ?? 50;
+                            const jitterX = ((r.id * 7) % 10) - 5;
+                            const jitterY = ((r.id * 13) % 10) - 5;
+                            return (
+                              <div
+                                key={r.id}
+                                style={{ position: "absolute", left: `${Math.max(8, Math.min(92, x + jitterX))}%`, top: `${Math.max(8, Math.min(88, y + jitterY))}%`, transform: "translate(-50%,-50%)", zIndex: 10 }}
+                                title={r.title}
+                                className="flex items-center gap-1 px-2 py-1 bg-white dark:bg-card border border-slate-300 dark:border-slate-600 rounded-full text-[11px] font-medium shadow-sm max-w-[160px] cursor-default"
+                              >
+                                <span className="w-4 h-4 rounded-full bg-primary/20 text-primary text-[9px] font-bold flex items-center justify-center shrink-0">{idx + 1}</span>
+                                <span className="truncate">{r.title}</span>
+                                {r.clientApprovalStatus === "blocked" && <XCircle className="h-3 w-3 text-red-500 shrink-0" />}
+                                {r.clientApprovalStatus === "concern" && <AlertTriangle className="h-3 w-3 text-amber-500 shrink-0" />}
+                                {r.clientApprovalStatus === "agreed" && <CheckCircle2 className="h-3 w-3 text-emerald-500 shrink-0" />}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </CardContent>
+                    </Card>
+                  </div>
+                );
+              }
+
+              return (
+                <div className="space-y-3">
+                  <AiDraftBanner />
+                  {blockedRecs.length > 0 && (
+                    <div className="flex items-start gap-2.5 p-3 bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 rounded-lg">
+                      <AlertTriangle className="h-4 w-4 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+                      <div>
+                        <p className="text-xs font-semibold text-red-800 dark:text-red-300">Delivery risk — {blockedRecs.length} recommendation{blockedRecs.length > 1 ? "s" : ""} blocked by client</p>
+                        <p className="text-xs text-red-700 dark:text-red-400 mt-0.5">{blockedRecs.map((r: any) => r.title).join(" · ")} — address these in the next session before advancing to Plan.</p>
                       </div>
                     </div>
-                  );
-                })}
-              </div>
-            )}
+                  )}
+                  {clientFlaggedOnly && displayRecs.length === 0 && (
+                    <div className="text-center py-8 text-muted-foreground text-sm border-2 border-dashed rounded-lg">No client-flagged items yet</div>
+                  )}
+                  {["high", "medium", "low"].map(priority => {
+                    const group = displayRecs.filter((r: any) => r.priority === priority);
+                    if (group.length === 0) return null;
+                    return (
+                      <div key={priority}>
+                        <div className="flex items-center gap-2 mb-2">
+                          <span className={cn("text-xs font-semibold px-2.5 py-0.5 rounded-full capitalize border", PRIORITY_COLORS[priority])}>{priority} priority</span>
+                        </div>
+                        <div className="space-y-2">
+                          {group.map((r: any, i: number) => {
+                            const cat = CATEGORY_CONFIG[r.category] ?? null;
+                            const isBlocked = r.clientApprovalStatus === "blocked";
+                            return (
+                              <Card key={r.id} className={cn("border-l-4", isBlocked && "ring-1 ring-red-400 dark:ring-red-500/50")} style={{ borderLeftColor: isBlocked ? "#dc2626" : priority === "high" ? "#dc2626" : priority === "medium" ? "#d97706" : "#16a34a" }}>
+                                <CardContent className="pt-4">
+                                  {isBlocked && (
+                                    <div className="flex items-center gap-1.5 mb-2 text-xs font-semibold text-red-700 dark:text-red-400">
+                                      <XCircle className="h-3.5 w-3.5" />Blocked by client — delivery risk
+                                    </div>
+                                  )}
+                                  <div className="flex items-start gap-3">
+                                    <div className="h-6 w-6 rounded-full bg-primary/10 flex items-center justify-center text-primary text-xs font-bold flex-shrink-0 mt-0.5">
+                                      {i + 1}
+                                    </div>
+                                    <div className="flex-1">
+                                      <div className="flex items-center gap-2 flex-wrap">
+                                        <p className="font-medium">{r.title}</p>
+                                        {r.clientApprovalStatus && (
+                                          <span className={cn("inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-full border",
+                                            r.clientApprovalStatus === "agreed"  ? "bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-400" :
+                                            r.clientApprovalStatus === "concern" ? "bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30 text-amber-700 dark:text-amber-400" :
+                                                                                   "bg-red-50 dark:bg-red-500/10 border-red-200 dark:border-red-500/30 text-red-700 dark:text-red-400"
+                                          )}>
+                                            {r.clientApprovalStatus === "agreed" ? <ThumbsUp className="h-2.5 w-2.5" /> : r.clientApprovalStatus === "concern" ? <Minus className="h-2.5 w-2.5" /> : <XCircle className="h-2.5 w-2.5" />}
+                                            Client: {r.clientApprovalStatus === "agreed" ? "Agreed" : r.clientApprovalStatus === "concern" ? "Concern" : "Blocked"}
+                                          </span>
+                                        )}
+                                      </div>
+                                      <p className="text-sm text-muted-foreground mt-1">{r.description}</p>
+                                      {r.clientApprovalNote && (
+                                        <p className="text-xs text-muted-foreground mt-1 italic">Client note: "{r.clientApprovalNote}"</p>
+                                      )}
+                                      <div className="flex gap-2 mt-2 flex-wrap items-center">
+                                        {cat && (
+                                          <span className={cn("text-xs px-2 py-0.5 rounded-full font-medium flex items-center gap-1", cat.color)}>
+                                            {cat.icon} {cat.label}
+                                          </span>
+                                        )}
+                                        <span className={cn("text-xs px-2 py-0.5 rounded-full font-medium flex items-center gap-1", EFFORT_COLORS[r.effort] ?? "bg-gray-100 text-gray-700")}>
+                                          <Clock className="h-3 w-3" /> {r.effort ?? "?"} effort
+                                        </span>
+                                        <span className={cn("text-xs px-2 py-0.5 rounded-full font-medium flex items-center gap-1", IMPACT_COLORS[r.impact] ?? "bg-gray-100 text-gray-700")}>
+                                          <TrendingUp className="h-3 w-3" /> {r.impact ?? "?"} impact
+                                        </span>
+                                        {r.implementationCategory && (() => {
+                                          const implCatColors: Record<string, string> = {
+                                            quick_fix: "bg-green-100 text-green-700 dark:text-green-400",
+                                            restructure: "bg-blue-100 text-blue-700 dark:text-blue-400",
+                                            technology_change: "bg-purple-100 text-purple-700 dark:text-purple-400",
+                                            governance_change: "bg-amber-100 text-amber-700 dark:text-amber-400",
+                                          };
+                                          const implCatLabels: Record<string, string> = {
+                                            quick_fix: "Quick Fix",
+                                            restructure: "Restructure",
+                                            technology_change: "Tech Change",
+                                            governance_change: "Governance",
+                                          };
+                                          return (
+                                            <span className={cn("text-xs px-2 py-0.5 rounded-full font-medium", implCatColors[r.implementationCategory] ?? "bg-gray-100 text-gray-700")}>
+                                              {implCatLabels[r.implementationCategory] ?? r.implementationCategory}
+                                            </span>
+                                          );
+                                        })()}
+                                        {r.quickWinEligible && (
+                                          <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-emerald-100 text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
+                                            ⚡ Quick Win
+                                          </span>
+                                        )}
+                                      </div>
+                                      {/* Traceability: Finding → Decision → Benefit */}
+                                      <div className="mt-3 border border-slate-200 dark:border-slate-700 rounded-lg overflow-hidden text-xs">
+                                        <div className="bg-slate-50 dark:bg-muted/30 px-3 py-1.5 border-b">
+                                          <span className="font-semibold text-slate-600 uppercase tracking-wider text-[10px]">Traceability</span>
+                                        </div>
+                                        <div className="divide-y">
+                                          {r.affectedSteps && (
+                                            <div className="flex items-start gap-2.5 px-3 py-2">
+                                              <span className="bg-red-100 text-red-700 dark:text-red-400 font-semibold px-1.5 py-0.5 rounded text-[10px] shrink-0 mt-0.5">FINDING</span>
+                                              <p className="text-muted-foreground">{r.affectedSteps}</p>
+                                            </div>
+                                          )}
+                                          <div className="flex items-start gap-2.5 px-3 py-2">
+                                            <span className="bg-blue-100 text-blue-700 dark:text-blue-400 font-semibold px-1.5 py-0.5 rounded text-[10px] shrink-0 mt-0.5">DESIGN</span>
+                                            <p className="text-foreground font-medium">{r.title}</p>
+                                          </div>
+                                          {r.expectedBenefit && (
+                                            <div className="flex items-start gap-2.5 px-3 py-2 bg-green-50 dark:bg-green-500/10">
+                                              <span className="bg-green-200 text-green-800 dark:text-green-300 font-semibold px-1.5 py-0.5 rounded text-[10px] shrink-0 mt-0.5">BENEFIT</span>
+                                              <p className="text-green-700 dark:text-green-400 font-medium">{r.expectedBenefit}</p>
+                                            </div>
+                                          )}
+                                        </div>
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <div className="flex justify-between items-center mt-2">
+                                    <AnnotationButton engId={engId} targetType="recommendation" targetId={r.id} />
+                                    <div className="flex gap-1">
+                                      <button onClick={() => openEditRec(r)} className="h-6 w-6 flex items-center justify-center rounded hover:bg-black/10 text-muted-foreground hover:text-foreground" title="Edit recommendation">
+                                        <Pencil className="h-3.5 w-3.5" />
+                                      </button>
+                                      <button onClick={() => deleteRec(r.id)} className="h-6 w-6 flex items-center justify-center rounded hover:bg-red-50 dark:hover:bg-red-500/10 text-muted-foreground hover:text-red-600" title="Delete recommendation">
+                                        <Trash2 className="h-3.5 w-3.5" />
+                                      </button>
+                                    </div>
+                                  </div>
+                                </CardContent>
+                              </Card>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
           </TabsContent>
 
           {/* ── TECH RECOMMENDATIONS ────────────────────────────────────────── */}
@@ -1271,6 +1407,57 @@ export default function DesignPage({ params }: Props) {
                 </div>
 
                 <AiDraftBanner message="AI-generated TO-BE map — validate with client before finalising." />
+
+                {/* 3C — Root cause coverage */}
+                {rootCauses.length > 0 && (() => {
+                  const tobeText = tobeSteps
+                    .map(s => `${s.stepName ?? ""} ${s.description ?? ""} ${s.improvementNotes ?? ""}`)
+                    .join(" ")
+                    .toLowerCase();
+                  const coverage = rootCauses.map((rc: any) => {
+                    const key = (rc.title ?? "").toLowerCase().trim().slice(0, 25);
+                    return { ...rc, covered: key.length > 3 && tobeText.includes(key) };
+                  });
+                  const coveredCount = coverage.filter((c: any) => c.covered).length;
+                  return (
+                    <Card>
+                      <CardHeader className="pb-2">
+                        <div className="flex items-center justify-between">
+                          <CardTitle className="text-sm flex items-center gap-2">
+                            <Target className="h-4 w-4 text-violet-600 dark:text-violet-400" />
+                            Root Cause Coverage
+                          </CardTitle>
+                          <span className={cn("text-sm font-bold", coveredCount === rootCauses.length ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400")}>
+                            {coveredCount} / {rootCauses.length} addressed
+                          </span>
+                        </div>
+                        <CardDescription className="text-xs">
+                          Checks that each root cause identified in the Diagnose phase has at least one TO-BE step addressing it.
+                        </CardDescription>
+                      </CardHeader>
+                      <CardContent className="p-0">
+                        <div className="divide-y">
+                          {coverage.map((rc: any) => (
+                            <div key={rc.id} className={cn("flex items-start gap-2.5 px-4 py-3", !rc.covered && "bg-amber-50/40 dark:bg-amber-500/5")}>
+                              {rc.covered
+                                ? <CheckCircle2 className="h-4 w-4 text-emerald-500 dark:text-emerald-400 shrink-0 mt-0.5" />
+                                : <AlertTriangle className="h-4 w-4 text-amber-500 dark:text-amber-400 shrink-0 mt-0.5" />
+                              }
+                              <div className="min-w-0 flex-1">
+                                <p className="text-sm font-medium text-foreground">{rc.title}</p>
+                                {!rc.covered && (
+                                  <p className="text-xs text-amber-700 dark:text-amber-400 mt-0.5">
+                                    This root cause has no corresponding TO-BE step — your design may not fully resolve it
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </CardContent>
+                    </Card>
+                  );
+                })()}
 
                 {/* ── Manual edit conflict warning ──────────────────────────── */}
                 {tobeManuallyModified && (
