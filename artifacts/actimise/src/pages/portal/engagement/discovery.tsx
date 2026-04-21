@@ -711,7 +711,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
                 <p className="text-xs text-muted-foreground mt-4">Voice mode: Alex will speak responses aloud. You can reply by voice or text.</p>
               </div>
             ) : (
-              <div className="bg-white dark:bg-card border rounded-xl shadow-sm overflow-hidden">
+              <div className="bg-white dark:bg-slate-900 border rounded-xl shadow-sm overflow-hidden">
                 {/* Chat header */}
                 <div className="border-b px-5 py-3 flex items-center justify-between bg-slate-50 dark:bg-muted/30">
                   <div className="flex items-center gap-3">
@@ -752,7 +752,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
                 </div>
 
                 {/* Messages */}
-                <div className="h-[460px] overflow-y-auto px-5 py-5 space-y-5 bg-slate-50 dark:bg-muted/30/40">
+                <div className="h-[460px] overflow-y-auto px-5 py-5 space-y-5 bg-slate-50 dark:bg-slate-900/80">
                   {chatMessages.map((msg, i) => {
                     const msgAny = msg as any;
                     const msgImages: string[] = msgAny.images ?? [];
@@ -767,7 +767,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
                           "max-w-[78%] rounded-2xl px-4 py-3 text-sm leading-relaxed",
                           msg.role === "user"
                             ? "bg-primary text-primary-foreground rounded-tr-sm shadow-sm"
-                            : "bg-white dark:bg-card border rounded-tl-sm shadow-sm text-slate-700 dark:text-slate-300"
+                            : "bg-white dark:bg-slate-800 border dark:border-slate-700 rounded-tl-sm shadow-sm text-slate-700 dark:text-slate-300"
                         )}>
                           {msg.role === "assistant" ? (
                             <div className="space-y-1">{renderMessage(msg.content)}</div>
@@ -801,7 +801,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
                   {streamedResponse && (
                     <div className="flex gap-3 justify-start">
                       <div className="w-8 h-8 rounded-full bg-gradient-to-br from-blue-600 to-indigo-700 flex items-center justify-center text-white text-xs font-bold shrink-0 mt-0.5 shadow-sm">A</div>
-                      <div className="max-w-[78%] bg-white dark:bg-card border rounded-2xl rounded-tl-sm px-4 py-3 text-sm leading-relaxed text-slate-700 dark:text-slate-300 shadow-sm">
+                      <div className="max-w-[78%] bg-white dark:bg-slate-800 border dark:border-slate-700 rounded-2xl rounded-tl-sm px-4 py-3 text-sm leading-relaxed text-slate-700 dark:text-slate-300 shadow-sm">
                         <div className="space-y-1">{renderMessage(streamedResponse)}</div>
                         <span className="inline-block w-1.5 h-4 bg-primary/60 ml-1 animate-pulse rounded-sm" />
                       </div>
@@ -811,7 +811,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
                   {sending && !streamedResponse && (
                     <div className="flex gap-3 justify-start">
                       <div className="w-8 h-8 rounded-full bg-gradient-to-br from-blue-600 to-indigo-700 flex items-center justify-center text-white text-xs font-bold shrink-0 shadow-sm">A</div>
-                      <div className="bg-white dark:bg-card border rounded-2xl rounded-tl-sm px-4 py-3 shadow-sm flex items-center gap-2 text-slate-400 text-sm">
+                      <div className="bg-white dark:bg-slate-800 border dark:border-slate-700 rounded-2xl rounded-tl-sm px-4 py-3 shadow-sm flex items-center gap-2 text-slate-400 text-sm">
                         <Loader2 className="h-4 w-4 animate-spin" /> Thinking...
                       </div>
                     </div>
@@ -831,7 +831,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
                 )}
 
                 {/* Input area */}
-                <div className="border-t px-4 py-3 bg-white dark:bg-card">
+                <div className="border-t dark:border-slate-700 px-4 py-3 bg-white dark:bg-slate-900">
                   {/* Image thumbnails strip */}
                   {attachedImages.length > 0 && (
                     <div className="flex flex-wrap gap-2 mb-2">
