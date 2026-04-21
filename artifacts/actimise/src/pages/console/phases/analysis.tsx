@@ -31,6 +31,7 @@ import { TraceabilityChainPanel } from "@/components/TraceabilityChainPanel";
 import { AnnotationButton } from "@/components/AnnotationButton";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
+import { ConsultantAssistPanel } from "@/components/ConsultantAssistPanel";
 
 interface Props { params: { engId: string } }
 
@@ -2002,6 +2003,7 @@ export default function AnalysisPage({ params }: Props) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <ConsultantAssistPanel engId={engId} token={token} engagementName={(engagement as any)?.title} currentPhase="analyse" />
     </EngagementLayout>
   );
 }

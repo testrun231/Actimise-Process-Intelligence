@@ -29,6 +29,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
 import { ProgrammeApproach, type ApproachType } from "@/components/ProgrammeApproach";
+import { ConsultantAssistPanel } from "@/components/ConsultantAssistPanel";
 
 interface Props { params: { engId: string } }
 
@@ -1218,6 +1219,7 @@ export default function EnablePage({ params }: Props) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <ConsultantAssistPanel engId={engId} token={token} engagementName={(engagement as any)?.title} currentPhase="enable" />
     </EngagementLayout>
   );
 }

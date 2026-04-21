@@ -16,7 +16,7 @@ import {
   UserPlus, X, Building2, Layers, Shield, UserCheck, Eye, GitMerge,
   Mail, Copy, CheckCheck, ExternalLink, Lock, Settings2,
   CheckCircle2, SendHorizonal, AlertCircle, Info,
-  Zap, BookOpen, FileText,
+  Zap, BookOpen, FileText, Activity,
 } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -548,6 +548,19 @@ export default function EngagementsPage() {
                             <button type="button" onClick={() => setLocation(`/console/engagements/new?parent=${eng.id}`)} className="h-7 px-2 text-xs flex items-center gap-1 rounded border hover:bg-muted text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity">
                               <Link2 className="h-3.5 w-3.5" />Sub
                             </button>
+                            <button type="button" onClick={e => { e.stopPropagation(); setLocation(`/console/engagement/${eng.id}/overview`); }} className="h-7 px-2 text-xs flex items-center gap-1 rounded border border-primary/30 hover:bg-primary/10 text-primary opacity-0 group-hover:opacity-100 transition-opacity">
+                              <Activity className="h-3.5 w-3.5" />Overview
+                            </button>
+                            {(eng as any).clientEngagementScore != null && (
+                              <span title={`Client engagement score: ${(eng as any).clientEngagementScore}/100`} className={cn(
+                                "h-6 px-1.5 text-[10px] font-semibold flex items-center rounded-full border",
+                                (eng as any).clientEngagementScore >= 60 ? "bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-400"
+                                : (eng as any).clientEngagementScore >= 30 ? "bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30 text-amber-700 dark:text-amber-400"
+                                : "bg-red-50 dark:bg-red-500/10 border-red-200 dark:border-red-500/30 text-red-700 dark:text-red-400"
+                              )}>
+                                {(eng as any).clientEngagementScore}
+                              </span>
+                            )}
                             <ChevronRight className="h-4 w-4 text-muted-foreground/40" />
                           </div>
                         </div>

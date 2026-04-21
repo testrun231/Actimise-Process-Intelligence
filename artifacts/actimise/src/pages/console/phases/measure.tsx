@@ -22,6 +22,7 @@ import { Play, TrendingUp, FileBarChart, Plus, AlertTriangle, Send, RotateCcw, C
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from "recharts";
 import { cn } from "@/lib/utils";
 import { ProgrammeApproach, type ApproachType } from "@/components/ProgrammeApproach";
+import { ConsultantAssistPanel } from "@/components/ConsultantAssistPanel";
 
 const REVIEW_TYPE_META: Record<string, { label: string; colorClass: string }> = {
   "30-day":  { label: "30-Day Check-in",        colorClass: "bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300" },
@@ -902,6 +903,7 @@ export default function MeasurePage({ params }: Props) {
           <span className="text-xs text-muted-foreground">Measure is the final phase</span>
         </div>
       </div>
+      <ConsultantAssistPanel engId={engId} token={token} engagementName={(engagement as any)?.title} currentPhase="measure" />
     </EngagementLayout>
   );
 }

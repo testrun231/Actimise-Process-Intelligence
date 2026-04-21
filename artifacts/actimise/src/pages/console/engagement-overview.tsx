@@ -1,0 +1,289 @@
+import { useState, useEffect } from "react";
+import { useGetEngagement } from "@workspace/api-client-react";
+import { EngagementLayout } from "@/components/EngagementLayout";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useAuth } from "@/hooks/use-auth";
+import { apiFetch } from "@/lib/api";
+import { useLocation } from "wouter";
+import { cn } from "@/lib/utils";
+import {
+  Search, Layers, BarChart2, Lightbulb, Map, Rocket, Wrench, TrendingUp,
+  ChevronRight, CheckCircle2, AlertTriangle, Circle, Users, FileText,
+  Activity, ShieldCheck, BookOpen,
+} from "lucide-react";
+
+interface Props { params: { engId: string } }
+
+const PHASES = [
+  { key: "discovery",  num: 1, label: "Discovery",  icon: Search,     path: "discovery"   },
+  { key: "capture",   num: 2, label: "Capture",     icon: Layers,     path: "capture"     },
+  { key: "analyse",   num: 3, label: "Analyse",     icon: BarChart2,  path: "analysis"    },
+  { key: "design",    num: 4, label: "Design",      icon: Lightbulb,  path: "design"      },
+  { key: "plan",      num: 5, label: "Plan",        icon: Map,        path: "plan"        },
+  { key: "enable",    num: 6, label: "Enable",      icon: Rocket,     path: "enable"      },
+  { key: "implement", num: 7, label: "Implement",   icon: Wrench,     path: "implement"   },
+  { key: "measure",   num: 8, label: "Measure",     icon: TrendingUp, path: "measure"     },
+] as const;
+
+function phaseStatus(phaseKey: string, currentPhase: number, phases: any) {
+  const phaseNum = PHASES.find(p => p.key === phaseKey)?.num ?? 0;
+  const d = phases?.[phaseKey];
+  if (!d) return "locked";
+  if (phaseNum > currentPhase) return "locked";
+  if (phaseNum < currentPhase) return "complete";
+  return "active";
+}
+
+function phaseSignals(phaseKey: string, phases: any): Array<{ label: string; status: "ok" | "warn" | "missing" }> {
+  const d = phases?.[phaseKey];
+  if (!d) return [];
+  switch (phaseKey) {
+    case "discovery":
+      return [
+        { label: `${d.contextFieldsFilled}/${d.contextFieldsTotal} context fields`, status: d.contextFieldsFilled >= d.contextFieldsTotal ? "ok" : d.contextFieldsFilled > 0 ? "warn" : "missing" },
+        { label: `${d.stakeholderCount} stakeholder${d.stakeholderCount === 1 ? "" : "s"}`, status: d.stakeholderCount >= 2 ? "ok" : d.stakeholderCount > 0 ? "warn" : "missing" },
+      ];
+    case "capture":
+      return [
+        { label: `${d.stepCount} process step${d.stepCount === 1 ? "" : "s"} mapped`, status: d.stepCount >= 5 ? "ok" : d.stepCount > 0 ? "warn" : "missing" },
+      ];
+    case "analyse":
+      return [
+        { label: `${d.rootCauseCount} root cause${d.rootCauseCount === 1 ? "" : "s"}`, status: d.rootCauseCount >= 3 ? "ok" : d.rootCauseCount > 0 ? "warn" : "missing" },
+        { label: `${d.rcWithClientFeedback} with client feedback`, status: d.rcWithClientFeedback > 0 ? "ok" : "warn" },
+      ];
+    case "design":
+      return [
+        { label: `${d.publishedCount} recommendation${d.publishedCount === 1 ? "" : "s"} published`, status: d.publishedCount >= 3 ? "ok" : d.publishedCount > 0 ? "warn" : "missing" },
+        { label: `${d.approvedCount} agreed by client`, status: d.approvedCount > 0 ? "ok" : "warn" },
+      ];
+    case "plan":
+      return [
+        { label: `${d.roadmapTotal} roadmap item${d.roadmapTotal === 1 ? "" : "s"}`, status: d.roadmapTotal >= 3 ? "ok" : d.roadmapTotal > 0 ? "warn" : "missing" },
+        ...(d.roadmapBlocked > 0 ? [{ label: `${d.roadmapBlocked} blocked`, status: "warn" as const }] : []),
+        ...(d.roadmapDone > 0 ? [{ label: `${d.roadmapDone} complete`, status: "ok" as const }] : []),
+      ];
+    case "enable":
+      return [
+        { label: `${d.sopCount} SOP${d.sopCount === 1 ? "" : "s"}`, status: d.sopCount >= 2 ? "ok" : d.sopCount > 0 ? "warn" : "missing" },
+        { label: `${d.trainingCount} training material${d.trainingCount === 1 ? "" : "s"}`, status: d.trainingCount > 0 ? "ok" : "warn" },
+        { label: d.governanceAssigned ? "Governance assigned" : "No governance model", status: d.governanceAssigned ? "ok" : "warn" },
+      ];
+    case "implement":
+      return [
+        { label: `${d.weeklyUpdateCount} weekly update${d.weeklyUpdateCount === 1 ? "" : "s"}`, status: d.weeklyUpdateCount > 0 ? "ok" : "missing" },
+        { label: d.weeklyUpdateRecent ? "Updated this week" : "No update this week", status: d.weeklyUpdateRecent ? "ok" : d.weeklyUpdateCount > 0 ? "warn" : "missing" },
+      ];
+    case "measure":
+      return [
+        { label: `${d.reviewCount} post-implementation review${d.reviewCount === 1 ? "" : "s"}`, status: d.reviewCount >= 2 ? "ok" : d.reviewCount > 0 ? "warn" : "missing" },
+        { label: d.roiCalculated ? "ROI calculated" : "No ROI summary", status: d.roiCalculated ? "ok" : "warn" },
+        { label: d.reportDelivered ? "Report delivered" : "Report pending", status: d.reportDelivered ? "ok" : "warn" },
+      ];
+    default:
+      return [];
+  }
+}
+
+function SignalDot({ status }: { status: "ok" | "warn" | "missing" }) {
+  return (
+    <span className={cn(
+      "inline-block h-2 w-2 rounded-full shrink-0 mt-1",
+      status === "ok" ? "bg-emerald-500" : status === "warn" ? "bg-amber-400" : "bg-slate-300 dark:bg-slate-600"
+    )} />
+  );
+}
+
+function scoreColor(score: number) {
+  if (score >= 60) return "text-emerald-600 dark:text-emerald-400";
+  if (score >= 30) return "text-amber-600 dark:text-amber-400";
+  return "text-red-600 dark:text-red-400";
+}
+
+function scoreBg(score: number) {
+  if (score >= 60) return "bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30";
+  if (score >= 30) return "bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30";
+  return "bg-red-50 dark:bg-red-500/10 border-red-200 dark:border-red-500/30";
+}
+
+const SCORE_BREAKDOWN = [
+  { label: "Stakeholders added", points: 15 },
+  { label: "Discovery context filled", points: 20 },
+  { label: "Root cause feedback given", points: 15 },
+  { label: "Recommendations agreed", points: 15 },
+  { label: "Baseline metrics added", points: 10 },
+  { label: "Post-implementation review done", points: 10 },
+  { label: "Multiple client users", points: 5 },
+];
+
+export default function EngagementOverviewPage({ params }: Props) {
+  const engId = parseInt(params.engId, 10);
+  const { token } = useAuth();
+  const [, setLocation] = useLocation();
+  const { data: engagement, isLoading: engLoading } = useGetEngagement(engId);
+  const [overview, setOverview] = useState<any>(null);
+  const [loadingOverview, setLoadingOverview] = useState(true);
+
+  useEffect(() => {
+    if (!token) return;
+    apiFetch<any>(`/engagements/${engId}/health-overview`, token)
+      .then(d => setOverview(d))
+      .catch(() => {})
+      .finally(() => setLoadingOverview(false));
+  }, [engId, token]);
+
+  const currentPhase = overview?.currentPhase ?? 0;
+  const clientScore = (engagement as any)?.clientEngagementScore ?? 0;
+
+  return (
+    <EngagementLayout engagementId={engId} phaseName="Programme Overview" phaseKey="overview">
+      <div className="space-y-6">
+        {/* Header */}
+        <div className="flex items-center justify-between flex-wrap gap-3">
+          <div>
+            <h1 className="text-2xl font-bold">Programme Overview</h1>
+            {engagement && <p className="text-muted-foreground mt-0.5">{(engagement as any).title}</p>}
+          </div>
+          <div className="flex items-center gap-3">
+            {/* Client engagement score */}
+            {!engLoading && (
+              <div className={cn("flex flex-col items-center px-4 py-2 rounded-xl border", scoreBg(clientScore))}>
+                <span className={cn("text-2xl font-bold tabular-nums leading-none", scoreColor(clientScore))}>{clientScore}</span>
+                <span className="text-[10px] text-muted-foreground mt-0.5">Client score</span>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Phase health grid */}
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base flex items-center gap-2">
+              <Activity className="h-4 w-4 text-primary" />
+              Phase Health
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="p-0">
+            {loadingOverview ? (
+              <div className="p-6 space-y-3">
+                {[...Array(8)].map((_, i) => <Skeleton key={i} className="h-14 w-full" />)}
+              </div>
+            ) : (
+              <div className="divide-y">
+                {PHASES.map(phase => {
+                  const status = phaseStatus(phase.key, currentPhase, overview?.phases);
+                  const signals = phaseSignals(phase.key, overview?.phases);
+                  const Icon = phase.icon;
+                  const isLocked = status === "locked";
+                  const isActive = status === "active";
+                  const isDone = status === "complete";
+
+                  return (
+                    <div
+                      key={phase.key}
+                      className={cn(
+                        "flex items-center gap-4 px-5 py-3.5 transition-colors",
+                        !isLocked && "hover:bg-muted/30 cursor-pointer"
+                      )}
+                      onClick={() => { if (!isLocked) setLocation(`/console/engagement/${engId}/${phase.path}`); }}
+                    >
+                      {/* Phase number dot */}
+                      <div className={cn(
+                        "h-8 w-8 rounded-full flex items-center justify-center shrink-0 text-sm font-bold",
+                        isDone ? "bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400"
+                        : isActive ? "bg-primary text-primary-foreground"
+                        : "bg-muted text-muted-foreground"
+                      )}>
+                        {isDone ? <CheckCircle2 className="h-4 w-4" /> : phase.num}
+                      </div>
+
+                      {/* Phase icon + name */}
+                      <div className="flex items-center gap-2 w-32 shrink-0">
+                        <Icon className={cn("h-4 w-4 shrink-0", isLocked ? "text-muted-foreground/40" : isActive ? "text-primary" : "text-muted-foreground")} />
+                        <span className={cn("text-sm font-medium", isLocked && "text-muted-foreground/50")}>{phase.label}</span>
+                        {isActive && <Badge className="text-[9px] px-1 py-0 h-4 ml-1 bg-primary/10 text-primary border-primary/20 border">Current</Badge>}
+                      </div>
+
+                      {/* Signals */}
+                      <div className="flex-1 flex flex-wrap gap-x-4 gap-y-1">
+                        {isLocked ? (
+                          <span className="text-xs text-muted-foreground/40 italic">Not yet started</span>
+                        ) : signals.length === 0 ? (
+                          <span className="text-xs text-muted-foreground italic">No data</span>
+                        ) : (
+                          signals.map((s, i) => (
+                            <div key={i} className="flex items-start gap-1.5">
+                              <SignalDot status={s.status} />
+                              <span className={cn(
+                                "text-xs",
+                                s.status === "ok" ? "text-foreground/80" : s.status === "warn" ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground"
+                              )}>{s.label}</span>
+                            </div>
+                          ))
+                        )}
+                      </div>
+
+                      {!isLocked && <ChevronRight className="h-4 w-4 text-muted-foreground/40 shrink-0" />}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Client engagement score breakdown */}
+        {!engLoading && (
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base flex items-center gap-2">
+                <Users className="h-4 w-4 text-primary" />
+                Client Engagement Score
+                <span className={cn("ml-auto text-xl font-bold tabular-nums", scoreColor(clientScore))}>{clientScore}/75</span>
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-xs text-muted-foreground mb-4">
+                This score reflects how actively the client is participating in the programme. A low score may indicate the client needs prompting to complete discovery, review recommendations, or engage with root causes.
+              </p>
+              <div className="space-y-2.5">
+                {SCORE_BREAKDOWN.map(item => (
+                  <div key={item.label} className="flex items-center gap-3">
+                    <div className="w-40 shrink-0">
+                      <span className="text-xs text-muted-foreground">{item.label}</span>
+                    </div>
+                    <div className="flex-1 bg-muted/40 rounded-full h-1.5 overflow-hidden">
+                      <div
+                        className="h-1.5 rounded-full bg-primary/50 transition-all"
+                        style={{ width: `${(item.points / 20) * 100}%` }}
+                      />
+                    </div>
+                    <span className="text-xs font-medium text-muted-foreground w-8 text-right">+{item.points}</span>
+                  </div>
+                ))}
+              </div>
+              {clientScore < 30 && (
+                <div className="mt-4 flex items-start gap-2 bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 rounded-lg px-3 py-2.5">
+                  <AlertTriangle className="h-4 w-4 text-red-500 shrink-0 mt-0.5" />
+                  <p className="text-xs text-red-800 dark:text-red-300">
+                    <span className="font-semibold">Low client engagement.</span> Consider reaching out to the client to prompt them to complete their discovery context, add baseline metrics, or review the root causes and recommendations.
+                  </p>
+                </div>
+              )}
+              {clientScore >= 30 && clientScore < 60 && (
+                <div className="mt-4 flex items-start gap-2 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-lg px-3 py-2.5">
+                  <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
+                  <p className="text-xs text-amber-800 dark:text-amber-300">
+                    <span className="font-semibold">Moderate engagement.</span> There are still activities the client hasn't completed. Review the signals above to identify where to focus.
+                  </p>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        )}
+      </div>
+    </EngagementLayout>
+  );
+}

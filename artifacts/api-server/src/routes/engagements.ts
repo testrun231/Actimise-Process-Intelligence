@@ -54,6 +54,15 @@ function baseQuery() {
       createdAt: engagementsTable.createdAt,
       updatedAt: engagementsTable.updatedAt,
       feedbackAvg: sql<number | null>`(SELECT ROUND(AVG(rating)::numeric, 1) FROM phase_feedback WHERE engagement_id = ${engagementsTable.id})`,
+      clientEngagementScore: sql<number>`(LEAST(100,
+        CASE WHEN EXISTS(SELECT 1 FROM stakeholders WHERE engagement_id = ${engagementsTable.id}) THEN 15 ELSE 0 END +
+        CASE WHEN EXISTS(SELECT 1 FROM client_context WHERE engagement_id = ${engagementsTable.id} AND business_description IS NOT NULL) THEN 20 ELSE 0 END +
+        CASE WHEN EXISTS(SELECT 1 FROM root_causes WHERE engagement_id = ${engagementsTable.id} AND client_feedback_response IS NOT NULL) THEN 15 ELSE 0 END +
+        CASE WHEN EXISTS(SELECT 1 FROM recommendations WHERE engagement_id = ${engagementsTable.id} AND client_approval_status = 'agreed') THEN 15 ELSE 0 END +
+        CASE WHEN EXISTS(SELECT 1 FROM baseline_metrics WHERE engagement_id = ${engagementsTable.id}) THEN 10 ELSE 0 END +
+        CASE WHEN EXISTS(SELECT 1 FROM post_impl_reviews WHERE engagement_id = ${engagementsTable.id}) THEN 10 ELSE 0 END +
+        CASE WHEN (SELECT COUNT(*) FROM engagement_access ea JOIN users u ON ea.user_id = u.id WHERE ea.engagement_id = ${engagementsTable.id} AND u.role IN ('client_owner', 'client_viewer')) > 1 THEN 5 ELSE 0 END
+      ))`,
     })
     .from(engagementsTable)
     .leftJoin(organisationsTable, eq(engagementsTable.organisationId, organisationsTable.id))
@@ -1676,6 +1685,122 @@ router.patch("/engagements/:engId/post-diagnostic-proposal", requireConsultant, 
       .returning();
   }
   res.json(decryptFields(result!, PROPOSAL_CONTENT_FIELDS));
+});
+
+// 8A — Per-phase health overview for a single engagement
+router.get("/engagements/:engId/health-overview", requireConsultant, async (req, res): Promise<void> => {
+  const engId = parseInt(req.params.engId, 10);
+  if (isNaN(engId)) { res.status(400).json({ error: "Invalid id" }); return; }
+
+  const [
+    [eng],
+    ctx,
+    stakeholders,
+    processSteps,
+    rootCauses,
+    recommendations,
+    roadmapItems,
+    sopDocs,
+    trainingMats,
+    [govModel],
+    postImplReviews,
+    [roiSummary],
+    [measureReport],
+  ] = await Promise.all([
+    db.select({ currentPhase: engagementsTable.currentPhase, title: engagementsTable.title }).from(engagementsTable).where(eq(engagementsTable.id, engId)),
+    db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId)),
+    db.select({ id: stakeholdersTable.id }).from(stakeholdersTable).where(eq(stakeholdersTable.engagementId, engId)),
+    db.select({ id: processStepsTable.id }).from(processStepsTable).where(eq(processStepsTable.engagementId, engId)),
+    db.select({ id: rootCausesTable.id, confidenceLevel: rootCausesTable.confidenceLevel, clientFeedbackResponse: rootCausesTable.clientFeedbackResponse }).from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId)),
+    db.select({ id: recommendationsTable.id, clientApprovalStatus: recommendationsTable.clientApprovalStatus, isDraft: recommendationsTable.isDraft }).from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId)),
+    db.select({ id: roadmapItemsTable.id, status: roadmapItemsTable.status }).from(roadmapItemsTable).where(eq(roadmapItemsTable.engagementId, engId)),
+    db.select({ id: sopDocumentsTable.id }).from(sopDocumentsTable).where(eq(sopDocumentsTable.engagementId, engId)),
+    db.select({ id: trainingMaterialsTable.id }).from(trainingMaterialsTable).where(eq(trainingMaterialsTable.engagementId, engId)),
+    db.select({ id: governanceModelTable.id }).from(governanceModelTable).where(eq(governanceModelTable.engagementId, engId)),
+    db.select({ id: postImplReviewsTable.id }).from(postImplReviewsTable).where(eq(postImplReviewsTable.engagementId, engId)),
+    db.select({ id: roiSummaryTable.id }).from(roiSummaryTable).where(eq(roiSummaryTable.engagementId, engId)),
+    db.select({ id: measureReportsTable.id }).from(measureReportsTable).where(eq(measureReportsTable.engagementId, engId)),
+  ]);
+
+  if (!eng) { res.status(404).json({ error: "Not found" }); return; }
+
+  const ctxRow = ctx[0];
+  const now = new Date();
+  const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+
+  const contextFields = ["businessDescription", "targetProcess", "problemStatement", "successCriteria", "knownGaps"] as const;
+  const contextFilled = ctxRow ? contextFields.filter(f => (ctxRow as any)[f]).length : 0;
+  const contextGaps = contextFields.filter(f => !ctxRow || !(ctxRow as any)[f]);
+
+  const rcWithClientFeedback = rootCauses.filter(rc => rc.clientFeedbackResponse).length;
+  const rcHighConfidence = rootCauses.filter(rc => rc.confidenceLevel === "proven" || rc.confidenceLevel === "likely").length;
+
+  const publishedRecs = recommendations.filter(r => !r.isDraft);
+  const approvedRecs = publishedRecs.filter(r => r.clientApprovalStatus === "agreed").length;
+  const concernRecs = publishedRecs.filter(r => r.clientApprovalStatus === "concern" || r.clientApprovalStatus === "blocked").length;
+  const pendingRecs = publishedRecs.length - approvedRecs - concernRecs;
+
+  const roadmapDone = roadmapItems.filter(r => r.status === "complete" || r.status === "done").length;
+  const roadmapBlocked = roadmapItems.filter(r => r.status === "blocked").length;
+  const roadmapInProgress = roadmapItems.filter(r => r.status === "in_progress").length;
+
+  // Weekly update recency
+  const wuRows = await db.execute(
+    sql`SELECT COUNT(*)::int AS count, MAX(created_at) AS last_at FROM implement_weekly_updates WHERE engagement_id = ${engId}`
+  ) as any;
+  const wuRow = Array.isArray(wuRows) ? wuRows[0] : (wuRows?.rows?.[0]);
+  const weeklyUpdateCount = Number(wuRow?.count ?? 0);
+  const weeklyUpdateLastAt = wuRow?.last_at ? new Date(wuRow.last_at) : null;
+  const weeklyUpdateRecent = weeklyUpdateLastAt ? weeklyUpdateLastAt > sevenDaysAgo : false;
+
+  res.json({
+    currentPhase: eng.currentPhase,
+    title: eng.title,
+    phases: {
+      discovery: {
+        stakeholderCount: stakeholders.length,
+        contextFieldsFilled: contextFilled,
+        contextFieldsTotal: contextFields.length,
+        contextGaps,
+        hasContext: !!ctxRow,
+      },
+      capture: {
+        stepCount: processSteps.length,
+      },
+      analyse: {
+        rootCauseCount: rootCauses.length,
+        rcHighConfidence,
+        rcWithClientFeedback,
+      },
+      design: {
+        publishedCount: publishedRecs.length,
+        approvedCount: approvedRecs,
+        concernCount: concernRecs,
+        pendingFeedback: pendingRecs,
+      },
+      plan: {
+        roadmapTotal: roadmapItems.length,
+        roadmapDone,
+        roadmapBlocked,
+        roadmapInProgress,
+      },
+      enable: {
+        sopCount: sopDocs.length,
+        trainingCount: trainingMats.length,
+        governanceAssigned: !!govModel,
+      },
+      implement: {
+        weeklyUpdateCount,
+        weeklyUpdateRecent,
+        weeklyUpdateLastAt: weeklyUpdateLastAt?.toISOString() ?? null,
+      },
+      measure: {
+        reviewCount: postImplReviews.length,
+        roiCalculated: !!roiSummary,
+        reportDelivered: !!measureReport,
+      },
+    },
+  });
 });
 
 export default router;

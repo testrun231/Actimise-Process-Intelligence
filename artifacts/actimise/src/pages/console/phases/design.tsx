@@ -29,8 +29,10 @@ import {
 } from "lucide-react";
 import { ProgrammeApproach, type ApproachType } from "@/components/ProgrammeApproach";
 import { AnnotationButton } from "@/components/AnnotationButton";
+import { useGetEngagement } from "@workspace/api-client-react";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
+import { ConsultantAssistPanel } from "@/components/ConsultantAssistPanel";
 
 function parseListField(s: string): string[] {
   if (!s) return [];
@@ -87,6 +89,7 @@ export default function DesignPage({ params }: Props) {
   const { token } = useAuth();
   const { toast } = useToast();
   const [, setLocation] = useLocation();
+  const { data: engagement } = useGetEngagement(engId);
   const iterInputRef = useRef<HTMLTextAreaElement>(null);
 
   const [data, setData] = useState<any>(null);
@@ -1928,6 +1931,7 @@ export default function DesignPage({ params }: Props) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <ConsultantAssistPanel engId={engId} token={token} engagementName={(engagement as any)?.title} currentPhase="design" />
     </EngagementLayout>
   );
 }

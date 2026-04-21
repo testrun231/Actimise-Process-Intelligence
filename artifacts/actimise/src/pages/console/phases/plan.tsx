@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
+import { ConsultantAssistPanel } from "@/components/ConsultantAssistPanel";
 
 // ── 4A helpers ────────────────────────────────────────────────────────────
 function parseTimelineWeeks(timeline: string): { start: number; end: number } {
@@ -1020,6 +1021,7 @@ export default function PlanPage({ params }: Props) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <ConsultantAssistPanel engId={engId} token={token} engagementName={(engagement as any)?.title} currentPhase="plan" />
     </EngagementLayout>
   );
 }
