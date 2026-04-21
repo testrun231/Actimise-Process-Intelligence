@@ -18,7 +18,8 @@ import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
 import { MarkdownContent } from "@/components/MarkdownContent";
-import { RefreshCw, TrendingUp, BarChart2, CheckCircle2, AlertCircle, AlertTriangle, Clock, Plus, Star, CheckSquare, Activity, Target, Download, ShieldCheck } from "lucide-react";
+import { RefreshCw, TrendingUp, BarChart2, CheckCircle2, AlertCircle, AlertTriangle, Clock, Plus, Star, CheckSquare, Activity, Target, Download, ShieldCheck, Award, Loader2 } from "lucide-react";
+import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import { cn } from "@/lib/utils";
 import { ProgrammeApproach, type ApproachType } from "@/components/ProgrammeApproach";
 
@@ -76,6 +77,7 @@ export default function PortalMeasurePage({ params }: Props) {
   const [generatedWithApproach, setGeneratedWithApproach] = useState<ApproachType | null>(null);
   const [savingApproach, setSavingApproach] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
+  const [generatingCert, setGeneratingCert] = useState(false);
   const handleExportPdf = async () => {
     setExportingPdf(true);
     try {
@@ -107,6 +109,25 @@ export default function PortalMeasurePage({ params }: Props) {
     } catch (err: any) {
       toast({ title: "PDF export failed", description: err.message, variant: "destructive" });
     } finally { setExportingPdf(false); }
+  };
+
+  const downloadCertificate = async () => {
+    setGeneratingCert(true);
+    try {
+      const response = await fetch(`/api/engagements/${engId}/certificate`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!response.ok) throw new Error("Failed to generate certificate");
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = `actimise-certificate.pdf`; a.click();
+      URL.revokeObjectURL(url);
+      toast({ title: "Certificate downloaded" });
+    } catch (err: any) {
+      toast({ title: "Certificate failed", description: err.message, variant: "destructive" });
+    } finally { setGeneratingCert(false); }
   };
 
   const load = async () => {
@@ -246,6 +267,12 @@ export default function PortalMeasurePage({ params }: Props) {
               <Button variant="outline" className="gap-2" onClick={handleExportPdf} disabled={exportingPdf}>
                 <Download className="h-4 w-4" />
                 {exportingPdf ? "Exporting…" : "Download PDF"}
+              </Button>
+            )}
+            {(data?.reports ?? []).length > 0 && (
+              <Button variant="outline" className="gap-2" onClick={downloadCertificate} disabled={generatingCert}>
+                {generatingCert ? <Loader2 className="h-4 w-4 animate-spin" /> : <Award className="h-4 w-4" />}
+                {generatingCert ? "Generating…" : "Completion Certificate"}
               </Button>
             )}
             <Button onClick={generateRoi} disabled={generating}>
@@ -580,6 +607,74 @@ export default function PortalMeasurePage({ params }: Props) {
           </Card>
         )}
 
+
+        {/* 7A — Metric Trend Charts */}
+        {(() => {
+          const reviewsWithActuals = reviews.filter((r: any) => {
+            try { return r.metricActuals && JSON.parse(r.metricActuals).length > 0; } catch { return false; }
+          });
+          if (reviewsWithActuals.length < 2) return null;
+
+          const PERIOD_LABELS: Record<string, string> = {
+            "30-day": "30 day", "30_day": "30 day",
+            "60-day": "60 day", "60_day": "60 day",
+            "90-day": "90 day", "90_day": "90 day",
+            "final": "Final",
+          };
+
+          const metricMap: Record<string, Array<{ label: string; value: number }>> = {};
+          baselineMetrics.forEach((m: any) => {
+            const v = parseFloat(m.currentValue);
+            if (!isNaN(v)) metricMap[m.metricName] = [{ label: "Baseline", value: v }];
+          });
+          reviewsWithActuals.forEach((r: any) => {
+            const label = PERIOD_LABELS[r.reviewType ?? r.reviewPeriod ?? ""] ?? (r.reviewDate ?? "Review");
+            let rows: any[] = [];
+            try { rows = JSON.parse(r.metricActuals); } catch {}
+            rows.forEach((row: any) => {
+              const v = parseFloat(row.currentValue);
+              if (!isNaN(v)) {
+                if (!metricMap[row.metricName]) metricMap[row.metricName] = [];
+                if (!metricMap[row.metricName].some((p: any) => p.label === label)) {
+                  metricMap[row.metricName].push({ label, value: v });
+                }
+              }
+            });
+          });
+
+          const eligibleMetrics = Object.entries(metricMap).filter(([, pts]) => pts.length >= 2);
+          if (eligibleMetrics.length === 0) return null;
+
+          const COLOURS = ["#6366f1","#22c55e","#f59e0b","#ef4444","#14b8a6","#f97316"];
+          return (
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2"><TrendingUp className="h-5 w-5 text-primary" /> Metric Trends</CardTitle>
+                <CardDescription>How your key metrics have moved from baseline through each post-implementation review</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-6">
+                {eligibleMetrics.map(([metricName, points], ci) => {
+                  const colour = COLOURS[ci % COLOURS.length];
+                  const unit = baselineMetrics.find((m: any) => m.metricName === metricName)?.unit ?? "";
+                  return (
+                    <div key={metricName}>
+                      <p className="text-sm font-medium mb-2">{metricName}{unit ? ` (${unit})` : ""}</p>
+                      <ResponsiveContainer width="100%" height={160}>
+                        <LineChart data={points} margin={{ top: 4, right: 20, left: 0, bottom: 4 }}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                          <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                          <YAxis tick={{ fontSize: 11 }} width={40} />
+                          <Tooltip formatter={(v: any) => [`${v}${unit ? " " + unit : ""}`, metricName]} />
+                          <Line type="monotone" dataKey="value" stroke={colour} strokeWidth={2} dot={{ r: 4, fill: colour }} activeDot={{ r: 5 }} />
+                        </LineChart>
+                      </ResponsiveContainer>
+                    </div>
+                  );
+                })}
+              </CardContent>
+            </Card>
+          );
+        })()}
 
         {/* Submit Review Dialog */}
         <Dialog open={showReview} onOpenChange={setShowReview}>

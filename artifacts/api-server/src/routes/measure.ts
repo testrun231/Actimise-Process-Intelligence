@@ -16,6 +16,7 @@ import {
   rootCausesTable,
   analysisResultsTable,
   artefactReleasesTable,
+  organisationsTable,
 } from "@workspace/db";
 import { eq, asc, desc, count, and } from "drizzle-orm";
 import { requireAuth, requireEngagementAccess } from "../lib/auth";
@@ -318,13 +319,16 @@ ${rootCausesForReport.length > 0 ? JSON.stringify(rootCausesForReport.map(rc => 
   expectedKpiEffect: (rc as any).expectedKpiEffect,
 }))) : "None recorded"}
 
+ROOT CAUSE RESOLUTION SECTION: The report must include a section titled 'Root Cause Resolution' that lists each root cause originally identified, its resolution status (Resolved / Partially Resolved / Not Yet Resolved), and the evidence from the post-implementation reviews that supports that status. Be explicit about which problems were fixed and which remain. Never omit an unresolved root cause — if it is not resolved, say so clearly and explain what would be needed to resolve it.
+
 Write a professional executive report (800-1200 words) covering:
 1. Executive Summary
 2. Process Changes Implemented
 3. Business Outcomes Achieved — Structure this section around the root causes diagnosed above. For each root cause, state whether it was: fully resolved, partially resolved, or not yet resolved — based on the post-implementation review data and roadmap status. A root cause is "resolved" if the specific symptom it described is no longer occurring according to the reviews. Use only figures from the post-implementation reviews and ROI summary; where figures are null, describe qualitatively. This closes the diagnostic loop from Discovery through to Measure.
-4. Return on Investment — state the attribution type (${roiSummary?.attributionType ?? "not yet calculated"}) and what it means for the confidence in the figures
-5. Lessons Learned
-6. Ongoing Recommendations
+4. Root Cause Resolution — For every root cause originally diagnosed, explicitly state: the root cause title, its resolution status (Resolved / Partially Resolved / Not Yet Resolved), the evidence from post-implementation reviews supporting that assessment, and — if not yet resolved — what actions would be required to resolve it. Do not omit any root cause, especially unresolved ones. Clients and boards need to know what is done and what is still outstanding.
+5. Return on Investment — state the attribution type (${roiSummary?.attributionType ?? "not yet calculated"}) and what it means for the confidence in the figures
+6. Lessons Learned
+7. Ongoing Recommendations
 
 Format as clear prose with section headings. Be specific about results achieved but honest about what is measured versus estimated.`;
 
@@ -393,6 +397,158 @@ router.patch("/measure/:engId/roi", requireAuth, async (req, res): Promise<void>
     .where(eq(roiSummaryTable.engagementId, engId))
     .returning();
   res.json(decryptFields(result, ROI_FIELDS));
+});
+
+// ── POST /engagements/:engId/certificate — completion certificate PDF ─────────
+router.post("/engagements/:engId/certificate", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const [[eng], rawRoi, rawCtx] = await Promise.all([
+    db.select({ id: engagementsTable.id, title: engagementsTable.title, createdAt: engagementsTable.createdAt, organisationId: engagementsTable.organisationId }).from(engagementsTable).where(eq(engagementsTable.id, engId)),
+    db.select().from(roiSummaryTable).where(eq(roiSummaryTable.engagementId, engId)),
+    db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId)),
+  ]);
+
+  if (!eng) { res.status(404).json({ error: "Engagement not found" }); return; }
+
+  const [org] = await db.select({ name: organisationsTable.name }).from(organisationsTable).where(eq(organisationsTable.id, eng.organisationId));
+
+  const roiSummary = rawRoi[0] ? decryptFields(rawRoi[0], ROI_FIELDS) : null;
+  const context = rawCtx[0] ? decryptFields(rawCtx[0], CTX_FIELDS) : null;
+
+  const orgName = org?.name ?? "the organisation";
+  const processName = (context as any)?.targetProcess ?? eng.title ?? "the process";
+  const startDate = eng.createdAt ? new Date(eng.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) : "programme commencement";
+  const endDate = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+  const outcomes = (roiSummary as any)?.actualImprovementAchieved ?? "the improvements documented in the attached final report";
+
+  // Generate PDF with jsPDF (Node.js environment)
+  const { jsPDF } = await import("jspdf");
+  const doc = new jsPDF({ orientation: "p", unit: "mm", format: "a4" });
+  const w = doc.internal.pageSize.getWidth();
+  const h = doc.internal.pageSize.getHeight();
+  let y = 0;
+
+  // Border
+  doc.setDrawColor(30, 80, 160);
+  doc.setLineWidth(2);
+  doc.rect(10, 10, w - 20, h - 20);
+  doc.setLineWidth(0.5);
+  doc.setDrawColor(100, 140, 210);
+  doc.rect(13, 13, w - 26, h - 26);
+
+  y = 35;
+
+  // Actimise header
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(22);
+  doc.setTextColor(30, 80, 160);
+  doc.text("ACTIMISE", w / 2, y, { align: "center" });
+  y += 8;
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(10);
+  doc.setTextColor(100, 100, 100);
+  doc.text("Process Intelligence Programme", w / 2, y, { align: "center" });
+  y += 18;
+
+  // Divider
+  doc.setDrawColor(30, 80, 160);
+  doc.setLineWidth(0.8);
+  doc.line(30, y, w - 30, y);
+  y += 14;
+
+  // Certificate title
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(17);
+  doc.setTextColor(30, 80, 160);
+  doc.text("CERTIFICATE OF PROGRAMME COMPLETION", w / 2, y, { align: "center" });
+  y += 18;
+
+  // "This certifies that..."
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(11);
+  doc.setTextColor(40, 40, 40);
+  const certText = `This certifies that`;
+  doc.text(certText, w / 2, y, { align: "center" });
+  y += 10;
+
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(14);
+  doc.setTextColor(20, 60, 140);
+  const orgLines = doc.splitTextToSize(orgName.toUpperCase(), w - 60);
+  doc.text(orgLines, w / 2, y, { align: "center" });
+  y += orgLines.length * 7 + 6;
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(11);
+  doc.setTextColor(40, 40, 40);
+  doc.text("has successfully completed the", w / 2, y, { align: "center" });
+  y += 8;
+
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(13);
+  doc.setTextColor(20, 60, 140);
+  const procLines = doc.splitTextToSize(`Actimise Process Intelligence Programme for ${processName}`, w - 60);
+  doc.text(procLines, w / 2, y, { align: "center" });
+  y += procLines.length * 6.5 + 10;
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(10);
+  doc.setTextColor(80, 80, 80);
+  doc.text(`Programme period: ${startDate} – ${endDate}`, w / 2, y, { align: "center" });
+  y += 18;
+
+  // Divider
+  doc.setDrawColor(200, 200, 200);
+  doc.setLineWidth(0.4);
+  doc.line(30, y, w - 30, y);
+  y += 12;
+
+  // Key outcomes
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(10);
+  doc.setTextColor(30, 80, 160);
+  doc.text("KEY OUTCOMES ACHIEVED", w / 2, y, { align: "center" });
+  y += 8;
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9);
+  doc.setTextColor(40, 40, 40);
+  const outcomeLines = doc.splitTextToSize(String(outcomes).slice(0, 600), w - 60);
+  doc.text(outcomeLines, w / 2, y, { align: "center" });
+  y += outcomeLines.length * 5 + 12;
+
+  // Divider
+  doc.setDrawColor(200, 200, 200);
+  doc.setLineWidth(0.4);
+  doc.line(30, y, w - 30, y);
+  y += 12;
+
+  // Declaration
+  doc.setFont("helvetica", "italic");
+  doc.setFontSize(9);
+  doc.setTextColor(80, 80, 80);
+  const declarationLines = doc.splitTextToSize(
+    `"This certifies that ${orgName} has completed the Actimise Process Intelligence Programme for ${processName} and has achieved the improvements documented in the attached final report."`,
+    w - 60
+  );
+  doc.text(declarationLines, w / 2, y, { align: "center" });
+  y += declarationLines.length * 5 + 16;
+
+  // Signature block
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9);
+  doc.setTextColor(60, 60, 60);
+  doc.text("Issued by Actimise Process Intelligence", w / 2, y, { align: "center" });
+  y += 6;
+  doc.text(`Date of issue: ${endDate}`, w / 2, y, { align: "center" });
+
+  const pdfBuffer = Buffer.from(doc.output("arraybuffer"));
+  const safeFilename = `actimise-certificate-${orgName.replace(/[^a-z0-9]/gi, "-").toLowerCase()}.pdf`;
+
+  res.setHeader("Content-Type", "application/pdf");
+  res.setHeader("Content-Disposition", `attachment; filename="${safeFilename}"`);
+  res.send(pdfBuffer);
 });
 
 export default router;
