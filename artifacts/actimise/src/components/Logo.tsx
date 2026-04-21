@@ -15,7 +15,7 @@ export function Logo({ className = "h-6 w-auto object-contain", alt = "Actimise"
       <img
         src={`${base}actimise-logo.png`}
         alt={alt}
-        className={`${className} hidden dark:block`}
+        className={`${className} !hidden dark:!block`}
       />
     </>
   );
