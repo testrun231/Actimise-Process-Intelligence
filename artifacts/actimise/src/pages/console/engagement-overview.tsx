@@ -17,14 +17,14 @@ import {
 interface Props { params: { engId: string } }
 
 const PHASES = [
-  { key: "discovery",  num: 1, label: "Discovery",  icon: Search,     path: "discovery"   },
-  { key: "capture",   num: 2, label: "Capture",     icon: Layers,     path: "capture"     },
-  { key: "analyse",   num: 3, label: "Analyse",     icon: BarChart2,  path: "analysis"    },
-  { key: "design",    num: 4, label: "Design",      icon: Lightbulb,  path: "design"      },
-  { key: "plan",      num: 5, label: "Plan",        icon: Map,        path: "plan"        },
-  { key: "enable",    num: 6, label: "Enable",      icon: Rocket,     path: "enable"      },
-  { key: "implement", num: 7, label: "Implement",   icon: Wrench,     path: "implement"   },
-  { key: "measure",   num: 8, label: "Measure",     icon: TrendingUp, path: "measure"     },
+  { key: "discovery",  num: 1, label: "Discovery",  icon: Search,     path: "discovery",   description: "Capture the client context, stakeholders, and baseline metrics" },
+  { key: "capture",   num: 2, label: "Capture",     icon: Layers,     path: "capture",     description: "Map the current-state process with swim-lanes and handoffs" },
+  { key: "analyse",   num: 3, label: "Analyse",     icon: BarChart2,  path: "analysis",    description: "Identify root causes of waste and inefficiency" },
+  { key: "design",    num: 4, label: "Design",      icon: Lightbulb,  path: "design",      description: "Generate and agree improvement recommendations with the client" },
+  { key: "plan",      num: 5, label: "Plan",        icon: Map,        path: "plan",        description: "Build a prioritised implementation roadmap" },
+  { key: "enable",    num: 6, label: "Enable",      icon: Rocket,     path: "enable",      description: "Create SOPs, training materials, and governance structures" },
+  { key: "implement", num: 7, label: "Implement",   icon: Wrench,     path: "implement",   description: "Track delivery and log weekly progress updates" },
+  { key: "measure",   num: 8, label: "Measure",     icon: TrendingUp, path: "measure",     description: "Quantify outcomes, calculate ROI, and deliver the final report" },
 ] as const;
 
 function phaseStatus(phaseKey: string, currentPhase: number) {
@@ -150,6 +150,37 @@ export default function EngagementOverviewPage({ params }: Props) {
           </div>
         </div>
 
+        {/* Focus area */}
+        {!loadingOverview && overview && (() => {
+          const signals: string[] = (overview.clientEngagementSignals ?? [])
+            .filter((s: any) => !s.achieved)
+            .slice(0, 3)
+            .map((s: any) => s.evidence);
+          const currentPhaseDef = PHASES.find(p => p.num === currentPhase);
+          return (
+            <div className="rounded-xl border border-primary/20 bg-primary/5 px-5 py-4 space-y-2">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="h-4 w-4 text-primary" />
+                <span className="text-sm font-semibold">Current focus — {currentPhaseDef?.label ?? "Discovery"} phase</span>
+              </div>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                {currentPhaseDef?.description}
+              </p>
+              {signals.length > 0 && (
+                <div className="pt-1 space-y-1">
+                  <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">To improve client engagement</p>
+                  {signals.map((s, i) => (
+                    <div key={i} className="flex items-start gap-2">
+                      <span className="mt-0.5 inline-block h-1.5 w-1.5 rounded-full bg-primary/60 shrink-0" />
+                      <span className="text-xs text-foreground/80">{s}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
         {/* Phase health grid */}
         <Card>
           <CardHeader className="pb-3">
@@ -203,9 +234,11 @@ export default function EngagementOverviewPage({ params }: Props) {
                       {/* Signals */}
                       <div className="flex-1 flex flex-wrap gap-x-4 gap-y-1">
                         {isUpcoming ? (
-                          <span className="text-xs text-muted-foreground italic">Not yet started</span>
+                          <span className="text-xs text-muted-foreground">{phase.description}</span>
                         ) : signals.length === 0 ? (
-                          <span className="text-xs text-muted-foreground italic">No data recorded yet</span>
+                          <span className="text-xs text-amber-600 dark:text-amber-400">
+                            Open this phase to begin capturing data →
+                          </span>
                         ) : (
                           signals.map((s, i) => (
                             <div key={i} className="flex items-start gap-1.5">
@@ -242,40 +275,32 @@ export default function EngagementOverviewPage({ params }: Props) {
               <p className="text-xs text-muted-foreground mb-4">
                 This score reflects how actively the client is participating in the programme. A low score may indicate the client needs prompting to complete discovery, review recommendations, or engage with root causes.
               </p>
-              <div className="space-y-3">
+              <div className="divide-y divide-border/40">
                 {(overview?.clientEngagementSignals ?? []).map((signal: any) => (
-                  <div key={signal.label} className="space-y-1">
-                    <div className="flex items-center gap-3">
-                      <div className="w-48 shrink-0 flex items-center gap-1.5">
-                        <span className={cn(
-                          "inline-block h-2 w-2 rounded-full shrink-0",
-                          signal.achieved ? "bg-emerald-500" : "bg-slate-300 dark:bg-slate-600"
-                        )} />
+                  <div key={signal.label} className="flex items-start gap-3 py-2.5 first:pt-0 last:pb-0">
+                    <span className={cn(
+                      "inline-block h-2 w-2 rounded-full shrink-0 mt-1.5",
+                      signal.achieved ? "bg-emerald-500" : "bg-slate-300 dark:bg-slate-600"
+                    )} />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-baseline gap-2 flex-wrap">
                         <span className={cn("text-xs font-medium", signal.achieved ? "text-foreground" : "text-muted-foreground")}>
                           {signal.label}
                         </span>
+                        <span className={cn(
+                          "text-[11px]",
+                          signal.achieved ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground/70"
+                        )}>
+                          {signal.evidence}
+                        </span>
                       </div>
-                      <div className="flex-1 bg-muted/40 rounded-full h-1.5 overflow-hidden">
-                        <div
-                          className={cn("h-1.5 rounded-full transition-all", signal.achieved ? "bg-emerald-500" : "bg-muted/20")}
-                          style={{ width: signal.achieved ? "100%" : "0%" }}
-                        />
-                      </div>
-                      <span className={cn(
-                        "text-xs font-semibold w-12 text-right tabular-nums",
-                        signal.achieved ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground/50"
-                      )}>
-                        {signal.achieved ? `+${signal.points}` : `+0/${signal.points}`}
-                      </span>
                     </div>
-                    <div className="pl-4">
-                      <p className={cn(
-                        "text-[11px] leading-tight",
-                        signal.achieved ? "text-emerald-700 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"
-                      )}>
-                        {signal.evidence}
-                      </p>
-                    </div>
+                    <span className={cn(
+                      "text-xs font-semibold tabular-nums shrink-0",
+                      signal.achieved ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground/40"
+                    )}>
+                      {signal.achieved ? `+${signal.points}` : `0/${signal.points}`}
+                    </span>
                   </div>
                 ))}
               </div>
