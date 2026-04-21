@@ -1,0 +1,371 @@
+DISCOVERY PHASE IMPROVEMENTS — 5 CHANGES
+
+These changes fix the most significant gaps in the Discovery phase experience for both paying clients and free trial users. Work through all parts. Do not change the Alex system prompt, the extract-context endpoint logic, the scope locking system, or the consultant-side discovery tooling.
+
+---
+
+PART 1 — Auto-extract context when the interview reaches completion
+
+Currently the client must manually click "Save Summary" for their interview data to be extracted. Most users will not do this. Context must be extracted automatically.
+
+In artifacts/actimise/src/pages/portal/engagement/discovery.tsx, in the sendMessageText function, find the block that fires after a done SSE event:
+
+  if (d.done) {
+    setChatMessages(prev => [...prev, { role: "assistant", content: full }]);
+    setStreamedResponse("");
+    if (voiceEnabled) playTTS(full);
+    // Silent re-fetch to detect newly captured context fields
+    apiFetch<any>(`/discovery/${engId}`, token).then(fresh => {
+      ...
+    }).catch(() => {});
+  }
+
+After the existing silent re-fetch block, add this auto-extract logic:
+
+    // Auto-extract context when interview reaches meaningful length
+    // Triggers when: 12+ messages exchanged, OR Alex's message contains wrap-up phrases
+    const totalMessages = chatMessages.length + 1; // +1 for the message just added
+    const isWrapUp = /i think we.ve got|let me.*(run through|summarise|summarize)|right.*solid picture|that.s a solid|we.ve covered|good picture now/i.test(full);
+    const isLongEnough = totalMessages >= 12;
+
+    if ((isWrapUp || isLongEnough) && !data?.clientContext?.targetProcess) {
+      // Only auto-extract if context hasn't been extracted yet
+      apiFetch(`/discovery/${engId}/extract-context`, token, { method: "POST" })
+        .then(async () => {
+          const fresh = await apiFetch<any>(`/discovery/${engId}`, token);
+          if (fresh) setData(fresh);
+        })
+        .catch(() => {}); // Fire and forget
+    } else if (isWrapUp && data?.clientContext?.targetProcess) {
+      // If context already exists and Alex is wrapping up, refresh it silently
+      apiFetch(`/discovery/${engId}/extract-context`, token, { method: "POST" })
+        .then(async () => {
+          const fresh = await apiFetch<any>(`/discovery/${engId}`, token);
+          if (fresh) setData(fresh);
+        })
+        .catch(() => {});
+    }
+
+Also: when isWrapUp is true, automatically switch the active tab to "context" so the client sees their summary immediately after Alex wraps up:
+
+    if (isWrapUp) {
+      setTimeout(() => setActiveTab("context"), 1200);
+    }
+
+---
+
+PART 2 — Auto-extract stakeholders when the interview wraps up
+
+Currently stakeholder extraction is entirely manual — the client must find and click "Find from Interview" on the People tab. Add auto-extraction when Alex wraps up.
+
+In the same sendMessageText function, in the same isWrapUp block from Part 1, add:
+
+    if (isWrapUp && stakeholders.length === 0) {
+      // Auto-extract stakeholders if none have been identified yet
+      apiFetch<any>(`/discovery/${engId}/extract-stakeholders`, token, { method: "POST" })
+        .then(async (res) => {
+          if (res?.added > 0) {
+            const fresh = await apiFetch<any>(`/discovery/${engId}`, token);
+            if (fresh) setData(fresh);
+            toast({
+              title: `${res.added} ${res.added === 1 ? "person" : "people"} identified`,
+              description: "We've found the key people mentioned in your interview. Check the People tab to review them.",
+            });
+          }
+        })
+        .catch(() => {});
+    }
+
+The `stakeholders` variable is already in scope as it comes from the existing data load.
+
+---
+
+PART 3 — Show a clear "interview complete" moment
+
+When Alex wraps up, the client currently sees nothing special — the chat just ends and they are left wondering what to do. Add a visible completion card.
+
+In artifacts/actimise/src/pages/portal/engagement/discovery.tsx, add a new state variable:
+
+  const [interviewComplete, setInterviewComplete] = useState(false);
+
+In the sendMessageText function, in the isWrapUp detection block, also set:
+
+  if (isWrapUp) setInterviewComplete(true);
+
+In the Interview TabsContent, after the chat messages area and before the input area, add a conditional completion banner:
+
+  {interviewComplete && (
+    <div className="mx-4 mb-3 rounded-xl border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 p-4">
+      <div className="flex items-start gap-3">
+        <CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+        <div className="flex-1 min-w-0">
+          <p className="font-semibold text-emerald-900 dark:text-emerald-200 text-sm">Interview complete</p>
+          <p className="text-xs text-emerald-700 dark:text-emerald-400 mt-0.5 leading-relaxed">
+            Your discovery summary is being generated. Switch to the Summary tab to see what was captured — and check the People tab to review the key contacts we identified.
+          </p>
+          <div className="mt-2.5 flex gap-2">
+            <button
+              onClick={() => setActiveTab("context")}
+              className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 underline underline-offset-2"
+            >
+              View Summary →
+            </button>
+            <button
+              onClick={() => setActiveTab("people")}
+              className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 underline underline-offset-2"
+            >
+              View People →
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )}
+
+For trial users (isFreeTrialEngagement is true), show a different version of this banner that drives toward the booking CTA:
+
+  {interviewComplete && isFreeTrialEngagement && (
+    <div className="mx-4 mb-3 rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 p-4">
+      <div className="flex items-start gap-3">
+        <CheckCircle2 className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+        <div className="flex-1 min-w-0">
+          <p className="font-semibold text-amber-900 dark:text-amber-200 text-sm">Your free diagnostic is ready</p>
+          <p className="text-xs text-amber-700 dark:text-amber-400 mt-0.5 leading-relaxed">
+            Your process health score and gap analysis are being generated. Book a consultation to unlock the full root cause analysis and recommendations.
+          </p>
+          <div className="mt-2.5 flex items-center gap-3">
+            <a
+              href={trialBookingUrl ?? "mailto:info@actimise.co.uk"}
+              target={trialBookingUrl ? "_blank" : undefined}
+              rel="noopener noreferrer"
+              className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white transition-colors"
+            >
+              Book a consultation →
+            </a>
+            <button
+              onClick={() => setActiveTab("context")}
+              className="text-xs text-amber-700 dark:text-amber-400 underline underline-offset-2"
+            >
+              View summary
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )}
+
+Implement this as: show the trial version if isFreeTrialEngagement is true, show the regular version if false. Do not show both.
+
+---
+
+PART 4 — Allow portal clients to add baseline metrics
+
+The console has a full metrics tab but portal clients have no way to add structured metrics. When a client says "it takes about 15 working days" in the Alex interview, that number is captured in the context field but not as a structured metric that feeds the analysis business case.
+
+A) In artifacts/actimise/src/pages/portal/engagement/discovery.tsx, add a new "Metrics" tab to the portal Discovery page. Add it as the fourth tab after People:
+
+  <TabsTrigger value="metrics" className="gap-1.5">
+    <BarChart2 className="h-4 w-4" />Metrics
+    {baselineMetrics.length > 0 && <span className="ml-1 text-xs bg-primary/10 text-primary rounded-full px-1.5">{baselineMetrics.length}</span>}
+  </TabsTrigger>
+
+B) In the corresponding TabsContent, show a simple metrics list with an "Add metric" button:
+
+  <TabsContent value="metrics" className="mt-4">
+    <Card>
+      <CardHeader className="flex flex-row items-center justify-between space-y-0">
+        <div>
+          <CardTitle className="flex items-center gap-2"><BarChart2 className="h-5 w-5 text-primary" /> Baseline Metrics</CardTitle>
+          <CardDescription>Key numbers about your process today — used to measure improvement later</CardDescription>
+        </div>
+        <Button size="sm" onClick={() => setMetricDialog(true)}>
+          <Plus className="h-4 w-4 mr-1" /> Add Metric
+        </Button>
+      </CardHeader>
+      <CardContent>
+        {baselineMetrics.length === 0 ? (
+          <div className="text-center py-10 text-muted-foreground">
+            <BarChart2 className="h-10 w-10 mx-auto mb-3 opacity-40" />
+            <p className="font-medium">No metrics added yet</p>
+            <p className="text-sm mb-4">Add the key numbers that describe how your process performs today — cycle time, volume, error rate, cost.</p>
+            <Button variant="outline" onClick={() => setMetricDialog(true)}>
+              <Plus className="h-4 w-4 mr-2" />Add First Metric
+            </Button>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {baselineMetrics.map((m: any) => (
+              <div key={m.id} className="flex items-center justify-between p-3 border rounded-lg bg-white dark:bg-card">
+                <div>
+                  <p className="font-medium text-sm">{m.metricName}</p>
+                  {m.currentValue && <p className="text-xs text-muted-foreground mt-0.5">Current: {m.currentValue}{m.unit ? ` ${m.unit}` : ""}</p>}
+                  {m.notes && <p className="text-xs text-muted-foreground">{m.notes}</p>}
+                </div>
+                <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => deleteMetric(m.id)}>
+                  <Trash2 className="h-3.5 w-3.5 text-muted-foreground" />
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  </TabsContent>
+
+C) Add the required state and handlers. The portal discovery page already has baselineMetrics in its data load (it comes from GET /discovery/:engId which returns baselineMetrics). Add:
+
+  const [metricDialog, setMetricDialog] = useState(false);
+  const [metricForm, setMetricForm] = useState({ metricName: "", currentValue: "", unit: "", notes: "" });
+
+  const addMetric = async () => {
+    if (!metricForm.metricName.trim()) return;
+    try {
+      await apiFetch(`/discovery/${engId}/metrics`, token, {
+        method: "POST",
+        body: JSON.stringify(metricForm),
+      });
+      setMetricDialog(false);
+      setMetricForm({ metricName: "", currentValue: "", unit: "", notes: "" });
+      await load();
+    } catch (err: any) {
+      toast({ title: "Failed to save metric", description: err.message, variant: "destructive" });
+    }
+  };
+
+  const deleteMetric = async (metricId: number) => {
+    try {
+      await apiFetch(`/discovery/${engId}/metrics/${metricId}`, token, { method: "DELETE" });
+      await load();
+    } catch (err: any) {
+      toast({ title: "Failed to delete metric", description: err.message, variant: "destructive" });
+    }
+  };
+
+D) Add a Dialog for metric entry (use the existing Dialog import pattern):
+
+  <Dialog open={metricDialog} onOpenChange={setMetricDialog}>
+    <DialogContent>
+      <DialogHeader>
+        <DialogTitle>Add a baseline metric</DialogTitle>
+        <DialogDescription>Add a number that describes how your process performs today. Examples: average cycle time, monthly volume, error rate, cost per case.</DialogDescription>
+      </DialogHeader>
+      <div className="space-y-4 py-2">
+        <div>
+          <Label>Metric name <span className="text-destructive">*</span></Label>
+          <Input
+            value={metricForm.metricName}
+            onChange={e => setMetricForm(f => ({ ...f, metricName: e.target.value }))}
+            placeholder="e.g. Average onboarding time, Monthly complaint volume"
+            className="mt-1"
+          />
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <Label>Current value</Label>
+            <Input
+              value={metricForm.currentValue}
+              onChange={e => setMetricForm(f => ({ ...f, currentValue: e.target.value }))}
+              placeholder="e.g. 18, 150, 12%"
+              className="mt-1"
+            />
+          </div>
+          <div>
+            <Label>Unit</Label>
+            <Input
+              value={metricForm.unit}
+              onChange={e => setMetricForm(f => ({ ...f, unit: e.target.value }))}
+              placeholder="e.g. days, per month, %"
+              className="mt-1"
+            />
+          </div>
+        </div>
+        <div>
+          <Label>Notes <span className="text-muted-foreground font-normal text-xs">(optional)</span></Label>
+          <Textarea
+            value={metricForm.notes}
+            onChange={e => setMetricForm(f => ({ ...f, notes: e.target.value }))}
+            placeholder="Any context about this metric — where the data comes from, how confident you are in it"
+            className="mt-1"
+            rows={2}
+          />
+        </div>
+      </div>
+      <DialogFooter>
+        <Button variant="outline" onClick={() => setMetricDialog(false)}>Cancel</Button>
+        <Button onClick={addMetric} disabled={!metricForm.metricName.trim()}>Save Metric</Button>
+      </DialogFooter>
+    </DialogContent>
+  </Dialog>
+
+E) Check whether POST /discovery/:engId/metrics and DELETE /discovery/:engId/metrics/:id endpoints already exist. Search discovery.ts for these routes. If they exist, use them as-is. If they do not exist, add them:
+
+  router.post("/discovery/:engId/metrics", requireAuth, async (req, res): Promise<void> => {
+    const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+    const { metricName, currentValue, unit, notes, targetValue, dataSource } = req.body;
+    if (!metricName?.trim()) { res.status(400).json({ error: "metricName required" }); return; }
+    const [metric] = await db.insert(baselineMetricsTable).values(
+      encryptFields({ engagementId: engId, metricName: metricName.trim(), currentValue: currentValue ?? null, unit: unit ?? null, notes: notes ?? null, targetValue: targetValue ?? null, dataSource: dataSource ?? null } as any, METRIC_FIELDS)
+    ).returning();
+    res.status(201).json(decryptFields(metric, METRIC_FIELDS));
+  });
+
+  router.delete("/discovery/:engId/metrics/:id", requireAuth, async (req, res): Promise<void> => {
+    const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+    await db.delete(baselineMetricsTable).where(eq(baselineMetricsTable.id, id));
+    res.sendStatus(204);
+  });
+
+---
+
+PART 5 — Improve the interview progress tracker to reflect actual quality, not just keyword presence
+
+The current progress tracker marks topics as "covered" if any keyword from a list appears anywhere in the transcript. This means "the system is broken" marks Systems as complete. The tracker needs to reflect whether the client has actually provided useful information, not just whether a word was mentioned.
+
+In artifacts/actimise/src/pages/portal/engagement/discovery.tsx, replace the TOPICS array and detectCoveredTopics function:
+
+Replace the current TOPICS array with one that uses longer, more meaningful phrases:
+
+const TOPICS = [
+  { key: "business", label: "Business Overview", keywords: ["we are a", "we're a", "our company", "our firm", "our business", "we do", "we provide", "we offer", "financial services", "insurance", "wealth", "mortgage", "banking"] },
+  { key: "process", label: "Target Process", keywords: ["the process", "our process", "this process", "client onboarding", "onboarding process", "complaint handling", "kyc", "the workflow", "how we", "currently we", "at the moment we"] },
+  { key: "problem", label: "Problem Statement", keywords: ["the problem is", "the issue is", "the challenge", "it's slow", "it takes too long", "we struggle", "we have a problem", "doesn't work", "pain point", "frustrating", "broken"] },
+  { key: "volume", label: "Volume & Scale", keywords: ["per month", "per week", "per year", "cases a month", "applications a", "about ", "roughly ", "around ", "approximately ", "hundred", "thousand"] },
+  { key: "systems", label: "Systems & Tools", keywords: ["we use", "our system", "intelliflo", "salesforce", "xplan", "excel", "sharepoint", "crm", "email", "manually", "spreadsheet", "acturis", "smartsearch", "the platform"] },
+  { key: "people", label: "Process Owner", keywords: ["responsible for", "owns the process", "accountable", "it's managed by", "the manager", "our head of", "our director", "the team is", "who deals with"] },
+  { key: "constraints", label: "Constraints", keywords: ["budget", "timeline", "we can't", "we're not able to", "restriction", "fca", "compliance", "regulated", "consumer duty", "smcr", "must not", "not allowed"] },
+  { key: "success", label: "Success Criteria", keywords: ["ideally", "success would", "we'd like to", "the goal is", "we want to", "reduce from", "down to", "improve", "faster", "what good looks like"] },
+];
+
+Replace the detectCoveredTopics function with one that requires a minimum phrase match rather than a single keyword:
+
+function detectCoveredTopics(messages: { role: string; content: string }[]): Set<string> {
+  // Only look at user messages — Alex's questions don't count as coverage
+  const userTranscript = messages
+    .filter(m => m.role === "user")
+    .map(m => m.content.toLowerCase())
+    .join(" ");
+
+  const covered = new Set<string>();
+  for (const topic of TOPICS) {
+    // Require at least one keyword match in USER messages only
+    if (topic.keywords.some(kw => userTranscript.includes(kw.toLowerCase()))) {
+      covered.add(topic.key);
+    }
+  }
+  return covered;
+}
+
+This ensures the progress bar reflects what the client has actually said, not what Alex asked about.
+
+---
+
+VERIFICATION
+
+After completing all parts:
+
+1. pnpm run typecheck — must pass with zero errors
+2. Test auto-extract: run a full Alex interview, reach the wrap-up, confirm context is extracted automatically and the tab switches to Summary
+3. Test auto-stakeholder extraction: confirm stakeholders are extracted automatically at wrap-up
+4. Test the interview complete banner: confirm the correct version shows for trial vs non-trial users
+5. Test metrics tab: add a baseline metric from the portal, confirm it saves and appears
+6. Test the progress tracker: confirm it only marks topics as covered when the client has actually provided the relevant information, not just when the topic word appeared in Alex's questions

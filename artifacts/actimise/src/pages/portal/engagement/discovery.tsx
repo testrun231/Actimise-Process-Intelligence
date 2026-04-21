@@ -26,7 +26,7 @@ import {
   MessageSquare, Users, RefreshCw, Plus, Trash2,
   Mic, MicOff, Volume2, VolumeX, Send, Sparkles, CheckCircle2,
   Brain, Loader2, RotateCcw, Info, Paperclip, X, ImageIcon,
-  ArrowRight, Lock,
+  ArrowRight, Lock, BarChart2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -35,43 +35,32 @@ interface Props { params: { engId: string } }
 // ── Interview progress topics ─────────────────────────────────────────────
 
 const TOPICS = [
-  { key: "business", label: "Business Overview" },
-  { key: "size",     label: "Size & Geography" },
-  { key: "process",  label: "Target Process" },
-  { key: "problem",  label: "Problem Statement" },
-  { key: "systems",  label: "Systems & Tools" },
-  { key: "people",   label: "Stakeholders" },
-  { key: "constraints", label: "Constraints" },
-  { key: "success",  label: "Success Criteria" },
+  { key: "business", label: "Business Overview",  keywords: ["we are a", "we're a", "our company", "our firm", "our business", "we do", "we provide", "we offer", "financial services", "insurance", "wealth", "mortgage", "banking"] },
+  { key: "process",  label: "Target Process",     keywords: ["the process", "our process", "this process", "client onboarding", "onboarding process", "complaint handling", "kyc", "the workflow", "how we", "currently we", "at the moment we"] },
+  { key: "problem",  label: "Problem Statement",  keywords: ["the problem is", "the issue is", "the challenge", "it's slow", "it takes too long", "we struggle", "we have a problem", "doesn't work", "pain point", "frustrating", "broken"] },
+  { key: "volume",   label: "Volume & Scale",     keywords: ["per month", "per week", "per year", "cases a month", "applications a", "about ", "roughly ", "around ", "approximately ", "hundred", "thousand"] },
+  { key: "systems",  label: "Systems & Tools",    keywords: ["we use", "our system", "intelliflo", "salesforce", "xplan", "excel", "sharepoint", "crm", "email", "manually", "spreadsheet", "acturis", "smartsearch", "the platform"] },
+  { key: "people",   label: "Process Owner",      keywords: ["responsible for", "owns the process", "accountable", "it's managed by", "the manager", "our head of", "our director", "the team is", "who deals with"] },
+  { key: "constraints", label: "Constraints",     keywords: ["budget", "timeline", "we can't", "we're not able to", "restriction", "fca", "compliance", "regulated", "consumer duty", "smcr", "must not", "not allowed"] },
+  { key: "success",  label: "Success Criteria",   keywords: ["ideally", "success would", "we'd like to", "the goal is", "we want to", "reduce from", "down to", "improve", "faster", "what good looks like"] },
 ];
 
-type ContextShape = {
-  businessDescription?: string | null; sector?: string | null;
-  companySize?: string | null; geography?: string | null;
-  targetProcess?: string | null;
-  problemStatement?: string | null; painPoints?: string | null;
-  systemsInUse?: string | null;
-  accountableOwner?: string | null; programSponsor?: string | null; captureSessionCandidates?: string | null;
-  constraints?: string | null; regulatoryContext?: string | null;
-  successCriteria?: string | null;
-} | null | undefined;
-
 /**
- * A topic is covered only when the AI has successfully extracted the relevant
- * structured field(s) from the conversation — not by keyword matching,
- * which fires on Alex's own questions and produces false positives.
+ * Only scan user messages — Alex's questions contain these same phrases and
+ * would cause false positives if scanned. Requires a meaningful phrase match,
+ * not a single generic keyword.
  */
-function detectCoveredTopics(ctx: ContextShape, stakeholders: { id: number }[]): Set<string> {
-  const has = (v?: string | null) => !!v?.trim();
+function detectCoveredTopics(messages: { role: string; content: string }[]): Set<string> {
+  const userTranscript = messages
+    .filter(m => m.role === "user")
+    .map(m => m.content.toLowerCase())
+    .join(" ");
   const covered = new Set<string>();
-  if (has(ctx?.businessDescription) || has(ctx?.sector))                                               covered.add("business");
-  if (has(ctx?.companySize) || has(ctx?.geography))                                                    covered.add("size");
-  if (has(ctx?.targetProcess))                                                                         covered.add("process");
-  if (has(ctx?.problemStatement) || has(ctx?.painPoints))                                              covered.add("problem");
-  if (has(ctx?.systemsInUse))                                                                          covered.add("systems");
-  if (has(ctx?.accountableOwner) || has(ctx?.programSponsor) || has(ctx?.captureSessionCandidates) || stakeholders.length > 0) covered.add("people");
-  if (has(ctx?.constraints) || has(ctx?.regulatoryContext))                                            covered.add("constraints");
-  if (has(ctx?.successCriteria))                                                                       covered.add("success");
+  for (const topic of TOPICS) {
+    if (topic.keywords.some(kw => userTranscript.includes(kw.toLowerCase()))) {
+      covered.add(topic.key);
+    }
+  }
   return covered;
 }
 
@@ -203,6 +192,11 @@ export default function PortalDiscoveryPage({ params }: Props) {
   const [trialBookingUrl, setTrialBookingUrl] = useState<string | null>(null);
   const [readinessScore, setReadinessScore] = useState<number | null>(null);
   const [ctaDismissed, setCtaDismissed] = useState(false);
+  const [interviewComplete, setInterviewComplete] = useState(false);
+
+  // Metrics
+  const [metricDialog, setMetricDialog] = useState(false);
+  const [metricForm, setMetricForm] = useState({ metricName: "", currentValue: "", unit: "", notes: "" });
 
   // Stakeholder dialog
   const [stakeholderDialog, setStakeholderDialog] = useState(false);
@@ -256,7 +250,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
   const session = data?.session;
   const context = data?.clientContext;
   const stakeholders = data?.stakeholders ?? [];
-  const covered = detectCoveredTopics(context, stakeholders);
+  const covered = detectCoveredTopics(chatMessages);
   const progressPct = Math.round((covered.size / TOPICS.length) * 100);
   // True when messages have been added/changed since the summary was last saved
   const summaryStale = context != null && msgCountAtLastSave != null && chatMessages.length > msgCountAtLastSave;
@@ -399,6 +393,47 @@ export default function PortalDiscoveryPage({ params }: Props) {
                     }
                   }
                 }).catch(() => {});
+
+                // Auto-extract context + stakeholders at wrap-up or 12+ messages
+                const totalMessages = chatMessages.length + 1;
+                const isWrapUp = /i think we.ve got|let me.*(run through|summarise|summarize)|right.*solid picture|that.s a solid|we.ve covered|good picture now/i.test(full);
+                const isLongEnough = totalMessages >= 12;
+
+                if ((isWrapUp || isLongEnough) && !data?.clientContext?.targetProcess) {
+                  apiFetch(`/discovery/${engId}/extract-context`, token, { method: "POST" })
+                    .then(async () => {
+                      const fresh = await apiFetch<any>(`/discovery/${engId}`, token);
+                      if (fresh) setData(fresh);
+                    })
+                    .catch(() => {});
+                } else if (isWrapUp && data?.clientContext?.targetProcess) {
+                  apiFetch(`/discovery/${engId}/extract-context`, token, { method: "POST" })
+                    .then(async () => {
+                      const fresh = await apiFetch<any>(`/discovery/${engId}`, token);
+                      if (fresh) setData(fresh);
+                    })
+                    .catch(() => {});
+                }
+
+                if (isWrapUp) {
+                  setInterviewComplete(true);
+                  setTimeout(() => setActiveTab("context"), 1200);
+                }
+
+                if (isWrapUp && stakeholders.length === 0) {
+                  apiFetch<any>(`/discovery/${engId}/extract-stakeholders`, token, { method: "POST" })
+                    .then(async (res) => {
+                      if (res?.added > 0) {
+                        const fresh = await apiFetch<any>(`/discovery/${engId}`, token);
+                        if (fresh) setData(fresh);
+                        toast({
+                          title: `${res.added} ${res.added === 1 ? "person" : "people"} identified`,
+                          description: "We've found the key people mentioned in your interview. Check the People tab to review them.",
+                        });
+                      }
+                    })
+                    .catch(() => {});
+                }
               }
             } catch { }
           }
@@ -487,6 +522,32 @@ export default function PortalDiscoveryPage({ params }: Props) {
     await load();
   };
 
+  // ── Metric handlers ────────────────────────────────────────────────────────
+
+  const addMetric = async () => {
+    if (!metricForm.metricName.trim()) return;
+    try {
+      await apiFetch(`/discovery/${engId}/baseline-metrics`, token, {
+        method: "POST",
+        body: JSON.stringify(metricForm),
+      });
+      setMetricDialog(false);
+      setMetricForm({ metricName: "", currentValue: "", unit: "", notes: "" });
+      await load();
+    } catch (err: any) {
+      toast({ title: "Failed to save metric", description: err.message, variant: "destructive" });
+    }
+  };
+
+  const deleteMetric = async (metricId: number) => {
+    try {
+      await apiFetch(`/discovery/${engId}/baseline-metrics/${metricId}`, token, { method: "DELETE" });
+      await load();
+    } catch (err: any) {
+      toast({ title: "Failed to delete metric", description: err.message, variant: "destructive" });
+    }
+  };
+
   // ── Render ─────────────────────────────────────────────────────────────────
 
   if (loading) return (
@@ -537,6 +598,61 @@ export default function PortalDiscoveryPage({ params }: Props) {
           <DialogFooter>
             <Button variant="outline" onClick={() => setStakeholderDialog(false)}>Cancel</Button>
             <Button onClick={addStakeholder} disabled={!stakeholderForm.name.trim()}>Add Person</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Metric dialog ───────────────────────────────────────────────── */}
+      <Dialog open={metricDialog} onOpenChange={setMetricDialog}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Add a baseline metric</DialogTitle>
+            <DialogDescription>Add a number that describes how your process performs today. Examples: average cycle time, monthly volume, error rate, cost per case.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div>
+              <Label>Metric name <span className="text-destructive">*</span></Label>
+              <Input
+                value={metricForm.metricName}
+                onChange={e => setMetricForm(f => ({ ...f, metricName: e.target.value }))}
+                placeholder="e.g. Average onboarding time, Monthly complaint volume"
+                className="mt-1"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label>Current value</Label>
+                <Input
+                  value={metricForm.currentValue}
+                  onChange={e => setMetricForm(f => ({ ...f, currentValue: e.target.value }))}
+                  placeholder="e.g. 18, 150, 12%"
+                  className="mt-1"
+                />
+              </div>
+              <div>
+                <Label>Unit</Label>
+                <Input
+                  value={metricForm.unit}
+                  onChange={e => setMetricForm(f => ({ ...f, unit: e.target.value }))}
+                  placeholder="e.g. days, per month, %"
+                  className="mt-1"
+                />
+              </div>
+            </div>
+            <div>
+              <Label>Notes <span className="text-muted-foreground font-normal text-xs">(optional)</span></Label>
+              <Textarea
+                value={metricForm.notes}
+                onChange={e => setMetricForm(f => ({ ...f, notes: e.target.value }))}
+                placeholder="Any context about this metric — where the data comes from, how confident you are in it"
+                className="mt-1"
+                rows={2}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setMetricDialog(false)}>Cancel</Button>
+            <Button onClick={addMetric} disabled={!metricForm.metricName.trim()}>Save Metric</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -676,7 +792,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
         )}
 
         <Tabs value={activeTab} onValueChange={setActiveTab}>
-          <TabsList className="grid grid-cols-3">
+          <TabsList className="grid grid-cols-4">
             <TabsTrigger value="interview" className="gap-1.5">
               <MessageSquare className="h-4 w-4" />Interview
             </TabsTrigger>
@@ -686,6 +802,10 @@ export default function PortalDiscoveryPage({ params }: Props) {
             <TabsTrigger value="people" className="gap-1.5">
               <Users className="h-4 w-4" />People
               {stakeholders.length > 0 && <span className="ml-1 text-xs bg-primary/10 text-primary rounded-full px-1.5">{stakeholders.length}</span>}
+            </TabsTrigger>
+            <TabsTrigger value="metrics" className="gap-1.5">
+              <BarChart2 className="h-4 w-4" />Metrics
+              {(data?.baselineMetrics?.length ?? 0) > 0 && <span className="ml-1 text-xs bg-primary/10 text-primary rounded-full px-1.5">{data!.baselineMetrics.length}</span>}
             </TabsTrigger>
           </TabsList>
 
@@ -863,6 +983,64 @@ export default function PortalDiscoveryPage({ params }: Props) {
                       <span key={f} className="text-xs px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 font-medium">{f}</span>
                     ))}
                     <button onClick={() => setNewlyPopulatedFields([])} className="ml-auto text-emerald-600 dark:text-emerald-400 text-xs hover:text-emerald-800">×</button>
+                  </div>
+                )}
+
+                {/* Interview complete banner */}
+                {interviewComplete && !isFreeTrialEngagement && (
+                  <div className="mx-4 mb-3 rounded-xl border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 p-4">
+                    <div className="flex items-start gap-3">
+                      <CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                      <div className="flex-1 min-w-0">
+                        <p className="font-semibold text-emerald-900 dark:text-emerald-200 text-sm">Interview complete</p>
+                        <p className="text-xs text-emerald-700 dark:text-emerald-400 mt-0.5 leading-relaxed">
+                          Your discovery summary is being generated. Switch to the Summary tab to see what was captured — and check the People tab to review the key contacts we identified.
+                        </p>
+                        <div className="mt-2.5 flex gap-2">
+                          <button
+                            onClick={() => setActiveTab("context")}
+                            className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 underline underline-offset-2"
+                          >
+                            View Summary →
+                          </button>
+                          <button
+                            onClick={() => setActiveTab("people")}
+                            className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 underline underline-offset-2"
+                          >
+                            View People →
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+                {interviewComplete && isFreeTrialEngagement && (
+                  <div className="mx-4 mb-3 rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 p-4">
+                    <div className="flex items-start gap-3">
+                      <CheckCircle2 className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                      <div className="flex-1 min-w-0">
+                        <p className="font-semibold text-amber-900 dark:text-amber-200 text-sm">Your free diagnostic is ready</p>
+                        <p className="text-xs text-amber-700 dark:text-amber-400 mt-0.5 leading-relaxed">
+                          Your process health score and gap analysis are being generated. Book a consultation to unlock the full root cause analysis and recommendations.
+                        </p>
+                        <div className="mt-2.5 flex items-center gap-3">
+                          <a
+                            href={trialBookingUrl ?? "mailto:info@actimise.co.uk"}
+                            target={trialBookingUrl ? "_blank" : undefined}
+                            rel="noopener noreferrer"
+                            className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white transition-colors"
+                          >
+                            Book a consultation →
+                          </a>
+                          <button
+                            onClick={() => setActiveTab("context")}
+                            className="text-xs text-amber-700 dark:text-amber-400 underline underline-offset-2"
+                          >
+                            View summary
+                          </button>
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 )}
 
@@ -1210,6 +1388,48 @@ export default function PortalDiscoveryPage({ params }: Props) {
                             <Trash2 className="h-3.5 w-3.5 text-muted-foreground" />
                           </Button>
                         </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          {/* ── METRICS ──────────────────────────────────────────────────────── */}
+          <TabsContent value="metrics" className="mt-4">
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between space-y-0">
+                <div>
+                  <CardTitle className="flex items-center gap-2"><BarChart2 className="h-5 w-5 text-primary" /> Baseline Metrics</CardTitle>
+                  <CardDescription>Key numbers about your process today — used to measure improvement later</CardDescription>
+                </div>
+                <Button size="sm" onClick={() => setMetricDialog(true)}>
+                  <Plus className="h-4 w-4 mr-1" /> Add Metric
+                </Button>
+              </CardHeader>
+              <CardContent>
+                {(data?.baselineMetrics?.length ?? 0) === 0 ? (
+                  <div className="text-center py-10 text-muted-foreground">
+                    <BarChart2 className="h-10 w-10 mx-auto mb-3 opacity-40" />
+                    <p className="font-medium">No metrics added yet</p>
+                    <p className="text-sm mb-4">Add the key numbers that describe how your process performs today — cycle time, volume, error rate, cost.</p>
+                    <Button variant="outline" onClick={() => setMetricDialog(true)}>
+                      <Plus className="h-4 w-4 mr-2" />Add First Metric
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {(data?.baselineMetrics ?? []).map((m: any) => (
+                      <div key={m.id} className="flex items-center justify-between p-3 border rounded-lg bg-white dark:bg-card">
+                        <div>
+                          <p className="font-medium text-sm">{m.metricName}</p>
+                          {m.currentValue && <p className="text-xs text-muted-foreground mt-0.5">Current: {m.currentValue}{m.unit ? ` ${m.unit}` : ""}</p>}
+                          {m.notes && <p className="text-xs text-muted-foreground">{m.notes}</p>}
+                        </div>
+                        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => deleteMetric(m.id)}>
+                          <Trash2 className="h-3.5 w-3.5 text-muted-foreground" />
+                        </Button>
                       </div>
                     ))}
                   </div>
