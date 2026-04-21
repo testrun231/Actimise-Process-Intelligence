@@ -38,9 +38,32 @@ function statusDot(s: HealthSignal["status"]) {
   return s === "ok" ? "bg-green-500" : s === "warn" ? "bg-amber-500" : s === "block" ? "bg-red-500" : "bg-blue-400";
 }
 
+function computeImplHealth(roadmap: any[], issues: any[], weeklyUpdates: any[]): number {
+  let score = 100;
+  roadmap.filter(r => r.status === "blocked").forEach(() => { score -= 15; });
+  issues.filter(i => i.status === "open").forEach((i: any) => {
+    if (i.priority === "critical") score -= 20;
+    else if (i.priority === "high") score -= 10;
+    else if (i.priority === "medium") score -= 5;
+  });
+  if (weeklyUpdates.length > 0) {
+    const latestDate = new Date(weeklyUpdates[0].weekStarting);
+    const daysSince = Math.floor((Date.now() - latestDate.getTime()) / 86400000);
+    if (daysSince >= 7) score -= 10;
+  } else if (roadmap.length > 0) { score -= 10; }
+  const now = new Date();
+  roadmap.forEach((r: any) => {
+    if (r.status === "complete") return;
+    const match = r.timeline?.match(/(\d{4}-\d{2}-\d{2})/);
+    if (match && new Date(match[1]) < now) score -= 8;
+  });
+  return Math.max(0, Math.min(100, score));
+}
+
 export function EngagementHealthPanel({ engagementId, engagement }: Props) {
   const [expanded, setExpanded] = useState(false);
   const [issueCount, setIssueCount] = useState<number | null>(null);
+  const [implHealth, setImplHealth] = useState<number | null>(null);
   const { token } = useAuth();
 
   useEffect(() => {
@@ -51,6 +74,16 @@ export function EngagementHealthPanel({ engagementId, engagement }: Props) {
       })
       .catch(() => setIssueCount(null));
   }, [engagementId, token]);
+
+  useEffect(() => {
+    if (engagement.currentPhase !== 7) return;
+    apiFetch<{ roadmap: any[]; issues: any[]; weeklyUpdates: any[] }>(`/implement/${engagementId}`, token)
+      .then(d => {
+        if (!d) return;
+        setImplHealth(computeImplHealth(d.roadmap ?? [], d.issues ?? [], d.weeklyUpdates ?? []));
+      })
+      .catch(() => {});
+  }, [engagementId, token, engagement.currentPhase]);
 
   const signals: HealthSignal[] = [];
 
@@ -107,6 +140,17 @@ export function EngagementHealthPanel({ engagementId, engagement }: Props) {
         detail: "Open issues may indicate blockers or areas needing consultant attention.",
       });
     }
+  }
+
+  // 6C — Implementation health (only when in implement phase)
+  if (implHealth !== null) {
+    const label = implHealth >= 80 ? "On track" : implHealth >= 50 ? "Needs attention" : "At risk";
+    signals.push({
+      key: "impl_health",
+      label: `Implementation health: ${implHealth}/100 — ${label}`,
+      status: implHealth >= 80 ? "ok" : implHealth >= 50 ? "warn" : "block",
+      detail: implHealth < 80 ? "Blocked items, open issues, or overdue tasks are reducing the health score." : undefined,
+    });
   }
 
   // Next best action

@@ -208,6 +208,25 @@ export default function PortalImplementPage({ params }: Props) {
                     <p className="text-sm text-amber-800 dark:text-amber-300 whitespace-pre-line">{latest.blockers}</p>
                   </div>
                 )}
+                {/* 6B — Blocked roadmap items with notes */}
+                {(() => {
+                  const blockedItems = roadmap.filter((r: any) => r.status === "blocked");
+                  if (blockedItems.length === 0) return null;
+                  return (
+                    <div className="space-y-1.5">
+                      <p className="text-[10px] font-bold uppercase tracking-wide text-red-600 dark:text-red-400">Blocked Tasks</p>
+                      {blockedItems.map((r: any) => (
+                        <div key={r.id} className="flex items-start gap-2 rounded-lg border border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 p-2.5">
+                          <AlertCircle className="h-3.5 w-3.5 text-red-500 shrink-0 mt-0.5" />
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium text-red-800 dark:text-red-300">{r.description}</p>
+                            {r.notes && <p className="text-xs text-red-600 dark:text-red-400 mt-0.5">{r.notes}</p>}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
               </CardContent>
             </Card>
           );

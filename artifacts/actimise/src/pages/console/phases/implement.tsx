@@ -21,6 +21,7 @@ import { apiFetch } from "@/lib/api";
 import {
   ChevronRight, CheckCircle2, Circle, Clock, AlertCircle, Plus, Zap, TrendingUp,
   Milestone, AlertTriangle, XCircle, Users, EyeOff, Loader2, CalendarDays, Pencil, Trash2, FileText,
+  Sparkles, StickyNote, Activity,
 } from "lucide-react";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
@@ -88,6 +89,9 @@ export default function ImplementPage({ params }: Props) {
   const [updateForm, setUpdateForm] = useState({ weekStarting: thisMonday(), completedThisWeek: "", nextWeek: "", blockers: "" });
   const [savingUpdate, setSavingUpdate] = useState(false);
   const [editingUpdate, setEditingUpdate] = useState<any | null>(null);
+  const [draftingUpdate, setDraftingUpdate] = useState(false);
+  // 6B — pending status note: when changing to blocked/complete ask for note
+  const [pendingStatusNote, setPendingStatusNote] = useState<{ itemId: number; status: string; notes: string } | null>(null);
 
   useEffect(() => {
     apiFetch<any>(`/design/${engId}/selected-approach`, token)
@@ -112,18 +116,82 @@ export default function ImplementPage({ params }: Props) {
 
   const roadmap = (data as any)?.roadmap ?? [];
   const issues = (data as any)?.issues ?? [];
-  const summary = (data as any)?.summary ?? { total: 0, complete: 0, inProgress: 0, planned: 0, progress: 0 };
+  const summary = (data as any)?.summary ?? { total: 0, complete: 0, inProgress: 0, planned: 0, blocked: 0, progress: 0 };
 
-  const updateStatus = async (itemId: number, status: string) => {
+  // 6C — Implementation health score
+  const healthScore = (() => {
+    if (roadmap.length === 0 && issues.length === 0) return null;
+    let score = 100;
+    const blockedItems = roadmap.filter((r: any) => r.status === "blocked");
+    score -= blockedItems.length * 15;
+    const openIssues = issues.filter((i: any) => i.status === "open");
+    openIssues.forEach((i: any) => {
+      if (i.priority === "critical") score -= 20;
+      else if (i.priority === "high") score -= 10;
+      else if (i.priority === "medium") score -= 5;
+    });
+    // No weekly update in 7+ days
+    if (weeklyUpdates.length > 0) {
+      const latestDate = new Date(weeklyUpdates[0].weekStarting);
+      const daysSince = Math.floor((Date.now() - latestDate.getTime()) / 86400000);
+      if (daysSince >= 7) score -= 10;
+    } else if (roadmap.length > 0) {
+      score -= 10;
+    }
+    // Overdue: timeline has a date string that has passed and status != complete
+    const now = new Date();
+    roadmap.forEach((r: any) => {
+      if (r.status === "complete") return;
+      if (!r.timeline) return;
+      const match = r.timeline.match(/(\d{4}-\d{2}-\d{2})/);
+      if (match) {
+        const deadline = new Date(match[1]);
+        if (deadline < now) score -= 8;
+      }
+    });
+    return Math.max(0, Math.min(100, score));
+  })();
+  const healthLabel = healthScore === null ? null : healthScore >= 80 ? "On track" : healthScore >= 50 ? "Needs attention" : "At risk";
+  const healthColor = healthScore === null ? "" : healthScore >= 80 ? "text-green-600 dark:text-green-400" : healthScore >= 50 ? "text-amber-600 dark:text-amber-400" : "text-red-600 dark:text-red-400";
+  const healthBg = healthScore === null ? "" : healthScore >= 80 ? "bg-green-50 dark:bg-green-500/10 border-green-200 dark:border-green-500/30" : healthScore >= 50 ? "bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30" : "bg-red-50 dark:bg-red-500/10 border-red-200 dark:border-red-500/30";
+
+  const doUpdateStatus = async (itemId: number, status: string, notes?: string) => {
     setUpdatingId(itemId);
     try {
       await apiFetch(`/implement/${engId}/roadmap/${itemId}/status`, token, {
-        method: "PATCH", body: JSON.stringify({ status }),
+        method: "PATCH", body: JSON.stringify({ status, notes }),
       });
+      setPendingStatusNote(null);
       await refetch();
     } catch (err: any) {
       toast({ title: "Failed", description: err.message, variant: "destructive" });
     } finally { setUpdatingId(null); }
+  };
+
+  const handleStatusChange = (itemId: number, status: string) => {
+    if (status === "blocked" || status === "complete") {
+      setPendingStatusNote({ itemId, status, notes: "" });
+    } else {
+      doUpdateStatus(itemId, status);
+    }
+  };
+
+  const draftUpdate = async () => {
+    setDraftingUpdate(true);
+    try {
+      const draft = await apiFetch<{ completedThisWeek: string; nextWeek: string; blockers: string }>(
+        `/implement/${engId}/weekly-updates/draft`, token, { method: "POST" }
+      );
+      setUpdateForm(f => ({
+        ...f,
+        completedThisWeek: draft.completedThisWeek || f.completedThisWeek,
+        nextWeek: draft.nextWeek || f.nextWeek,
+        blockers: draft.blockers || f.blockers,
+      }));
+      toast({ title: "Draft generated", description: "Review and edit before saving." });
+    } catch (err: any) {
+      toast({ title: "Draft failed", description: err.message, variant: "destructive" });
+    } finally { setDraftingUpdate(false); }
   };
 
   const openIssueDialog = () => {
@@ -388,19 +456,33 @@ export default function ImplementPage({ params }: Props) {
           </CardContent>
         </Card>
 
-        {/* Progress summary */}
+        {/* Progress summary + 6C Health score */}
         <Card>
           <CardContent className="pt-4">
-            <div className="flex items-center justify-between mb-2">
-              <p className="font-medium">Implementation Progress</p>
-              <p className="text-2xl font-bold text-primary">{summary.progress}%</p>
-            </div>
-            <Progress value={summary.progress} className="h-3 mb-3" />
-            <div className="flex gap-4 text-sm text-muted-foreground">
-              <span>{summary.complete} complete</span>
-              <span>{summary.inProgress} in progress</span>
-              <span>{summary.planned} planned</span>
-              <span>{summary.total} total</span>
+            <div className="flex items-start gap-4 flex-wrap">
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center justify-between mb-2">
+                  <p className="font-medium">Implementation Progress</p>
+                  <p className="text-2xl font-bold text-primary">{summary.progress}%</p>
+                </div>
+                <Progress value={summary.progress} className="h-3 mb-3" />
+                <div className="flex gap-4 text-sm text-muted-foreground flex-wrap">
+                  <span>{summary.complete} complete</span>
+                  <span>{summary.inProgress} in progress</span>
+                  <span>{summary.planned} planned</span>
+                  {(summary.blocked ?? 0) > 0 && <span className="text-red-500">{summary.blocked} blocked</span>}
+                  <span>{summary.total} total</span>
+                </div>
+              </div>
+              {healthScore !== null && (
+                <div className={cn("flex items-center gap-3 rounded-lg border px-4 py-2.5 shrink-0", healthBg)}>
+                  <Activity className={cn("h-5 w-5 shrink-0", healthColor)} />
+                  <div className="text-right">
+                    <p className={cn("text-2xl font-bold leading-none", healthColor)}>{healthScore}</p>
+                    <p className={cn("text-xs font-semibold mt-0.5", healthColor)}>{healthLabel}</p>
+                  </div>
+                </div>
+              )}
             </div>
           </CardContent>
         </Card>
@@ -439,26 +521,66 @@ export default function ImplementPage({ params }: Props) {
                 ) : (
                   <div className="space-y-2 pl-1">
                     {items.map((item: any) => (
-                      <div key={item.id} className={cn("flex items-center gap-3 p-3 border-l-4 rounded-r-lg bg-white dark:bg-card hover:bg-muted/20 transition-colors", config.color, item.status === "complete" && "opacity-60")}>
-                        <div className="flex-shrink-0">{STATUS_ICONS[item.status] ?? STATUS_ICONS.planned}</div>
-                        <div className="flex-1 min-w-0">
-                          <p className={cn("text-sm font-medium", item.status === "complete" && "line-through text-muted-foreground")}>{item.description}</p>
-                          <div className="flex items-center gap-3 text-xs text-muted-foreground mt-0.5 flex-wrap">
-                            {item.owner && <span>{item.owner}</span>}
-                            {item.timeline && <span>· {item.timeline}</span>}
-                            {item.impactLevel && (
-                              <span className={cn("px-1.5 py-0.5 rounded-full", item.impactLevel === "high" ? "bg-red-100 text-red-700" : item.impactLevel === "medium" ? "bg-amber-100 text-amber-700" : "bg-green-100 text-green-700")}>
-                                {item.impactLevel} impact
-                              </span>
+                      <div key={item.id} className="space-y-1">
+                        <div className={cn("flex items-center gap-3 p-3 border-l-4 rounded-r-lg bg-white dark:bg-card hover:bg-muted/20 transition-colors", config.color, item.status === "complete" && "opacity-60")}>
+                          <div className="flex-shrink-0">{STATUS_ICONS[item.status] ?? STATUS_ICONS.planned}</div>
+                          <div className="flex-1 min-w-0">
+                            <p className={cn("text-sm font-medium", item.status === "complete" && "line-through text-muted-foreground")}>{item.description}</p>
+                            <div className="flex items-center gap-3 text-xs text-muted-foreground mt-0.5 flex-wrap">
+                              {item.owner && <span>{item.owner}</span>}
+                              {item.timeline && <span>· {item.timeline}</span>}
+                              {item.impactLevel && (
+                                <span className={cn("px-1.5 py-0.5 rounded-full", item.impactLevel === "high" ? "bg-red-100 text-red-700" : item.impactLevel === "medium" ? "bg-amber-100 text-amber-700" : "bg-green-100 text-green-700")}>
+                                  {item.impactLevel} impact
+                                </span>
+                              )}
+                            </div>
+                            {/* 6B — show saved note */}
+                            {item.notes && pendingStatusNote?.itemId !== item.id && (
+                              <div className="flex items-start gap-1.5 mt-1.5">
+                                <StickyNote className="h-3 w-3 text-muted-foreground shrink-0 mt-0.5" />
+                                <p className="text-xs text-muted-foreground italic">{item.notes}</p>
+                              </div>
                             )}
                           </div>
+                          <Select value={item.status} onValueChange={v => handleStatusChange(item.id, v)} disabled={updatingId === item.id}>
+                            <SelectTrigger className="w-32 h-7 text-xs shrink-0"><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                              {STATUS_LABELS.map(s => <SelectItem key={s} value={s} className="text-xs">{s.replace(/_/g, " ")}</SelectItem>)}
+                            </SelectContent>
+                          </Select>
                         </div>
-                        <Select value={item.status} onValueChange={v => updateStatus(item.id, v)} disabled={updatingId === item.id}>
-                          <SelectTrigger className="w-32 h-7 text-xs shrink-0"><SelectValue /></SelectTrigger>
-                          <SelectContent>
-                            {STATUS_LABELS.map(s => <SelectItem key={s} value={s} className="text-xs">{s.replace(/_/g, " ")}</SelectItem>)}
-                          </SelectContent>
-                        </Select>
+                        {/* 6B — inline note capture */}
+                        {pendingStatusNote?.itemId === item.id && (
+                          <div className="ml-4 rounded-lg border border-dashed bg-muted/20 p-3 space-y-2">
+                            <p className="text-xs font-semibold text-muted-foreground">
+                              {pendingStatusNote.status === "blocked" ? "Why is this blocked? (recommended)" : "Add a completion note (optional)"}
+                            </p>
+                            <Textarea
+                              className="resize-none text-sm"
+                              rows={2}
+                              autoFocus
+                              placeholder={pendingStatusNote.status === "blocked" ? "What's causing the block?" : "What was completed / what happened?"}
+                              value={pendingStatusNote.notes}
+                              onChange={e => setPendingStatusNote(p => p ? { ...p, notes: e.target.value } : p)}
+                            />
+                            <div className="flex gap-2">
+                              <Button size="sm" className="h-7 text-xs" disabled={updatingId === item.id}
+                                onClick={() => doUpdateStatus(item.id, pendingStatusNote.status, pendingStatusNote.notes || undefined)}>
+                                {updatingId === item.id ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : null}
+                                Save
+                              </Button>
+                              <Button size="sm" variant="ghost" className="h-7 text-xs"
+                                onClick={() => doUpdateStatus(item.id, pendingStatusNote.status)}>
+                                Skip
+                              </Button>
+                              <Button size="sm" variant="ghost" className="h-7 text-xs text-muted-foreground"
+                                onClick={() => setPendingStatusNote(null)}>
+                                Cancel
+                              </Button>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -669,6 +791,13 @@ export default function ImplementPage({ params }: Props) {
             <DialogDescription>Summarise progress for stakeholders and flag any blockers.</DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
+            {/* 6A — Draft from roadmap */}
+            <div className="flex justify-end">
+              <Button size="sm" variant="outline" className="gap-1.5 h-7 text-xs" onClick={draftUpdate} disabled={draftingUpdate}>
+                {draftingUpdate ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3 text-primary" />}
+                Draft from roadmap
+              </Button>
+            </div>
             <div>
               <Label>Week commencing *</Label>
               <Input type="date" className="mt-1" value={updateForm.weekStarting} onChange={e => setUpdateForm(f => ({ ...f, weekStarting: e.target.value }))} />

@@ -2,8 +2,9 @@ import { Router } from "express";
 import { db } from "@workspace/db";
 import { issuesTable, roadmapItemsTable, implementWeeklyUpdatesTable, clientDocumentsTable } from "@workspace/db";
 import { eq, asc, desc } from "drizzle-orm";
-import { requireAuth, requireEngagementAccess } from "../lib/auth";
+import { requireAuth, requireEngagementAccess, requireConsultant } from "../lib/auth";
 import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
+import { generateText, extractJsonObject } from "../lib/ai";
 
 const router = Router();
 
@@ -12,7 +13,7 @@ router.use(requireAuth);
 router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next));
 
 const ISSUE_FIELDS = ["title","description","owner","assignee","resolutionNote"] as const;
-const ROADMAP_FIELDS = ["description","owner","timeline","dependencies"] as const;
+const ROADMAP_FIELDS = ["description","owner","timeline","dependencies","notes"] as const;
 
 router.get("/implement/:engId", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
@@ -27,14 +28,17 @@ router.get("/implement/:engId", requireAuth, async (req, res): Promise<void> => 
   const complete = byStatus["complete"] ?? 0;
   const inProgress = byStatus["in_progress"] ?? 0;
   const planned = byStatus["planned"] ?? 0;
+  const blocked = byStatus["blocked"] ?? 0;
   const progress = total > 0 ? Math.round((complete / total) * 100) : 0;
-  res.json({ roadmap, issues, weeklyUpdates, summary: { total, complete, inProgress, planned, progress } });
+  res.json({ roadmap, issues, weeklyUpdates, summary: { total, complete, inProgress, planned, blocked, progress } });
 });
 
 router.patch("/implement/:engId/roadmap/:id/status", requireAuth, async (req, res): Promise<void> => {
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
-  const { status } = req.body;
-  const [item] = await db.update(roadmapItemsTable).set({ status }).where(eq(roadmapItemsTable.id, id)).returning();
+  const { status, notes } = req.body;
+  const update: Record<string, unknown> = { status };
+  if (notes !== undefined) update.notes = notes;
+  const [item] = await db.update(roadmapItemsTable).set(encryptFields(update as any, ROADMAP_FIELDS)).where(eq(roadmapItemsTable.id, id)).returning();
   if (!item) { res.status(404).json({ error: "Not found" }); return; }
   res.json(decryptFields(item, ROADMAP_FIELDS));
 });
@@ -80,6 +84,35 @@ router.delete("/implement/:engId/issues/:id", requireAuth, async (req, res): Pro
 });
 
 // ── Weekly Updates ─────────────────────────────────────────────────────────────
+
+router.post("/implement/:engId/weekly-updates/draft", requireConsultant, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+  const [rawRoadmap, rawIssues] = await Promise.all([
+    db.select().from(roadmapItemsTable).where(eq(roadmapItemsTable.engagementId, engId)).orderBy(asc(roadmapItemsTable.sortOrder)),
+    db.select().from(issuesTable).where(eq(issuesTable.engagementId, engId)).orderBy(desc(issuesTable.createdAt)),
+  ]);
+  const roadmap = decryptMany(rawRoadmap, ROADMAP_FIELDS);
+  const issues = decryptMany(rawIssues, ISSUE_FIELDS);
+  const recentlyUpdated = roadmap.filter(r => new Date(r.updatedAt) >= sevenDaysAgo);
+  const completedThisWeek = recentlyUpdated.filter(r => r.status === "complete");
+  const nowInProgress = recentlyUpdated.filter(r => r.status === "in_progress");
+  const openBlockers = issues.filter(i => i.status === "open");
+  const blockedItems = roadmap.filter(r => r.status === "blocked");
+
+  const prompt = `Based on these implementation activities this week, draft a concise weekly update for a client. Return JSON only with these fields: completedThisWeek (string), nextWeek (string), blockers (string, empty if none).
+
+Completed tasks this week: ${completedThisWeek.map(r => r.description).join("; ") || "None"}
+Tasks moved to in-progress: ${nowInProgress.map(r => r.description).join("; ") || "None"}
+Blocked roadmap items: ${blockedItems.map(r => `${r.description}${r.notes ? ` — ${r.notes}` : ""}`).join("; ") || "None"}
+Open issues/blockers: ${openBlockers.map(i => i.title).join("; ") || "None"}
+
+completedThisWeek should describe what was done in plain English. nextWeek should describe the logical next steps. blockers should summarise any impediments clearly for the client. British English. Concise. No bullet symbols.`;
+
+  const raw = await generateText("You are an implementation programme manager. Return only valid JSON.", prompt, 1024);
+  const draft = extractJsonObject(raw) ?? {};
+  res.json({ completedThisWeek: draft.completedThisWeek ?? "", nextWeek: draft.nextWeek ?? "", blockers: draft.blockers ?? "" });
+});
 
 router.get("/implement/:engId/weekly-updates", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
