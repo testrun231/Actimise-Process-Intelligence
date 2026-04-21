@@ -106,15 +106,6 @@ function scoreBg(score: number) {
   return "bg-red-50 dark:bg-red-500/10 border-red-200 dark:border-red-500/30";
 }
 
-const SCORE_BREAKDOWN = [
-  { label: "Stakeholders added", points: 15 },
-  { label: "Discovery context filled", points: 20 },
-  { label: "Root cause feedback given", points: 15 },
-  { label: "Recommendations agreed", points: 15 },
-  { label: "Baseline metrics added", points: 10 },
-  { label: "Post-implementation review done", points: 10 },
-  { label: "Multiple client users", points: 5 },
-];
 
 export default function EngagementOverviewPage({ params }: Props) {
   const engId = parseInt(params.engId, 10);
@@ -251,19 +242,40 @@ export default function EngagementOverviewPage({ params }: Props) {
               <p className="text-xs text-muted-foreground mb-4">
                 This score reflects how actively the client is participating in the programme. A low score may indicate the client needs prompting to complete discovery, review recommendations, or engage with root causes.
               </p>
-              <div className="space-y-2.5">
-                {SCORE_BREAKDOWN.map(item => (
-                  <div key={item.label} className="flex items-center gap-3">
-                    <div className="w-40 shrink-0">
-                      <span className="text-xs text-muted-foreground">{item.label}</span>
+              <div className="space-y-3">
+                {(overview?.clientEngagementSignals ?? []).map((signal: any) => (
+                  <div key={signal.label} className="space-y-1">
+                    <div className="flex items-center gap-3">
+                      <div className="w-48 shrink-0 flex items-center gap-1.5">
+                        <span className={cn(
+                          "inline-block h-2 w-2 rounded-full shrink-0",
+                          signal.achieved ? "bg-emerald-500" : "bg-slate-300 dark:bg-slate-600"
+                        )} />
+                        <span className={cn("text-xs font-medium", signal.achieved ? "text-foreground" : "text-muted-foreground")}>
+                          {signal.label}
+                        </span>
+                      </div>
+                      <div className="flex-1 bg-muted/40 rounded-full h-1.5 overflow-hidden">
+                        <div
+                          className={cn("h-1.5 rounded-full transition-all", signal.achieved ? "bg-emerald-500" : "bg-muted/20")}
+                          style={{ width: signal.achieved ? "100%" : "0%" }}
+                        />
+                      </div>
+                      <span className={cn(
+                        "text-xs font-semibold w-12 text-right tabular-nums",
+                        signal.achieved ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground/50"
+                      )}>
+                        {signal.achieved ? `+${signal.points}` : `+0/${signal.points}`}
+                      </span>
                     </div>
-                    <div className="flex-1 bg-muted/40 rounded-full h-1.5 overflow-hidden">
-                      <div
-                        className="h-1.5 rounded-full bg-primary/50 transition-all"
-                        style={{ width: `${(item.points / 20) * 100}%` }}
-                      />
+                    <div className="pl-4">
+                      <p className={cn(
+                        "text-[11px] leading-tight",
+                        signal.achieved ? "text-emerald-700 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"
+                      )}>
+                        {signal.evidence}
+                      </p>
                     </div>
-                    <span className="text-xs font-medium text-muted-foreground w-8 text-right">+{item.points}</span>
                   </div>
                 ))}
               </div>

@@ -1750,14 +1750,90 @@ router.get("/engagements/:engId/health-overview", requireConsultant, async (req,
 
   // Client engagement score (same 7 signals as baseQuery)
   const contextFullyFilled = ctxRow && contextFields.every(f => (ctxRow as any)[f]);
-  const clientEngagementScore =
-    (stakeholders.length > 0 ? 15 : 0) +
-    (contextFullyFilled ? 20 : 0) +
-    (rcWithClientFeedback > 0 ? 15 : 0) +
-    (approvedRecs > 0 ? 15 : 0) +
-    (baselineMetrics.length > 0 ? 10 : 0) +
-    (postImplReviews.length > 0 ? 10 : 0) +
-    (accessRows.length > 1 ? 5 : 0);
+
+  const FIELD_LABELS: Record<string, string> = {
+    businessDescription: "business description",
+    targetProcess: "target process",
+    problemStatement: "problem statement",
+    successCriteria: "success criteria",
+    knownGaps: "known gaps",
+  };
+
+  const clientEngagementSignals = [
+    {
+      label: "Stakeholders added",
+      points: 15,
+      achieved: stakeholders.length > 0,
+      earned: stakeholders.length > 0 ? 15 : 0,
+      evidence: stakeholders.length > 0
+        ? `${stakeholders.length} stakeholder${stakeholders.length === 1 ? "" : "s"} mapped`
+        : "No stakeholders added yet — add key contacts in the Discovery phase",
+    },
+    {
+      label: "Discovery context filled",
+      points: 20,
+      achieved: !!contextFullyFilled,
+      earned: contextFullyFilled ? 20 : 0,
+      evidence: contextFullyFilled
+        ? `All ${contextFields.length} key context fields completed`
+        : contextFilled > 0
+          ? `${contextFilled}/${contextFields.length} fields completed — missing: ${contextGaps.map(f => FIELD_LABELS[f] ?? f).join(", ")}`
+          : "No context captured yet — run the AI interview or extract context",
+    },
+    {
+      label: "Root cause feedback given",
+      points: 15,
+      achieved: rcWithClientFeedback > 0,
+      earned: rcWithClientFeedback > 0 ? 15 : 0,
+      evidence: rcWithClientFeedback > 0
+        ? `${rcWithClientFeedback} of ${rootCauses.length} root cause${rootCauses.length === 1 ? "" : "s"} reviewed by client`
+        : rootCauses.length > 0
+          ? `${rootCauses.length} root cause${rootCauses.length === 1 ? "" : "s"} identified but no client feedback given yet`
+          : "No root causes identified yet — complete the Analysis phase",
+    },
+    {
+      label: "Recommendations agreed",
+      points: 15,
+      achieved: approvedRecs > 0,
+      earned: approvedRecs > 0 ? 15 : 0,
+      evidence: approvedRecs > 0
+        ? `${approvedRecs} recommendation${approvedRecs === 1 ? "" : "s"} agreed${concernRecs > 0 ? `, ${concernRecs} raised concern${concernRecs === 1 ? "" : "s"}` : ""}${pendingRecs > 0 ? `, ${pendingRecs} awaiting response` : ""}`
+        : publishedRecs.length > 0
+          ? `${publishedRecs.length} recommendation${publishedRecs.length === 1 ? "" : "s"} published — none agreed by client yet`
+          : "No recommendations published yet — complete the Design phase",
+    },
+    {
+      label: "Baseline metrics added",
+      points: 10,
+      achieved: baselineMetrics.length > 0,
+      earned: baselineMetrics.length > 0 ? 10 : 0,
+      evidence: baselineMetrics.length > 0
+        ? `${baselineMetrics.length} baseline metric${baselineMetrics.length === 1 ? "" : "s"} recorded`
+        : "No baseline metrics added yet — record current performance in Discovery",
+    },
+    {
+      label: "Post-implementation review done",
+      points: 10,
+      achieved: postImplReviews.length > 0,
+      earned: postImplReviews.length > 0 ? 10 : 0,
+      evidence: postImplReviews.length > 0
+        ? `${postImplReviews.length} post-implementation review${postImplReviews.length === 1 ? "" : "s"} completed`
+        : "No post-implementation review yet — complete after changes are live",
+    },
+    {
+      label: "Multiple client users",
+      points: 5,
+      achieved: accessRows.length > 1,
+      earned: accessRows.length > 1 ? 5 : 0,
+      evidence: accessRows.length > 1
+        ? `${accessRows.length} users with portal access`
+        : accessRows.length === 1
+          ? "Only 1 user with access — invite additional stakeholders via the portal"
+          : "No client users with portal access yet",
+    },
+  ];
+
+  const clientEngagementScore = clientEngagementSignals.reduce((sum, s) => sum + s.earned, 0);
 
   // Weekly update recency
   const wuRows = await db.execute(
@@ -1772,6 +1848,7 @@ router.get("/engagements/:engId/health-overview", requireConsultant, async (req,
     currentPhase: eng.currentPhase,
     title: eng.title,
     clientEngagementScore,
+    clientEngagementSignals,
     phases: {
       discovery: {
         stakeholderCount: stakeholders.length,
