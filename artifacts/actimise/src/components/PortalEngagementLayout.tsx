@@ -133,6 +133,8 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
 
   // Disclaimer gate state
   const [trialBookingUrl, setTrialBookingUrl] = useState<string | null>(null);
+  const [showContactInfo, setShowContactInfo] = useState(false);
+  const [emailCopied, setEmailCopied] = useState(false);
   const [disclaimerChecked, setDisclaimerChecked] = useState(false);
   const [showDisclaimerGate, setShowDisclaimerGate] = useState(false);
   const [disclaimerSigning, setDisclaimerSigning] = useState(false);
@@ -669,13 +671,38 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
                   >
                     Book a consultation <ArrowRight className="h-3 w-3" />
                   </a>
+                ) : showContactInfo ? (
+                  <div className="rounded-lg border border-amber-200 dark:border-amber-500/30 bg-white dark:bg-amber-950/30 px-3 py-2.5 space-y-1.5">
+                    <p className="text-xs text-amber-800 dark:text-amber-300 font-medium">Email us to book:</p>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs text-amber-900 dark:text-amber-200 font-mono truncate flex-1">info@actimise.co.uk</span>
+                      <button
+                        onClick={() => {
+                          navigator.clipboard.writeText("info@actimise.co.uk").then(() => {
+                            setEmailCopied(true);
+                            setTimeout(() => setEmailCopied(false), 2000);
+                          });
+                        }}
+                        className="shrink-0 text-amber-600 dark:text-amber-400 hover:text-amber-800 dark:hover:text-amber-200 transition-colors"
+                        title="Copy email"
+                      >
+                        {emailCopied ? <Check className="h-3.5 w-3.5 text-green-600" /> : <Copy className="h-3.5 w-3.5" />}
+                      </button>
+                    </div>
+                    <button
+                      onClick={() => setShowContactInfo(false)}
+                      className="text-xs text-amber-500 dark:text-amber-500 hover:text-amber-700 underline underline-offset-2"
+                    >
+                      Close
+                    </button>
+                  </div>
                 ) : (
-                  <a
-                    href="mailto:info@actimise.co.uk"
+                  <button
+                    onClick={() => setShowContactInfo(true)}
                     className="flex items-center justify-center gap-1.5 w-full px-3 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold transition-colors"
                   >
                     Get in touch <ArrowRight className="h-3 w-3" />
-                  </a>
+                  </button>
                 )}
               </div>
             )}
