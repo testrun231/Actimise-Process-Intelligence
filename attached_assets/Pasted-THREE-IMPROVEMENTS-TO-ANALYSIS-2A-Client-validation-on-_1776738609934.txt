@@ -1,0 +1,30 @@
+THREE IMPROVEMENTS TO ANALYSIS:
+ 
+2A — Client validation on root causes (portal)
+Right now clients can read the root causes on the portal but cannot respond to them. A COO reading a root cause that is wrong or incomplete has no way to flag it. This is a missed engagement opportunity and a quality risk.
+ 
+In artifacts/actimise/src/pages/portal/engagement/analysis.tsx, add a "Does this resonate?" response to each root cause card. Each root cause should show three buttons:
+ 
+  [✓ Yes, this is accurate]  [~ Partially right]  [✗ This doesn't match]
+ 
+Clicking any of them opens a small textarea: "Tell us more (optional)" with a Save button.
+ 
+Backend: POST /analysis/:engId/root-causes/:id/client-feedback with body { response: "accurate" | "partial" | "inaccurate", comment: string | null }. Store in a new column clientFeedbackResponse (text) and clientFeedbackComment (text) on rootCausesTable.
+ 
+In the console analysis page, show the client's response as a coloured badge on each root cause card — green tick, amber partial, red cross — so the consultant can see at a glance which findings the client has challenged. This is commercially important: a COO who disputes a finding is telling you something valuable about politics or missing context.
+ 
+2B — "What this means for you" regulatory translation
+The regulatoryContext field flows into the analysis prompt but the regulatory translation only appears sometimes. Make it systematic.
+ 
+In artifacts/api-server/src/routes/analysis.ts, in the analysis prompt, add an explicit field to the root cause schema:
+ 
+"regulatoryImplication": "<null if regulatoryContext is not set. If regulatoryContext IS set, write one plain sentence connecting this root cause to a specific regulatory risk — e.g. 'Under SMCR, the absence of a documented handoff creates personal accountability risk for the named Senior Manager.' Write it as a consultant would say it in a meeting, not as a legal warning. If the root cause has no regulatory dimension, return null.>"
+ 
+Store this in a new column regulatoryImplication (text, encrypted) on rootCausesTable. Display it on both the console and portal root cause cards — on the portal, show it as an amber callout labelled "Regulatory note" only when non-null. This makes findings more actionable for compliance-conscious clients.
+ 
+2C — Suggested questions to resolve hypothesis-grade findings
+Root causes with confidenceLevel: "hypothesis" are unproven. The consultant knows they exist but doesn't know what to do about them. Add AI-generated suggested questions.
+ 
+In artifacts/api-server/src/routes/analysis.ts, after saving root causes, for any root cause with confidenceLevel === "hypothesis", generate a short list of 2-3 specific questions the consultant should ask in the next client session to confirm or disprove the hypothesis. Store as a new column hypothesisQuestions (text, encrypted, JSON array) on rootCausesTable.
+ 
+In the console analysis page, show these questions collapsed under a "How to validate this" button on hypothesis-grade root cause cards. This directly improves the quality of subsequent capture sessions.

@@ -1,0 +1,30 @@
+THREE IMPROVEMENTS TO CAPTURE:
+ 
+1A — Step cost calculator
+Each process step has handleTimeMinutes and ownerRole. Right now those two fields sit in the database but are never multiplied together to show a cost estimate. Add a cost-per-step calculation that a consultant can use to build the business case before the analysis phase runs.
+ 
+In artifacts/actimise/src/pages/console/phases/capture.tsx, in the Steps tab, add a "Cost Analysis" card that appears when at least 5 steps have handle times recorded. Show:
+- Total estimated handle time across all AS-IS steps (sum of handleTimeMinutes)
+- Estimated annual cost at an assumed FTE rate the consultant can set inline (default £45/hour)
+- A per-step cost breakdown showing which steps consume the most time
+- A simple bar chart using the existing data — no new API calls needed, just compute from the steps already loaded
+ 
+The hourly rate should be an inline editable field (default £45) stored in component state — not persisted to the DB. This gives the consultant a rough business case number before the AI analysis runs.
+ 
+1B — Capture completeness gate that explains itself
+The current phase gate just blocks with a message. When a consultant tries to advance from Capture to Diagnose and gets blocked, show them exactly what is missing and why it matters for the analysis quality.
+ 
+In artifacts/actimise/src/pages/console/phases/capture.tsx, replace the generic gate error with a specific breakdown:
+- Steps with no owner role → "X steps have no owner — the analysis cannot identify ownership gaps"
+- Steps with no handle time → "X steps have no handle time — the business case estimate will be weaker"
+- Steps with no system tool → "X steps have no system recorded — integration gaps will be missed"
+- No bottleneck marked → "No bottlenecks marked — the inefficiency score will be lower confidence"
+ 
+Show these as a pre-advance checklist with amber warnings (not hard blocks) so the consultant can see the trade-off between advancing now and getting a stronger analysis.
+ 
+1C — Exception path completeness indicator
+The schema has hasExceptionPath on processContextTable but the console capture page never shows whether exception paths have been captured for the process. Add a small banner in the Steps tab when hasExceptionPath is false after 10+ steps are captured:
+ 
+"Exception paths not yet captured — processes almost always have failure modes that affect the analysis. Add exception steps or mark relevant steps as exception paths."
+ 
+Button: "Mark exception paths" — scrolls to the step list where steps can be marked.
