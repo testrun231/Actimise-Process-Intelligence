@@ -79,6 +79,7 @@ interface EngagementListItem {
   deliveryModeChangedAt: string | null; deliveryModePreviousValue: string | null;
   isFreeTrialEngagement: boolean;
   freeTrialEmail: string | null;
+  userEmails: string | null;
   createdAt: string; updatedAt: string;
   feedbackAvg?: number | null;
 }
@@ -319,7 +320,12 @@ export default function EngagementsPage() {
   const displayList = viewMode === "parent" ? parentEngagements : engagements;
 
   const filtered = displayList.filter(e => {
-    const matchSearch = !search || e.title.toLowerCase().includes(search.toLowerCase()) || (e.organisationName ?? "").toLowerCase().includes(search.toLowerCase());
+    const q = search.toLowerCase();
+    const matchSearch = !search ||
+      e.title.toLowerCase().includes(q) ||
+      (e.organisationName ?? "").toLowerCase().includes(q) ||
+      (e.freeTrialEmail ?? "").toLowerCase().includes(q) ||
+      (e.userEmails ?? "").toLowerCase().includes(q);
     const matchStatus = statusFilter === "all"
       || e.status === statusFilter
       || (statusFilter === "not_started" && e.currentPhase <= 1 && e.status === "active");
@@ -380,7 +386,7 @@ export default function EngagementsPage() {
         <div className="flex flex-col sm:flex-row gap-3 flex-wrap">
           <div className="relative flex-1 min-w-48">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search by title or organisation..." className="pl-9" />
+            <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search by title, organisation or email..." className="pl-9" />
           </div>
           <Select value={statusFilter} onValueChange={setStatusFilter}>
             <SelectTrigger className="w-full sm:w-36"><SelectValue /></SelectTrigger>

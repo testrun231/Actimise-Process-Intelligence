@@ -53,6 +53,7 @@ function baseQuery() {
       quotedFee: engagementsTable.quotedFee,
       createdAt: engagementsTable.createdAt,
       updatedAt: engagementsTable.updatedAt,
+      userEmails: sql<string | null>`(SELECT string_agg(u.email, ',' ORDER BY u.email) FROM engagement_access ea JOIN users u ON ea.user_id = u.id WHERE ea.engagement_id = ${engagementsTable.id})`,
       feedbackAvg: sql<number | null>`(SELECT ROUND(AVG(rating)::numeric, 1) FROM phase_feedback WHERE engagement_id = ${engagementsTable.id})`,
       clientEngagementScore: sql<number>`(LEAST(100,
         CASE WHEN EXISTS(SELECT 1 FROM stakeholders WHERE engagement_id = ${engagementsTable.id}) THEN 15 ELSE 0 END +
