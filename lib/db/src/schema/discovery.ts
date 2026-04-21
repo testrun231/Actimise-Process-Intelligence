@@ -59,6 +59,10 @@ export const clientContextTable = pgTable("client_context", {
   manuallyLockedFields: text("manually_locked_fields"),
   consultantResearchNotes: text("consultant_research_notes"),
   selectedApproach: text("selected_approach"),        // lean | practical | optimal — agreed during Discovery
+  clientWebsiteUrl: text("client_website_url"),       // plain URL — not encrypted (public info)
+  websiteResearchSummary: text("website_research_summary"), // encrypted AI summary of website
+  websiteMismatchFlag: boolean("website_mismatch_flag").default(false),
+  websiteMismatchNote: text("website_mismatch_note"), // encrypted mismatch explanation
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });
 

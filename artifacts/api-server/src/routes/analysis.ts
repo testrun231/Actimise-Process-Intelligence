@@ -48,6 +48,7 @@ const CTX_FIELDS = [
   "programSponsor","accountableOwner","captureSessionCandidates","regulatoryContext","knownResistors",
   "integrationGaps","businessCaseReadiness","scopeInScope","scopeOutOfScope","scopeBoundaryNotes",
   "consultantSessionNotes","consultantSessionType","manuallyLockedFields","consultantResearchNotes",
+  "websiteResearchSummary","websiteMismatchNote",
 ] as const;
 const MSG_FIELDS = ["content"] as const;
 const METRIC_FIELDS = ["metricName","currentValue","notes"] as const;

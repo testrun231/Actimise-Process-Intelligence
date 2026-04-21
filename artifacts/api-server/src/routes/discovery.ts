@@ -1,4 +1,6 @@
 import { Router } from "express";
+import { promises as dns } from "dns";
+import net from "net";
 import { db } from "@workspace/db";
 import {
   discoverySessionsTable,
@@ -40,6 +42,7 @@ const CTX_FIELDS = [
   "programSponsor","accountableOwner","captureSessionCandidates","regulatoryContext","knownResistors",
   "integrationGaps","businessCaseReadiness","scopeInScope","scopeOutOfScope","scopeBoundaryNotes",
   "consultantSessionNotes","consultantSessionType","manuallyLockedFields","consultantResearchNotes",
+  "websiteResearchSummary","websiteMismatchNote",
 ] as const;
 const STAKEHOLDER_FIELDS = ["name","role","engagementApproach","department","resistanceReason"] as const;
 const METRIC_FIELDS = ["metricName","currentValue","notes","targetValue","dataSource"] as const;
@@ -212,14 +215,23 @@ router.post("/discovery/:engId/session/:sessionId/message", requireAuth, async (
 
   await db.insert(discoveryMessagesTable).values({ sessionId, role: "user", content: encrypt(storedContent)! });
 
-  const allMessages = await db.select().from(discoveryMessagesTable).where(eq(discoveryMessagesTable.sessionId, sessionId)).orderBy(asc(discoveryMessagesTable.createdAt));
+  const [allMessages, rawCtxForMsg] = await Promise.all([
+    db.select().from(discoveryMessagesTable).where(eq(discoveryMessagesTable.sessionId, sessionId)).orderBy(asc(discoveryMessagesTable.createdAt)),
+    db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId)),
+  ]);
   const chatMessages = decryptMany(allMessages, MSG_FIELDS).map(m => ({ role: m.role as "user" | "assistant", content: m.content }));
+
+  const ctxForMsg = rawCtxForMsg[0] ? decryptFields(rawCtxForMsg[0], CTX_FIELDS) : null;
+  const websiteSummary = (ctxForMsg as any)?.websiteResearchSummary;
+  const dynamicSystemPrompt = websiteSummary
+    ? `${DISCOVERY_SYSTEM_PROMPT}\n\nWEBSITE INTELLIGENCE (pre-researched before this call — use this to inform your questions and avoid asking for information already evident from the website, but still verify key facts through conversation):\n${websiteSummary}`
+    : DISCOVERY_SYSTEM_PROMPT;
 
   res.setHeader("Content-Type", "text/event-stream");
   res.setHeader("Cache-Control", "no-cache");
   res.setHeader("Connection", "keep-alive");
 
-  const fullResponse = await streamText(DISCOVERY_SYSTEM_PROMPT, chatMessages, (chunk) => {
+  const fullResponse = await streamText(dynamicSystemPrompt, chatMessages, (chunk) => {
     res.write(`data: ${JSON.stringify({ content: chunk })}\n\n`);
   }, hasImages ? images : undefined);
 
@@ -731,6 +743,179 @@ Be specific and grounded. State clearly where data is estimated or unavailable.`
     [result] = await db.insert(marketResearchTable).values({ engagementId: engId, ...encryptedResearch }).returning();
   }
   res.json(decryptFields(result, RESEARCH_FIELDS));
+});
+
+// PART 11 — Website fetch and business intelligence
+function isPrivateIp(ip: string): boolean {
+  if (net.isIPv4(ip)) {
+    const p = ip.split(".").map(Number);
+    if (p[0] === 127) return true;
+    if (p[0] === 10) return true;
+    if (p[0] === 172 && p[1] >= 16 && p[1] <= 31) return true;
+    if (p[0] === 192 && p[1] === 168) return true;
+    if (p[0] === 169 && p[1] === 254) return true;
+    if (p[0] === 0) return true;
+  }
+  if (net.isIPv6(ip)) {
+    if (ip === "::1") return true;
+    const lower = ip.toLowerCase();
+    if (lower.startsWith("fc") || lower.startsWith("fd") || lower.startsWith("fe80")) return true;
+  }
+  return false;
+}
+
+function stripHtmlToText(html: string): string {
+  return html
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 8000);
+}
+
+async function safeFetchWebsite(rawUrl: string): Promise<string> {
+  let parsed: URL;
+  try { parsed = new URL(rawUrl); } catch { throw new Error("Invalid URL format"); }
+
+  if (!["http:", "https:"].includes(parsed.protocol)) throw new Error("Only http and https URLs are allowed");
+
+  const hostname = parsed.hostname;
+  if (!hostname) throw new Error("Invalid URL: no hostname");
+  if (hostname === "localhost") throw new Error("Private/internal URLs are not allowed");
+
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(hostname)) {
+    if (isPrivateIp(hostname)) throw new Error("Private/internal IP addresses are not allowed");
+  } else {
+    const v4 = await dns.resolve4(hostname).catch(() => [] as string[]);
+    const v6 = await dns.resolve6(hostname).catch(() => [] as string[]);
+    for (const addr of [...v4, ...v6]) {
+      if (isPrivateIp(addr)) throw new Error("URL resolves to a private/internal address");
+    }
+    if (v4.length === 0 && v6.length === 0) throw new Error("Could not resolve hostname");
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 9000);
+  try {
+    const resp = await fetch(rawUrl, {
+      signal: controller.signal,
+      headers: { "User-Agent": "Actimise-Research-Bot/1.0 (business context research; +https://actimise.io)" },
+      redirect: "follow",
+    });
+    clearTimeout(timeout);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status} from website`);
+    const ct = resp.headers.get("content-type") ?? "";
+    if (!ct.includes("text/html") && !ct.includes("text/plain")) throw new Error("Website does not return readable HTML content");
+    const reader = resp.body?.getReader();
+    if (!reader) throw new Error("No response body");
+    let html = "";
+    let bytes = 0;
+    const MAX = 150_000;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.length;
+      html += new TextDecoder().decode(value);
+      if (bytes > MAX) { reader.cancel(); break; }
+    }
+    return html;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+router.post("/discovery/:engId/fetch-website", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const { url } = req.body as { url?: string };
+  if (!url || typeof url !== "string" || url.trim().length === 0) {
+    res.status(400).json({ error: "url is required" });
+    return;
+  }
+
+  const trimmedUrl = url.trim();
+
+  let html: string;
+  try {
+    html = await safeFetchWebsite(trimmedUrl);
+  } catch (err: any) {
+    res.status(422).json({ error: err.message ?? "Failed to fetch website" });
+    return;
+  }
+
+  const pageText = stripHtmlToText(html);
+  if (pageText.length < 50) {
+    res.status(422).json({ error: "Website returned too little content to analyse" });
+    return;
+  }
+
+  const [rawContext] = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const context = rawContext ? decryptFields(rawContext, CTX_FIELDS) : null;
+  const hasContext = context && ((context as any).businessDescription || (context as any).sector);
+
+  const aiPrompt = `You are a business intelligence researcher. A management consultant is preparing for a process improvement engagement with a client, and has provided the client's website for background research.
+
+WEBSITE URL: ${trimmedUrl}
+
+WEBSITE TEXT (first ~8,000 characters):
+${pageText}
+
+${hasContext ? `EXISTING CLIENT CONTEXT (already captured about this client):
+- Business description: ${(context as any).businessDescription ?? "not captured"}
+- Sector: ${(context as any).sector ?? "not captured"}
+- Target process: ${(context as any).targetProcess ?? "not captured"}
+- Company size: ${(context as any).companySize ?? "not captured"}` : "No existing client context has been captured yet."}
+
+TASK 1 — BUSINESS INTELLIGENCE SUMMARY:
+Write a concise summary (150–250 words) for the consultant covering:
+- What this organisation does (products, services, market)
+- Relevant scale indicators (team size, locations, volume if evident from site)
+- Any operational context relevant to process improvement (compliance mentions, technology stack visible from job ads or tech pages, stated service standards)
+- Anything that grounds the engagement (regulatory environment, customer types, known operational challenges)
+Stick strictly to what the website shows — do not speculate or invent.
+
+TASK 2 — MISMATCH CHECK:
+${hasContext ? `Does the website appear to be for the SAME organisation as described in the existing client context? A mismatch means the website clearly belongs to a different company or industry — not just a slightly different description. Only flag a genuine mismatch.` : `No existing context to compare — set mismatch to false.`}
+
+Return valid JSON only (no markdown):
+{
+  "summary": "<150–250 word business intelligence summary>",
+  "mismatch": <true only if the website is clearly for a different organisation than the client context describes, false otherwise>,
+  "mismatchNote": "<one sentence explanation of the mismatch, or null if no mismatch>"
+}`;
+
+  let aiResult: { summary: string; mismatch: boolean; mismatchNote: string | null } = { summary: "", mismatch: false, mismatchNote: null };
+  try {
+    const raw = await generateText("You are a precise business intelligence analyst. Return only valid JSON.", aiPrompt, 1024);
+    const match = raw.match(/\{[\s\S]*\}/);
+    if (match) aiResult = { ...aiResult, ...JSON.parse(match[0]) };
+  } catch {
+    res.status(500).json({ error: "AI summarisation failed" });
+    return;
+  }
+
+  const updatePayload: Record<string, any> = {
+    clientWebsiteUrl: trimmedUrl,
+    websiteMismatchFlag: aiResult.mismatch ?? false,
+    ...encryptFields({ websiteResearchSummary: aiResult.summary ?? "", websiteMismatchNote: aiResult.mismatchNote ?? null } as any, ["websiteResearchSummary","websiteMismatchNote"] as any),
+  };
+
+  let result;
+  if (rawContext) {
+    [result] = await db.update(clientContextTable).set(updatePayload).where(eq(clientContextTable.engagementId, engId)).returning();
+  } else {
+    [result] = await db.insert(clientContextTable).values({ engagementId: engId, ...updatePayload }).returning();
+  }
+
+  const decrypted = decryptFields(result, CTX_FIELDS);
+  res.json({
+    clientWebsiteUrl: (result as any).clientWebsiteUrl,
+    websiteResearchSummary: (decrypted as any).websiteResearchSummary,
+    websiteMismatchFlag: (result as any).websiteMismatchFlag,
+    websiteMismatchNote: (decrypted as any).websiteMismatchNote,
+  });
 });
 
 // Stakeholders

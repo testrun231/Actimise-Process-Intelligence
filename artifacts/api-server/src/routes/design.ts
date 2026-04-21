@@ -50,6 +50,7 @@ const CTX_FIELDS = [
   "processTrigger","processEndState","processVolume","estimatedCycleTime","errorOrReworkRate","estimatedCostImpact",
   "programSponsor","accountableOwner","captureSessionCandidates","regulatoryContext","knownResistors",
   "integrationGaps","businessCaseReadiness","scopeInScope","scopeOutOfScope","scopeBoundaryNotes",
+  "websiteResearchSummary","websiteMismatchNote",
 ] as const;
 const STEP_FIELDS = ["stepName","description","painPoints","inputs","outputs"] as const;
 const ANALYSIS_FIELDS = ["inefficiencyExplanation","keyObservations","automationOpportunities","businessCaseEstimate","benchmarkComparison","dataQualityWarning","technicalDetail"] as const;

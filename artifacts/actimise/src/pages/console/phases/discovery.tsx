@@ -134,6 +134,13 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
   const [consultantResearchNotes, setConsultantResearchNotes] = useState("");
   const [savingResearchNotes, setSavingResearchNotes] = useState(false);
 
+  // Website intelligence (Part 13)
+  const [websiteUrl, setWebsiteUrl] = useState("");
+  const [fetchingWebsite, setFetchingWebsite] = useState(false);
+  const [websiteResult, setWebsiteResult] = useState<{
+    summary: string; mismatch: boolean; mismatchNote: string | null; url: string;
+  } | null>(null);
+
   const session = (data as any)?.session;
   const context = (data as any)?.clientContext;
   const stakeholders = (data as any)?.stakeholders ?? [];
@@ -176,6 +183,17 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
         try { const arr = JSON.parse(lockedRaw); setLockedFields(new Set(Array.isArray(arr) ? arr : [])); }
         catch { setLockedFields(new Set()); }
       } else { setLockedFields(new Set()); }
+      if ((context as any).clientWebsiteUrl) {
+        setWebsiteUrl((context as any).clientWebsiteUrl);
+        if ((context as any).websiteResearchSummary) {
+          setWebsiteResult({
+            url: (context as any).clientWebsiteUrl,
+            summary: (context as any).websiteResearchSummary,
+            mismatch: (context as any).websiteMismatchFlag ?? false,
+            mismatchNote: (context as any).websiteMismatchNote ?? null,
+          });
+        }
+      }
     }
   }, [context]);
 
@@ -496,6 +514,28 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
     } catch (err: any) {
       toast({ title: "Failed to save", description: err.message, variant: "destructive" });
     } finally { setSavingResearchNotes(false); }
+  };
+
+  const fetchWebsite = async () => {
+    if (!websiteUrl.trim()) return;
+    setFetchingWebsite(true);
+    setWebsiteResult(null);
+    try {
+      const result = await apiFetch(`/discovery/${engId}/fetch-website`, token, {
+        method: "POST",
+        body: JSON.stringify({ url: websiteUrl.trim() }),
+      });
+      setWebsiteResult({
+        url: websiteUrl.trim(),
+        summary: result.websiteResearchSummary,
+        mismatch: result.websiteMismatchFlag,
+        mismatchNote: result.websiteMismatchNote,
+      });
+      toast({ title: "Website researched", description: "Business intelligence summary saved to engagement context." });
+      await refetch();
+    } catch (err: any) {
+      toast({ title: "Could not research website", description: err.message ?? "An error occurred", variant: "destructive" });
+    } finally { setFetchingWebsite(false); }
   };
 
   if (isLoading) return (
@@ -1724,7 +1764,86 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
           </TabsContent>
 
           {/* RESEARCH TAB */}
-          <TabsContent value="research" className="mt-4">
+          <TabsContent value="research" className="mt-4 space-y-4">
+
+            {/* PART 13 — Website Intelligence Card */}
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <Globe className="h-4 w-4 text-blue-500" />
+                  Client Website Intelligence
+                </CardTitle>
+                <CardDescription>
+                  Enter the client's website to generate a business intelligence summary. The AI will use this to ask better questions and avoid re-covering what's already evident from their public presence.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="flex gap-2">
+                  <Input
+                    placeholder="https://www.clientcompany.co.uk"
+                    value={websiteUrl}
+                    onChange={e => setWebsiteUrl(e.target.value)}
+                    onKeyDown={e => e.key === "Enter" && !fetchingWebsite && fetchWebsite()}
+                    className="flex-1"
+                    type="url"
+                  />
+                  <Button onClick={fetchWebsite} disabled={fetchingWebsite || !websiteUrl.trim()}>
+                    {fetchingWebsite
+                      ? <><RefreshCw className="h-4 w-4 mr-2 animate-spin" />Researching…</>
+                      : <><Globe className="h-4 w-4 mr-2" />{websiteResult ? "Re-research" : "Research"}</>
+                    }
+                  </Button>
+                </div>
+
+                {fetchingWebsite && (
+                  <div className="flex items-center gap-2 text-sm text-muted-foreground p-3 rounded-lg bg-blue-50 dark:bg-blue-500/10 border border-blue-200 dark:border-blue-500/30">
+                    <RefreshCw className="h-4 w-4 animate-spin text-blue-500 shrink-0" />
+                    <span>Fetching website and generating business intelligence summary…</span>
+                  </div>
+                )}
+
+                {websiteResult && !fetchingWebsite && (
+                  <div className="space-y-3">
+                    {websiteResult.mismatch && (
+                      <div className="flex items-start gap-2.5 p-3.5 rounded-lg border border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-500/10">
+                        <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                        <div>
+                          <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">Website mismatch detected</p>
+                          {websiteResult.mismatchNote && (
+                            <p className="text-xs text-amber-700 dark:text-amber-400 mt-0.5">{websiteResult.mismatchNote}</p>
+                          )}
+                          <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">Please verify this is the correct website for this client before continuing.</p>
+                        </div>
+                      </div>
+                    )}
+                    <div className={cn(
+                      "rounded-lg border p-4 space-y-2",
+                      websiteResult.mismatch
+                        ? "border-amber-200 dark:border-amber-500/30 bg-amber-50/50 dark:bg-amber-500/5"
+                        : "border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10"
+                    )}>
+                      <div className="flex items-center gap-2">
+                        <CheckCircle2 className={cn("h-4 w-4 shrink-0", websiteResult.mismatch ? "text-amber-500" : "text-emerald-500")} />
+                        <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Business Intelligence Summary</p>
+                        <a href={websiteResult.url} target="_blank" rel="noopener noreferrer" className="ml-auto text-xs text-blue-500 hover:underline truncate max-w-[200px]">{websiteResult.url}</a>
+                      </div>
+                      <p className="text-sm text-foreground leading-relaxed whitespace-pre-line">{websiteResult.summary}</p>
+                    </div>
+                    <p className="text-[11px] text-muted-foreground">
+                      This summary has been saved to the engagement and is used by Alex during the interview and by all downstream AI generations.
+                    </p>
+                  </div>
+                )}
+
+                {!websiteResult && !fetchingWebsite && (
+                  <div className="text-center py-4 text-muted-foreground">
+                    <Globe className="h-8 w-8 mx-auto mb-2 opacity-30" />
+                    <p className="text-sm">Enter the client's website above to generate a business intelligence briefing</p>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
             <Card>
               <CardHeader className="flex flex-row items-center justify-between space-y-0">
                 <div>
