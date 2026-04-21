@@ -16,6 +16,7 @@ import {
   engagementsTable,
   processContextTable,
   artefactReleasesTable,
+  baselineMetricsTable,
 } from "@workspace/db";
 import { eq, asc } from "drizzle-orm";
 import { requireAuth, requireEngagementAccess } from "../lib/auth";
@@ -52,6 +53,7 @@ const CTX_FIELDS = [
 ] as const;
 const STEP_FIELDS = ["stepName","description","painPoints","inputs","outputs"] as const;
 const ANALYSIS_FIELDS = ["inefficiencyExplanation","keyObservations","automationOpportunities","businessCaseEstimate","benchmarkComparison","dataQualityWarning","technicalDetail"] as const;
+const METRIC_FIELDS = ["metricName","currentValue","unit","notes","targetValue"] as const;
 
 async function markGeneratedApproach(engId: number, approach: string | null) {
   if (!approach) return;
@@ -216,25 +218,41 @@ router.post("/design/:engId/recommendations/generate", requireAuth, async (req, 
     return;
   }
 
-  const selectedApproach = await fetchSelectedApproach(engId);
-  const approachBlock = selectedApproach ? buildApproachBlock(selectedApproach, "design") : "";
+  const [selectedApproach, rawRootCauses, rawAnalysis, rawContext, rawSteps, rawMetrics] = await Promise.all([
+    fetchSelectedApproach(engId),
+    db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId)),
+    db.select().from(analysisResultsTable).where(eq(analysisResultsTable.engagementId, engId)),
+    db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId)),
+    db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId)),
+    db.select().from(baselineMetricsTable).where(eq(baselineMetricsTable.engagementId, engId)),
+  ]);
 
-  const rawRootCauses = await db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId));
+  const approachBlock = selectedApproach ? buildApproachBlock(selectedApproach, "design") : "";
   const rootCauses = decryptMany(rawRootCauses, RC_FIELDS);
-  const rawAnalysis = await db.select().from(analysisResultsTable).where(eq(analysisResultsTable.engagementId, engId));
   const analysis = rawAnalysis[0] ? decryptFields(rawAnalysis[0], ANALYSIS_FIELDS) : null;
-  const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
   const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
-  const rawSteps = await db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId));
   const steps = decryptMany(rawSteps, STEP_FIELDS);
+  const metrics = decryptMany(rawMetrics, METRIC_FIELDS);
   const asiSteps = steps.filter(s => s.layer === "asis");
   const bottleneckCount = asiSteps.filter(s => s.isBottleneck).length;
   const reworkCount = asiSteps.filter(s => s.isRework).length;
   const automationCandidateCount = asiSteps.filter(s => s.isAutomationCandidate).length;
 
+  const metricsBlock = metrics.length > 0
+    ? metrics.map((m: any) => {
+        const parts = [`${m.metricName}: ${m.currentValue ?? "not recorded"}${m.unit ? ` ${m.unit}` : ""}`];
+        if (m.targetValue) parts.push(`target ${m.targetValue}${m.unit ? ` ${m.unit}` : ""}`);
+        if (m.notes) parts.push(`(${m.notes})`);
+        return parts.join(" — ");
+      }).join("\n")
+    : "None recorded — use directional language only, do not invent figures";
+
   const prompt = `You are a senior management consultant with 50 years of BA/process improvement experience. Your recommendations are precise, experience-led, and calibrated to the client's chosen improvement approach.
 ${approachBlock}
 Generate specific, ranked process improvement recommendations for this engagement that strictly follow the programme approach above.
+
+BASELINE METRICS (measured at engagement start — these are the client's actual "before" numbers; use them when writing expectedBenefit to show concrete improvement from a specific starting point):
+${metricsBlock}
 
 ROOT CAUSES IDENTIFIED (full diagnostic data — each recommendation MUST link to one of these):
 ${JSON.stringify(rootCauses.map(r => ({
@@ -286,11 +304,11 @@ Generate 6-9 specific, actionable recommendations. Return ONLY a valid JSON arra
     "description": "Exactly what changes, how it changes, and why — be specific about the process impact",
     "category": "automation|elimination|consolidation|resequence|digitise|governance|standardise",
     "linkedRootCauseId": <integer id from root causes above — MUST be set for every recommendation>,
-    "linkedRootCauseRationale": "1-2 sentences explaining precisely why this recommendation addresses the linked root cause — reference the symptom, why-chain, or expected KPI effect from the root cause data above",
+    "linkedRootCauseRationale": "1-2 sentences explaining precisely why this recommendation addresses the linked root cause — reference the symptom, why-chain, or expected KPI effect from the root cause data above. Where baseline metrics are available, reference the specific current value being targeted for improvement.",
     "priority": "high|medium|low",
     "effort": "high|medium|low",
     "impact": "high|medium|low",
-    "expectedBenefit": "Expected benefit — use the opportunitySize or expectedKpiEffect from the root cause data above. If those use directional language ('Likely material reduction…'), mirror that directional language here. Only use quantified figures if they appear in the root cause data. Do not invent percentages.",
+    "expectedBenefit": "Expected benefit grounded in evidence. If BASELINE METRICS above show a current value for the relevant KPI, state the improvement from that number specifically (e.g. 'Reduces cycle time from the current 34 days, targeting the 21-day industry benchmark'). If the metric has a target, frame improvement toward it. Use opportunitySize or expectedKpiEffect from the root cause data to quantify where possible. If no relevant metric is recorded, use directional language only — do not invent percentages.",
     "affectedSteps": "Comma-separated names of specific process steps this addresses — use names from linkedStepNames in root cause data",
     "implementationCategory": "<one of: process_only (just changing how people work), requires_system_config (existing system needs reconfiguration), requires_new_technology (new tool procurement needed), requires_org_change (role, authority, or structure change)>",
     "changeManagementRisk": "<low (easy to adopt, no resistance expected) | medium (some retraining or role adjustment needed) | high (significant behavioural change, known resistors, or authority changes required)>",
@@ -301,9 +319,9 @@ Generate 6-9 specific, actionable recommendations. Return ONLY a valid JSON arra
 Rules:
 - Every recommendation MUST link to one of the root causes above via linkedRootCauseId
 - linkedRootCauseRationale must explicitly reference the symptom or why-chain from the root cause data
+- Where baseline metrics are present, expectedBenefit MUST reference the specific current value — not vague directional language
 - Order by priority (high first), then by impact-to-effort ratio
 - category must be exactly one of: automation, elimination, consolidation, resequence, digitise, governance, standardise
-- expectedBenefit must be quantified, using root cause opportunitySize or expectedKpiEffect as the basis
 - Return JSON only, no markdown, no prose`;
 
   const raw = await generateText("You are a senior process improvement consultant. Return only valid JSON arrays.", prompt, 4096);
@@ -401,15 +419,23 @@ router.post("/design/:engId/tech-recommendations/generate", requireAuth, async (
   const selectedApproach = await fetchSelectedApproach(engId);
   const techApproachBlock = selectedApproach ? buildTechApproachBlock(selectedApproach) : "";
 
-  const rawRootCauses = await db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId));
+  const [rawRootCauses, rawRecs, rawContext, rawSteps, rawMetricsTech] = await Promise.all([
+    db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId)),
+    db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId)),
+    db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId)),
+    db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId)),
+    db.select().from(baselineMetricsTable).where(eq(baselineMetricsTable.engagementId, engId)),
+  ]);
   const rootCauses = decryptMany(rawRootCauses, RC_FIELDS);
-  const rawRecs = await db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId));
   const recommendations = decryptMany(rawRecs, REC_FIELDS);
-  const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
   const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
-  const rawSteps = await db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId));
   const steps = decryptMany(rawSteps, STEP_FIELDS);
+  const metricsTech = decryptMany(rawMetricsTech, METRIC_FIELDS);
   const automationCandidates = steps.filter(s => s.isAutomationCandidate);
+
+  const techMetricsBlock = metricsTech.length > 0
+    ? metricsTech.map((m: any) => `${m.metricName}: ${m.currentValue ?? "not recorded"}${m.unit ? ` ${m.unit}` : ""}${m.targetValue ? ` → target ${m.targetValue}${m.unit ? ` ${m.unit}` : ""}` : ""}`).join("\n")
+    : "None recorded";
 
   const prompt = `You are a senior technology consultant with 50 years' combined experience recommending specific software tools to business clients. Use British English throughout.
 ${techApproachBlock}
@@ -417,6 +443,9 @@ ${techApproachBlock}
 CLIENT CONTEXT:
 ${JSON.stringify(context ?? "Not available")}
 ${(context as any)?.regulatoryContext ? `\nREGULATORY PROCUREMENT NOTE: This client operates in a regulated environment: ${(context as any).regulatoryContext}. Any technology recommendation that would process client data or regulated information must include a note about vendor due diligence, DPA requirements, and FCA notification obligations where relevant.` : ""}
+
+BASELINE METRICS (use these to size the problem when writing businessRelevance — e.g. if cycle time is 34 days and the tool can target 20 days, say so):
+${techMetricsBlock}
 
 ROOT CAUSES IDENTIFIED:
 ${rootCauses.map(rc => `[ID:${rc.id}] ${rc.title}: ${rc.description}`).join("\n")}
@@ -588,16 +617,26 @@ router.post("/design/:engId/change-impact/generate", requireAuth, async (req, re
     return;
   }
 
-  const rawRecs = await db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId));
+  const [selectedApproach, rawRecs, rawContext, rawMetricsCI] = await Promise.all([
+    fetchSelectedApproach(engId),
+    db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId)),
+    db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId)),
+    db.select().from(baselineMetricsTable).where(eq(baselineMetricsTable.engagementId, engId)),
+  ]);
   const recommendations = decryptMany(rawRecs, REC_FIELDS);
-  const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
   const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
-
-  const [selectedApproach] = await Promise.all([fetchSelectedApproach(engId)]);
+  const metricsCI = decryptMany(rawMetricsCI, METRIC_FIELDS);
   const changeApproachBlock = selectedApproach ? buildApproachBlock(selectedApproach, "design") : "";
+
+  const ciMetricsBlock = metricsCI.length > 0
+    ? metricsCI.map((m: any) => `${m.metricName}: ${m.currentValue ?? "not recorded"}${m.unit ? ` ${m.unit}` : ""}${m.targetValue ? ` → target ${m.targetValue}` : ""}`).join(", ")
+    : "None recorded";
 
   const prompt = `Analyse the change impacts from the recommendations. The depth, scope, and mitigation complexity MUST reflect the programme approach.
 ${changeApproachBlock}
+
+BASELINE METRICS (use to help scope the magnitude of change — e.g. a process running at 34 days with a 41% error rate represents significant volume and change exposure):
+${ciMetricsBlock}
 
 RECOMMENDATIONS:
 ${JSON.stringify(recommendations)}
