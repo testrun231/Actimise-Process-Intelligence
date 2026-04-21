@@ -35,14 +35,14 @@ interface Props { params: { engId: string } }
 // ── Interview progress topics ─────────────────────────────────────────────
 
 const TOPICS = [
-  { key: "business", label: "Business Overview",  keywords: ["we are a", "we're a", "our company", "our firm", "our business", "we do", "we provide", "we offer", "financial services", "insurance", "wealth", "mortgage", "banking"] },
-  { key: "process",  label: "Target Process",     keywords: ["the process", "our process", "this process", "client onboarding", "onboarding process", "complaint handling", "kyc", "the workflow", "how we", "currently we", "at the moment we"] },
-  { key: "problem",  label: "Problem Statement",  keywords: ["the problem is", "the issue is", "the challenge", "it's slow", "it takes too long", "we struggle", "we have a problem", "doesn't work", "pain point", "frustrating", "broken"] },
-  { key: "volume",   label: "Volume & Scale",     keywords: ["per month", "per week", "per year", "cases a month", "applications a", "about ", "roughly ", "around ", "approximately ", "hundred", "thousand"] },
-  { key: "systems",  label: "Systems & Tools",    keywords: ["we use", "our system", "intelliflo", "salesforce", "xplan", "excel", "sharepoint", "crm", "email", "manually", "spreadsheet", "acturis", "smartsearch", "the platform"] },
-  { key: "people",   label: "Process Owner",      keywords: ["responsible for", "owns the process", "accountable", "it's managed by", "the manager", "our head of", "our director", "the team is", "who deals with"] },
-  { key: "constraints", label: "Constraints",     keywords: ["budget", "timeline", "we can't", "we're not able to", "restriction", "fca", "compliance", "regulated", "consumer duty", "smcr", "must not", "not allowed"] },
-  { key: "success",  label: "Success Criteria",   keywords: ["ideally", "success would", "we'd like to", "the goal is", "we want to", "reduce from", "down to", "improve", "faster", "what good looks like"] },
+  { key: "business", label: "Business Overview",  keywords: ["we are a", "we're a", "our company", "our firm", "our business", "we do", "we provide", "we offer", "financial services", "insurance", "wealth", "mortgage", "banking", "i manage", "i run", "i own", "i'm the founder", "i founded", "we operate", "i have a", "our team", "the business is", "we specialise", "we specialize", "short-term rental", "property management", "airbnb", "letting", "estate agent", "recruitment", "logistics", "manufacturing", "retail", "hospitality", "healthcare", "legal", "accounting", "tech company", "startup", "agency", "consultancy", "practice", "we're based", "i've been running", "our service"] },
+  { key: "process",  label: "Target Process",     keywords: ["the process", "our process", "this process", "client onboarding", "onboarding process", "complaint handling", "kyc", "the workflow", "how we", "currently we", "at the moment we", "guest", "booking", "check-in", "check-out", "complaint", "property", "tenant", "claim", "ticket", "application", "case", "when someone", "when a client", "when a customer", "when a guest", "the first step", "it starts", "begins with", "we receive", "they come in", "comes through", "it goes to", "the steps", "what happens", "the journey", "end to end"] },
+  { key: "problem",  label: "Problem Statement",  keywords: ["the problem is", "the issue is", "the challenge", "it's slow", "it takes too long", "we struggle", "we have a problem", "doesn't work", "pain point", "frustrating", "broken", "it drains", "costs cash", "costs us", "wastes time", "takes up", "eats up", "time-consuming", "falling through", "dropping the ball", "no visibility", "inconsistent", "not scalable", "still doing this manually", "it's a mess", "error prone", "too many errors", "we drop", "we miss", "we lose", "leaves a mark", "hurts", "bottleneck", "a lot of back and forth", "chasing", "nobody knows", "unclear", "ad hoc"] },
+  { key: "volume",   label: "Volume & Scale",     keywords: ["per month", "per week", "per year", "cases a month", "applications a", "about ", "roughly ", "around ", "approximately ", "hundred", "thousand", "a month", "a week", "a day", "per day", "in a month", "in a week", "i'd say", "roughly speaking", "on average", "usually around", "maybe ", "cases per", "requests per", "times a", "once a", "twice a", "daily", "weekly", "monthly", "annually", "volume", "scale", "how many", "number of"] },
+  { key: "systems",  label: "Systems & Tools",    keywords: ["we use", "our system", "intelliflo", "salesforce", "xplan", "excel", "sharepoint", "crm", "email", "manually", "spreadsheet", "acturis", "smartsearch", "the platform", "whatsapp", "airtable", "notion", "monday", "asana", "trello", "hubspot", "pipedrive", "zendesk", "freshdesk", "google sheets", "google docs", "slack", "teams", "zoom", "booking.com", "the app", "our software", "our tool", "our portal", "our inbox", "messaging", "phone", "text message", "sms", "in app", "through the app", "on the platform", "the system", "no system", "nothing in place", "pen and paper", "post-it"] },
+  { key: "people",   label: "Process Owner",      keywords: ["responsible for", "owns the process", "accountable", "it's managed by", "the manager", "our head of", "our director", "the team is", "who deals with", "it's me", "that's me", "i handle", "i deal with", "i do it", "i'm responsible", "we all", "the team handles", "my team", "no one owns", "falls on me", "usually me", "i'm the one", "i take care", "my property manager", "my staff", "my colleague", "between us", "shared", "it bounces", "whoever is available", "anyone who"] },
+  { key: "constraints", label: "Constraints",     keywords: ["budget", "timeline", "we can't", "we're not able to", "restriction", "fca", "compliance", "regulated", "consumer duty", "smcr", "must not", "not allowed", "we don't have", "limited", "not much budget", "tight budget", "we're small", "small team", "just me", "can't afford", "time constraint", "resource", "limited capacity", "regulation", "gdpr", "data protection", "insurance requirement", "contractual", "platform rules", "we have to", "required by", "legally", "terms of service", "must keep"] },
+  { key: "success",  label: "Success Criteria",   keywords: ["ideally", "success would", "we'd like to", "the goal is", "we want to", "reduce from", "down to", "improve", "faster", "what good looks like", "that would be great", "what i want", "what we want", "i want to", "i'd love to", "we need to", "more efficient", "automate", "less manual", "save time", "cut down", "reduce the", "not have to", "wouldn't have to", "wouldn't need to", "scale", "grow", "handle more", "better experience", "happier", "satisfaction", "target", "aim", "looking to", "hoping to", "expectation"] },
 ];
 
 /**
@@ -193,6 +193,18 @@ export default function PortalDiscoveryPage({ params }: Props) {
   const [readinessScore, setReadinessScore] = useState<number | null>(null);
   const [ctaDismissed, setCtaDismissed] = useState(false);
   const [interviewComplete, setInterviewComplete] = useState(false);
+  const [bookingEmailCopied, setBookingEmailCopied] = useState(false);
+
+  const handleBookingClick = () => {
+    if (trialBookingUrl) {
+      window.open(trialBookingUrl, "_blank", "noopener,noreferrer");
+    } else {
+      navigator.clipboard.writeText("info@actimise.co.uk").then(() => {
+        setBookingEmailCopied(true);
+        setTimeout(() => setBookingEmailCopied(false), 2500);
+      }).catch(() => {});
+    }
+  };
 
   // Metrics
   const [metricDialog, setMetricDialog] = useState(false);
@@ -756,8 +768,8 @@ export default function PortalDiscoveryPage({ params }: Props) {
           </div>
         )}
 
-        {/* Free trial CTA banner — shown when summary is complete */}
-        {isFreeTrialEngagement && context && !ctaDismissed && (
+        {/* Free trial CTA banner — shown when interview is substantially complete (≥75% topics covered) */}
+        {isFreeTrialEngagement && context && progressPct >= 75 && !ctaDismissed && (
           <div className="relative rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 p-5">
             <button
               type="button"
@@ -777,14 +789,13 @@ export default function PortalDiscoveryPage({ params }: Props) {
                   Book a consultation to unlock your full analysis — including Phase 2–8 results, root causes, and a tailored process improvement roadmap.
                 </p>
                 <div className="mt-3 flex items-center gap-3 flex-wrap">
-                  <a
-                    href={trialBookingUrl ?? "mailto:info@actimise.co.uk"}
-                    target={trialBookingUrl ? "_blank" : undefined}
-                    rel="noopener noreferrer"
+                  <button
+                    onClick={handleBookingClick}
                     className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold transition-colors"
                   >
-                    Book a consultation <ArrowRight className="h-3.5 w-3.5" />
-                  </a>
+                    {bookingEmailCopied ? "Email copied!" : trialBookingUrl ? <><span>Book a consultation</span><ArrowRight className="h-3.5 w-3.5" /></> : "Get in touch →"}
+                  </button>
+                  {bookingEmailCopied && <span className="text-xs text-amber-700 dark:text-amber-400">info@actimise.co.uk</span>}
                 </div>
               </div>
             </div>
@@ -1024,14 +1035,12 @@ export default function PortalDiscoveryPage({ params }: Props) {
                           Your process health score and gap analysis are being generated. Book a consultation to unlock the full root cause analysis and recommendations.
                         </p>
                         <div className="mt-2.5 flex items-center gap-3">
-                          <a
-                            href={trialBookingUrl ?? "mailto:info@actimise.co.uk"}
-                            target={trialBookingUrl ? "_blank" : undefined}
-                            rel="noopener noreferrer"
+                          <button
+                            onClick={handleBookingClick}
                             className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white transition-colors"
                           >
-                            Book a consultation →
-                          </a>
+                            {bookingEmailCopied ? "Email copied!" : trialBookingUrl ? "Book a consultation →" : "Get in touch →"}
+                          </button>
                           <button
                             onClick={() => setActiveTab("context")}
                             className="text-xs text-amber-700 dark:text-amber-400 underline underline-offset-2"
@@ -1310,14 +1319,12 @@ export default function PortalDiscoveryPage({ params }: Props) {
                         Your consultant will provide a detailed review of your discovery responses, including process insights and next steps, after you book a consultation.
                       </p>
                     </div>
-                    <a
-                      href={trialBookingUrl ?? "mailto:info@actimise.co.uk"}
-                      target={trialBookingUrl ? "_blank" : undefined}
-                      rel="noopener noreferrer"
+                    <button
+                      onClick={handleBookingClick}
                       className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold transition-colors"
                     >
-                      Book a consultation <ArrowRight className="h-3.5 w-3.5" />
-                    </a>
+                      {bookingEmailCopied ? "Email copied! — info@actimise.co.uk" : trialBookingUrl ? <><span>Book a consultation</span><ArrowRight className="h-3.5 w-3.5" /></> : "Get in touch →"}
+                    </button>
                   </div>
                 )}
               </CardContent>
