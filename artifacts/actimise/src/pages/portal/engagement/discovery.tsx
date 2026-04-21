@@ -46,10 +46,15 @@ const TOPICS = [
 ];
 
 function detectCoveredTopics(messages: { role: string; content: string }[]): Set<string> {
-  const transcript = messages.map(m => m.content.toLowerCase()).join(" ");
+  // Only scan user messages — scanning assistant messages causes false positives
+  // because Alex's questions contain the very keywords we're looking for.
+  const userTranscript = messages
+    .filter(m => m.role === "user")
+    .map(m => m.content.toLowerCase())
+    .join(" ");
   const covered = new Set<string>();
   for (const topic of TOPICS) {
-    if (topic.keywords.some(kw => transcript.includes(kw))) covered.add(topic.key);
+    if (topic.keywords.some(kw => userTranscript.includes(kw))) covered.add(topic.key);
   }
   return covered;
 }
