@@ -632,7 +632,6 @@ export default function PortalDiscoveryPage({ params }: Props) {
                   >
                     Book a consultation <ArrowRight className="h-3.5 w-3.5" />
                   </a>
-                  <span className="text-xs text-amber-600 dark:text-amber-400">Or call us on +44 (0)20 0000 0000</span>
                 </div>
               </div>
             </div>

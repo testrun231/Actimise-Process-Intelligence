@@ -920,3 +920,50 @@ export async function verifySmtpConnection(): Promise<boolean> {
     return false;
   }
 }
+
+export async function sendTrialDiscoveryCompleteNotification(opts: {
+  adminEmail: string;
+  trialUserName: string;
+  trialUserEmail: string;
+  companyName: string;
+  engagementId: number;
+  consoleUrl: string;
+  targetProcess: string | null;
+  problemStatement: string | null;
+}): Promise<void> {
+  const html = emailWrap(
+    `Free trial completed — ${opts.companyName}`,
+    `<h2>A free trial user has completed Discovery</h2>
+     <p>A prospect just finished their AI discovery interview. Here are the details:</p>
+     <table>
+       <tr><td>Name</td><td>${opts.trialUserName}</td></tr>
+       <tr><td>Email</td><td>${opts.trialUserEmail}</td></tr>
+       <tr><td>Company</td><td>${opts.companyName}</td></tr>
+       ${opts.targetProcess ? `<tr><td>Process</td><td>${opts.targetProcess}</td></tr>` : ""}
+       ${opts.problemStatement ? `<tr><td>Problem</td><td>${opts.problemStatement}</td></tr>` : ""}
+     </table>
+     <p>Follow up now while they're still engaged — view their engagement in the console to see what was captured.</p>
+     <div class="cta-wrap"><a href="${opts.consoleUrl}" class="cta">View in Console &rarr;</a></div>`,
+    `This is an internal Actimise notification.`
+  );
+  const text = [
+    `Free trial completed — ${opts.companyName}`,
+    ``,
+    `Name: ${opts.trialUserName}`,
+    `Email: ${opts.trialUserEmail}`,
+    `Company: ${opts.companyName}`,
+    opts.targetProcess ? `Process: ${opts.targetProcess}` : ``,
+    opts.problemStatement ? `Problem: ${opts.problemStatement}` : ``,
+    ``,
+    `View in console: ${opts.consoleUrl}`,
+    ``,
+    `---`,
+    `Actimise Process Intelligence`,
+  ].filter(line => line !== null && line !== undefined).join("\n");
+  await sendMail({
+    to: opts.adminEmail,
+    subject: `Free trial completed — ${opts.companyName}`,
+    html,
+    text,
+  });
+}

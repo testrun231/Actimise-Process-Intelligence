@@ -8,7 +8,11 @@ import {
   baselineMetricsTable,
   marketResearchTable,
   captureGapsTable,
+  engagementsTable,
+  usersTable,
+  engagementAccessTable,
 } from "@workspace/db";
+import { sendTrialDiscoveryCompleteNotification } from "../lib/email";
 import { eq, asc, and } from "drizzle-orm";
 import { requireAuth, requireEngagementAccess, requireConsultant } from "../lib/auth";
 import { generateText, streamText } from "../lib/ai";
@@ -510,6 +514,48 @@ ${transcript}`;
       .values({ engagementId: engId, ...encryptedValues })
       .returning();
   }
+  // Fire-and-forget notification when a free trial user first extracts context
+  const ADMIN_EMAIL = process.env.ADMIN_EMAIL;
+  if (ADMIN_EMAIL && !existingRow) {
+    const [eng] = await db.select({
+      id: engagementsTable.id,
+      title: engagementsTable.title,
+      isFreeTrialEngagement: engagementsTable.isFreeTrialEngagement,
+      freeTrialEmail: engagementsTable.freeTrialEmail,
+      organisationId: engagementsTable.organisationId,
+    }).from(engagementsTable).where(eq(engagementsTable.id, engId)).limit(1);
+
+    if (eng?.isFreeTrialEngagement && eng.freeTrialEmail) {
+      const [accessRow] = await db
+        .select({ userId: engagementAccessTable.userId })
+        .from(engagementAccessTable)
+        .where(eq(engagementAccessTable.engagementId, engId))
+        .limit(1);
+
+      const trialUserName = accessRow
+        ? await db.select({ name: usersTable.name })
+            .from(usersTable)
+            .where(eq(usersTable.id, accessRow.userId))
+            .limit(1)
+            .then(r => r[0]?.name ?? "Unknown")
+        : "Unknown";
+
+      const APP_URL = process.env.APP_URL ?? "https://actimise.replit.app";
+      const consoleUrl = `${APP_URL}/console/engagements/${engId}`;
+
+      sendTrialDiscoveryCompleteNotification({
+        adminEmail: ADMIN_EMAIL,
+        trialUserName,
+        trialUserEmail: eng.freeTrialEmail,
+        companyName: plainValues.businessDescription?.split(" ").slice(0, 4).join(" ") ?? eng.title,
+        engagementId: engId,
+        consoleUrl,
+        targetProcess: plainValues.targetProcess ?? null,
+        problemStatement: plainValues.problemStatement ?? null,
+      }).catch(err => console.error("[trial-notify] Failed to send notification:", err));
+    }
+  }
+
   res.json(decryptFields(context, CTX_FIELDS));
 });
 

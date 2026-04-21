@@ -1,0 +1,161 @@
+TRIAL FIXES — TWO CHANGES ONLY
+
+Do not touch anything else. Two targeted changes.
+
+---
+
+CHANGE 1 — Remove placeholder phone number from portal Discovery page
+
+In artifacts/actimise/src/pages/portal/engagement/discovery.tsx, find and remove this exact line:
+
+  <span className="text-xs text-amber-600 dark:text-amber-400">Or call us on +44 (0)20 0000 0000</span>
+
+Remove it entirely including any surrounding whitespace. Do not replace it with anything. The booking button above it is sufficient.
+
+---
+
+CHANGE 2 — Send internal notification email when a trial user completes Discovery
+
+This is the most important change. Right now you have no way of knowing when a free trial user finishes their Alex interview unless you manually check the console. This adds an automatic email to you the moment it happens.
+
+A) In artifacts/api-server/src/lib/email.ts, add this new function at the end of the file, after all existing functions:
+
+export async function sendTrialDiscoveryCompleteNotification(opts: {
+  adminEmail: string;
+  trialUserName: string;
+  trialUserEmail: string;
+  companyName: string;
+  engagementId: number;
+  consoleUrl: string;
+  targetProcess: string | null;
+  problemStatement: string | null;
+}): Promise<void> {
+  const html = emailWrap(
+    `Free trial completed — ${opts.companyName}`,
+    `<h2>A free trial user has completed Discovery</h2>
+     <p>A prospect just finished their AI discovery interview. Here are the details:</p>
+     <table>
+       <tr><td>Name</td><td>${opts.trialUserName}</td></tr>
+       <tr><td>Email</td><td>${opts.trialUserEmail}</td></tr>
+       <tr><td>Company</td><td>${opts.companyName}</td></tr>
+       ${opts.targetProcess ? `<tr><td>Process</td><td>${opts.targetProcess}</td></tr>` : ""}
+       ${opts.problemStatement ? `<tr><td>Problem</td><td>${opts.problemStatement}</td></tr>` : ""}
+     </table>
+     <p>Follow up now while they're still engaged — view their engagement in the console to see what was captured.</p>
+     <div class="cta-wrap"><a href="${opts.consoleUrl}" class="cta">View in Console &rarr;</a></div>`,
+    `This is an internal Actimise notification.`
+  );
+  const text = [
+    `Free trial completed — ${opts.companyName}`,
+    ``,
+    `Name: ${opts.trialUserName}`,
+    `Email: ${opts.trialUserEmail}`,
+    `Company: ${opts.companyName}`,
+    opts.targetProcess ? `Process: ${opts.targetProcess}` : ``,
+    opts.problemStatement ? `Problem: ${opts.problemStatement}` : ``,
+    ``,
+    `View in console: ${opts.consoleUrl}`,
+    ``,
+    `---`,
+    `Actimise Process Intelligence`,
+  ].filter(line => line !== null && line !== undefined).join("\n");
+  await sendMail({
+    to: opts.adminEmail,
+    subject: `Free trial completed — ${opts.companyName}`,
+    html,
+    text,
+  });
+}
+
+B) In artifacts/api-server/src/routes/discovery.ts, add engagementsTable and usersTable to the existing imports from @workspace/db:
+
+Find this import block:
+import {
+  discoverySessionsTable,
+  discoveryMessagesTable,
+  clientContextTable,
+  stakeholdersTable,
+  baselineMetricsTable,
+  marketResearchTable,
+  captureGapsTable,
+} from "@workspace/db";
+
+Replace with:
+import {
+  discoverySessionsTable,
+  discoveryMessagesTable,
+  clientContextTable,
+  stakeholdersTable,
+  baselineMetricsTable,
+  marketResearchTable,
+  captureGapsTable,
+  engagementsTable,
+  usersTable,
+  engagementAccessTable,
+} from "@workspace/db";
+
+Also add this import at the top of the file alongside the existing email imports (or add a new import line if email isn't imported yet):
+
+import { sendTrialDiscoveryCompleteNotification } from "../lib/email";
+
+C) In artifacts/api-server/src/routes/discovery.ts, in the POST /discovery/:engId/extract-context endpoint, find the line that sends the response:
+
+  res.json(decryptFields(context, CTX_FIELDS));
+
+Immediately BEFORE that line, add this block:
+
+  // Fire-and-forget notification when a free trial user first extracts context
+  const ADMIN_EMAIL = process.env.ADMIN_EMAIL;
+  if (ADMIN_EMAIL && !existingRow) {
+    // Only fires on first extraction (existingRow is null = first time)
+    const [eng] = await db.select({
+      id: engagementsTable.id,
+      title: engagementsTable.title,
+      isFreeTrialEngagement: engagementsTable.isFreeTrialEngagement,
+      freeTrialEmail: engagementsTable.freeTrialEmail,
+      organisationId: engagementsTable.organisationId,
+    }).from(engagementsTable).where(eq(engagementsTable.id, engId)).limit(1);
+
+    if (eng?.isFreeTrialEngagement && eng.freeTrialEmail) {
+      // Find the trial user's name
+      const [accessRow] = await db
+        .select({ userId: engagementAccessTable.userId })
+        .from(engagementAccessTable)
+        .where(eq(engagementAccessTable.engagementId, engId))
+        .limit(1);
+
+      const trialUserName = accessRow
+        ? await db.select({ name: usersTable.name })
+            .from(usersTable)
+            .where(eq(usersTable.id, accessRow.userId))
+            .limit(1)
+            .then(r => r[0]?.name ?? "Unknown")
+        : "Unknown";
+
+      const APP_URL = process.env.APP_URL ?? "https://actimise.replit.app";
+      const consoleUrl = `${APP_URL}/console/engagements/${engId}`;
+
+      // Fire and forget — never block the response
+      sendTrialDiscoveryCompleteNotification({
+        adminEmail: ADMIN_EMAIL,
+        trialUserName,
+        trialUserEmail: eng.freeTrialEmail,
+        companyName: plainValues.businessDescription?.split(" ").slice(0, 4).join(" ") ?? eng.title,
+        engagementId: engId,
+        consoleUrl,
+        targetProcess: plainValues.targetProcess ?? null,
+        problemStatement: plainValues.problemStatement ?? null,
+      }).catch(err => console.error("[trial-notify] Failed to send notification:", err));
+    }
+  }
+
+---
+
+VERIFICATION
+
+After completing both changes:
+
+1. pnpm run typecheck — must pass with zero errors
+2. Check the portal Discovery page no longer shows the placeholder phone number
+3. Set ADMIN_EMAIL in Replit Secrets to your real email address (e.g. faris@actimise.co.uk) — without this env var the notification silently does nothing, which is safe
+4. Test: run through a trial signup, complete the Alex interview, trigger context extraction — confirm you receive the notification email
