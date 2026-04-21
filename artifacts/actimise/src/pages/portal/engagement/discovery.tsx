@@ -1205,6 +1205,62 @@ export default function PortalDiscoveryPage({ params }: Props) {
                   </Button>
                 )}
               </CardHeader>
+
+              {/* Process health score — visible above blur for trial users */}
+              {isFreeTrialEngagement && context && readinessScore !== null && readinessScore !== undefined && (
+                <div className="px-6 pb-2 space-y-3">
+                  <div className="p-5 rounded-xl border bg-slate-50 dark:bg-muted/30 text-center space-y-1.5">
+                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Your Process Health Score</p>
+                    <p className={cn(
+                      "text-6xl font-bold",
+                      readinessScore >= 70 ? "text-green-600" :
+                      readinessScore >= 40 ? "text-amber-500" : "text-red-500"
+                    )}>
+                      {readinessScore}<span className="text-3xl text-muted-foreground font-normal">/100</span>
+                    </p>
+                    <p className="text-sm text-muted-foreground">
+                      {readinessScore >= 70
+                        ? "Good foundation — some gaps identified"
+                        : readinessScore >= 40
+                        ? "Significant gaps identified in your process"
+                        : "Critical gaps found — immediate action recommended"}
+                    </p>
+                  </div>
+
+                  {/* Gap teaser — 2–3 real gaps above the blur */}
+                  {(() => {
+                    const gaps: string[] = [];
+                    if (!context.accountableOwner) gaps.push("No named process owner identified");
+                    if (!context.regulatoryContext) gaps.push("Regulatory context not yet established");
+                    if (!context.processVolume) gaps.push("Process volume not captured — needed for business case");
+                    if (!context.estimatedCycleTime) gaps.push("Cycle time unknown — key metric missing");
+                    if (!context.successCriteria) gaps.push("Success criteria not defined");
+                    const topGaps = gaps.slice(0, 3);
+                    if (!topGaps.length) return null;
+                    return (
+                      <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30">
+                        <p className="text-xs font-semibold text-amber-800 dark:text-amber-300 mb-2">
+                          {gaps.length} gap{gaps.length !== 1 ? "s" : ""} identified in your Discovery
+                        </p>
+                        <ul className="space-y-1">
+                          {topGaps.map((gap, i) => (
+                            <li key={i} className="flex items-start gap-2 text-xs text-amber-700 dark:text-amber-400">
+                              <span className="shrink-0 mt-0.5">•</span>
+                              <span>{gap}</span>
+                            </li>
+                          ))}
+                        </ul>
+                        {gaps.length > 3 && (
+                          <p className="text-xs text-amber-600 dark:text-amber-500 mt-1.5 italic">
+                            + {gaps.length - 3} more in the full analysis
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
+
               <CardContent className="relative">
                 {!context ? (
                   <div className="text-center py-8 text-muted-foreground">
@@ -1254,59 +1310,6 @@ export default function PortalDiscoveryPage({ params }: Props) {
                     </div>
                   </div>
                 )}
-                {/* Process health score — shown above the blur for trial users */}
-                {isFreeTrialEngagement && context && readinessScore !== undefined && readinessScore !== null && (
-                  <div className="mb-4 p-4 rounded-xl border bg-slate-50 dark:bg-muted/30 text-center space-y-1">
-                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Your Process Health Score</p>
-                    <p className={cn(
-                      "text-5xl font-bold",
-                      readinessScore >= 70 ? "text-green-600" :
-                      readinessScore >= 40 ? "text-amber-600" : "text-red-500"
-                    )}>
-                      {readinessScore}<span className="text-2xl text-muted-foreground">/100</span>
-                    </p>
-                    <p className="text-sm text-muted-foreground">
-                      {readinessScore >= 70
-                        ? "Good foundation — some gaps identified"
-                        : readinessScore >= 40
-                        ? "Significant gaps identified in your process"
-                        : "Critical gaps found — immediate action recommended"}
-                    </p>
-                  </div>
-                )}
-
-                {/* Gap teaser — shows 2-3 real gaps above the blur */}
-                {isFreeTrialEngagement && context && (() => {
-                  const gaps: string[] = [];
-                  if (!context.accountableOwner) gaps.push("No named process owner identified");
-                  if (!context.regulatoryContext) gaps.push("Regulatory context not yet established");
-                  if (!context.processVolume) gaps.push("Process volume not captured — needed for business case");
-                  if (!context.estimatedCycleTime) gaps.push("Cycle time unknown — key metric missing");
-                  if (!context.successCriteria) gaps.push("Success criteria not defined");
-                  const topGaps = gaps.slice(0, 3);
-                  if (topGaps.length === 0) return null;
-                  return (
-                    <div className="mb-3 p-3 rounded-lg bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30">
-                      <p className="text-xs font-semibold text-amber-800 dark:text-amber-300 mb-2">
-                        {gaps.length} gap{gaps.length !== 1 ? "s" : ""} identified in your Discovery
-                      </p>
-                      <ul className="space-y-1">
-                        {topGaps.map((gap, i) => (
-                          <li key={i} className="flex items-start gap-2 text-xs text-amber-700 dark:text-amber-400">
-                            <span className="shrink-0 mt-0.5">•</span>
-                            <span>{gap}</span>
-                          </li>
-                        ))}
-                      </ul>
-                      {gaps.length > 3 && (
-                        <p className="text-xs text-amber-600 dark:text-amber-500 mt-1.5 italic">
-                          + {gaps.length - 3} more in the full analysis
-                        </p>
-                      )}
-                    </div>
-                  );
-                })()}
-
                 {/* Free trial blur overlay — locks detailed summary content */}
                 {isFreeTrialEngagement && context && (
                   <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 rounded-b-lg bg-white/70 dark:bg-card/70 backdrop-blur-sm px-6 py-10 text-center">
