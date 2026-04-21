@@ -853,7 +853,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
                   <div className="flex items-center gap-2 mb-2">
                     <span className="inline-flex items-center justify-center h-5 min-w-5 rounded-full bg-amber-500 text-white text-[10px] font-bold px-1">{gaps.length}</span>
                     <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">
-                      priority focus area{gaps.length !== 1 ? "s" : ""} identified
+                      Priority Focus Area{gaps.length !== 1 ? "s" : ""} Identified
                     </p>
                   </div>
                   <ul className="space-y-1.5">
