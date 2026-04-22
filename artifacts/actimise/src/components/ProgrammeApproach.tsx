@@ -90,12 +90,12 @@ export function ProgrammeApproach({ phase, selectedApproach, onSelect, saving }:
   const [browsing, setBrowsing] = useState<ApproachType | null>(null);
   const [collapsed, setCollapsed] = useState<boolean>(!!selectedApproach);
 
-  const focusedApproach: ApproachType = browsing ?? selectedApproach ?? "lean";
-  const focused = APPROACH_META[focusedApproach];
+  const focusedApproach: ApproachType = (browsing ?? selectedApproach ?? "lean") as ApproachType;
+  const focused = APPROACH_META[focusedApproach] ?? APPROACH_META["lean"];
   const isCurrentlySelected = focusedApproach === selectedApproach;
   const canSelect = !!onSelect;
 
-  const selectedMeta = selectedApproach ? APPROACH_META[selectedApproach] : null;
+  const selectedMeta = selectedApproach ? (APPROACH_META[selectedApproach] ?? null) : null;
 
   if (collapsed && selectedApproach && selectedMeta) {
     return (
