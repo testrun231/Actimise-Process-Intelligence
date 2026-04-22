@@ -338,3 +338,86 @@ export const captureGapsTable = pgTable("capture_gaps", {
 export type CaptureGap = typeof captureGapsTable.$inferSelect;
 export const insertCaptureGapSchema = createInsertSchema(captureGapsTable).omit({ id: true, createdAt: true, updatedAt: true });
 export type InsertCaptureGap = z.infer<typeof insertCaptureGapSchema>;
+
+// ── Process Gateways (normalised, linked to engagement + process map) ─────────
+// NOTE: schema defined — migration NOT yet applied. Run pnpm --filter @workspace/db run generate + push to activate.
+export const processGatewaysTable = pgTable("process_gateways", {
+  id: serial("id").primaryKey(),
+  engagementId: integer("engagement_id").notNull().references(() => engagementsTable.id),
+  processMapId: integer("process_map_id"),           // optional link to processMapsTable
+  extractionBatchId: text("extraction_batch_id"),    // which import batch produced this
+  gatewayId: text("gateway_id"),                     // AI-assigned id (e.g. "gw_1")
+  gatewayType: text("gateway_type").notNull().default("XOR"), // XOR | OR | AND
+  description: text("description"),
+  afterStepId: integer("after_step_id"),             // DB FK to processStepsTable
+  paths: jsonb("paths"),                             // [{ label, to_step_id (AI), to_db_step_id (resolved) }]
+  evidenceStatus: text("evidence_status"),
+  confidence: real("confidence"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// ── Process Loops ─────────────────────────────────────────────────────────────
+export const processLoopsTable = pgTable("process_loops", {
+  id: serial("id").primaryKey(),
+  engagementId: integer("engagement_id").notNull().references(() => engagementsTable.id),
+  processMapId: integer("process_map_id"),
+  extractionBatchId: text("extraction_batch_id"),
+  loopId: text("loop_id"),                           // AI-assigned id (e.g. "loop_1")
+  fromStepId: integer("from_step_id"),               // DB FK: step where loop starts
+  backToStepId: integer("back_to_step_id"),          // DB FK: step where loop returns
+  triggerCondition: text("trigger_condition"),
+  observedFrequency: text("observed_frequency"),     // always | often | sometimes | rarely
+  evidenceStatus: text("evidence_status"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// ── Process End Events ────────────────────────────────────────────────────────
+export const processEndEventsTable = pgTable("process_end_events", {
+  id: serial("id").primaryKey(),
+  engagementId: integer("engagement_id").notNull().references(() => engagementsTable.id),
+  processMapId: integer("process_map_id"),
+  extractionBatchId: text("extraction_batch_id"),
+  endEventId: text("end_event_id"),                  // AI-assigned id (e.g. "ee_1")
+  name: text("name").notNull(),
+  description: text("description"),
+  desirable: boolean("desirable").notNull().default(true),
+  afterStepId: integer("after_step_id"),             // DB FK: step that leads here
+  evidenceStatus: text("evidence_status"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// ── Cross-Lane Linkages ───────────────────────────────────────────────────────
+export const processCrossLaneLinkagesTable = pgTable("process_cross_lane_linkages", {
+  id: serial("id").primaryKey(),
+  engagementId: integer("engagement_id").notNull().references(() => engagementsTable.id),
+  processMapId: integer("process_map_id"),
+  extractionBatchId: text("extraction_batch_id"),
+  fromStepId: integer("from_step_id"),
+  toStepId: integer("to_step_id"),
+  linkageQuality: real("linkage_quality"),           // 0.0–1.0
+  notes: text("notes"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// ── Alias Resolutions ─────────────────────────────────────────────────────────
+export const aliasResolutionsTable = pgTable("alias_resolutions", {
+  id: serial("id").primaryKey(),
+  engagementId: integer("engagement_id").notNull().references(() => engagementsTable.id),
+  extractionBatchId: text("extraction_batch_id"),
+  canonical: text("canonical").notNull(),
+  surfaceForms: jsonb("surface_forms"),              // string[]
+  mergeRule: text("merge_rule"),
+  confidence: real("confidence"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// ── Out-of-Scope Events ───────────────────────────────────────────────────────
+export const outOfScopeEventsTable = pgTable("out_of_scope_events", {
+  id: serial("id").primaryKey(),
+  engagementId: integer("engagement_id").notNull().references(() => engagementsTable.id),
+  extractionBatchId: text("extraction_batch_id"),
+  sourceIds: jsonb("source_ids"),                    // string[] of row IDs or descriptions
+  apparentProcess: text("apparent_process"),
+  exclusionRule: text("exclusion_rule"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});

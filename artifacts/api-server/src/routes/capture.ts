@@ -40,6 +40,7 @@ import {
   type ExistingStepSummary,
   type MergeMatch,
 } from "../lib/pipeline";
+import { CAPTURE_ASIS_SYSTEM_PROMPT_V2, CAPTURE_ASIS_OUTPUT_SHAPE_V2 } from "../lib/prompts/capture-asis-v2";
 
 
 const router = Router();
@@ -950,6 +951,16 @@ router.post("/capture/:engId/asis-map/generate", requireAuth, async (req, res): 
     engCtx.successCriteria ? `Success criteria: ${engCtx.successCriteria}` : null,
   ].filter(Boolean).join("\n") : "";
 
+  // Per-source step count (Step 3: source balance audit)
+  const batchStepCounts: Record<string, number> = {};
+  for (const s of steps as any[]) {
+    const bid = (s as any).importBatchId ?? "manual";
+    batchStepCounts[bid] = (batchStepCounts[bid] ?? 0) + 1;
+  }
+  const sourceBalance = Object.entries(batchStepCounts)
+    .map(([bid, n]) => `  - Batch "${bid}": ${n} step(s)`)
+    .join("\n");
+
   const synthesisPrompt = `You are a senior process consultant performing a multi-source synthesis for a client engagement.
 
 ${ctxStr ? `ENGAGEMENT CONTEXT:\n${ctxStr}\n\n` : ""}SOURCES PROCESSED (${metas.length} batch${metas.length !== 1 ? "es" : ""}):
@@ -957,37 +968,46 @@ ${sourcesSummary.join("\n") || "(no extraction meta — single source)"}
 
 CURRENT SWIMLANES: ${allLaneNames.join(", ") || "(none recorded)"}
 
+CURRENT STEPS PER SOURCE (source-balance audit):
+${sourceBalance || "  (no batch data)"}
+
 ALL CURRENT STEPS (${steps.length} total):
 ${stepsText}
 
-━━━ SYNTHESIS TASK ━━━
-Produce a CORRECTED, UNIFIED process model that:
-1. Covers ALL perspectives: customer/guest-facing steps, internal operations, and any external parties.
-2. Assigns every step to the CORRECT swimlane for its actor.
-3. For customer-facing processes: MUST include a Guest/Customer swimlane — even if evidence is sparse. Infer guest-side steps (raise enquiry, receive confirmation, check-in, etc.) from process logic.
-4. Uses at least 3 swimlanes when the process spans customer, operations, and an external party.
-5. Produces a valid Mermaid flowchart with subgraph per swimlane.
+━━━ SYNTHESIS RULES ━━━
+1. SOURCE BALANCE: All source batches must contribute to the unified model. Do not drop any batch's steps unless they genuinely duplicate another source's steps. If one batch has more steps, that source likely represents the primary process — prioritise it.
+2. TARGET PROCESS: The unified model must represent the TARGET process stated in the engagement context. If current steps are modelling the wrong process (e.g. a sub-process instead of the main process), correct them.
+3. SWIMLANES: Minimum 3 for customer-facing processes — Guest/Customer, internal operations, external party/supplier. Assign every step to the CORRECT swimlane for its actor. Do NOT collapse lanes.
+4. GATEWAYS: Where steps branch, add gateway nodes to the Mermaid map. Use diamond syntax: gw_1{"Is in scope?"}
+5. END EVENTS: Where the process terminates, add terminal node syntax: ee_1(("Case closed"))
+6. LOOPS: Where cases retry, use dashed loopback arrows: s_5 -. "Supplier no-reply" .-> s_3
+7. EMPTY LANES: If a swimlane has no steps after synthesis, omit it from the Mermaid output entirely.
+8. STEP NAMING: Every step name is an imperative verb-object phrase. No outcome labels, noun phrases, or status descriptions.
 
 ━━━ OUTPUT — return ONLY valid JSON (no markdown fences, no prose) ━━━
 {
   "corrected_steps": [
     {
       "db_step_id": <integer matching db_id= above, or null if is_new>,
-      "step_name": "Verb + object, sentence case",
+      "step_name": "Imperative verb-object phrase, sentence case",
       "swimlane": "Correct swimlane name",
       "evidence_status": "observed|transcript_supported|inferred|hypothesis",
       "is_new": false
     }
   ],
   "unified_swimlanes": ["Guest / Customer", "Operations Team", "Supplier"],
-  "mermaid": "flowchart TD\\n    subgraph ...",
-  "synthesis_notes": "1-2 sentence summary of changes"
+  "mermaid": "flowchart TD\\n    subgraph Guest_Customer[Guest / Customer]\\n        s1[Receive guest enquiry via channel]\\n        s2[Review FAQ response]\\n    end\\n    subgraph Ops[Operations Team]\\n        s3[Triage enquiry and assign urgency]\\n        gw1{\\"Is urgent?\\"}\\n    end\\n    subgraph Supplier[Supplier]\\n        s4[Dispatch maintenance request]\\n        ee1((Case resolved))\\n    end\\n    s1 --> s3\\n    s3 --> gw1\\n    gw1 -->|Yes| s4\\n    gw1 -->|No| s2\\n    s4 -. Supplier no-reply .-> s3",
+  "synthesis_notes": "1-2 sentence summary of changes made"
 }
 
 CRITICAL:
 - db_step_id MUST match one of the db_id= values above for existing steps.
 - Set is_new=true ONLY for genuinely new inferred steps not in the current list.
-- Mermaid: flowchart TD, subgraph per swimlane, NO parentheses inside node labels.`;
+- Mermaid MUST use: flowchart TD, subgraph per swimlane, NO parentheses inside task node labels.
+- Gateway nodes: gw_id{"Question text?"} — curly braces, no parens.
+- End-event nodes: ee_id(("Event name")) — double parentheses.
+- Loop arrows: from_id -. "condition" .-> back_to_id — dashed with condition label.
+- Omit empty subgraphs (swimlanes with no steps).`;
 
   const synthRaw = await generateText(
     "You are a senior process consultant producing unified multi-source process models. Return only valid JSON.",
@@ -1212,11 +1232,23 @@ router.get("/capture/:engId/extraction-meta-summary", requireAuth, async (req, r
 
   // Fix E: evidence gap warning
   const totalSteps = steps.length;
-  const gapSteps = steps.filter(s => s.evidenceGapFlag).length;
+  const gapSteps = steps.filter((s: any) => s.evidenceGapFlag).length;
   const gapPct = totalSteps > 0 ? Math.round((gapSteps / totalSteps) * 100) : 0;
   const lowEvidenceWarning = gapPct > 40
     ? `${gapSteps} of ${totalSteps} steps (${gapPct}%) have evidence gaps — consider capturing more sources before presenting to client.`
     : null;
+
+  // Step 3: source contribution — steps per batch for the badge
+  const perBatchStepCount: Record<string, number> = {};
+  for (const s of steps) {
+    const bid = (s as any).importBatchId ?? "manual";
+    perBatchStepCount[bid] = (perBatchStepCount[bid] ?? 0) + 1;
+  }
+  const sourceContribution = metas.map(m => ({
+    batchId: m.batchId,
+    targetProcessName: m.targetProcessName ?? null,
+    stepCount: perBatchStepCount[m.batchId] ?? 0,
+  }));
 
   res.json({
     gateways: allGateways,
@@ -1225,6 +1257,7 @@ router.get("/capture/:engId/extraction-meta-summary", requireAuth, async (req, r
     lowEvidenceWarning,
     sourceCount: metas.length,
     totalSteps,
+    sourceContribution,
   });
 });
 
@@ -1450,113 +1483,18 @@ router.post("/capture/:engId/import-event-log", requireAuth, async (req, res): P
     ? `Column mapping provided by user: CaseID="${columnHints.caseId ?? "auto-detect"}", Activity="${columnHints.activity ?? "auto-detect"}", Timestamp="${columnHints.timestamp ?? "auto-detect"}", Resource="${columnHints.resource ?? "auto-detect"}"`
     : "Auto-detect column mapping from headers.";
 
-  // Stage 1: AI extracts full AS-IS process model (Phase A–E spec)
-  const prompt = `You are a senior process analyst. Your task is to produce a structured, evidence-linked AS-IS process model from the event log below.
+  // Stage 1: AI extracts full AS-IS process model (Phase A–E spec, v2 prompt)
+  console.log("[Capture AS-IS] Using prompt v2 — event-log import");
+  const prompt = `${CAPTURE_ASIS_SYSTEM_PROMPT_V2}
 
 ${contextStr ? `ENGAGEMENT CONTEXT:\n${contextStr}${sourceSystemStr}\n\n` : sourceSystemStr ? `SOURCE SYSTEM: ${sourceSystem}\n\n` : ""}${hintText}
 ${rowStats}
 ${existingIntelBlock}
-━━━ HARD RULES ━━━
-1. Scope: extract only steps within the target process boundary. Log anything that falls outside as out_of_scope_events.
-2. Names: verb + object, sentence case, British English. No raw data values (e.g. "Handle guest enquiry", NOT "Hi, early check-in?").
-3. Abstraction: one step per action type across all cases. NOT one step per data row.
-4. Evidence: every step must carry evidence_status ∈ {observed, transcript_supported, inferred, hypothesis}. Cap confidence at 0.7 unless evidence_status is "observed" or "transcript_supported".
-5. Aliases: if the same actor/step appears under multiple names in the data, normalise to one canonical name in alias_resolutions.
-6. Gateways: model XOR/AND/OR gateways as separate gateway entries with labelled paths — not as free-text descriptions.
-7. Loops: every rework loop must have a loop entry with from_step_id, back_to_step_id, and trigger_condition.
-8. Swimlanes: assign every step to a swimlane (one per distinct actor/role). Cross-lane handoffs become cross_lane_linkages entries.
-9. Do NOT place anything in steps[] that belongs in gateways[], loops[], or end_events[].
-10. Self-check: before returning, verify no step appears twice, every gateway path's to_step_id resolves to a real step id, and every loop's back_to_step_id resolves to a real step id.
-11. Swimlane enforcement: if the target process is customer-facing (involves guests, customers, or clients), the Guest/Customer swimlane MUST appear — even if this data file contains no direct customer events. Infer customer-facing steps from context. Use at minimum 3 swimlanes when the process spans customer, internal operations, and any external party (supplier, contractor, platform).
-
-━━━ PHASE A — SCOPE BOUNDARY ━━━
-Decide what is in-scope vs out-of-scope for the target process. Record scope_summary with in_scope[], out_of_scope[], and scope_confidence.
-
-━━━ PHASE B — COLUMN SEMANTICS + ALIAS RESOLUTION ━━━
-For each column in the data, record its role (case_id|activity|timestamp|resource|channel|status|data|unknown) in column_semantics. Resolve aliases: if the same concept appears under multiple names, record the canonical name and all aliases in alias_resolutions.
-
-━━━ PHASE C — SWIMLANES + STEP EXTRACTION ━━━
-1. Identify distinct actor/role groups → swimlanes[].
-2. Extract steps[], assigning each to a lane_id from swimlanes[].
-3. Record cross-lane handoffs in cross_lane_linkages[].
-4. For every step, populate all flags, metrics, evidence_status, confidence, and owner_concentration.
-
-━━━ PHASE D — GATEWAYS, LOOPS, END EVENTS ━━━
-1. For each branching point, create a gateway entry (XOR, AND, or OR) with labelled paths. Each path must have a to_step_id matching a step in steps[].
-2. For each rework loop, create a loop entry with from_step_id, back_to_step_id, trigger_condition, and observed_frequency.
-3. For each process end state, create an end_event entry.
-
-━━━ PHASE E — EVIDENCE AUDIT + CAPTURE READINESS ━━━
-1. List all events/rows that could not be placed in steps[] as unplaced_events[].
-2. List columns/fields that were not used as unused_inputs[].
-3. List steps or areas with thin/contradictory evidence as evidence_gaps[].
-4. Score capture_readiness 0–100 with reasons.
-5. Write self_check_notes: confirm no duplicate steps, all gateway paths and loop back-targets resolve.
-
-DATA:
+DATA (event log):
 ${csvSample}
 
 Return ONLY valid JSON — no markdown fences, no prose outside JSON:
-{
-  "target_process_name": "string",
-  "dataType": "named_activity_log|communications_log|metrics|reference|mixed",
-  "processName": "string",
-  "summary": "2-3 sentences on what this data reveals about the process",
-  "keyInsights": ["string"],
-  "warnings": ["string"],
-  "columnsDetected": { "caseId": null, "activity": null, "timestamp": null, "resource": null, "channel": null, "status": null },
-  "stats": { "totalCases": 0, "totalEvents": 0, "uniqueActivities": 0, "multiChannelCases": 0, "dateRange": null, "channels": [], "statusValues": [] },
-  "scope_summary": { "in_scope": ["string"], "out_of_scope": ["string"], "scope_confidence": "high|medium|low" },
-  "column_semantics": [{ "column": "string", "role": "case_id|activity|timestamp|resource|channel|status|data|unknown", "notes": null }],
-  "alias_resolutions": [{ "canonical_name": "string", "aliases": ["string"], "rationale": "string" }],
-  "swimlanes": [{ "id": "sl_1", "name": "string", "description": null }],
-  "steps": [
-    {
-      "id": "s_1",
-      "name": "Verb + object step name",
-      "type": "task|decision|start|end",
-      "lane_id": "sl_1",
-      "sequence": 1,
-      "description": "string or null",
-      "action_type": "manual|system|mixed|wait",
-      "systems_used": [],
-      "evidence_status": "observed|transcript_supported|inferred|hypothesis",
-      "confidence": 0.6,
-      "flags": { "volume_bottleneck": false, "ownership_bottleneck": false, "evidence_gap": false, "automation_candidate": false },
-      "owner_concentration": null,
-      "metrics": { "event_count": null, "median_time_to_complete_mins": null, "rework_rate": null }
-    }
-  ],
-  "gateways": [
-    {
-      "id": "gw_1",
-      "type": "XOR|AND|OR",
-      "description": "string",
-      "after_step_id": "s_2",
-      "paths": [
-        { "label": "Yes", "to_step_id": "s_3" },
-        { "label": "No", "to_step_id": "s_7" }
-      ]
-    }
-  ],
-  "loops": [
-    {
-      "id": "loop_1",
-      "from_step_id": "s_5",
-      "back_to_step_id": "s_2",
-      "trigger_condition": "string",
-      "observed_frequency": "always|often|sometimes|rarely"
-    }
-  ],
-  "end_events": [{ "id": "ee_1", "name": "string", "description": null, "after_step_id": "s_9" }],
-  "cross_lane_linkages": [{ "from_step_id": "s_3", "to_step_id": "s_4", "linkage_type": "trigger|inform|handoff", "quality": null }],
-  "out_of_scope_events": [{ "description": "string", "rationale": "string" }],
-  "unplaced_events": [{ "description": "string", "reason": "string" }],
-  "unused_inputs": [{ "column_or_field": "string", "reason": "string" }],
-  "evidence_gaps": [{ "step_id": null, "description": "string", "recommendation": "string" }],
-  "capture_readiness": { "score_0_100": 65, "reasons": ["string"] },
-  "self_check_notes": "string"
-}`;
+${CAPTURE_ASIS_OUTPUT_SHAPE_V2}`;
 
   const raw = await generateText(
     "You are a senior process analyst producing evidence-linked AS-IS process models for client deliverables. Follow extraction phases A–E exactly. Return only valid JSON.",
@@ -1947,99 +1885,18 @@ router.post("/capture/:engId/data-sources/import", requireAuth, async (req, res)
   const csvSample = [header, ...sampledLines].join("\n");
   const rowStats = `Total rows: ${dataLines.length.toLocaleString()} | Sent for analysis: ${sampledLines.length}${truncated ? " (sampled)" : ""}`;
 
-  // Stage 1: AI extracts full AS-IS process model from data source (Phase A–E spec)
-  const prompt = `You are a senior process analyst. Produce a structured, evidence-linked AS-IS process model from the file "${fileName}" below.
+  // Stage 1: AI extracts full AS-IS process model from data source (Phase A–E spec, v2 prompt)
+  console.log("[Capture AS-IS] Using prompt v2 — data-sources import");
+  const prompt = `${CAPTURE_ASIS_SYSTEM_PROMPT_V2}
 
 ${contextStr ? `ENGAGEMENT CONTEXT:\n${contextStr}\n\n` : ""}FILENAME: ${fileName}
 ${rowStats}
 ${existingIntelBlock}
-━━━ HARD RULES ━━━
-1. Scope: extract only steps within the target process boundary. Log anything outside as out_of_scope_events.
-2. Names: verb + object, sentence case, British English. No raw data values.
-3. Abstraction: one step per action type. NOT one step per data row.
-4. Evidence: every step must carry evidence_status ∈ {observed, transcript_supported, inferred, hypothesis}. Cap confidence at 0.7 unless "observed" or "transcript_supported".
-5. Aliases: normalise the same actor/step that appears under multiple names in alias_resolutions.
-6. Gateways: XOR/AND/OR gateways as separate gateway entries with labelled paths — not free-text descriptions.
-7. Loops: rework loops must have from_step_id, back_to_step_id, trigger_condition.
-8. Swimlanes: assign every step to a swimlane. Cross-lane handoffs → cross_lane_linkages.
-9. Do NOT put gateways, loop markers, or end events inside steps[].
-10. Self-check: no duplicate steps; every gateway to_step_id and loop back_to_step_id must resolve to a real step id.
-11. Swimlane enforcement: if the target process is customer-facing (involves guests, customers, or clients), the Guest/Customer swimlane MUST appear — even if this file has no direct customer events. Infer customer-facing steps from context. Use at minimum 3 swimlanes when the process spans customer, internal operations, and any external party.
-
-━━━ PHASE A — SCOPE BOUNDARY ━━━
-Decide what is in-scope vs out-of-scope. Record scope_summary.
-
-━━━ PHASE B — COLUMN SEMANTICS + ALIAS RESOLUTION ━━━
-Label each column's role in column_semantics. Resolve aliases in alias_resolutions.
-
-━━━ PHASE C — SWIMLANES + STEP EXTRACTION ━━━
-Identify actor/role groups → swimlanes[]. Extract steps[], assign each to a lane_id. Record cross-lane handoffs in cross_lane_linkages[]. Populate all flags, metrics, evidence_status, confidence, owner_concentration.
-
-━━━ PHASE D — GATEWAYS, LOOPS, END EVENTS ━━━
-Create gateways[] (labelled paths), loops[] (rework/exception loops), end_events[] (terminal states).
-
-━━━ PHASE E — EVIDENCE AUDIT + CAPTURE READINESS ━━━
-Unplaced events → unplaced_events[]. Unused columns → unused_inputs[]. Thin evidence → evidence_gaps[]. Score capture_readiness 0–100. Write self_check_notes.
-
-DATA:
+DATA (file: ${fileName}):
 ${csvSample}
 
 Return ONLY valid JSON — no markdown fences, no prose outside JSON:
-{
-  "target_process_name": "string",
-  "sourceType": "event_log|communications_log|metrics|reference|document|other",
-  "processName": "string",
-  "description": "2-3 sentences on what this data reveals",
-  "aiSummary": "Detailed process analysis",
-  "keyInsights": ["string"],
-  "warnings": ["string"],
-  "dateRange": null,
-  "rowCount": ${dataLines.length},
-  "columnsDetected": { "caseId": null, "activity": null, "timestamp": null, "resource": null, "channel": null, "status": null },
-  "stats": { "totalCases": 0, "totalEvents": 0, "uniqueActivities": 0, "multiChannelCases": 0, "channels": [], "statusValues": [] },
-  "scope_summary": { "in_scope": ["string"], "out_of_scope": ["string"], "scope_confidence": "high|medium|low" },
-  "column_semantics": [{ "column": "string", "role": "case_id|activity|timestamp|resource|channel|status|data|unknown", "notes": null }],
-  "alias_resolutions": [{ "canonical_name": "string", "aliases": ["string"], "rationale": "string" }],
-  "swimlanes": [{ "id": "sl_1", "name": "string", "description": null }],
-  "steps": [
-    {
-      "id": "s_1",
-      "name": "Verb + object step name",
-      "type": "task|decision|start|end",
-      "lane_id": "sl_1",
-      "sequence": 1,
-      "description": null,
-      "action_type": "manual|system|mixed|wait",
-      "systems_used": [],
-      "evidence_status": "inferred",
-      "confidence": 0.6,
-      "flags": { "volume_bottleneck": false, "ownership_bottleneck": false, "evidence_gap": false, "automation_candidate": false },
-      "owner_concentration": null,
-      "metrics": { "event_count": null, "median_time_to_complete_mins": null, "rework_rate": null }
-    }
-  ],
-  "gateways": [
-    {
-      "id": "gw_1",
-      "type": "XOR",
-      "description": "string",
-      "after_step_id": "s_2",
-      "paths": [
-        { "label": "Yes", "to_step_id": "s_3" },
-        { "label": "No", "to_step_id": "s_7" }
-      ]
-    }
-  ],
-  "loops": [{ "id": "loop_1", "from_step_id": "s_5", "back_to_step_id": "s_2", "trigger_condition": "string", "observed_frequency": "sometimes" }],
-  "end_events": [{ "id": "ee_1", "name": "string", "description": null, "after_step_id": "s_9" }],
-  "cross_lane_linkages": [{ "from_step_id": "s_3", "to_step_id": "s_4", "linkage_type": "handoff", "quality": null }],
-  "out_of_scope_events": [{ "description": "string", "rationale": "string" }],
-  "unplaced_events": [{ "description": "string", "reason": "string" }],
-  "unused_inputs": [{ "column_or_field": "string", "reason": "string" }],
-  "evidence_gaps": [{ "step_id": null, "description": "string", "recommendation": "string" }],
-  "capture_readiness": { "score_0_100": 65, "reasons": ["string"] },
-  "self_check_notes": "string"
-}`;
+${CAPTURE_ASIS_OUTPUT_SHAPE_V2.replace('"rowCount": 0', `"rowCount": ${dataLines.length}`)}`;
 
   const raw = await generateText(
     "You are a senior process analyst producing evidence-linked AS-IS process models for client deliverables. Follow extraction phases A–E exactly. Return only valid JSON.",

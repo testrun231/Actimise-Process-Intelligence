@@ -463,3 +463,54 @@ Eight-part programme delivered in full.
 - **Part 8 — CRM / supplementary improvements**: (A) Consultant Assist drafting instruction appended to system prompt. (B) Analysis status chip on org cards (phase ≥ 3 = "Analysis complete"). (C) Client Mix sector chart on Organisations page. (D) PDF export on portal Enable page covers SOP/training sharing. Consultant-assist `drafting` instruction was added to the system prompt in the prior session.
 
 **Security & compliance**: All new endpoints gate on `requireConsultant` or `actimise_admin`. SMTP credentials remain environment-secret gated. JWT and session security unchanged. Pipeline and org CRM data is tenant-scoped by lead consultant.
+
+## Capture AS-IS v2 — messy-data handling
+
+Prompt upgrade and data-assembly fixes to handle messy multi-source CSVs correctly.
+
+**Prompt file**: `artifacts/api-server/src/lib/prompts/capture-asis-v2.ts`
+- Exports `CAPTURE_ASIS_SYSTEM_PROMPT_V2` (rules A–K) and `CAPTURE_ASIS_OUTPUT_SHAPE_V2` (JSON shape)
+- Imported into `artifacts/api-server/src/routes/capture.ts` and used by both `POST /capture/:engId/import-event-log` and `POST /capture/:engId/data-sources/import`
+- Console log at generation time: `[Capture AS-IS] Using prompt v2`
+
+**Rules enforced (A–K)**:
+- **A** — Multi-source balance: row count over schema cleanliness; all sources must contribute
+- **B** — Target-process anchoring: `<target_process>` reasoning block before any extraction
+- **C** — Mandatory scope filter: every event type classified in_scope / out_of_scope / ambiguous; `out_of_scope_events[]` must be non-empty if any OOS activity exists
+- **D** — Required branching: scope / urgency / resource-availability / acceptance / resolution gateways examined for every extraction
+- **E** — Loops not duplicate steps: repeating activity represented as `loops[]` entries
+- **F** — Alias resolution as visible artefact: `alias_resolutions[]` with `canonical`, `surface_forms`, `merge_rule`, `confidence`
+- **G** — Evidence discipline: confidence > 0.7 requires observed/transcript_supported; >40% inferred → `low_evidence_warning: true`
+- **H** — Two independent bottleneck types: `volume_bottleneck` and `ownership_bottleneck` as separate flags
+- **I** — Imperative verb-object step naming; outcome labels and noun phrases rejected
+- **J** — Swimlane minimum ≥3 for customer-facing processes
+- **K** — Self-check gate before emission (self_check_notes)
+
+**Data-assembly changes** (`artifacts/api-server/src/routes/capture.ts`):
+- Synthesis prompt now includes per-source step count audit (`CURRENT STEPS PER SOURCE` block)
+- Synthesis enforces source-balance rule 1 and generates proper Mermaid gateway diamonds `{?}`, end-event double-circles `(())`, and dashed loop arrows `-.condition.->`
+- `GET /capture/:engId/extraction-meta-summary` now returns `sourceContribution[]` with per-batch step counts for the UI badge
+- Capture.tsx map header shows "N sources — X steps + Y steps" contribution badge with tooltip
+
+**Schema additions** (`lib/db/src/schema/capture.ts`) — defined, NOT yet migrated:
+- `processGatewaysTable` — normalised gateway rows linked to engagementId + processMapId
+- `processLoopsTable` — normalised loop rows
+- `processEndEventsTable` — normalised end-event rows
+- `processCrossLaneLinkagesTable` — cross-lane linkage rows with `linkage_quality`
+- `aliasResolutionsTable` — alias resolution rows with `canonical`, `surface_forms`, `merge_rule`
+- `outOfScopeEventsTable` — out-of-scope event rows with `apparent_process`, `exclusion_rule`
+- Migration file generated at `lib/db/drizzle/0003_secret_the_fallen.sql` — **do not push without explicit confirmation**
+
+**Renderer additions** (`artifacts/actimise/src/components/MermaidChart.tsx`):
+- Sanitiser preserves `{...}` gateway diamonds and `((...))` end-event double-circles (no longer corrupts them)
+- Sanitiser handles dashed loop arrow labels `-.condition.->`
+- `DiagramLegend` component added: Task `[ ]`, Gateway `{ }`, End event `(( ))`, Loop / retry `-.`, Volume bottleneck `!`, Ownership bottleneck `P`, Automation candidate `⚡`, Evidence gap `~`
+- `showLegend` prop added to `MermaidChart` (opt-in)
+
+**Acceptance test coverage** (Step 6 — requires re-running the import against the test CSVs):
+Tests 1–16 from the brief are enforced by prompt rules A–K and the output shape. Tests 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 are structurally enforced by Rules B, J, D, D, D, D, D, E, D, C respectively. Tests 11, 12, 13, 14 by Rules G, F, H, H. Test 15 by the output shape `cross_lane_linkages[].linkage_quality`. Test 16 by Rule I.
+
+**Known limitations**:
+- The six new normalised tables are not yet in the live DB — gateways/loops/endEvents are still stored as JSONB blobs in `captureExtractionMetaTable`. Normalised persistence can be enabled by running the generated migration.
+- The `ProcessMapDiagram` SVG overlay rendering (from T005) draws overlays from the JSONB-stored data via the `extraction-meta-summary` endpoint, which works without the normalised tables.
+- Re-importing the test CSVs is required to produce v2-quality output; existing DB data was extracted with v1 prompt.

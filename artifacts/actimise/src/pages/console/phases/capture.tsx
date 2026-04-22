@@ -262,6 +262,7 @@ export default function CapturePage({ params }: Props) {
     endEvents: ProcessEndEvent[];
     lowEvidenceWarning: string | null;
     sourceCount: number;
+    sourceContribution?: Array<{ batchId: string; targetProcessName: string | null; stepCount: number }>;
   } | null>(null);
   const [asIsSnapshot, setAsIsSnapshot] = useState<any | null>(null);
   const [generatingSnapshot, setGeneratingSnapshot] = useState(false);
@@ -3090,8 +3091,10 @@ export default function CapturePage({ params }: Props) {
                     {steps.filter((s: any) => s.layer === "asis" && s.isBottleneck).length > 0 && (
                       <span className="text-red-500 font-medium">⚠ {steps.filter((s: any) => s.layer === "asis" && s.isBottleneck).length} bottleneck(s)</span>
                     )}
-                    {metaSummary?.sourceCount != null && metaSummary.sourceCount > 1 && (
-                      <span className="text-blue-600 font-medium">{metaSummary.sourceCount} sources synthesised</span>
+                    {metaSummary?.sourceContribution && metaSummary.sourceContribution.length > 0 && (
+                      <span className="text-blue-600 font-medium" title={metaSummary.sourceContribution.map(s => `${s.targetProcessName ?? s.batchId}: ${s.stepCount} steps`).join(" | ")}>
+                        {metaSummary.sourceContribution.length} source{metaSummary.sourceContribution.length !== 1 ? "s" : ""} — {metaSummary.sourceContribution.map(s => `${s.stepCount} steps`).join(" + ")}
+                      </span>
                     )}
                   </div>
                   {metaSummary?.lowEvidenceWarning && (
