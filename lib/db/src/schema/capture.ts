@@ -147,6 +147,7 @@ export const processStepsTable = pgTable("process_steps", {
   bpmnElementType: text("bpmn_element_type"), // BPMN 2.0 type
   swimlane: text("swimlane"),
   linkedStepId: integer("linked_step_id"), // cross-area link: this step triggers/connects to another step
+  branchLabels: jsonb("branch_labels"), // { primary: string, alternate: string } — only set for decision steps
   confidenceScore: real("confidence_score"), // AI confidence in this step (0-1)
   aiGenerated: boolean("ai_generated").notNull().default(false),
   dataSourceId: integer("data_source_id"), // which data source this step was extracted from (nullable)

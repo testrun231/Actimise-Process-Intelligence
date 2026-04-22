@@ -121,6 +121,7 @@ export function buildStepInsertValues(step: Record<string, unknown>, engId: numb
     inputs: step.inputs ? String(step.inputs) : null,
     outputs: step.outputs ? String(step.outputs) : null,
     sortOrder: sortOrder ?? 0,
+    branchLabels: (step.branchLabels && typeof step.branchLabels === "object") ? step.branchLabels : null,
   } as any, STEP_FIELDS);
 }
 
@@ -190,5 +191,6 @@ export function buildClassifiedStepInsert(
     evidenceSource: "imported",
     stepStatus: "confirmed",
     evidenceStatus: "inferred",
+    branchLabels: classified.branchLabels ?? null,
   } as any, STEP_FIELDS);
 }

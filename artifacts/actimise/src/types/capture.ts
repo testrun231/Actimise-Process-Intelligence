@@ -71,6 +71,8 @@ export interface Step {
   layer?: string;
   classificationDisputed?: boolean | null;
   classificationDisputeNote?: string | null;
+  linkedStepId?: number | null;
+  branchLabels?: { primary: string; alternate: string } | null;
 }
 
 export interface CaptureGap {

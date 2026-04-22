@@ -20,6 +20,7 @@ export interface ProcessStep {
   linkedStepId?: number | null;
   waitTimeMinutes?: number | null;
   handleTimeMinutes?: number | null;
+  branchLabels?: { primary: string; alternate: string } | null;
 }
 
 interface ProcessMapDiagramProps {
@@ -523,19 +524,36 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
           const isMsg = vt === "message";
           const markerId = step.isBottleneck ? "url(#arrow-bottleneck)" : isMsg ? "url(#arrow-message)" : "url(#arrow-default)";
           const strokeColor = step.isBottleneck ? C.bottleneck : isMsg ? C.message.border : C.arrowDefault;
+          const branchLabel = (vt === "decision" && step.branchLabels?.primary) ? step.branchLabels.primary : null;
+          const midX = (sx + tx) / 2;
+          const midY2 = (sy + ty) / 2;
           return (
-            <path key={step.id} d={path} fill="none" stroke={strokeColor}
-              strokeWidth={step.isBottleneck ? 2 : 1.5}
-              strokeDasharray={step.isBottleneck ? "5 3" : isMsg ? "6 3" : undefined}
-              markerEnd={markerId} />
+            <g key={step.id}>
+              <path d={path} fill="none" stroke={strokeColor}
+                strokeWidth={step.isBottleneck ? 2 : 1.5}
+                strokeDasharray={step.isBottleneck ? "5 3" : isMsg ? "6 3" : undefined}
+                markerEnd={markerId} />
+              {branchLabel && (
+                <g>
+                  <rect x={midX - 18} y={midY2 - 9} width={36} height={13} rx="3"
+                    fill="#FEF9C3" stroke="#F59E0B" strokeWidth="0.8" opacity="0.95" />
+                  <text x={midX} y={midY2 + 1} textAnchor="middle" fontSize="8.5"
+                    fill="#78350F" fontFamily="Inter,system-ui,sans-serif" fontWeight="600">
+                    {branchLabel}
+                  </text>
+                </g>
+              )}
+            </g>
           );
         })}
 
-        {/* Cross-area link arrows (dashed blue) */}
+        {/* Cross-area link arrows (dashed blue – alternate decision branches) */}
         {sorted.map((step, si) => {
           if (!step.linkedStepId) return null;
           const ti = sorted.findIndex(s => s.id === step.linkedStepId);
           if (ti === -1) return null;
+          const isDecision = visualTypes[si] === "decision";
+          const altLabel = (isDecision && step.branchLabels?.alternate) ? step.branchLabels.alternate : null;
           const srcLi = lanes.indexOf(laneOf(step));
           const tgtLi = lanes.indexOf(laneOf(sorted[ti]));
           const sx = xOf(si); const sy = yOf(srcLi);
@@ -543,11 +561,24 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
           const srcExit = sy + STEP_H / 2 + 4;
           const tgtEntry = ty - STEP_H / 2 - 4;
           const midY = (srcExit + tgtEntry) / 2;
+          const midX = (sx + tx) / 2;
           return (
-            <path key={`cross-${step.id}`}
-              d={`M ${sx} ${srcExit} C ${sx} ${midY} ${tx} ${midY} ${tx} ${tgtEntry}`}
-              fill="none" stroke="#3B82F6" strokeWidth="1.5" strokeDasharray="6 4"
-              markerEnd="url(#arrow-crosslink)" opacity="0.8" />
+            <g key={`cross-${step.id}`}>
+              <path
+                d={`M ${sx} ${srcExit} C ${sx} ${midY} ${tx} ${midY} ${tx} ${tgtEntry}`}
+                fill="none" stroke="#3B82F6" strokeWidth="1.5" strokeDasharray="6 4"
+                markerEnd="url(#arrow-crosslink)" opacity="0.8" />
+              {altLabel && (
+                <g>
+                  <rect x={midX - 20} y={midY - 9} width={40} height={13} rx="3"
+                    fill="#EFF6FF" stroke="#3B82F6" strokeWidth="0.8" opacity="0.95" />
+                  <text x={midX} y={midY + 1} textAnchor="middle" fontSize="8.5"
+                    fill="#1E3A8A" fontFamily="Inter,system-ui,sans-serif" fontWeight="600">
+                    {altLabel}
+                  </text>
+                </g>
+              )}
+            </g>
           );
         })}
 

@@ -73,6 +73,11 @@ export interface RawExtractedItem {
   stepClass?: string;
   bpmnElementType?: string | null;
   waitTimeMinutes?: number | null;
+  /** Decision branch labels – only set when stepType is "decision" */
+  branchLabelPrimary?: string | null;
+  branchLabelAlternate?: string | null;
+  /** rawLabel of the step the alternate branch leads to (used post-insert to set linked_step_id) */
+  altBranchTargetLabel?: string | null;
 }
 
 /** Fully classified step/object ready for DB insertion */
@@ -130,6 +135,10 @@ export interface ClassifiedStep {
   handleTimeMinutes: number | null;
   waitTimeMinutes: number | null;
   importBatchId: string | null;
+  /** Labelled branch conditions for XOR gateway steps */
+  branchLabels: { primary: string; alternate: string } | null;
+  /** rawLabel of the alternate-branch target step (used to set linked_step_id after insert) */
+  altBranchTargetLabel: string | null;
 }
 
 // ── Vocabulary ────────────────────────────────────────────────────────────────
@@ -900,6 +909,10 @@ export function classifyItems(items: RawExtractedItem[]): ClassifiedStep[] {
       handleTimeMinutes: item.avgDurationMinutes ?? null,
       waitTimeMinutes: null,
       importBatchId: item.importBatchId ?? null,
+      branchLabels: (stepType === "decision" && (item.branchLabelPrimary || item.branchLabelAlternate))
+        ? { primary: item.branchLabelPrimary ?? "Yes", alternate: item.branchLabelAlternate ?? "No" }
+        : null,
+      altBranchTargetLabel: stepType === "decision" ? (item.altBranchTargetLabel ?? null) : null,
     };
   });
 }

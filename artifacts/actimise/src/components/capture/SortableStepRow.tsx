@@ -107,6 +107,17 @@ export function SortableStepRow({
                 {step.isBottleneck && <span className="text-xs px-1.5 py-0.5 rounded bg-red-100 text-red-700 dark:text-red-400">⚠ Bottleneck</span>}
                 {step.isRework && <span className="text-xs px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 dark:text-amber-400">↩ Rework</span>}
                 {step.isAutomationCandidate && <span className="text-xs px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 dark:text-blue-400">⚡ Automate</span>}
+                {step.stepType === "decision" && step.branchLabels && (
+                  <span title={`Primary: "${step.branchLabels.primary}" | Alternate: "${step.branchLabels.alternate}"`}
+                    className="text-xs px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-900/20 dark:text-amber-300 dark:border-amber-600/30 font-medium">
+                    ⬦ {step.branchLabels.primary} / {step.branchLabels.alternate}
+                  </span>
+                )}
+                {step.stepType === "decision" && !step.branchLabels && (
+                  <span className="text-xs px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-900/20 dark:text-amber-300 dark:border-amber-600/30">
+                    ⬦ Decision
+                  </span>
+                )}
                 {step.aiGenerated && <span className="text-xs px-1.5 py-0.5 rounded bg-violet-100 dark:bg-violet-900/30 text-violet-700 dark:text-violet-300">✦ AI</span>}
                 {step.classificationDisputed && <span title={step.classificationDisputeNote ?? "Classification disputed"} className="text-xs px-1.5 py-0.5 rounded bg-red-100 text-red-700 dark:text-red-400 border border-red-200 dark:border-red-500/30 font-medium">⚑ Disputed</span>}
                 {session && <span className="text-xs px-1.5 py-0.5 rounded bg-green-100 text-green-700 dark:text-green-400">📁 {session.name}</span>}

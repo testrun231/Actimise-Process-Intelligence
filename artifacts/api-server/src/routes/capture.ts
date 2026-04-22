@@ -715,7 +715,13 @@ router.post("/capture/:engId/asis-map/generate", requireAuth, async (req, res): 
 
   if (steps.length === 0) { res.status(400).json({ error: "No AS-IS steps captured yet" }); return; }
 
-  const stepsText = steps.map((s, i) => `${i + 1}. [${s.swimlane ?? s.ownerRole ?? "Process"}] ${s.stepName}${s.stepType === "decision" ? " (DECISION)" : ""}${s.isBottleneck ? " ⚠️BOTTLENECK" : ""}${s.isRework ? " 🔄REWORK" : ""}: ${s.description ?? ""}`).join("\n");
+  const stepsText = steps.map((s, i) => {
+    const labels = s.branchLabels as { primary?: string; alternate?: string } | null;
+    const branchInfo = s.stepType === "decision" && labels
+      ? ` [PRIMARY→"${labels.primary ?? "Yes"}", ALTERNATE→"${labels.alternate ?? "No"}"]`
+      : s.stepType === "decision" ? " [DECISION: Yes/No branches]" : "";
+    return `${i + 1}. [${s.swimlane ?? s.ownerRole ?? "Process"}] ${s.stepName}${branchInfo}${s.isBottleneck ? " ⚠️BOTTLENECK" : ""}${s.isRework ? " 🔄REWORK" : ""}: ${s.description ?? ""}`;
+  }).join("\n");
 
   const prompt = `Generate a valid Mermaid flowchart diagram for this AS-IS business process.
 
@@ -1052,6 +1058,17 @@ The engagement context tells you exactly what process you are mapping. Use it to
 - Assign the right owner roles (e.g. property manager, agent, guest)
 - Identify which system/channel each step relates to
 
+━━━ STEP 6: MODEL DECISION POINTS (BRANCHING) ━━━
+Real processes branch. If the data shows cases following different paths based on a condition:
+- Mark the branching step as "decision" in stepType
+- Provide branchLabelPrimary = the label on the continuing/positive path (e.g. "Yes", "Qualifies", "Approved", "Passes check")
+- Provide branchLabelAlternate = the label on the alternative path (e.g. "No", "Does not qualify", "Rejected", "Fails check")
+- Provide altBranchTargetLabel = the rawLabel of the step where the alternate path leads (e.g. "End — application rejected", or a later step in the process)
+EXAMPLES:
+  • Bank account opening: "Assess customer eligibility" → Yes: continue to "Open account" | No: go to "End — not eligible"
+  • Insurance claim: "Review claim validity" → Valid: "Process payment" | Invalid: "Reject claim and notify customer"
+  • Support ticket: "Classify issue urgency" → Urgent: "Escalate to senior agent" | Standard: "Add to queue"
+
 DATA:
 ${csvSample}
 
@@ -1089,17 +1106,21 @@ Return ONLY valid JSON. No markdown, no explanation outside JSON:
       "rawLabel": "Step name at the right abstraction level (verb + noun, process map language)",
       "hint": "action|issue|label|change|stakeholder|fragment",
       "abstractionHint": "action-level|issue-level|initiative-level|label-level|fragment",
+      "stepType": "task|decision|start|end",
       "ownerRole": "Role responsible for this step (e.g. 'Agent', 'Property manager', 'Guest') or null",
       "systemTool": "Channel or system this step uses (e.g. 'Airbnb', 'WhatsApp', 'CRM') or null",
       "frequencyCount": 0,
       "avgDurationMinutes": null,
       "description": "What happens in this step, what types of case trigger it, what the output is",
-      "painPoints": "Pain points visible from the data (e.g. delays, no-response cases, cross-channel confusion) or null"
+      "painPoints": "Pain points visible from the data (e.g. delays, no-response cases, cross-channel confusion) or null",
+      "branchLabelPrimary": "Label on the primary/positive branch — e.g. 'Yes', 'Qualifies', 'Approved' (null if not a decision step)",
+      "branchLabelAlternate": "Label on the alternate branch — e.g. 'No', 'Does not qualify', 'Rejected' (null if not a decision step)",
+      "altBranchTargetLabel": "The rawLabel of the step the alternate branch leads to — must match another item's rawLabel exactly (null if not a decision, or if alternate path leads to end of process)"
     }
   ]
 }
 
-Order items by process sequence (trigger → main path → exceptions → resolution). Include main path steps, exception paths, waiting steps, and rework steps separately. Do NOT include raw customer message text as step names.`;
+Order items by process sequence (trigger → main path → exceptions → resolution). Include main path steps, exception paths, waiting steps, rework steps, and decision gateways. Do NOT include raw customer message text as step names.`;
 
   const raw = await generateText(
     "You are a senior process improvement consultant. Identify process steps from data — never repeat raw message text as step names. Return only valid JSON.",
@@ -1313,6 +1334,27 @@ router.post("/capture/:engId/import-event-log/apply", requireAuth, async (req, r
     }
   }
 
+  // ── Link alternate decision branches (best-effort name match) ──
+  for (let i = 0; i < itemsToInsert.length; i++) {
+    const item = itemsToInsert[i];
+    const targetLabel = item.altBranchTargetLabel;
+    if (!targetLabel || !inserted[i]) continue;
+    const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const tNorm = norm(targetLabel);
+    let bestId: number | null = null;
+    let bestScore = 0;
+    for (const s of inserted) {
+      if (s.id === inserted[i]?.id) continue;
+      const sNorm = norm(s.stepName ?? "");
+      // Score: count shared trigrams
+      const score = tNorm.length > 3 && sNorm.includes(tNorm.slice(0, 4)) ? 1 : (sNorm === tNorm ? 2 : 0);
+      if (score > bestScore) { bestScore = score; bestId = s.id; }
+    }
+    if (bestId) {
+      await db.update(processStepsTable).set({ linkedStepId: bestId } as any).where(eq(processStepsTable.id, inserted[i].id));
+    }
+  }
+
   req.log.info({ engId, inserted: inserted.length, updated: updated.length, batchId: preview.batchId }, "Import applied");
 
   res.json({
@@ -1432,6 +1474,16 @@ If the same case_id appears across multiple channels:
 ━━━ STEP 5: DATA QUALITY ━━━
 Note in warnings: missing agents, missing case IDs, duplicate rows, fields that are mostly blank, ambiguous statuses, cases with no resolution recorded.
 
+━━━ STEP 6: MODEL DECISION POINTS (BRANCHING) ━━━
+Real processes branch. If the data shows cases following different paths based on a condition:
+- Mark the branching step as "decision" in stepType
+- Provide branchLabelPrimary = label on the positive/continuing path (e.g. "Yes", "Qualifies", "Approved")
+- Provide branchLabelAlternate = label on the alternate path (e.g. "No", "Does not qualify", "Rejected")
+- Provide altBranchTargetLabel = the rawLabel of the step where the alternate path leads (must match another item's rawLabel exactly, or null if it ends the process)
+EXAMPLES:
+  • "Assess customer eligibility" → Primary: "Qualifies" → continues | Alternate: "Does not qualify" → "End — application declined"
+  • "Validate claim details" → Primary: "Valid" → "Process payment" | Alternate: "Invalid" → "Reject claim and notify customer"
+
 DATA:
 ${csvSample}
 
@@ -1471,17 +1523,21 @@ Return ONLY valid JSON (no markdown):
       "rawLabel": "Process step name — verb + noun, map-level abstraction (NOT raw message text)",
       "hint": "action|issue|label|change|stakeholder|fragment",
       "abstractionHint": "action-level|issue-level|initiative-level|label-level|fragment",
+      "stepType": "task|decision|start|end",
       "ownerRole": "Role responsible (e.g. 'Agent', 'Property manager', 'Guest') or null",
       "systemTool": "Channel or system (e.g. 'Airbnb', 'WhatsApp', 'CRM') or null",
       "frequencyCount": 0,
       "avgDurationMinutes": null,
       "description": "What happens in this step, what triggers it, what the output is, and what issue types it covers",
-      "painPoints": "Pain points visible from data (delays, no-response, cross-channel confusion, missing agents) or null"
+      "painPoints": "Pain points visible from data (delays, no-response, cross-channel confusion, missing agents) or null",
+      "branchLabelPrimary": "Label on the primary/positive branch (null if not a decision step)",
+      "branchLabelAlternate": "Label on the alternate branch (null if not a decision step)",
+      "altBranchTargetLabel": "rawLabel of the step the alternate branch leads to — must match another item exactly (null if not a decision or if alternate path ends the process)"
     }
   ]
 }
 
-Order items by process sequence: trigger → main path → exception paths → resolution/escalation. Do NOT put raw customer message text in rawLabel.`;
+Order items by process sequence: trigger → main path → decision gateways → exception paths → resolution/escalation. Do NOT put raw customer message text in rawLabel.`;
 
   const raw = await generateText(
     "You are a senior process improvement consultant. Classify data files, then infer process steps from patterns — never use raw message text as step names. Return only valid JSON.",
@@ -1688,6 +1744,26 @@ router.post("/capture/:engId/data-sources/import/apply", requireAuth, async (req
         .where(eq(processStepsTable.id, match.existingId))
         .returning();
       if (u) updated.push(decryptFields(u, STEP_FIELDS));
+    }
+  }
+
+  // ── Link alternate decision branches (best-effort name match) ──
+  for (let i = 0; i < preview.newItems.length; i++) {
+    const item = preview.newItems[i];
+    const targetLabel = item.altBranchTargetLabel;
+    if (!targetLabel || !inserted[i]) continue;
+    const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const tNorm = norm(targetLabel);
+    let bestId: number | null = null;
+    let bestScore = 0;
+    for (const s of inserted) {
+      if (s.id === inserted[i]?.id) continue;
+      const sNorm = norm(s.stepName ?? "");
+      const score = tNorm.length > 3 && sNorm.includes(tNorm.slice(0, 4)) ? 1 : (sNorm === tNorm ? 2 : 0);
+      if (score > bestScore) { bestScore = score; bestId = s.id; }
+    }
+    if (bestId) {
+      await db.update(processStepsTable).set({ linkedStepId: bestId } as any).where(eq(processStepsTable.id, inserted[i].id));
     }
   }
 
