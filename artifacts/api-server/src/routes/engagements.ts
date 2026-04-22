@@ -702,8 +702,15 @@ router.post("/engagements/:id/advance-phase", requireConsultant, async (req, res
   }
 
   const newPhase = Math.min(eng.currentPhase + 1, 8);
+
+  // Override advances also push clientVisiblePhase forward so the client portal unlocks immediately.
+  // Non-override advances leave clientVisiblePhase untouched — consultant must release separately.
+  const clientVisiblePhaseUpdate = override && eng.clientVisiblePhase < newPhase
+    ? { clientVisiblePhase: newPhase }
+    : {};
+
   await db.update(engagementsTable)
-    .set({ currentPhase: newPhase, phaseReviewRequestedAt: null, phaseReviewRequestedBy: null })
+    .set({ currentPhase: newPhase, phaseReviewRequestedAt: null, phaseReviewRequestedBy: null, ...clientVisiblePhaseUpdate })
     .where(eq(engagementsTable.id, id));
 
   // Part 7C: When advancing Discovery → Capture (phase 1 → 2), copy clientContext.selectedApproach to processContext
