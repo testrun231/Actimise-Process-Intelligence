@@ -661,7 +661,14 @@ export default function CapturePage({ params }: Props) {
       });
       setProcessContext(r?.context ?? null);
       setContextSaved(true);
-      toast({ title: "Process context saved" });
+      if (steps.length > 0 || asIsMap) {
+        toast({
+          title: "Process context saved",
+          description: "You have existing captured data — regenerate your AS-IS map from the Map tab to incorporate this context into the analysis.",
+        });
+      } else {
+        toast({ title: "Process context saved" });
+      }
       setTimeout(() => setContextSaved(false), 3000);
     } catch (err: any) {
       toast({ title: "Save failed", description: err.message, variant: "destructive" });
@@ -1889,6 +1896,7 @@ export default function CapturePage({ params }: Props) {
                 { id: "kyc_periodic_review", label: "KYC Periodic Review", icon: <Search className="h-4 w-4" />, color: "border-cyan-200 dark:border-cyan-500/30 hover:border-cyan-400", activeColor: "border-cyan-500 bg-cyan-50 dark:bg-cyan-500/10" },
                 { id: "insurance_complaint_handling", label: "Insurance Complaint Handling", icon: <ShieldCheck className="h-4 w-4" />, color: "border-orange-200 dark:border-orange-500/30 hover:border-orange-400", activeColor: "border-orange-500 bg-orange-50 dark:bg-orange-500/10" },
                 { id: "mortgage_broker_application", label: "Mortgage Application", icon: <Home className="h-4 w-4" />, color: "border-emerald-200 dark:border-emerald-500/30 hover:border-emerald-400", activeColor: "border-emerald-500 bg-emerald-50 dark:bg-emerald-500/10" },
+                { id: "other", label: "Other", icon: <FileSpreadsheet className="h-4 w-4" />, color: "border-slate-200 dark:border-slate-600 hover:border-slate-400", activeColor: "border-slate-500 bg-slate-50 dark:bg-slate-500/10" },
               ];
               const cd = contextDraft;
               const setField = (k: keyof ProcessContext, v: any) => setContextDraft(prev => ({ ...prev, [k]: v }));
@@ -1973,7 +1981,13 @@ export default function CapturePage({ params }: Props) {
                             key={t.id}
                             type="button"
                             disabled={applyingTemplate}
-                            onClick={() => applyTemplate(t.id)}
+                            onClick={() => {
+                            if (t.id === "other") {
+                              setContextDraft(prev => ({ ...prev, domainTemplate: "other" }));
+                            } else {
+                              applyTemplate(t.id);
+                            }
+                          }}
                             className={cn(
                               "text-left p-3 rounded-lg border-2 transition-all text-sm",
                               cd.domainTemplate === t.id ? t.activeColor : cn("border-slate-200 dark:border-slate-700", t.color)
