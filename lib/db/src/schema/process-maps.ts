@@ -1,4 +1,4 @@
-import { pgTable, serial, text, integer, timestamp } from "drizzle-orm/pg-core";
+import { pgTable, serial, text, integer, timestamp, jsonb } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { engagementsTable } from "./engagements";
@@ -9,6 +9,8 @@ export const processMapsTable = pgTable("process_maps", {
   layer: text("layer").notNull(), // "asis" | "tobe"
   mermaidSyntax: text("mermaid_syntax").notNull(),
   description: text("description"),
+  validationOutcome: jsonb("validation_outcome"),
+  reviewedValidationIssueCodes: text("reviewed_validation_issue_codes").array(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });

@@ -41,6 +41,7 @@ import {
   type MergeMatch,
 } from "../lib/pipeline";
 import { CAPTURE_ASIS_SYSTEM_PROMPT_V2, CAPTURE_ASIS_OUTPUT_SHAPE_V2 } from "../lib/prompts/capture-asis-v2";
+import { validateCaptureExtraction, type CaptureExtractionPayload } from "../lib/capture-validator";
 
 
 const router = Router();
@@ -1083,21 +1084,92 @@ CRITICAL:
     mermaidSyntax = sanitizeMermaid(fallbackRaw);
   }
 
+  // ── Validator: run before persisting the final process map ───────────────────
+  let mapValidationOutcome: object | null = null;
+  try {
+    const latestMeta = metas[metas.length - 1];
+    const metaSwimlanes = ((latestMeta?.swimlanes as any[]) ?? []);
+    const laneNameById: Record<string, string> = {};
+    for (const sl of metaSwimlanes) laneNameById[sl.name ?? sl.id] = sl.id ?? sl.name;
+
+    const validationSteps = (steps as any[]).map((s: any, i: number) => ({
+      id: `s_${(rawSteps[i] as any)?.id ?? i}`,
+      lane_id: s.swimlane ?? s.ownerRole ?? "unknown",
+      type: s.stepType === "decision" ? "gateway" : (s.stepType ?? "task"),
+      name: s.stepName ?? "",
+      description: s.description ?? null,
+      evidence_status: s.evidenceStatus ?? "inferred",
+      evidence_source_ids: [],
+      confidence: typeof s.aiConfidence === "number" ? s.aiConfidence : 0.6,
+      flags: {
+        volume_bottleneck: s.isBottleneck ?? false,
+        ownership_bottleneck: s.ownershipBottleneck ?? false,
+        automation_candidate: s.isAutomationCandidate ?? false,
+        evidence_gap: s.evidenceGapFlag ?? false,
+      },
+      metrics: { event_count: s.frequencyCount ?? 0 },
+      owner_concentration: { top_actor: s.ownerRole ?? "", top_actor_share: 0 },
+    }));
+
+    const uniqueLaneNames = [...new Set((steps as any[]).map((s: any) => s.swimlane ?? s.ownerRole).filter(Boolean))];
+    const validationSwimlanes = metaSwimlanes.length > 0 ? metaSwimlanes : uniqueLaneNames.map((n, i) => ({ id: `sl_${i}`, name: n }));
+
+    const valPayload: CaptureExtractionPayload = {
+      target_process_name: latestMeta?.targetProcessName ?? engCtx?.targetProcess ?? "",
+      low_evidence_warning: gapPct > 40,
+      scope_summary: typeof latestMeta?.scopeSummary === "string"
+        ? JSON.parse(latestMeta.scopeSummary as string).catch?.(() => null) ?? latestMeta.scopeSummary
+        : (latestMeta?.scopeSummary as any) ?? null,
+      swimlanes: validationSwimlanes,
+      steps: validationSteps,
+      gateways: ((latestMeta?.gateways as any[]) ?? []),
+      loops: ((latestMeta?.loops as any[]) ?? []),
+      end_events: ((latestMeta?.endEvents as any[]) ?? []),
+      cross_lane_linkages: ((latestMeta?.crossLaneLinkages as any[]) ?? []),
+      alias_resolutions: ((latestMeta?.aliasResolutions as any[]) ?? []),
+      out_of_scope_events: ((latestMeta?.outOfScopeEvents as any[]) ?? []),
+      self_check_notes: latestMeta?.selfCheckNotes ?? null,
+    };
+
+    const valOutcome = await validateCaptureExtraction(valPayload, {
+      targetProcessName: engCtx?.targetProcess ?? latestMeta?.targetProcessName ?? "",
+      sourceFileRowCounts: batchStepCounts,
+      discoveryContext: ctxStr,
+      skipReferentialChecks: true,
+    });
+
+    mapValidationOutcome = valOutcome;
+    req.log.info(
+      { engId, status: valOutcome.status, blockingIssues: valOutcome.blockingIssues.length, warnings: valOutcome.warnings.length },
+      "[Capture Validator] status=" + valOutcome.status + " blockingIssues=" + valOutcome.blockingIssues.length + " warnings=" + valOutcome.warnings.length,
+    );
+
+    if (valOutcome.status === "block") {
+      res.status(422).json({ validationOutcome: valOutcome, error: valOutcome.summary });
+      return;
+    }
+  } catch (e) {
+    req.log.warn({ err: e }, "[Capture Validator] validation error — proceeding without block");
+  }
+
   const existingMap = await db.select().from(processMapsTable)
     .where(and(eq(processMapsTable.engagementId, engId), eq(processMapsTable.layer, "asis")));
   let mapRecord;
   if (existingMap[0]) {
     [mapRecord] = await db.update(processMapsTable)
-      .set(encryptFields({ mermaidSyntax, updatedAt: new Date() } as any, MAP_FIELDS))
+      .set({ ...encryptFields({ mermaidSyntax, updatedAt: new Date() } as any, MAP_FIELDS), validationOutcome: mapValidationOutcome })
       .where(and(eq(processMapsTable.engagementId, engId), eq(processMapsTable.layer, "asis")))
       .returning();
   } else {
-    [mapRecord] = await db.insert(processMapsTable).values(encryptFields({
-      engagementId: engId,
-      layer: "asis",
-      mermaidSyntax,
-      description: `AS-IS Process Map for engagement ${engId}`,
-    } as any, MAP_FIELDS)).returning();
+    [mapRecord] = await db.insert(processMapsTable).values({
+      ...encryptFields({
+        engagementId: engId,
+        layer: "asis",
+        mermaidSyntax,
+        description: `AS-IS Process Map for engagement ${engId}`,
+      } as any, MAP_FIELDS),
+      validationOutcome: mapValidationOutcome,
+    } as any).returning();
   }
 
   req.log.info({ engId, swimlanesUpdated, stepsAdded, gapPct }, "AS-IS synthesis complete");
@@ -1116,7 +1188,24 @@ CRITICAL:
 router.get("/capture/:engId/asis-map", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
   const rawMap = await db.select().from(processMapsTable).where(and(eq(processMapsTable.engagementId, engId), eq(processMapsTable.layer, "asis")));
-  res.json(rawMap[0] ? decryptFields(rawMap[0], MAP_FIELDS) : null);
+  if (!rawMap[0]) { res.json(null); return; }
+  res.json({
+    ...decryptFields(rawMap[0], MAP_FIELDS),
+    validationOutcome: rawMap[0].validationOutcome ?? null,
+    reviewedValidationIssueCodes: rawMap[0].reviewedValidationIssueCodes ?? [],
+  });
+});
+
+router.patch("/capture/:engId/asis-map/reviewed-issues", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const { reviewedCodes } = req.body as { reviewedCodes: string[] };
+  if (!Array.isArray(reviewedCodes)) { res.status(400).json({ error: "reviewedCodes must be an array" }); return; }
+  const [updated] = await db.update(processMapsTable)
+    .set({ reviewedValidationIssueCodes: reviewedCodes, updatedAt: new Date() })
+    .where(and(eq(processMapsTable.engagementId, engId), eq(processMapsTable.layer, "asis")))
+    .returning();
+  if (!updated) { res.status(404).json({ error: "Process map not found" }); return; }
+  res.json({ ok: true, reviewedValidationIssueCodes: updated.reviewedValidationIssueCodes ?? [] });
 });
 
 // ── Extraction meta summary: enriched gateways/loops/end_events with DB step IDs ──
@@ -1557,6 +1646,30 @@ ${CAPTURE_ASIS_OUTPUT_SHAPE_V2}`;
     }));
   }
 
+  // ── Validator: gate before pipeline ──────────────────────────────────────────
+  if (evtExtractionMeta && Array.isArray(extractedRaw.steps)) {
+    try {
+      const valOutcome = await validateCaptureExtraction(
+        extractedRaw as CaptureExtractionPayload,
+        {
+          targetProcessName: context?.targetProcess ?? extracted.processName ?? "",
+          sourceFileRowCounts: { [batchId]: dataLines.length },
+          discoveryContext: contextStr,
+        },
+      );
+      req.log.info(
+        { engId, batchId, status: valOutcome.status, blockingIssues: valOutcome.blockingIssues.length, warnings: valOutcome.warnings.length },
+        "[Capture Validator] event-log import",
+      );
+      if (valOutcome.status === "block") {
+        res.status(422).json({ validationOutcome: valOutcome, error: valOutcome.summary });
+        return;
+      }
+    } catch (e) {
+      req.log.warn({ err: e }, "[Capture Validator] validation error — proceeding without block");
+    }
+  }
+
   // Stage 2-9: Apply deterministic pipeline to classify all raw items
   const classified = classifyItems(rawItems);
 
@@ -1988,6 +2101,32 @@ ${CAPTURE_ASIS_OUTPUT_SHAPE_V2.replace('"rowCount": 0', `"rowCount": ${dataLines
       ...item,
       importBatchId: batchId,
     }));
+  }
+
+  // ── Validator: gate before pipeline ──────────────────────────────────────────
+  if (dsExtractionMeta && Array.isArray(dsExtractedRaw.steps)) {
+    try {
+      const dsValOutcome = await validateCaptureExtraction(
+        dsExtractedRaw as CaptureExtractionPayload,
+        {
+          targetProcessName: context?.targetProcess ?? extracted.processName ?? "",
+          sourceFileRowCounts: { [batchId]: dataLines.length },
+          discoveryContext: contextStr,
+        },
+      );
+      req.log.info(
+        { engId, batchId, status: dsValOutcome.status, blockingIssues: dsValOutcome.blockingIssues.length, warnings: dsValOutcome.warnings.length },
+        "[Capture Validator] data-sources import",
+      );
+      if (dsValOutcome.status === "block") {
+        // Roll back the data source record we just inserted
+        await db.delete(captureDataSourcesTable).where(eq(captureDataSourcesTable.id, dsRecord.id));
+        res.status(422).json({ validationOutcome: dsValOutcome, error: dsValOutcome.summary });
+        return;
+      }
+    } catch (e) {
+      req.log.warn({ err: e }, "[Capture Validator] validation error — proceeding without block");
+    }
   }
 
   const classified = classifyItems(rawItems);

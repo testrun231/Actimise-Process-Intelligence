@@ -255,7 +255,10 @@ export default function CapturePage({ params }: Props) {
   } | null>(null);
   const [applyingImport, setApplyingImport] = useState(false);
 
-  const [asIsMap, setAsIsMap] = useState<{ mermaidSyntax: string } | null>(null);
+  type ValidationIssue = { code: string; severity: "block" | "warn"; field: string; message: string; suggestion?: string };
+  type ValidationOutcome = { status: "pass" | "warn" | "block"; blockingIssues: ValidationIssue[]; warnings: ValidationIssue[]; summary: string; checkedAt: string };
+  const [asIsMap, setAsIsMap] = useState<{ mermaidSyntax: string; validationOutcome?: ValidationOutcome | null; reviewedValidationIssueCodes?: string[] } | null>(null);
+  const [validationExpanded, setValidationExpanded] = useState(false);
   const [metaSummary, setMetaSummary] = useState<{
     gateways: ProcessGateway[];
     loops: ProcessLoop[];
@@ -3097,6 +3100,90 @@ export default function CapturePage({ params }: Props) {
                       </span>
                     )}
                   </div>
+                  {/* Validation banner */}
+                  {asIsMap?.validationOutcome?.status === "block" && (
+                    <div className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-900">
+                      <div className="flex items-center gap-2 font-semibold">
+                        <span>✕</span>
+                        <span>This AS-IS map failed validation and may be unreliable.</span>
+                        <button
+                          onClick={async () => {
+                            if (!token || !engId) return;
+                            setGeneratingMap(true);
+                            try {
+                              const map = await apiFetch<any>(`/capture/${engId}/asis-map/generate`, token, { method: "POST" });
+                              setAsIsMap(map);
+                              setValidationExpanded(false);
+                            } finally { setGeneratingMap(false); }
+                          }}
+                          className="ml-auto text-red-700 underline hover:no-underline font-normal"
+                        >
+                          Regenerate
+                        </button>
+                      </div>
+                      {asIsMap.validationOutcome.blockingIssues.length > 0 && (
+                        <div className="mt-1 pl-4 space-y-0.5">
+                          {asIsMap.validationOutcome.blockingIssues.map((iss, i) => (
+                            <div key={i} className="text-red-800"><span className="font-mono font-medium">{iss.code}</span> — {iss.message}</div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  {asIsMap?.validationOutcome?.status === "warn" && (
+                    <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                      <div className="flex items-center gap-2">
+                        <span>⚠</span>
+                        <span className="font-medium">Extraction validated with {asIsMap.validationOutcome.warnings.length} warning{asIsMap.validationOutcome.warnings.length !== 1 ? "s" : ""}.</span>
+                        <button onClick={() => setValidationExpanded(v => !v)} className="ml-auto text-amber-700 underline hover:no-underline font-normal">
+                          {validationExpanded ? "Collapse issues" : "Expand issues"}
+                        </button>
+                      </div>
+                      {validationExpanded && (
+                        <div className="mt-2 space-y-1.5 pl-4">
+                          {asIsMap.validationOutcome.warnings.map((iss, i) => {
+                            const reviewed = (asIsMap.reviewedValidationIssueCodes ?? []).includes(iss.code);
+                            return (
+                              <div key={i} className={`flex items-start gap-2 ${reviewed ? "opacity-50 line-through" : ""}`}>
+                                <div className="flex-1">
+                                  <span className="font-mono font-medium text-amber-800">{iss.code}</span>
+                                  <span className="text-amber-700 ml-1">{iss.field}</span>
+                                  <p className="text-amber-900 mt-0.5">{iss.message}</p>
+                                  {iss.suggestion && <p className="text-amber-700 italic mt-0.5">{iss.suggestion}</p>}
+                                </div>
+                                {!reviewed && (
+                                  <button
+                                    className="shrink-0 text-xs bg-amber-100 border border-amber-300 rounded px-1.5 py-0.5 hover:bg-amber-200"
+                                    onClick={async () => {
+                                      if (!token || !engId) return;
+                                      const current = asIsMap.reviewedValidationIssueCodes ?? [];
+                                      const next = [...new Set([...current, iss.code])];
+                                      const result = await apiFetch<any>(`/capture/${engId}/asis-map/reviewed-issues`, token, {
+                                        method: "PATCH",
+                                        body: JSON.stringify({ reviewedCodes: next }),
+                                        headers: { "Content-Type": "application/json" },
+                                      });
+                                      if (result?.reviewedValidationIssueCodes) {
+                                        setAsIsMap(m => m ? { ...m, reviewedValidationIssueCodes: result.reviewedValidationIssueCodes } : m);
+                                      }
+                                    }}
+                                  >
+                                    Mark reviewed
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  {asIsMap?.validationOutcome?.status === "pass" && (
+                    <div className="flex items-center gap-1.5 text-xs text-green-700">
+                      <span>✓</span>
+                      <span>Extraction validated — no issues found.</span>
+                    </div>
+                  )}
                   {metaSummary?.lowEvidenceWarning && (
                     <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
                       <span className="mt-0.5 shrink-0">⚠</span>

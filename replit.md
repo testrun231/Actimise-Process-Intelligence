@@ -510,6 +510,52 @@ Prompt upgrade and data-assembly fixes to handle messy multi-source CSVs correct
 **Acceptance test coverage** (Step 6 — requires re-running the import against the test CSVs):
 Tests 1–16 from the brief are enforced by prompt rules A–K and the output shape. Tests 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 are structurally enforced by Rules B, J, D, D, D, D, D, E, D, C respectively. Tests 11, 12, 13, 14 by Rules G, F, H, H. Test 15 by the output shape `cross_lane_linkages[].linkage_quality`. Test 16 by Rule I.
 
+## Capture Validation Layer (§38)
+
+Defence-in-depth gate between the extractor and the persistence layer. Runs automatically on every CSV import and on AS-IS map generation.
+
+**Module**: `artifacts/api-server/src/lib/capture-validator.ts`
+- Exports `validateCaptureExtraction(input, context): Promise<ValidationOutcome>`
+- Exports types: `ValidationOutcome`, `ValidationIssue`, `CaptureExtractionPayload`, `ValidatorContext`
+
+**Layer 1 — deterministic checks (no AI call)**:
+1. Schema presence — required fields on process_name / swimlanes / steps / gateways / loops / end_events
+2. Referential integrity — orphan lane refs, orphan gateway/loop refs, invalid cross-lane linkages
+3. Target-process anchoring — fuzzy word-overlap match against discovery targetProcessName; blocks on `PROCESS_DRIFT` (regression test for the Morocco bug)
+4. Evidence discipline — `OBSERVED_WITHOUT_SOURCES`, `OVERCONFIDENT_INFERENCE`, `PREDOMINANTLY_INFERRED` (block >60%), `MISSING_LOW_EVIDENCE_FLAG`
+5. Swimlane sanity — `TOO_FEW_LANES`, `MISSING_CUSTOMER_LANE` (block), `EMPTY_LANE`
+6. Step naming — `STEP_NAME_LENGTH` (3–6 words), `NON_IMPERATIVE_NAME` (allowlist of imperative verbs)
+7. Hallucinated sources — `HALLUCINATED_SOURCE_ID` (if `inputSourceRowIds` set in context)
+8. Branching sanity — `MISSING_BRANCHING`, `NO_SCOPE_FILTERING_APPLIED`
+9. Alias resolution presence — `MISSING_ALIAS_RESOLUTIONS`
+10. Self-check completeness — `MISSING_SELF_CHECK`
+
+**Layer 2 — AI semantic review** (`gpt-5.2-mini`, 1500 tokens, temperature 0):
+- Only runs if Layer 1 has no blocking issues
+- Checks: `UNSUPPORTED_QUALIFIER`, `DEGENERATE_GATEWAY`, `WEAK_EXCLUSION_RULE`, `VAGUE_LOOP_TRIGGER`, `VAGUE_STEP_NAME`, `MISAPPLIED_BOTTLENECK`, `MARGINAL_AUTOMATION_CANDIDATE`
+- Degrades gracefully to Layer-1-only on timeout or parse failure (`VALIDATOR_MODEL_UNAVAILABLE` / `VALIDATOR_MODEL_UNPARSEABLE`)
+
+**Wiring in `artifacts/api-server/src/routes/capture.ts`**:
+- `POST /capture/:engId/import-event-log` — validates raw extraction before pipeline classification; returns 422 if `status === "block"`
+- `POST /capture/:engId/data-sources/import` — same; also rolls back the data source DB record on block
+- `POST /capture/:engId/asis-map/generate` — validates reconstructed payload from DB steps + latest meta; if block → 422; if warn/pass → persists `ValidationOutcome` as `validationOutcome` JSONB on `processMapsTable`
+- `GET /capture/:engId/asis-map` — now returns `validationOutcome` and `reviewedValidationIssueCodes`
+- `PATCH /capture/:engId/asis-map/reviewed-issues` — persists consultant-reviewed issue codes to `reviewedValidationIssueCodes text[]`
+
+**Schema additions** (`lib/db/src/schema/process-maps.ts`):
+- `validationOutcome jsonb` — full `ValidationOutcome` object stored alongside the map
+- `reviewedValidationIssueCodes text[]` — codes the consultant has marked as reviewed/accepted
+- Migration: `lib/db/drizzle/0004_optimal_doctor_doom.sql` — **NOT pushed without confirmation**
+
+**UI** (`artifacts/actimise/src/pages/console/phases/capture.tsx`):
+- `ValidationOutcome` and `ValidationIssue` types inlined in component
+- `validationExpanded` state controls expand/collapse of the warn issue list
+- `block` banner: red, lists blocking issues, "Regenerate" button
+- `warn` banner: amber, issue count, "Expand issues" toggle; each issue shows code / field / message / suggestion; "Mark reviewed" button per issue (calls PATCH route)
+- `pass` banner: subtle green checkmark line
+
+**Tests**: `artifacts/api-server/src/lib/capture-validator.test.ts` — 15 test cases covering all 7 check groups. Layer 2 AI call mocked. All 150 tests in the suite pass.
+
 **Known limitations**:
 - The six new normalised tables are not yet in the live DB — gateways/loops/endEvents are still stored as JSONB blobs in `captureExtractionMetaTable`. Normalised persistence can be enabled by running the generated migration.
 - The `ProcessMapDiagram` SVG overlay rendering (from T005) draws overlays from the JSONB-stored data via the `extraction-meta-summary` endpoint, which works without the normalised tables.
