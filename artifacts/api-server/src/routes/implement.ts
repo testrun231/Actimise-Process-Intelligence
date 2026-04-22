@@ -33,6 +33,32 @@ router.get("/implement/:engId", requireAuth, async (req, res): Promise<void> => 
   res.json({ roadmap, issues, weeklyUpdates, summary: { total, complete, inProgress, planned, blocked, progress } });
 });
 
+router.post("/implement/:engId/roadmap", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const { description, phase, owner, timeline, impactLevel, status } = req.body;
+  if (!description?.trim()) { res.status(400).json({ error: "Description required" }); return; }
+  const maxSort = await db.select({ m: roadmapItemsTable.sortOrder }).from(roadmapItemsTable).where(eq(roadmapItemsTable.engagementId, engId));
+  const nextSort = maxSort.length > 0 ? Math.max(...maxSort.map((r: any) => r.m ?? 0)) + 1 : 1;
+  const [item] = await db.insert(roadmapItemsTable).values(
+    encryptFields({ engagementId: engId, description, phase: phase ?? "quick_wins", owner: owner ?? "", timeline: timeline ?? "", impactLevel: impactLevel ?? "medium", status: status ?? "planned", sortOrder: nextSort } as any, ROADMAP_FIELDS)
+  ).returning();
+  res.status(201).json(decryptFields(item, ROADMAP_FIELDS));
+});
+
+router.patch("/implement/:engId/roadmap/:id", requireAuth, async (req, res): Promise<void> => {
+  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  const { description, owner, timeline, impactLevel, phase } = req.body;
+  const update: Record<string, unknown> = {};
+  if (description !== undefined) update.description = description;
+  if (owner !== undefined) update.owner = owner;
+  if (timeline !== undefined) update.timeline = timeline;
+  if (impactLevel !== undefined) update.impactLevel = impactLevel;
+  if (phase !== undefined) update.phase = phase;
+  const [item] = await db.update(roadmapItemsTable).set(encryptFields(update as any, ROADMAP_FIELDS)).where(eq(roadmapItemsTable.id, id)).returning();
+  if (!item) { res.status(404).json({ error: "Not found" }); return; }
+  res.json(decryptFields(item, ROADMAP_FIELDS));
+});
+
 router.patch("/implement/:engId/roadmap/:id/status", requireAuth, async (req, res): Promise<void> => {
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
   const { status, notes } = req.body;
@@ -41,6 +67,12 @@ router.patch("/implement/:engId/roadmap/:id/status", requireAuth, async (req, re
   const [item] = await db.update(roadmapItemsTable).set(encryptFields(update as any, ROADMAP_FIELDS)).where(eq(roadmapItemsTable.id, id)).returning();
   if (!item) { res.status(404).json({ error: "Not found" }); return; }
   res.json(decryptFields(item, ROADMAP_FIELDS));
+});
+
+router.delete("/implement/:engId/roadmap/:id", requireAuth, async (req, res): Promise<void> => {
+  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  await db.delete(roadmapItemsTable).where(eq(roadmapItemsTable.id, id));
+  res.sendStatus(204);
 });
 
 router.get("/implement/:engId/issues", requireAuth, async (req, res): Promise<void> => {

@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { SmartNextStep } from "@/components/SmartNextStep";
-import { StalenessAlert } from "@/components/StalenessAlert";
+import { TraceabilityPanel } from "@/components/TraceabilityPanel";
 import { useGetImplement, useGetEngagement } from "@workspace/api-client-react";
 import { EngagementLayout } from "@/components/EngagementLayout";
 import { PhaseClientVisibilityPanel } from "@/components/PhaseClientVisibilityPanel";
@@ -94,6 +94,17 @@ export default function ImplementPage({ params }: Props) {
   const [draftingUpdate, setDraftingUpdate] = useState(false);
   // 6B — pending status note: when changing to blocked/complete ask for note
   const [pendingStatusNote, setPendingStatusNote] = useState<{ itemId: number; status: string; notes: string } | null>(null);
+
+  // Add Task dialog
+  const [showAddTask, setShowAddTask] = useState(false);
+  const [addTaskPhase, setAddTaskPhase] = useState<string>("quick_wins");
+  const [taskForm, setTaskForm] = useState({ description: "", owner: "", timeline: "", impactLevel: "medium" });
+  const [savingTask, setSavingTask] = useState(false);
+
+  // Edit task dialog
+  const [editingTask, setEditingTask] = useState<any | null>(null);
+  const [editTaskForm, setEditTaskForm] = useState({ description: "", owner: "", timeline: "", impactLevel: "medium", phase: "quick_wins" });
+  const [savingEditTask, setSavingEditTask] = useState(false);
 
   useEffect(() => {
     apiFetch<any>(`/design/${engId}/selected-approach`, token)
@@ -351,6 +362,57 @@ export default function ImplementPage({ params }: Props) {
     } finally { setRevoking(false); }
   };
 
+  const openAddTask = (phase: string) => {
+    setAddTaskPhase(phase);
+    setTaskForm({ description: "", owner: "", timeline: "", impactLevel: "medium" });
+    setShowAddTask(true);
+  };
+
+  const saveTask = async () => {
+    if (!taskForm.description.trim()) return;
+    setSavingTask(true);
+    try {
+      await apiFetch(`/implement/${engId}/roadmap`, token, {
+        method: "POST",
+        body: JSON.stringify({ ...taskForm, phase: addTaskPhase }),
+      });
+      toast({ title: "Task added" });
+      setShowAddTask(false);
+      await refetch();
+    } catch (err: any) {
+      toast({ title: "Failed", description: err.message, variant: "destructive" });
+    } finally { setSavingTask(false); }
+  };
+
+  const openEditTask = (item: any) => {
+    setEditingTask(item);
+    setEditTaskForm({ description: item.description ?? "", owner: item.owner ?? "", timeline: item.timeline ?? "", impactLevel: item.impactLevel ?? "medium", phase: item.phase ?? "quick_wins" });
+  };
+
+  const saveEditTask = async () => {
+    if (!editingTask || !editTaskForm.description.trim()) return;
+    setSavingEditTask(true);
+    try {
+      await apiFetch(`/implement/${engId}/roadmap/${editingTask.id}`, token, {
+        method: "PATCH",
+        body: JSON.stringify(editTaskForm),
+      });
+      toast({ title: "Task updated" });
+      setEditingTask(null);
+      await refetch();
+    } catch (err: any) {
+      toast({ title: "Failed", description: err.message, variant: "destructive" });
+    } finally { setSavingEditTask(false); }
+  };
+
+  const deleteRoadmapItem = async (id: number) => {
+    if (!confirm("Remove this task?")) return;
+    try {
+      await apiFetch(`/implement/${engId}/roadmap/${id}`, token, { method: "DELETE" });
+      await refetch();
+    } catch { toast({ title: "Failed to delete", variant: "destructive" }); }
+  };
+
   if (isLoading) return (
     <EngagementLayout engagementId={engId} phaseName="Phase 7: Implement" phaseKey="implement">
       <div className="space-y-4">{[1, 2].map(i => <Skeleton key={i} className="h-32 w-full" />)}</div>
@@ -386,13 +448,13 @@ export default function ImplementPage({ params }: Props) {
   return (
     <EngagementLayout engagementId={engId} phaseName="Phase 7: Implement" phaseKey="implement">
       <div className="space-y-4">
-        <StalenessAlert engagementId={engId} phase="implement" />
-
         {/* ── Programme Approach ── */}
         <div className="space-y-2">
           <p className="text[11px] font-semibold uppercase tracking-wider text-muted-foreground px-0.5">Programme Approach</p>
           <ProgrammeApproach phase="implement" selectedApproach={selectedApproach} onSelect={selectApproach} clientPreference={clientPreference} saving={savingApproach} />
         </div>
+
+        <TraceabilityPanel engagementId={engId} compact />
 
         <PhaseClientVisibilityPanel phase="implement" engId={engId} compact />
 
@@ -516,31 +578,51 @@ export default function ImplementPage({ params }: Props) {
                 </span>
               )}
             </TabsTrigger>
+            <TabsTrigger value="updates">
+              Updates
+              {weeklyUpdates.length > 0 && (
+                <span className="ml-1.5 text-xs bg-primary/10 text-primary rounded-full px-1.5">{weeklyUpdates.length}</span>
+              )}
+            </TabsTrigger>
           </TabsList>
 
           {/* ROADMAP TRACKER */}
           <TabsContent value="roadmap" className="mt-4 space-y-5">
             {byPhase.map(({ phase, config, items, complete }) => (
               <div key={phase}>
-                <div className={cn("flex items-center justify-between p-3 rounded-lg border mb-3", config.headerBg)}>
-                  <div className="flex items-center gap-2">
-                    {config.icon}
-                    <div>
-                      <span className="font-semibold text-sm">{config.label}</span>
-                      <span className="text-xs text-muted-foreground ml-2">{config.sublabel}</span>
+                <div className={cn("p-3 rounded-lg border mb-3", config.headerBg)}>
+                  <div className="flex items-center justify-between mb-2">
+                    <div className="flex items-center gap-2">
+                      {config.icon}
+                      <div>
+                        <span className="font-semibold text-sm">{config.label}</span>
+                        <span className="text-xs text-muted-foreground ml-2">{config.sublabel}</span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {items.length > 0 && (
+                        <span className="text-xs text-muted-foreground font-medium">{complete}/{items.length} done</span>
+                      )}
+                      <Button size="sm" variant="outline" className="h-6 text-xs gap-1 px-2" onClick={() => openAddTask(phase)}>
+                        <Plus className="h-3 w-3" />Add task
+                      </Button>
                     </div>
                   </div>
                   {items.length > 0 && (
-                    <span className="text-xs text-muted-foreground font-medium">{complete}/{items.length} done</span>
+                    <div className="h-1.5 rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
+                      <div className="h-full rounded-full bg-current opacity-60 transition-all" style={{ width: `${Math.round((complete / items.length) * 100)}%` }} />
+                    </div>
                   )}
                 </div>
                 {items.length === 0 ? (
-                  <p className="text-sm text-muted-foreground italic pl-2">No items in this phase</p>
+                  <button onClick={() => openAddTask(phase)} className="w-full text-sm text-muted-foreground italic border-2 border-dashed rounded-lg py-3 hover:border-primary/40 hover:text-primary transition-colors flex items-center justify-center gap-1.5">
+                    <Plus className="h-3.5 w-3.5" />Add your first task
+                  </button>
                 ) : (
                   <div className="space-y-2 pl-1">
                     {items.map((item: any) => (
                       <div key={item.id} className="space-y-1">
-                        <div className={cn("flex items-center gap-3 p-3 border-l-4 rounded-r-lg bg-white dark:bg-card hover:bg-muted/20 transition-colors", config.color, item.status === "complete" && "opacity-60")}>
+                        <div className={cn("flex items-center gap-3 p-3 border-l-4 rounded-r-lg bg-white dark:bg-card hover:bg-muted/20 transition-colors group", config.color, item.status === "complete" && "opacity-60")}>
                           <div className="flex-shrink-0">{STATUS_ICONS[item.status] ?? STATUS_ICONS.planned}</div>
                           <div className="flex-1 min-w-0">
                             <p className={cn("text-sm font-medium", item.status === "complete" && "line-through text-muted-foreground")}>{item.description}</p>
@@ -548,18 +630,25 @@ export default function ImplementPage({ params }: Props) {
                               {item.owner && <span>{item.owner}</span>}
                               {item.timeline && <span>· {item.timeline}</span>}
                               {item.impactLevel && (
-                                <span className={cn("px-1.5 py-0.5 rounded-full", item.impactLevel === "high" ? "bg-red-100 text-red-700" : item.impactLevel === "medium" ? "bg-amber-100 text-amber-700" : "bg-green-100 text-green-700")}>
+                                <span className={cn("px-1.5 py-0.5 rounded-full", item.impactLevel === "high" ? "bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-400" : item.impactLevel === "medium" ? "bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-400" : "bg-green-100 text-green-700 dark:bg-green-500/20 dark:text-green-400")}>
                                   {item.impactLevel} impact
                                 </span>
                               )}
                             </div>
-                            {/* 6B — show saved note */}
                             {item.notes && pendingStatusNote?.itemId !== item.id && (
                               <div className="flex items-start gap-1.5 mt-1.5">
                                 <StickyNote className="h-3 w-3 text-muted-foreground shrink-0 mt-0.5" />
                                 <p className="text-xs text-muted-foreground italic">{item.notes}</p>
                               </div>
                             )}
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button onClick={() => openEditTask(item)} className="opacity-0 group-hover:opacity-100 transition-opacity p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground">
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                            <button onClick={() => deleteRoadmapItem(item.id)} className="opacity-0 group-hover:opacity-100 transition-opacity p-1 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive">
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
                           </div>
                           <Select value={item.status} onValueChange={v => handleStatusChange(item.id, v)} disabled={updatingId === item.id}>
                             <SelectTrigger className="w-32 h-7 text-xs shrink-0"><SelectValue /></SelectTrigger>
@@ -568,7 +657,6 @@ export default function ImplementPage({ params }: Props) {
                             </SelectContent>
                           </Select>
                         </div>
-                        {/* 6B — inline note capture */}
                         {pendingStatusNote?.itemId === item.id && (
                           <div className="ml-4 rounded-lg border border-dashed bg-muted/20 p-3 space-y-2">
                             <p className="text-xs font-semibold text-muted-foreground">
@@ -666,6 +754,57 @@ export default function ImplementPage({ params }: Props) {
                       </div>
                     </CardContent>
                   </Card>
+                ))}
+              </div>
+            )}
+          </TabsContent>
+
+          {/* UPDATES */}
+          <TabsContent value="updates" className="mt-4 space-y-4">
+            <div className="flex justify-between items-center">
+              <p className="text-sm text-muted-foreground">Weekly progress updates shared with stakeholders</p>
+              <div className="flex gap-2">
+                <Button size="sm" onClick={() => openUpdateDialog()} className="h-8 gap-1">
+                  <Plus className="h-3.5 w-3.5" />Add Update
+                </Button>
+              </div>
+            </div>
+            {weeklyUpdates.length === 0 ? (
+              <div className="text-center py-12 border-2 border-dashed rounded-lg text-muted-foreground">
+                <CalendarDays className="h-10 w-10 mx-auto mb-3 opacity-40" />
+                <p>No weekly updates yet. Add your first update to keep stakeholders informed.</p>
+              </div>
+            ) : (
+              <div className="relative space-y-0 pl-6">
+                <div className="absolute left-2 top-0 bottom-0 w-px bg-border" />
+                {weeklyUpdates.map((u: any, idx: number) => (
+                  <div key={u.id} className="relative pb-5">
+                    <div className="absolute -left-4 top-1.5 w-2.5 h-2.5 rounded-full border-2 border-primary bg-background" />
+                    <div className="rounded-lg border bg-card p-3 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-semibold text-primary">W/C {toLocalDate(u.weekStarting)}</span>
+                          {idx === 0 && <Badge className="text-[10px] px-1.5 py-0.5 h-4">Latest</Badge>}
+                        </div>
+                        <div className="flex gap-1">
+                          <button onClick={() => openUpdateDialog(u)} className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground"><Pencil className="h-3 w-3" /></button>
+                          <button onClick={() => deleteUpdate(u.id)} className="p-1 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive"><Trash2 className="h-3 w-3" /></button>
+                        </div>
+                      </div>
+                      {u.completedThisWeek && (
+                        <div><p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground mb-1">Completed</p><p className="text-sm whitespace-pre-line">{u.completedThisWeek}</p></div>
+                      )}
+                      {u.nextWeek && (
+                        <div><p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground mb-1">Next week</p><p className="text-sm whitespace-pre-line">{u.nextWeek}</p></div>
+                      )}
+                      {u.blockers && (
+                        <div className="p-2 rounded bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30">
+                          <p className="text-[10px] font-bold uppercase tracking-wide text-amber-700 dark:text-amber-400 mb-1">Blockers</p>
+                          <p className="text-sm text-amber-800 dark:text-amber-300 whitespace-pre-line">{u.blockers}</p>
+                        </div>
+                      )}
+                    </div>
+                  </div>
                 ))}
               </div>
             )}
@@ -860,6 +999,105 @@ export default function ImplementPage({ params }: Props) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {/* ── Add Task Dialog ── */}
+      <Dialog open={showAddTask} onOpenChange={setShowAddTask}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Plus className="h-5 w-5 text-primary" />
+              Add Task — {PHASE_CONFIG[addTaskPhase]?.label ?? addTaskPhase}
+            </DialogTitle>
+            <DialogDescription>Add a custom task to the roadmap for this phase.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div>
+              <Label>Task description *</Label>
+              <Textarea className="mt-1 resize-none text-sm" rows={2} autoFocus placeholder="What needs to be done?" value={taskForm.description} onChange={e => setTaskForm(f => ({ ...f, description: e.target.value }))} />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label>Owner</Label>
+                <Input className="mt-1 text-sm" placeholder="Who owns this?" value={taskForm.owner} onChange={e => setTaskForm(f => ({ ...f, owner: e.target.value }))} />
+              </div>
+              <div>
+                <Label>Timeline</Label>
+                <Input className="mt-1 text-sm" placeholder="e.g. Week 3" value={taskForm.timeline} onChange={e => setTaskForm(f => ({ ...f, timeline: e.target.value }))} />
+              </div>
+            </div>
+            <div>
+              <Label>Impact level</Label>
+              <Select value={taskForm.impactLevel} onValueChange={v => setTaskForm(f => ({ ...f, impactLevel: v }))}>
+                <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {["low","medium","high"].map(l => <SelectItem key={l} value={l} className="capitalize">{l}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setShowAddTask(false)}>Cancel</Button>
+            <Button onClick={saveTask} disabled={savingTask || !taskForm.description.trim()}>
+              {savingTask ? "Adding…" : "Add Task"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Edit Task Dialog ── */}
+      <Dialog open={!!editingTask} onOpenChange={open => { if (!open) setEditingTask(null); }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Pencil className="h-5 w-5 text-primary" />Edit Task
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div>
+              <Label>Description *</Label>
+              <Textarea className="mt-1 resize-none text-sm" rows={2} value={editTaskForm.description} onChange={e => setEditTaskForm(f => ({ ...f, description: e.target.value }))} />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label>Owner</Label>
+                <Input className="mt-1 text-sm" value={editTaskForm.owner} onChange={e => setEditTaskForm(f => ({ ...f, owner: e.target.value }))} />
+              </div>
+              <div>
+                <Label>Timeline</Label>
+                <Input className="mt-1 text-sm" value={editTaskForm.timeline} onChange={e => setEditTaskForm(f => ({ ...f, timeline: e.target.value }))} />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label>Phase</Label>
+                <Select value={editTaskForm.phase} onValueChange={v => setEditTaskForm(f => ({ ...f, phase: v }))}>
+                  <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="quick_wins">Quick Wins (0–30 days)</SelectItem>
+                    <SelectItem value="medium_term">Medium Term (1–3 months)</SelectItem>
+                    <SelectItem value="long_term">Long Term (3–6 months)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Label>Impact level</Label>
+                <Select value={editTaskForm.impactLevel} onValueChange={v => setEditTaskForm(f => ({ ...f, impactLevel: v }))}>
+                  <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {["low","medium","high"].map(l => <SelectItem key={l} value={l} className="capitalize">{l}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          </div>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setEditingTask(null)}>Cancel</Button>
+            <Button onClick={saveEditTask} disabled={savingEditTask || !editTaskForm.description.trim()}>
+              {savingEditTask ? "Saving…" : "Save Changes"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <ConsultantAssistPanel engId={engId} token={token} engagementName={(engagement as any)?.title} currentPhase="implement" />
     </EngagementLayout>
   );
