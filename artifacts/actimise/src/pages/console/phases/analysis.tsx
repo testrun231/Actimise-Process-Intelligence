@@ -312,6 +312,54 @@ function EvidenceBasisBanner({ result }: { result: any }) {
   );
 }
 
+function KeyObservationsList({ content }: { content: string }) {
+  try {
+    const parsed = JSON.parse(content);
+    if (Array.isArray(parsed)) {
+      return (
+        <ul className="space-y-2.5">
+          {parsed.map((obs: string, i: number) => (
+            <li key={i} className="flex items-start gap-2.5 text-sm">
+              <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-primary shrink-0" />
+              <span>{obs}</span>
+            </li>
+          ))}
+        </ul>
+      );
+    }
+  } catch {}
+  return <MarkdownContent content={content} className="text-sm" />;
+}
+
+function AutomationOpportunitiesList({ content }: { content: string }) {
+  try {
+    const parsed = JSON.parse(content);
+    if (Array.isArray(parsed)) {
+      return (
+        <div className="space-y-3">
+          {parsed.map((item: any, i: number) => {
+            if (typeof item === "string") {
+              return (
+                <div key={i} className="flex items-start gap-2.5 text-sm">
+                  <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-purple-500 shrink-0" />
+                  <span>{item}</span>
+                </div>
+              );
+            }
+            return (
+              <div key={i} className="rounded-md border bg-muted/20 px-3 py-2.5 space-y-1">
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">{item.step}</p>
+                <p className="text-sm">{item.opportunity}</p>
+              </div>
+            );
+          })}
+        </div>
+      );
+    }
+  } catch {}
+  return <MarkdownContent content={content} className="text-sm" />;
+}
+
 export default function AnalysisPage({ params }: Props) {
   const engId = parseInt(params.engId, 10);
   const { token, user } = useAuth();
@@ -952,7 +1000,7 @@ export default function AnalysisPage({ params }: Props) {
                   {editingField === "keyObservations" ? (
                     <Textarea value={editDraft} onChange={e => setEditDraft(e.target.value)} className="min-h-[200px] text-sm font-mono" />
                   ) : (
-                    <MarkdownContent content={result.keyObservations} className="text-sm" />
+                    <KeyObservationsList content={result.keyObservations} />
                   )}
                 </CardContent>
               </Card>
@@ -981,7 +1029,7 @@ export default function AnalysisPage({ params }: Props) {
                   {editingField === "automationOpportunities" ? (
                     <Textarea value={editDraft} onChange={e => setEditDraft(e.target.value)} className="min-h-[200px] text-sm font-mono" />
                   ) : (
-                    <MarkdownContent content={result.automationOpportunities} className="text-sm" />
+                    <AutomationOpportunitiesList content={result.automationOpportunities} />
                   )}
                 </CardContent>
               </Card>
