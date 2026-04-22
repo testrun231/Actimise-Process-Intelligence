@@ -332,5 +332,6 @@ export function buildClassifiedStepInsert(
     evidenceGapFlag: classified.evidenceGapFlag ?? false,
     reworkRate: classified.reworkRate ?? null,
     ownerConcentration: classified.ownerConcentration ?? null,
+    sourceStepId: classified.sourceStepId ?? null,
   } as any, STEP_FIELDS);
 }

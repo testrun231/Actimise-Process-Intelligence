@@ -90,6 +90,8 @@ export interface RawExtractedItem {
   evidenceStatus?: string | null;
   /** Explicit confidence from AI (0–1) */
   aiConfidence?: number | null;
+  /** AI step ID from the extraction output (e.g. "s_1") — used to correlate gateways/loops/end_events */
+  sourceStepId?: string | null;
 }
 
 /** Fully classified step/object ready for DB insertion */
@@ -161,6 +163,8 @@ export interface ClassifiedStep {
   ownerConcentration: { top_actor: string; top_actor_share: number } | null;
   /** AI-provided evidence status tier */
   evidenceStatus: string | null;
+  /** AI step ID from the extraction output (e.g. "s_1") */
+  sourceStepId: string | null;
 }
 
 // ── Vocabulary ────────────────────────────────────────────────────────────────
@@ -940,6 +944,7 @@ export function classifyItems(items: RawExtractedItem[]): ClassifiedStep[] {
       reworkRate: item.reworkRate ?? null,
       ownerConcentration: item.ownerConcentration ?? null,
       evidenceStatus: item.evidenceStatus ?? null,
+      sourceStepId: item.sourceStepId ?? null,
     };
   });
 }

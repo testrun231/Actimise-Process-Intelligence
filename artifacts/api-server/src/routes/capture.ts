@@ -334,6 +334,7 @@ function parseExtractionOutputToItems(
         branchLabelAlternate: gw?.alternate ?? null,
         altBranchTargetLabel: gw?.altTarget ?? null,
         importBatchId: batchId,
+        sourceStepId: s.id ?? null,
       } as RawExtractedItem;
     });
 
@@ -356,6 +357,66 @@ function parseExtractionOutputToItems(
   };
 
   return { rawItems, extractionMeta };
+}
+
+// ── Multi-source intelligence context builder ─────────────────────────────────
+
+/** Reads existing extraction metas + steps for an engagement and produces a
+ *  prompt block that teaches the AI model about prior sources so it can
+ *  extend (not replace) the existing process model. */
+async function buildExistingIntelBlock(engId: number, contextTargetProcess?: string | null): Promise<string> {
+  const metas = await db.select({
+    id: captureExtractionMetaTable.id,
+    targetProcessName: captureExtractionMetaTable.targetProcessName,
+    swimlanes: captureExtractionMetaTable.swimlanes,
+    batchId: captureExtractionMetaTable.batchId,
+    createdAt: captureExtractionMetaTable.createdAt,
+  }).from(captureExtractionMetaTable)
+    .where(eq(captureExtractionMetaTable.engagementId, engId))
+    .orderBy(asc(captureExtractionMetaTable.createdAt));
+
+  if (metas.length === 0) return "";
+
+  const rawSteps = await db.select({
+    stepName: processStepsTable.stepName,
+    swimlane: processStepsTable.swimlane,
+    ownerRole: processStepsTable.ownerRole,
+    sortOrder: processStepsTable.sortOrder,
+  }).from(processStepsTable)
+    .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis")))
+    .orderBy(asc(processStepsTable.sortOrder));
+  const steps = decryptMany(rawSteps, STEP_FIELDS);
+
+  const allLaneNames: string[] = [];
+  for (const m of metas) {
+    const sw = (m.swimlanes as any[] | null) ?? [];
+    for (const sl of sw) {
+      const n: string = sl.name ?? sl.id ?? "";
+      if (n && !allLaneNames.includes(n)) allLaneNames.push(n);
+    }
+  }
+
+  const processName = metas[0]?.targetProcessName ?? contextTargetProcess ?? "not yet determined";
+  const stepPreview = steps.slice(0, 20).map((s: any, i: number) => {
+    const lane = s.swimlane ?? s.ownerRole ?? "Process";
+    return `${i + 1}. [${lane}] ${s.stepName ?? "(unnamed)"}`;
+  }).join("\n");
+
+  return `
+━━━ EXISTING PROCESS INTELLIGENCE ━━━
+This engagement already has ${metas.length} processed source batch(es) — do NOT start from scratch.
+Target process: "${processName}"
+Existing swimlanes (${allLaneNames.length}): ${allLaneNames.length > 0 ? allLaneNames.map(l => `"${l}"`).join(", ") : "(none recorded yet)"}
+Existing step count: ${steps.length}
+First 20 existing steps:
+${stepPreview}
+
+CRITICAL INTEGRATION RULES:
+— Do NOT replace or ignore the existing process model — extend or enrich it only.
+— If this file covers a different actor (e.g. supplier vs. guest), add new swimlanes alongside existing ones. Do not merge or collapse them.
+— If this file is a supporting view (metrics, reference data), add evidence to existing steps rather than duplicating them.
+— Keep all existing step names (or flag them as aliases if this file uses different names for the same action).
+`;
 }
 
 // ── Session + Step CRUD delegated to capture-sessions sub-router ──────────────
@@ -831,6 +892,16 @@ Extract ALL steps mentioned. Be thorough. Assign realistic step types. Mark any 
 router.post("/capture/:engId/asis-map/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
+  // Read engagement context
+  const rawCtx = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const engCtx = rawCtx[0] ? decryptFields(rawCtx[0], CTX_FIELDS) : null;
+
+  // Read all extraction metas for multi-source awareness
+  const metas = await db.select().from(captureExtractionMetaTable)
+    .where(eq(captureExtractionMetaTable.engagementId, engId))
+    .orderBy(asc(captureExtractionMetaTable.createdAt));
+
+  // Read all current process steps
   const rawSteps = await db.select().from(processStepsTable)
     .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis")))
     .orderBy(asc(processStepsTable.sortOrder));
@@ -838,65 +909,170 @@ router.post("/capture/:engId/asis-map/generate", requireAuth, async (req, res): 
 
   if (steps.length === 0) { res.status(400).json({ error: "No AS-IS steps captured yet" }); return; }
 
-  const stepsText = steps.map((s, i) => {
+  // Fix E: evidence gap warning
+  const gapCount = steps.filter((s: any) => s.evidenceGapFlag).length;
+  const gapPct = Math.round((gapCount / steps.length) * 100);
+  const lowEvidenceWarning = gapPct > 40
+    ? `Low evidence quality — ${gapCount} of ${steps.length} steps (${gapPct}%) have evidence gaps. Consider capturing more sources before presenting to client.`
+    : null;
+
+  // Summarise extraction meta sources
+  const allLaneNames: string[] = [];
+  const sourcesSummary: string[] = [];
+  for (const m of metas) {
+    const sw = (m.swimlanes as any[] | null) ?? [];
+    const lanes = sw.map((sl: any) => sl.name ?? sl.id).filter(Boolean) as string[];
+    for (const l of lanes) { if (!allLaneNames.includes(l)) allLaneNames.push(l); }
+    const gws = (m.gateways as any[] | null) ?? [];
+    const lps = (m.loops as any[] | null) ?? [];
+    const ees = (m.endEvents as any[] | null) ?? [];
+    sourcesSummary.push(
+      `Batch "${m.batchId}": "${m.targetProcessName ?? "unknown"}" — swimlanes: [${lanes.join(", ")}], ${gws.length} gateways, ${lps.length} loops, ${ees.length} end events`,
+    );
+  }
+
+  const stepsText = steps.map((s: any, i: number) => {
     const labels = s.branchLabels as { primary?: string; alternate?: string } | null;
     const branchInfo = s.stepType === "decision" && labels
       ? ` [PRIMARY→"${labels.primary ?? "Yes"}", ALTERNATE→"${labels.alternate ?? "No"}"]`
-      : s.stepType === "decision" ? " [DECISION: Yes/No branches]" : "";
-    return `${i + 1}. [${s.swimlane ?? s.ownerRole ?? "Process"}] ${s.stepName}${branchInfo}${s.isBottleneck ? " ⚠️BOTTLENECK" : ""}${s.isRework ? " 🔄REWORK" : ""}: ${s.description ?? ""}`;
+      : s.stepType === "decision" ? " [DECISION]" : "";
+    const flags: string[] = [];
+    if (s.evidenceGapFlag) flags.push("EVIDENCE_GAP");
+    if (s.isBottleneck) flags.push("BOTTLENECK");
+    if (s.isRework) flags.push("REWORK");
+    return `${i + 1}. db_id=${(rawSteps[i] as any)?.id ?? "?"} [${s.swimlane ?? s.ownerRole ?? "Unknown"}] ${s.stepName}${branchInfo}${flags.length ? ` {${flags.join(",")}}` : ""}: ${s.description ?? ""}`;
   }).join("\n");
 
-  const prompt = `Generate a valid Mermaid flowchart diagram for this AS-IS business process.
+  const ctxStr = engCtx ? [
+    `Target process: ${engCtx.targetProcess ?? "N/A"}`,
+    `Sector: ${engCtx.sector ?? "N/A"}`,
+    `Problem: ${engCtx.problemStatement ?? "N/A"}`,
+    engCtx.successCriteria ? `Success criteria: ${engCtx.successCriteria}` : null,
+  ].filter(Boolean).join("\n") : "";
 
-PROCESS STEPS:
+  const synthesisPrompt = `You are a senior process consultant performing a multi-source synthesis for a client engagement.
+
+${ctxStr ? `ENGAGEMENT CONTEXT:\n${ctxStr}\n\n` : ""}SOURCES PROCESSED (${metas.length} batch${metas.length !== 1 ? "es" : ""}):
+${sourcesSummary.join("\n") || "(no extraction meta — single source)"}
+
+CURRENT SWIMLANES: ${allLaneNames.join(", ") || "(none recorded)"}
+
+ALL CURRENT STEPS (${steps.length} total):
 ${stepsText}
 
-CRITICAL MERMAID SYNTAX RULES — follow exactly or the diagram will fail:
-- Use flowchart TD at the top
-- Use subgraph blocks for each role/department (swimlane)
-- Node IDs: short alphanumeric only, no spaces (step1, step2, decA, etc.)
-- Node labels: NEVER use parentheses () inside labels — they cause parse errors
-  WRONG: step2{Compliance Approval (Decision)}
-  RIGHT:  step2{Compliance Approval}
-  WRONG: step3[Check Invoice (Manual)]
-  RIGHT:  step3[Check Invoice]
-- Decision diamonds use {label} syntax — NO parentheses inside
-- Tasks use [label] syntax — NO parentheses inside
-- Start/end use ([label]) or [[label]] syntax
-- Arrow syntax: stepA --> stepB  or  stepA -->|Yes| stepB
-- Keep node IDs unique and short
-- Maximum 40 nodes total
-- Return ONLY the Mermaid syntax — no markdown fences, no explanation
+━━━ SYNTHESIS TASK ━━━
+Produce a CORRECTED, UNIFIED process model that:
+1. Covers ALL perspectives: customer/guest-facing steps, internal operations, and any external parties.
+2. Assigns every step to the CORRECT swimlane for its actor.
+3. For customer-facing processes: MUST include a Guest/Customer swimlane — even if evidence is sparse. Infer guest-side steps (raise enquiry, receive confirmation, check-in, etc.) from process logic.
+4. Uses at least 3 swimlanes when the process spans customer, operations, and an external party.
+5. Produces a valid Mermaid flowchart with subgraph per swimlane.
 
-Example of correct syntax:
-flowchart TD
-    subgraph Finance
-        s1[Receive Invoice]
-        s2{Valid?}
-        s3[Post to Ledger]
-    end
-    subgraph Manager
-        s4[Approve Payment]
-    end
-    s1 --> s2
-    s2 -->|Yes| s3
-    s2 -->|No| s1
-    s3 --> s4`;
+━━━ OUTPUT — return ONLY valid JSON (no markdown fences, no prose) ━━━
+{
+  "corrected_steps": [
+    {
+      "db_step_id": <integer matching db_id= above, or null if is_new>,
+      "step_name": "Verb + object, sentence case",
+      "swimlane": "Correct swimlane name",
+      "evidence_status": "observed|transcript_supported|inferred|hypothesis",
+      "is_new": false
+    }
+  ],
+  "unified_swimlanes": ["Guest / Customer", "Operations Team", "Supplier"],
+  "mermaid": "flowchart TD\\n    subgraph ...",
+  "synthesis_notes": "1-2 sentence summary of changes"
+}
 
-  const raw = await generateText(
-    "You are a process mapping expert. Generate valid Mermaid flowchart diagrams. Never use parentheses inside node labels. Return only Mermaid syntax.",
-    prompt,
-    4096
+CRITICAL:
+- db_step_id MUST match one of the db_id= values above for existing steps.
+- Set is_new=true ONLY for genuinely new inferred steps not in the current list.
+- Mermaid: flowchart TD, subgraph per swimlane, NO parentheses inside node labels.`;
+
+  const synthRaw = await generateText(
+    "You are a senior process consultant producing unified multi-source process models. Return only valid JSON.",
+    synthesisPrompt,
+    6144,
   );
 
-  const mermaidSyntax = sanitizeMermaid(raw);
+  let synthParsed: Record<string, any> = {};
+  try {
+    const cleaned = synthRaw.replace(/^```[a-z]*\n?/i, "").replace(/\n?```$/i, "").trim();
+    synthParsed = JSON.parse(cleaned);
+  } catch { /* non-fatal — keep empty */ }
 
-  const existing = await db.select().from(processMapsTable).where(and(eq(processMapsTable.engagementId, engId), eq(processMapsTable.layer, "asis")));
-  let map;
-  if (existing[0]) {
-    [map] = await db.update(processMapsTable).set(encryptFields({ mermaidSyntax, updatedAt: new Date() } as any, MAP_FIELDS)).where(and(eq(processMapsTable.engagementId, engId), eq(processMapsTable.layer, "asis"))).returning();
+  const correctedSteps: any[] = Array.isArray(synthParsed.corrected_steps) ? synthParsed.corrected_steps : [];
+  const synthBatchId = `synthesis_${engId}_${Date.now()}`;
+
+  // Apply swimlane corrections and insert new inferred steps
+  let swimlanesUpdated = 0;
+  let stepsAdded = 0;
+
+  for (const cs of correctedSteps) {
+    if (cs.is_new === true) {
+      const newSortOrder = steps.length + stepsAdded;
+      await db.insert(processStepsTable).values(encryptFields({
+        engagementId: engId,
+        layer: "asis",
+        stepName: cs.step_name ?? "Inferred step",
+        swimlane: cs.swimlane ?? null,
+        ownerRole: cs.swimlane ?? null,
+        stepType: "task",
+        stepClass: "normal",
+        objectType: "process_step",
+        abstractionLevel: "action-level",
+        sortOrder: newSortOrder,
+        isBottleneck: false,
+        isRework: false,
+        isAutomationCandidate: false,
+        isValueAdd: true,
+        aiGenerated: true,
+        evidenceSource: "imported",
+        stepStatus: "confirmed",
+        evidenceStatus: cs.evidence_status ?? "inferred",
+        importBatchId: synthBatchId,
+      } as any, STEP_FIELDS));
+      stepsAdded++;
+    } else if (typeof cs.db_step_id === "number" && cs.swimlane) {
+      const existingRaw = rawSteps.find((s: any) => s.id === cs.db_step_id);
+      if (existingRaw) {
+        const existing = decryptFields(existingRaw, STEP_FIELDS) as any;
+        if (existing.swimlane !== cs.swimlane) {
+          await db.update(processStepsTable)
+            .set(encryptFields({ swimlane: cs.swimlane, ownerRole: cs.swimlane, updatedAt: new Date() } as any, STEP_FIELDS))
+            .where(eq(processStepsTable.id, cs.db_step_id));
+          swimlanesUpdated++;
+        }
+      }
+    }
+  }
+
+  // Save Mermaid (use synthesis output; fall back to simple generated diagram)
+  let mermaidSyntax = sanitizeMermaid(typeof synthParsed.mermaid === "string" ? synthParsed.mermaid : "");
+  if (!mermaidSyntax) {
+    // Fallback: generate simple Mermaid from current steps
+    const fallbackStepsText = steps.map((s: any, i: number) => {
+      const labels = s.branchLabels as { primary?: string; alternate?: string } | null;
+      const branchInfo = s.stepType === "decision" && labels
+        ? ` [PRIMARY→"${labels.primary ?? "Yes"}", ALTERNATE→"${labels.alternate ?? "No"}"]`
+        : s.stepType === "decision" ? " [DECISION: Yes/No branches]" : "";
+      return `${i + 1}. [${s.swimlane ?? s.ownerRole ?? "Process"}] ${s.stepName}${branchInfo}: ${s.description ?? ""}`;
+    }).join("\n");
+    const fallbackPrompt = `Generate a valid Mermaid flowchart TD for this AS-IS process. One subgraph per swimlane. No parentheses inside labels. Return ONLY Mermaid syntax.\n\n${fallbackStepsText}`;
+    const fallbackRaw = await generateText("Generate Mermaid flowchart only.", fallbackPrompt, 3000);
+    mermaidSyntax = sanitizeMermaid(fallbackRaw);
+  }
+
+  const existingMap = await db.select().from(processMapsTable)
+    .where(and(eq(processMapsTable.engagementId, engId), eq(processMapsTable.layer, "asis")));
+  let mapRecord;
+  if (existingMap[0]) {
+    [mapRecord] = await db.update(processMapsTable)
+      .set(encryptFields({ mermaidSyntax, updatedAt: new Date() } as any, MAP_FIELDS))
+      .where(and(eq(processMapsTable.engagementId, engId), eq(processMapsTable.layer, "asis")))
+      .returning();
   } else {
-    [map] = await db.insert(processMapsTable).values(encryptFields({
+    [mapRecord] = await db.insert(processMapsTable).values(encryptFields({
       engagementId: engId,
       layer: "asis",
       mermaidSyntax,
@@ -904,13 +1080,152 @@ flowchart TD
     } as any, MAP_FIELDS)).returning();
   }
 
-  res.json(decryptFields(map, MAP_FIELDS));
+  req.log.info({ engId, swimlanesUpdated, stepsAdded, gapPct }, "AS-IS synthesis complete");
+
+  res.json({
+    ...decryptFields(mapRecord, MAP_FIELDS),
+    lowEvidenceWarning,
+    synthesisApplied: {
+      swimlanesUpdated,
+      stepsAdded,
+      synthesisNotes: synthParsed.synthesis_notes ?? null,
+    },
+  });
 });
 
 router.get("/capture/:engId/asis-map", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
   const rawMap = await db.select().from(processMapsTable).where(and(eq(processMapsTable.engagementId, engId), eq(processMapsTable.layer, "asis")));
   res.json(rawMap[0] ? decryptFields(rawMap[0], MAP_FIELDS) : null);
+});
+
+// ── Extraction meta summary: enriched gateways/loops/end_events with DB step IDs ──
+
+router.get("/capture/:engId/extraction-meta-summary", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+
+  const metas = await db.select().from(captureExtractionMetaTable)
+    .where(eq(captureExtractionMetaTable.engagementId, engId))
+    .orderBy(asc(captureExtractionMetaTable.createdAt));
+
+  const rawSteps = await db.select({
+    id: processStepsTable.id,
+    stepName: processStepsTable.stepName,
+    swimlane: processStepsTable.swimlane,
+    ownerRole: processStepsTable.ownerRole,
+    sortOrder: processStepsTable.sortOrder,
+    importBatchId: processStepsTable.importBatchId,
+    sourceStepId: processStepsTable.sourceStepId,
+    evidenceGapFlag: processStepsTable.evidenceGapFlag,
+  }).from(processStepsTable)
+    .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis")))
+    .orderBy(asc(processStepsTable.sortOrder));
+  const steps = decryptMany(rawSteps, STEP_FIELDS) as any[];
+
+  // Build AI step ID → DB step ID mapping
+  // Primary: sourceStepId column (populated for imports after this fix)
+  // Fallback: positional mapping within each batch (for existing data before the fix)
+  const directMap: Record<string, number> = {};  // `${batchId}::${aiStepId}` → dbId
+  const batchSteps: Record<string, any[]> = {};
+
+  for (const s of steps) {
+    const batchId: string = s.importBatchId ?? "";
+    if (!batchSteps[batchId]) batchSteps[batchId] = [];
+    batchSteps[batchId].push(s);
+    if (s.sourceStepId) {
+      directMap[`${batchId}::${s.sourceStepId}`] = s.id as number;
+    }
+  }
+  for (const arr of Object.values(batchSteps)) {
+    arr.sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+  }
+  // Positional fallback for steps without sourceStepId
+  for (const [batchId, arr] of Object.entries(batchSteps)) {
+    arr.forEach((s, pos) => {
+      if (!s.sourceStepId) {
+        const key = `${batchId}::s_${pos + 1}`;
+        if (!directMap[key]) directMap[key] = s.id as number;
+      }
+    });
+  }
+
+  const resolveId = (batchId: string, aiId: string): number | null =>
+    directMap[`${batchId}::${aiId}`] ?? null;
+
+  const resolveStepName = (dbId: number | null): string | null => {
+    if (!dbId) return null;
+    const s = steps.find(x => x.id === dbId);
+    return s?.stepName ?? null;
+  };
+
+  const allGateways: any[] = [];
+  const allLoops: any[] = [];
+  const allEndEvents: any[] = [];
+
+  for (const meta of metas) {
+    const bid = meta.batchId;
+    for (const gw of (meta.gateways as any[] | null) ?? []) {
+      const afterDbId = resolveId(bid, gw.after_step_id ?? "");
+      allGateways.push({
+        id: gw.id,
+        type: gw.type ?? "XOR",
+        description: gw.description ?? null,
+        batchId: bid,
+        afterStepId: gw.after_step_id ?? null,
+        afterStepDbId: afterDbId,
+        afterStepName: resolveStepName(afterDbId),
+        paths: ((gw.paths as any[]) ?? []).map((p: any) => {
+          const toDbId = resolveId(bid, p.to_step_id ?? "");
+          return { label: p.label ?? "", toStepDbId: toDbId, toStepName: resolveStepName(toDbId) };
+        }),
+      });
+    }
+    for (const loop of (meta.loops as any[] | null) ?? []) {
+      const fromDbId = resolveId(bid, loop.from_step_id ?? "");
+      const backDbId = resolveId(bid, loop.back_to_step_id ?? "");
+      allLoops.push({
+        id: loop.id,
+        batchId: bid,
+        fromStepId: loop.from_step_id ?? null,
+        backToStepId: loop.back_to_step_id ?? null,
+        fromStepDbId: fromDbId,
+        backToStepDbId: backDbId,
+        fromStepName: resolveStepName(fromDbId),
+        backToStepName: resolveStepName(backDbId),
+        triggerCondition: loop.trigger_condition ?? null,
+        observedFrequency: loop.observed_frequency ?? null,
+      });
+    }
+    for (const ee of (meta.endEvents as any[] | null) ?? []) {
+      const afterDbId = resolveId(bid, ee.after_step_id ?? "");
+      allEndEvents.push({
+        id: ee.id,
+        name: ee.name ?? "Process end",
+        description: ee.description ?? null,
+        batchId: bid,
+        afterStepId: ee.after_step_id ?? null,
+        afterStepDbId: afterDbId,
+        afterStepName: resolveStepName(afterDbId),
+      });
+    }
+  }
+
+  // Fix E: evidence gap warning
+  const totalSteps = steps.length;
+  const gapSteps = steps.filter(s => s.evidenceGapFlag).length;
+  const gapPct = totalSteps > 0 ? Math.round((gapSteps / totalSteps) * 100) : 0;
+  const lowEvidenceWarning = gapPct > 40
+    ? `${gapSteps} of ${totalSteps} steps (${gapPct}%) have evidence gaps — consider capturing more sources before presenting to client.`
+    : null;
+
+  res.json({
+    gateways: allGateways,
+    loops: allLoops,
+    endEvents: allEndEvents,
+    lowEvidenceWarning,
+    sourceCount: metas.length,
+    totalSteps,
+  });
 });
 
 // ── AI: Generate market research enhanced with capture data ──────────────────
@@ -1111,6 +1426,9 @@ router.post("/capture/:engId/import-event-log", requireAuth, async (req, res): P
   ].filter(Boolean).join("\n") : "";
   const sourceSystemStr = sourceSystem ? `\nSource system for this data: ${sourceSystem}` : "";
 
+  // Multi-source context: teach the model about existing imports for this engagement
+  const existingIntelBlock = await buildExistingIntelBlock(engId, context?.targetProcess);
+
   const lines = csvText.split("\n").filter(l => l.trim());
   const header = lines[0] ?? "";
   const dataLines = lines.slice(1);
@@ -1137,7 +1455,7 @@ router.post("/capture/:engId/import-event-log", requireAuth, async (req, res): P
 
 ${contextStr ? `ENGAGEMENT CONTEXT:\n${contextStr}${sourceSystemStr}\n\n` : sourceSystemStr ? `SOURCE SYSTEM: ${sourceSystem}\n\n` : ""}${hintText}
 ${rowStats}
-
+${existingIntelBlock}
 ━━━ HARD RULES ━━━
 1. Scope: extract only steps within the target process boundary. Log anything that falls outside as out_of_scope_events.
 2. Names: verb + object, sentence case, British English. No raw data values (e.g. "Handle guest enquiry", NOT "Hi, early check-in?").
@@ -1149,6 +1467,7 @@ ${rowStats}
 8. Swimlanes: assign every step to a swimlane (one per distinct actor/role). Cross-lane handoffs become cross_lane_linkages entries.
 9. Do NOT place anything in steps[] that belongs in gateways[], loops[], or end_events[].
 10. Self-check: before returning, verify no step appears twice, every gateway path's to_step_id resolves to a real step id, and every loop's back_to_step_id resolves to a real step id.
+11. Swimlane enforcement: if the target process is customer-facing (involves guests, customers, or clients), the Guest/Customer swimlane MUST appear — even if this data file contains no direct customer events. Infer customer-facing steps from context. Use at minimum 3 swimlanes when the process spans customer, internal operations, and any external party (supplier, contractor, platform).
 
 ━━━ PHASE A — SCOPE BOUNDARY ━━━
 Decide what is in-scope vs out-of-scope for the target process. Record scope_summary with in_scope[], out_of_scope[], and scope_confidence.
@@ -1614,6 +1933,9 @@ router.post("/capture/:engId/data-sources/import", requireAuth, async (req, res)
     context.constraints ? `Constraints: ${context.constraints}` : null,
   ].filter(Boolean).join("\n") : "";
 
+  // Multi-source context: teach the model about existing imports for this engagement
+  const existingIntelBlock = await buildExistingIntelBlock(engId, context?.targetProcess);
+
   const lines = csvText.split("\n").filter(l => l.trim());
   const header = lines[0] ?? "";
   const dataLines = lines.slice(1);
@@ -1630,7 +1952,7 @@ router.post("/capture/:engId/data-sources/import", requireAuth, async (req, res)
 
 ${contextStr ? `ENGAGEMENT CONTEXT:\n${contextStr}\n\n` : ""}FILENAME: ${fileName}
 ${rowStats}
-
+${existingIntelBlock}
 ━━━ HARD RULES ━━━
 1. Scope: extract only steps within the target process boundary. Log anything outside as out_of_scope_events.
 2. Names: verb + object, sentence case, British English. No raw data values.
@@ -1642,6 +1964,7 @@ ${rowStats}
 8. Swimlanes: assign every step to a swimlane. Cross-lane handoffs → cross_lane_linkages.
 9. Do NOT put gateways, loop markers, or end events inside steps[].
 10. Self-check: no duplicate steps; every gateway to_step_id and loop back_to_step_id must resolve to a real step id.
+11. Swimlane enforcement: if the target process is customer-facing (involves guests, customers, or clients), the Guest/Customer swimlane MUST appear — even if this file has no direct customer events. Infer customer-facing steps from context. Use at minimum 3 swimlanes when the process spans customer, internal operations, and any external party.
 
 ━━━ PHASE A — SCOPE BOUNDARY ━━━
 Decide what is in-scope vs out-of-scope. Record scope_summary.

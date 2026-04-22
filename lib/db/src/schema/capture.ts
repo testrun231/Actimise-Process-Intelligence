@@ -220,6 +220,8 @@ export const processStepsTable = pgTable("process_steps", {
   frequencyCount: integer("frequency_count"),
   // Import batch tracking for cross-batch dedup
   importBatchId: text("import_batch_id"),
+  // AI step ID from the extraction output (e.g. "s_1") — used to correlate gateways/loops/end_events
+  sourceStepId: text("source_step_id"),
   // Raw label before pipeline normalisation
   rawLabel: text("raw_label"),
   // Part 3: Classification dispute (consultant can override AI flags)

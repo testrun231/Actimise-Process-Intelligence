@@ -26,10 +26,42 @@ export interface ProcessStep {
   reworkRate?: number | null;
 }
 
+// ── Extraction-meta overlay types ─────────────────────────────────────────────
+
+export interface ProcessGateway {
+  id: string;
+  type: "XOR" | "AND" | "OR" | string;
+  description?: string | null;
+  afterStepDbId: number | null;
+  afterStepName?: string | null;
+  paths: Array<{ label: string; toStepDbId: number | null; toStepName?: string | null }>;
+}
+
+export interface ProcessLoop {
+  id: string;
+  fromStepDbId: number | null;
+  backToStepDbId: number | null;
+  fromStepName?: string | null;
+  backToStepName?: string | null;
+  triggerCondition?: string | null;
+  observedFrequency?: string | null;
+}
+
+export interface ProcessEndEvent {
+  id: string;
+  name: string;
+  description?: string | null;
+  afterStepDbId: number | null;
+  afterStepName?: string | null;
+}
+
 interface ProcessMapDiagramProps {
   steps: ProcessStep[];
   title?: string;
   layer?: "asis" | "tobe";
+  gateways?: ProcessGateway[];
+  loops?: ProcessLoop[];
+  endEvents?: ProcessEndEvent[];
 }
 
 // ── Layout constants ──────────────────────────────────────────────────────────
@@ -43,6 +75,7 @@ const COL_W    = STEP_W + 54;
 const LANE_H   = 128;
 const TOP_BAR  = 44;
 const LEGEND_H = 22;
+const LOOP_AREA_H = 52;    // Extra height below lanes for loop arc overlays
 const FONT_SM  = 10;
 const FONT_MD  = 11.5;
 
@@ -371,7 +404,7 @@ function arrowPath(sx: number, sy: number, tx: number, ty: number, srcType: stri
 
 // ── Main ──────────────────────────────────────────────────────────────────────
 
-export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis" }: ProcessMapDiagramProps) {
+export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis", gateways = [], loops = [], endEvents = [] }: ProcessMapDiagramProps) {
   const sorted = useMemo(() => [...steps].sort((a, b) => a.sortOrder - b.sortOrder), [steps]);
 
   const visualTypes = useMemo(() =>
@@ -392,7 +425,12 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
   const yOf = (li: number) => TOP_BAR + li * LANE_H + LANE_H / 2;
 
   const totalW = HEADER_W + sorted.length * COL_W + 40;
-  const totalH = TOP_BAR + lanes.length * LANE_H + LEGEND_H + 12;
+  const hasLoopOverlays = loops.length > 0;
+  const totalH = TOP_BAR + lanes.length * LANE_H + LEGEND_H + 12 + (hasLoopOverlays ? LOOP_AREA_H : 0);
+  const lanesBottom = TOP_BAR + lanes.length * LANE_H;
+
+  // Lookup helpers for overlay rendering
+  const colOf = (dbId: number | null) => dbId == null ? -1 : sorted.findIndex(s => s.id === dbId);
 
   const laneColors = ["#EEF4FC", "#F6F9FE", "#EEF4FC", "#F6F9FE", "#EEF4FC", "#EEF4FC"];
 
@@ -621,6 +659,120 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
           if (vt === "message") return <MessageEventNode key={step.id} x={x} y={y} step={step} idx={si} />;
           if (vt === "timer") return <TimerEventNode key={step.id} x={x} y={y} step={step} idx={si} />;
           return <TaskNode key={step.id} x={x} y={y} step={step} idx={si} />;
+        })}
+
+        {/* ── Gateway overlays (from extraction meta) ── */}
+        {gateways.map((gw) => {
+          const si = colOf(gw.afterStepDbId);
+          if (si < 0 || si >= sorted.length - 1) return null;
+          const afterStep = sorted[si];
+          const li = lanes.indexOf(laneOf(afterStep));
+          const cx = xOf(si) + COL_W / 2;
+          const cy = yOf(li) - LANE_H * 0.28;
+          const r = 9;
+          const altPath = gw.paths.find(p => p.toStepDbId !== null && p.toStepDbId !== sorted[si + 1]?.id);
+          const altCol = altPath ? colOf(altPath.toStepDbId) : -1;
+          return (
+            <g key={`gw-overlay-${gw.id}`}>
+              {/* Diamond shape */}
+              <polygon
+                points={`${cx},${cy - r} ${cx + r * 1.3},${cy} ${cx},${cy + r} ${cx - r * 1.3},${cy}`}
+                fill="#FEF9C3" stroke="#F59E0B" strokeWidth="1.5"
+              />
+              <text x={cx} y={cy + 3.5} textAnchor="middle" fontSize="7.5" fill="#78350F" fontWeight="700">×</text>
+              {/* Gateway type badge */}
+              <rect x={cx - 12} y={cy - r - 13} width={24} height={11} rx="3" fill="#F59E0B" />
+              <text x={cx} y={cy - r - 4.5} textAnchor="middle" fontSize="7" fill="white" fontWeight="700">
+                {(gw.type ?? "XOR").slice(0, 3).toUpperCase()}
+              </text>
+              {/* Primary path label */}
+              {gw.paths[0]?.label && (
+                <text x={cx + r * 1.3 + 4} y={cy + 3} fontSize="8" fill="#92400E" fontWeight="600">
+                  {gw.paths[0].label.slice(0, 10)}
+                </text>
+              )}
+              {/* Alternate path arrow + label */}
+              {altPath && altCol >= 0 && altCol !== si + 1 && (() => {
+                const tx = xOf(altCol);
+                const ty = yOf(lanes.indexOf(laneOf(sorted[altCol])));
+                const midX = (cx + tx) / 2;
+                const midY = Math.max(cy, ty) + 28;
+                return (
+                  <g>
+                    <path d={`M ${cx} ${cy + r} C ${cx} ${midY} ${tx} ${midY} ${tx} ${ty - STEP_H * 0.4}`}
+                      fill="none" stroke="#F59E0B" strokeWidth="1.2" strokeDasharray="4 3"
+                      markerEnd="url(#arrow-bottleneck)" opacity="0.75" />
+                    {altPath.label && (
+                      <text x={midX} y={midY - 3} textAnchor="middle" fontSize="7.5" fill="#92400E" fontWeight="600">
+                        {altPath.label.slice(0, 12)}
+                      </text>
+                    )}
+                  </g>
+                );
+              })()}
+            </g>
+          );
+        })}
+
+        {/* ── Loop overlays (from extraction meta) — drawn below swimlane area ── */}
+        {loops.map((loop, li_idx) => {
+          const fromCol = colOf(loop.fromStepDbId);
+          const backCol = colOf(loop.backToStepDbId);
+          if (fromCol < 0 || backCol < 0 || fromCol <= backCol) return null;
+          const fx = xOf(fromCol);
+          const bx = xOf(backCol);
+          const loopY = lanesBottom + 10 + li_idx * 18;
+          const arcMid = loopY + 24;
+          const midX = (fx + bx) / 2;
+          const label = loop.triggerCondition
+            ? loop.triggerCondition.slice(0, 28) + (loop.triggerCondition.length > 28 ? "…" : "")
+            : (loop.observedFrequency ? `(${loop.observedFrequency})` : "");
+          return (
+            <g key={`loop-overlay-${loop.id}`}>
+              {/* Vertical drop from fromStep */}
+              <line x1={fx} y1={lanesBottom} x2={fx} y2={loopY} stroke="#F97316" strokeWidth="1.2" strokeDasharray="3 2" opacity="0.7" />
+              {/* Arc across to backStep */}
+              <path d={`M ${fx} ${loopY} C ${fx} ${arcMid} ${bx} ${arcMid} ${bx} ${loopY}`}
+                fill="none" stroke="#F97316" strokeWidth="1.4" strokeDasharray="5 3"
+                markerEnd="url(#arrow-rework)" opacity="0.8" />
+              {/* Vertical rise to backStep */}
+              <line x1={bx} y1={loopY} x2={bx} y2={lanesBottom} stroke="#F97316" strokeWidth="1.2" strokeDasharray="3 2" opacity="0.7" />
+              {/* Label */}
+              {label && (
+                <g>
+                  <rect x={midX - 44} y={arcMid - 10} width={88} height={12} rx="3"
+                    fill="white" stroke="#F97316" strokeWidth="0.8" opacity="0.9" />
+                  <text x={midX} y={arcMid - 1} textAnchor="middle" fontSize="7.5" fill="#9A3412" fontWeight="500">
+                    {label}
+                  </text>
+                </g>
+              )}
+              {/* Loop icon */}
+              <text x={midX} y={arcMid + 14} textAnchor="middle" fontSize="8" fill="#F97316">↺</text>
+            </g>
+          );
+        })}
+
+        {/* ── End-event overlays (from extraction meta) ── */}
+        {endEvents.map((ee) => {
+          const si = colOf(ee.afterStepDbId);
+          if (si < 0) return null;
+          const afterStep = sorted[si];
+          const li = lanes.indexOf(laneOf(afterStep));
+          const ex = xOf(si) + STEP_W * 0.52 + 18;
+          const ey = yOf(li);
+          const er = 9;
+          return (
+            <g key={`ee-overlay-${ee.id}`} title={ee.description ?? ee.name}>
+              {/* Terminal circle: double ring with filled centre */}
+              <circle cx={ex} cy={ey} r={er + 2} fill="#FEE2E2" stroke="#EF4444" strokeWidth="2.5" />
+              <circle cx={ex} cy={ey} r={er * 0.45} fill="#EF4444" />
+              {/* Label */}
+              <text x={ex + er + 4} y={ey + 3.5} fontSize="8" fill="#7F1D1D" fontWeight="600">
+                {(ee.name ?? "End").slice(0, 14)}
+              </text>
+            </g>
+          );
         })}
 
         {/* Legend */}

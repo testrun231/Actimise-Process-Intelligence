@@ -1,0 +1,414 @@
+You are working inside my existing Actimise Process Intelligence Platform
+(pnpm monorepo, TypeScript, Express API at `artifacts/api-server`, React
+frontend at `artifacts/actimise`, Drizzle ORM at `lib/db`). Do not rebuild.
+Edit the existing Capture phase code surgically.
+
+# THE PROBLEM
+
+The Capture phase produces the canonical steps list AND the AS-IS process
+map from that step list. When I uploaded two messy test CSVs
+(`guest_events_messy.csv` — 122 rows of the primary target process, and
+`supplier_dispatch_log.csv` — 85 rows of a supporting sub-process), the
+output came back structurally wrong. Both the steps and the map are
+defective. Because the map is rendered from the steps, fixing extraction
+is the root cause — the renderer fix comes second, but the primary bug
+is upstream.
+
+## Concrete defects in the current output
+
+**Steps defects (root cause):**
+
+1. **Wrong process extracted.** All 9 steps model the supplier dispatch
+   lifecycle (Identify Service Need → Dispatch → Await → Chase →
+   Reschedule → Correct → Record Outcome → Record Cost → Flag Guest
+   Dissatisfaction). The target process — guest enquiry → booking →
+   in-stay support — is entirely absent. No receive-guest-message step,
+   no triage, no FAQ response, no founder escalation.
+
+2. **Source bias.** The extractor privileged the cleaner, smaller CSV
+   (supplier_dispatch_log.csv, 85 rows) over the messier, larger CSV
+   (guest_events_messy.csv, 122 rows) that actually represents the
+   target process. This is almost certainly because the supplier data
+   has regular columns and a clear state machine, whereas the guest
+   data has free-text messages in three languages. The extractor took
+   the easier path.
+
+3. **No scope filtering.** The guest CSV deliberately contained Skool
+   course enquiries mixed in with Airbnb guest messages (they share an
+   Instagram channel). There is no evidence the extractor identified
+   these as out-of-scope. No `out_of_scope_events` artefact is visible.
+   Either they were silently dropped or silently bundled in — both are
+   wrong.
+
+4. **Weak step naming.** "Flag Guest Dissatisfaction" is an outcome
+   label, not an action. Steps must be imperative verb-object phrases
+   describing what a named actor does.
+
+5. **No branching.** The steps list is linear. The real process has at
+   least four decisions: in-scope vs. out-of-scope, urgent vs. routine,
+   supplier accepted vs. no-show, fix confirmed vs. stalled. None are
+   represented as gateways.
+
+6. **No alias resolution visibility.** The data contains Sarah / sarah /
+   S. / Sarah K for one person, Riad Zitoune / riad zitoune / RZ / Riad Z
+   for one property, Omar / omar / Omar's cousin for a cleaner. No
+   merge artefact is surfaced. Silent deduplication is unacceptable
+   for a client deliverable.
+
+7. **Evidence discipline is inverted.** 7 of 9 steps carry an
+   evidence-gap flag. If most steps are "we're not sure", the extraction
+   is either hallucinating or the confidence threshold is miscalibrated.
+
+**Map defects (downstream of the step defects):**
+
+8. Swimlanes collapsed from the 5 the data supports (Guest / Agent /
+   Property Manager / Operations Coordinator / Supplier) to 2 (Hosting
+   operations / External suppliers).
+
+9. The External Suppliers lane rendered completely empty despite being
+   drawn. Structural rendering bug.
+
+10. No gateway diamonds, no end-event circles, no loopback arrows —
+    only a linear chain with dashed retry arrows between adjacent steps.
+
+## What correct output looks like
+
+Running the same two CSVs through a fixed Capture phase should produce
+canonical steps and an AS-IS map in which:
+
+- **Guest lane** exists with at least: receive enquiry, respond to FAQ,
+  resolve routine issue, close case.
+- **Agent/Ops lane** exists with at least: triage/classify, assign
+  owner, escalate to founder (flagged as ownership bottleneck), manage
+  cross-channel (Airbnb → WhatsApp).
+- **Supplier lane** exists with the dispatch lifecycle steps that are
+  currently the whole map.
+- **Property Manager lane** or equivalent exists for steps that fall
+  between operations and supplier (e.g., dispatch coordination).
+- **Scope gateway** near step 1 branches course enquiries to an end
+  event `routed_to_course_funnel` with Skool DMs listed in
+  `out_of_scope_events`.
+- **Urgency gateway** after triage branches urgent / routine paths.
+- **Supplier acceptance gateway** after dispatch branches accepted /
+  no-reply, with the no-reply path leading into the chase-reschedule
+  loop.
+- **Resolution gateway** after respond branches fix confirmed /
+  stalled / escalated.
+- **At least one loopback arrow** for the chase-reschedule cycle and
+  one for the channel-switch handling.
+- **Distinct bottleneck types**: volume (WiFi/FAQ response, because of
+  repetitive volume) and ownership (founder escalation, because of
+  single-actor concentration).
+- **One automation-candidate flag** on WiFi/FAQ response and one on
+  send-check-in-details.
+- **Cross-lane linkage** between guest-event step and supplier-dispatch
+  step with `linkage_quality ≈ 0.35` (because 65% of supplier dispatches
+  in the test data have no linked guest event ID).
+- **alias_resolutions** array shows Sarah variants, Youssef variants,
+  Omar variants, and all five property alias groups.
+- **Evidence-gap count below 40%** of total steps. Most steps should
+  be `observed` or `transcript_supported`, not `inferred`.
+
+# WHAT I WANT YOU TO DO
+
+## STEP 1 — Diagnose (read-only, 10 minutes)
+
+Before editing anything, open these files and tell me what you find:
+
+- `artifacts/api-server/src/routes/capture.ts` — find the route handler
+  that generates canonical steps and the AS-IS map from uploaded CSVs
+- `artifacts/api-server/src/lib/pipeline.ts` and `pipeline.test.ts` —
+  the classification and clustering pipeline
+- Any file under `artifacts/api-server/src/lib/prompts/` or inline
+  prompt strings in capture.ts — the system prompt sent to the AI for
+  step extraction
+- `lib/db/src/schema.ts` — specifically `processMapsTable`,
+  `processStepsTable`, `processContextTable`, and any gateway/loop/end
+  event tables if they exist
+- `artifacts/actimise/src/components/MermaidChart.tsx` — the converter
+  from step schema to Mermaid syntax
+
+Report the following in a short written summary:
+
+- Which system prompt is actually used for AS-IS generation today?
+  Paste the first 20 lines.
+- How is the input CSV data assembled into the prompt payload? Is there
+  any per-source token budget, truncation, or pre-filtering?
+- Does the current schema support gateways, loops, end events, and
+  out-of-scope events as first-class entities, or are they absent?
+- Does the Mermaid converter iterate over gateways/loops/end-events
+  separately, or does it only render a flat steps array?
+
+Do not make code changes until this report is delivered.
+
+## STEP 2 — Replace the extraction system prompt
+
+The primary fix is the prompt that extracts canonical steps from
+captured data. Create a new file at
+`artifacts/api-server/src/lib/prompts/capture-asis-v2.ts` exporting a
+const `CAPTURE_ASIS_SYSTEM_PROMPT_V2`. The content must enforce the
+following rules — rewrite your current prompt to include every one,
+verbatim where appropriate:
+
+### Rule set — non-negotiable
+
+**A. Multi-source balancing.** When multiple source files are provided,
+every source must contribute to the canonical steps in proportion to
+the process activity it represents, not in proportion to its column
+cleanliness. If one source has 122 rows and another has 85 rows, the
+larger source must not be crowded out by a cleaner schema in the
+smaller one. Explicitly instruct the model: "Do not prefer one file
+over another based on structural regularity. A file with messy free-text
+may represent the primary process; a file with clean columns may
+represent a sub-process."
+
+**B. Target-process anchoring.** Before extracting steps, re-read the
+discovery summary and state — in the model's own words, inside a
+`<target_process>` tag at the top of its reasoning — the target process
+name, its in-scope boundaries, and its out-of-scope boundaries. Every
+subsequent extraction decision must be traceable back to this
+statement. If the model finds itself modelling a process that isn't
+the one named in the discovery summary, it must stop and restart from
+the target-process statement.
+
+**C. Scope filtering is mandatory.** Before clustering events into
+steps, classify each input row as `in_scope`, `out_of_scope`, or
+`ambiguous` relative to the target process. Out-of-scope events are
+excluded from step volumes and step-count metrics but are recorded in
+an `out_of_scope_events` array with the source row IDs, the apparent
+alternative process, and the exclusion reason. Ambiguous events are
+flagged for consultant review and are not silently assigned.
+
+**D. Branching is required, not optional.** The extractor must emit
+gateways, end events, and loops as first-class structures. A flat
+linear step list is a failure mode, not an acceptable output. At
+minimum, the following decision points must be examined and emitted
+where the evidence supports them:
+
+- Scope gateway (in-scope vs. out-of-scope)
+- Urgency / classification gateway after initial receipt
+- Resource-availability gateway before dispatch
+- Acceptance gateway after an outbound action
+- Resolution gateway after an attempt
+
+Every gateway has at least two outgoing paths. Paths that terminate
+the process must be represented as named end events, not as silent
+omissions.
+
+**E. Loops, not duplicate steps.** Repeating activity for the same
+case (chase → wait → chase again; reschedule → chase → reschedule) is
+represented as a loopback arrow to the earlier step, with an
+`observed_frequency` field. It is never represented as two separate
+steps with the same meaning.
+
+**F. Alias resolution is a visible artefact.** Every merge of surface
+values into a canonical entity must be recorded in `alias_resolutions`
+with: canonical name, surface forms, merge rule, confidence. Silent
+deduplication is a bug. A consultant will review these before client
+delivery.
+
+**G. Evidence discipline.** Every step, gateway, end event, and loop
+carries an `evidence_status` field (`observed` | `transcript_supported`
+| `inferred` | `hypothesis`) and a `confidence` score 0.0–1.0. A step
+with `confidence > 0.7` must have `evidence_status` of `observed` or
+`transcript_supported`. If more than 40% of emitted steps are
+`inferred` or `hypothesis`, the extractor emits a top-level
+`low_evidence_warning: true` flag.
+
+**H. Two bottleneck types.** Steps may carry `volume_bottleneck: true`
+(high event count or long time-to-resolve) and/or
+`ownership_bottleneck: true` (single-actor concentration, typically
+founder-dependency or single-supplier-dependency). These are independent
+flags and may both appear on the same step. Do not conflate them.
+
+**I. Step naming.** Every step name is an imperative verb-object phrase
+of 3–6 words describing what a named actor does. "Flag Guest
+Dissatisfaction" is wrong. "Log guest complaint to retrospective tracker"
+is correct. Outcome labels, noun phrases, and status descriptions are
+rejected.
+
+**J. Swimlane minimum.** If the target process involves external
+parties (customer + supplier is the minimum external pair), the map
+must have at least 3 swimlanes: one for the external customer/guest,
+one for the internal team, one for the external supplier. Collapsing
+these is a bug. Richer swimlane decomposition (e.g., separating front-line
+agent from operations coordinator) is preferred where the data supports
+it.
+
+**K. Self-check gate.** Before emitting, the model reviews its own
+output for: (a) qualifiers not supported by evidence (e.g., "safety"
+without safety evidence), (b) missing gateways where branching is
+evident in the data, (c) steps marked `observed` that the model
+actually inferred, (d) events dropped without being placed in
+`out_of_scope_events` or `unplaced_events`. A `self_check_notes` field
+records what was uncertain and what a consultant should review first.
+
+### Output JSON shape (emit exactly this shape)
+
+```json
+{
+  "target_process_name": "string",
+  "scope_summary": { "in_scope": "", "out_of_scope": "", "scope_confidence": 0.0 },
+  "swimlanes": [ { "id": "", "name": "", "actor_type": "", "canonical_actors": [], "evidence_source_ids": [] } ],
+  "steps": [ { "id": "", "number": 0, "lane_id": "", "type": "start|task|gateway|end|loop_marker",
+               "name": "", "description": "", "systems_used": [], "action_type": "",
+               "evidence_status": "", "evidence_source_ids": [], "confidence": 0.0,
+               "flags": { "volume_bottleneck": false, "ownership_bottleneck": false,
+                          "automation_candidate": false, "evidence_gap": false, "manual": true },
+               "metrics": { "event_count": 0, "median_time_to_complete_mins": null, "rework_rate": 0.0 },
+               "owner_concentration": { "top_actor": "", "top_actor_share": 0.0 } } ],
+  "gateways": [ { "id": "", "after_step_id": "", "question": "", "type": "xor|or|parallel",
+                  "paths": [ { "label": "", "to_step_id": "", "evidence_source_ids": [] } ],
+                  "evidence_status": "", "confidence": 0.0 } ],
+  "loops": [ { "id": "", "from_step_id": "", "back_to_step_id": "",
+               "trigger_condition": "", "observed_frequency": "", "evidence_source_ids": [] } ],
+  "end_events": [ { "id": "", "name": "", "description": "", "desirable": true, "evidence_source_ids": [] } ],
+  "cross_lane_linkages": [ { "from_step_id": "", "to_step_id": "", "linkage_quality": 0.0, "notes": "" } ],
+  "alias_resolutions": [ { "canonical": "", "surface_forms": [], "merge_rule": "", "confidence": 0.0 } ],
+  "column_semantics": [ { "source_file": "", "column": "", "inferred_meaning": "", "content_type": "", "used_in_extraction": true } ],
+  "out_of_scope_events": [ { "source_ids": [], "apparent_process": "", "exclusion_rule": "" } ],
+  "unplaced_events": [ { "source_ids": [], "reason": "" } ],
+  "unused_inputs": [ { "source": "", "reason": "" } ],
+  "evidence_gaps": [ { "where": "", "gap_description": "", "remediation": "" } ],
+  "capture_readiness": { "score_0_100": 0, "reasons": [] },
+  "low_evidence_warning": false,
+  "self_check_notes": ""
+}
+```
+
+Import this prompt into `capture.ts` and replace the current prompt
+used by the AS-IS generation route. Add a console log at generation
+time: `[Capture AS-IS] Using prompt v2`.
+
+## STEP 3 — Fix the data-assembly layer
+
+In the code that assembles CSV data into the prompt payload, do the
+following:
+
+- Read every provided source file into a structured form (parsed
+  rows, not raw text).
+- When constructing the prompt, include a minimum floor per source
+  (at least 40% of available tokens per source when two sources are
+  provided, or round-robin sampling across sources when more than two).
+- Add a structured log: per-source row count included in the prompt,
+  per-source row count truncated (if any).
+- Surface this in the Capture UI as a small "Source contribution"
+  badge under the map, e.g., "Guest events: 122 rows used | Supplier
+  dispatches: 85 rows used".
+
+This prevents silent file-bias in future.
+
+## STEP 4 — Extend the schema if required
+
+Check `lib/db/src/schema.ts` for support for gateways, loops, end
+events, cross-lane linkages, alias resolutions, and out-of-scope
+events. If any are missing, add them:
+
+- `processGatewaysTable`
+- `processLoopsTable`
+- `processEndEventsTable`
+- `processCrossLaneLinkagesTable`
+- `aliasResolutionsTable`
+- `outOfScopeEventsTable`
+
+Each linked to `engagementId` and `processMapId`. Generate the
+migration with `pnpm --filter @workspace/db run generate`.
+**Do not push to the database without my explicit confirmation.**
+
+Update the persistence layer in `capture.ts` to write to these tables
+when the model emits the corresponding fields.
+
+## STEP 5 — Extend the renderer
+
+In `MermaidChart.tsx` (or wherever the AS-IS Mermaid converter lives),
+add support for:
+
+- Gateway nodes rendered as diamonds (`{Question?}`) with labelled
+  outgoing edges for each path
+- End-event nodes rendered as terminal circles (`((Name))`)
+- Loopback arrows rendered with a dashed-curved style
+  (`-. condition .->`) visually distinct from forward edges
+- Cross-lane linkage arrows annotated with linkage quality (e.g.,
+  `-- link: 35% -->`)
+- Empty swimlanes either hidden or marked "No activity captured" —
+  never rendered as blank bars
+
+Update the legend to include the new shapes: Gateway (diamond), End
+(circle), Loop (dashed), Volume bottleneck (red !), Ownership
+bottleneck (purple P), Automation candidate (lightning), Evidence gap
+(dashed border).
+
+## STEP 6 — Verify against the test CSVs
+
+Re-run the AS-IS generation against the same two CSVs
+(`guest_events_messy.csv` and `supplier_dispatch_log.csv`). The output
+must pass every one of these acceptance tests. Report pass/fail for
+each:
+
+1. The target_process_name field equals the target process from the
+   discovery summary (guest enquiry → booking → in-stay support) —
+   not "supplier dispatch".
+2. Swimlane count is ≥ 4.
+3. A Guest/Customer lane exists and contains ≥ 3 steps.
+4. An Agent/Ops lane exists with at least: triage/classify, respond,
+   and escalate.
+5. A Supplier lane exists with the dispatch lifecycle.
+6. At least one gateway is emitted in the `gateways` array with
+   ≥ 2 outgoing paths, and is rendered as a diamond in the map.
+7. At least one end event is emitted and rendered as a terminal
+   circle.
+8. At least one loop is emitted and rendered with a visually distinct
+   loopback arrow.
+9. A scope gateway is present near the start with a path terminating
+   at an end event for out-of-scope events.
+10. `out_of_scope_events` array is non-empty and contains at least
+    the Skool course enquiries (rows where guest_message contains
+    "course", "hosting course", or "Skool").
+11. Fewer than 40% of steps carry `evidence_status` of `inferred`
+    or `hypothesis`. `low_evidence_warning` is `false`.
+12. `alias_resolutions` contains at least one person merge (Sarah
+    variants) and one property merge (Riad Zitoune variants).
+13. At least one step is flagged `ownership_bottleneck: true`
+    (expected: a founder-escalation step).
+14. At least one step is flagged `automation_candidate: true`
+    AND `volume_bottleneck: true` (expected: WiFi/FAQ response).
+15. At least one `cross_lane_linkage` with `linkage_quality` labelled
+    ≈ 0.35.
+16. No step name is a bare outcome or noun phrase. Every step is a
+    verb-object imperative.
+
+If any test fails, do not claim success. Report the failure and
+propose the next fix.
+
+## STEP 7 — Document
+
+Update `replit.md` with a new section `## Capture AS-IS v2 (messy-data
+handling)` listing: prompt file path, schema additions, renderer
+additions, acceptance test coverage, known limitations.
+
+# CONSTRAINTS
+
+- Do not touch phases other than Capture (no Diagnose, Design, Plan,
+  Enable, Implement, Measure changes).
+- Do not push the database migration without my explicit confirmation.
+- Typecheck must pass (`pnpm run typecheck`) and tests must pass
+  (`pnpm --filter @workspace/api-server run test`) before each phase
+  is declared complete.
+- One logical commit per step. Clear commit messages.
+- If mid-implementation you find the root cause differs from this
+  brief, stop and re-report before continuing.
+- Do not invent unrelated features (no new AI model swap, no UI
+  theming changes, no new phases).
+
+# REPORTING
+
+- After Step 1: diagnostic report + root-cause confirmation
+- After Step 2: path to the new prompt file + first 20 lines of the
+  prompt for my review
+- After Steps 3–5: list of changed files with one-line description
+  each
+- After Step 6: acceptance-test pass/fail table (honest — not
+  generous). If any test fails, the step is incomplete.
+- After Step 7: link to the updated replit.md section
+
+Begin with Step 1. Do not skip ahead.

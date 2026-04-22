@@ -1,0 +1,429 @@
+You are working inside my existing Actimise Process Intelligence Platform.
+This task adds a new validation layer to the Capture phase that runs
+between the extractor (which emits the AS-IS JSON) and the persistence
+layer (which writes to the database).
+
+# WHY
+
+The Capture AS-IS extractor can silently produce malformed or
+hallucinated output. Today, bad output reaches the database and the
+client-facing map without any gate. This task adds a validator — a
+lightweight, deterministic-first check with a small AI semantic review
+for the nuanced rules — that either passes the JSON through, blocks it,
+or flags it for consultant review before persistence.
+
+This is defence-in-depth. It does not replace the extractor prompt.
+It catches regressions in the extractor prompt, bugs in downstream
+prompt updates, and model-quality drift over time.
+
+# WHAT YOU ARE BUILDING
+
+A new module at
+`artifacts/api-server/src/lib/capture-validator.ts` that exports a
+single async function:
+
+```ts
+export type ValidationOutcome = {
+  status: "pass" | "warn" | "block";
+  blockingIssues: ValidationIssue[];
+  warnings: ValidationIssue[];
+  summary: string;
+  checkedAt: string; // ISO timestamp
+};
+
+export type ValidationIssue = {
+  code: string;          // machine-readable, e.g. "MISSING_GUEST_LANE"
+  severity: "block" | "warn";
+  field: string;         // JSON path in the extractor output
+  message: string;       // human-readable
+  suggestion?: string;   // what the consultant or re-run should do
+};
+
+export async function validateCaptureExtraction(
+  input: CaptureExtractionPayload,
+  context: {
+    targetProcessName: string;
+    sourceFileRowCounts: Record<string, number>;
+    discoveryContext?: string;  // the discovery summary text
+  }
+): Promise<ValidationOutcome>;
+```
+
+The function runs two layers of checks in order. Layer 1 is fast and
+deterministic. Layer 2 is an AI call that only runs if Layer 1 passes
+(no point doing semantic review on structurally-broken JSON).
+
+# LAYER 1 — DETERMINISTIC CHECKS (plain code, no AI call)
+
+Implement each of the following as a separate function inside the
+module. Each returns an array of `ValidationIssue`. Run all of them
+and aggregate.
+
+## 1.1 Schema presence
+
+- `target_process_name` is a non-empty string → else BLOCK
+- `swimlanes` is an array of ≥ 1 → else BLOCK
+- `steps` is an array of ≥ 1 → else BLOCK
+- Every step has `id`, `lane_id`, `type`, `name`, `evidence_status`,
+  `confidence` → else BLOCK per missing step
+- Every gateway has `paths` with ≥ 2 entries → else BLOCK per malformed
+  gateway
+- Every end_event has `name` → else BLOCK per malformed end_event
+- Every loop has both `from_step_id` and `back_to_step_id` → else BLOCK
+
+## 1.2 Referential integrity
+
+- Every `step.lane_id` references a real `swimlanes[].id` → else BLOCK
+  (code: `ORPHAN_STEP_LANE`)
+- Every `gateway.after_step_id` and `path.to_step_id` references a
+  real step or end_event → else BLOCK (code: `ORPHAN_GATEWAY_REF`)
+- Every `loop.from_step_id` and `loop.back_to_step_id` references a
+  real step → else BLOCK (code: `ORPHAN_LOOP_REF`)
+- Every `cross_lane_linkage.from_step_id` and `to_step_id` reference
+  real steps in **different** swimlanes → else BLOCK
+  (code: `INVALID_CROSS_LANE_LINKAGE`)
+
+## 1.3 Target-process anchoring
+
+- `target_process_name` must match (case-insensitive, fuzzy) the
+  `targetProcessName` passed in context → else BLOCK
+  (code: `PROCESS_DRIFT`). If the extractor says "supplier dispatch"
+  when the discovery target is "guest enquiry to in-stay support",
+  the extractor has drifted onto a sub-process. This is the single
+  most important check — it catches the bug that produced the broken
+  map in the first test run.
+
+- The `scope_summary.in_scope` field must contain a non-trivial
+  description (≥ 10 words) → else WARN (code: `WEAK_SCOPE_SUMMARY`)
+
+## 1.4 Evidence discipline
+
+- For every step with `evidence_status == "observed"`:
+  `evidence_source_ids` must be non-empty → else BLOCK
+  (code: `OBSERVED_WITHOUT_SOURCES`)
+- For every step with `confidence > 0.7`: `evidence_status` must be
+  `observed` or `transcript_supported` → else WARN
+  (code: `OVERCONFIDENT_INFERENCE`)
+- If > 40% of steps have `evidence_status` in
+  [`inferred`, `hypothesis`]: set `low_evidence_warning = true`
+  expected on the output. If the extractor did not set it: WARN
+  (code: `MISSING_LOW_EVIDENCE_FLAG`)
+- If > 60% of steps are `inferred`/`hypothesis`: BLOCK
+  (code: `PREDOMINANTLY_INFERRED`) — the extraction is too weak to
+  persist.
+
+## 1.5 Swimlane sanity
+
+- Swimlane count must be ≥ 2 → else WARN (code: `TOO_FEW_LANES`)
+- If the discovery context mentions customers/guests/clients:
+  at least one swimlane with `actor_type == "customer"` must exist
+  → else BLOCK (code: `MISSING_CUSTOMER_LANE`)
+- No swimlane may have zero steps unless it is explicitly an empty
+  "future actor" placeholder → else WARN (code: `EMPTY_LANE`)
+
+## 1.6 Step-naming
+
+For every step, check that `name`:
+
+- Has 3–6 words (inclusive) → else WARN (code: `STEP_NAME_LENGTH`)
+- Starts with an imperative verb (simple heuristic: first word in
+  a small allowlist — "Receive", "Send", "Review", "Triage", "Assign",
+  "Respond", "Dispatch", "Chase", "Escalate", "Resolve", "Close",
+  "Flag", "Log", "Update", "Check", "Confirm", "Cancel", "Record",
+  "Capture", "Route", "Handle", "Verify", "Notify", "Request",
+  "Approve", "Reject", "Validate", "Retry", "Reschedule", "Correct",
+  "Identify", "Classify", "Await") → else WARN (code: `NON_IMPERATIVE_NAME`)
+  — "Flag Guest Dissatisfaction" passes this heuristic; "Guest
+  Dissatisfaction" fails it. That's the exact class of bad name we saw.
+
+## 1.7 Hallucinated evidence references
+
+This only runs if the extraction pipeline has access to the source
+row IDs that were passed in (an `inputSourceRowIds` set from the
+data-assembly layer).
+
+- Every `evidence_source_ids` entry must be either a real source row
+  ID OR the literal string `"inferred_no_source"` → else BLOCK
+  (code: `HALLUCINATED_SOURCE_ID`)
+
+## 1.8 Branching sanity
+
+- If the process involves external parties AND has more than 5 steps,
+  at least 1 gateway must exist → else WARN
+  (code: `MISSING_BRANCHING`). A 9-step customer-facing process with
+  zero decisions is almost certainly a flattened extraction.
+- If `out_of_scope_events` is empty AND the discovery context mentions
+  multiple products or channels shared between products: WARN
+  (code: `NO_SCOPE_FILTERING_APPLIED`). In the Morocco case, this fires
+  if the Skool course events were not excluded.
+
+## 1.9 Alias resolution presence
+
+- If any swimlane has `canonical_actors.length > 1`: the
+  `alias_resolutions` array must have at least one entry for that
+  canonical actor → else WARN (code: `MISSING_ALIAS_RESOLUTIONS`).
+  Silent deduplication without an audit trail.
+
+## 1.10 Self-check completeness
+
+- `self_check_notes` must be a non-empty string → else WARN
+  (code: `MISSING_SELF_CHECK`). If the extractor's self-check field
+  is empty, the model didn't run the self-check gate.
+
+# LAYER 2 — AI SEMANTIC REVIEW
+
+Only run if Layer 1 produced zero BLOCK issues. If Layer 1 blocked,
+return immediately with `status: "block"` and the Layer 1 issues —
+don't waste a model call on structurally-broken JSON.
+
+Use the existing OpenAI integration (`@workspace/integrations-openai-ai-server`).
+Use a smaller / faster model than the extractor — `gpt-5.2-mini` or
+equivalent — because this is rule-checking, not reasoning. Budget:
+1500 output tokens, temperature 0.
+
+## System prompt for the validator model
+
+```
+You are a process-extraction validator, not an extractor. You do not
+rewrite or regenerate output. You read a JSON extraction from a
+Capture phase and return a list of semantic issues the extractor may
+have made, with specific JSON-path references.
+
+You check the following, each in turn. For each issue found, emit
+one entry in the `issues` array of your output.
+
+1. QUALIFIER EVIDENCE. For every step name or description that uses
+   a charged qualifier — "safety", "compliance", "legal", "regulatory",
+   "financial", "security", "urgent" — check whether the step's
+   `evidence_source_ids` and `description` plausibly support the
+   qualifier. If a step is named "Assess Urgency and Safety" but the
+   evidence references only refund/review-related messages, flag it.
+   Code: `UNSUPPORTED_QUALIFIER`, severity: warn.
+
+2. GATEWAY PATH ASYMMETRY. For every gateway, check that the paths
+   are genuinely distinct (not the same destination with different
+   labels) and that the labels are meaningfully different. Code:
+   `DEGENERATE_GATEWAY`, severity: warn.
+
+3. OUT-OF-SCOPE COMPLETENESS. If `out_of_scope_events` is non-empty,
+   check that each entry has a sensible `apparent_process` and
+   `exclusion_rule`. If an entry has `exclusion_rule: "not relevant"`
+   or similarly vague, flag it. Code: `WEAK_EXCLUSION_RULE`,
+   severity: warn.
+
+4. LOOP PLAUSIBILITY. For every loop, check that the `trigger_condition`
+   is specific enough to be testable (not "sometimes happens"). Code:
+   `VAGUE_LOOP_TRIGGER`, severity: warn.
+
+5. STEP-NAME SEMANTIC QUALITY. Beyond the imperative-verb check that
+   Layer 1 already did, check whether the step name describes a
+   concrete action in the domain. A name like "Manage Unresolved or
+   Stalled Cases" is passable but vague; a name like "Log Guest
+   Complaint to Retrospective Tracker" is better. Flag only steps
+   that are semantically thin (contain filler verbs like "manage",
+   "handle", "process" without a specific object). Code:
+   `VAGUE_STEP_NAME`, severity: warn.
+
+6. BOTTLENECK-TYPE ACCURACY. For every step flagged
+   `volume_bottleneck: true`, check that the step is genuinely a
+   volume concern (event_count is high relative to other steps, or
+   the metrics describe duration/wait). For every step flagged
+   `ownership_bottleneck: true`, check that
+   `owner_concentration.top_actor_share` is ≥ 0.7 or there is
+   explicit single-actor evidence. Flag mis-applied bottleneck types.
+   Code: `MISAPPLIED_BOTTLENECK`, severity: warn.
+
+7. AUTOMATION-CANDIDATE SUITABILITY. For every step flagged
+   `automation_candidate: true`, check that it is (a) high-volume,
+   (b) rule-based, (c) repetitive. All three must plausibly apply.
+   Flag if only one or two apply. Code: `MARGINAL_AUTOMATION_CANDIDATE`,
+   severity: warn.
+
+Return ONLY this JSON — no prose, no wrapping text:
+
+{
+  "issues": [
+    { "code": "UNSUPPORTED_QUALIFIER", "severity": "warn",
+      "field": "steps[4].name",
+      "message": "Step name references 'safety' but evidence sources only relate to commercial risk (refund threats, bad reviews).",
+      "suggestion": "Rename to 'Assess Urgency and Commercial Risk' or cite safety evidence." }
+  ]
+}
+```
+
+## Handling the validator model response
+
+- Parse the JSON. If it fails to parse: emit a single WARN
+  (code: `VALIDATOR_MODEL_UNPARSEABLE`) and proceed with only the
+  Layer 1 issues.
+- Merge the Layer 2 issues into the Layer 1 issues list, all as
+  severity `warn` (Layer 2 never blocks — that is Layer 1's job).
+- Cap Layer 2 issues at 20 per validation run to prevent
+  pathological cases.
+
+# OUTCOME COMPUTATION
+
+After both layers:
+
+- If any issue has severity `block`: `status = "block"`
+- Else if `warnings.length > 0`: `status = "warn"`
+- Else: `status = "pass"`
+
+The `summary` field is a short human-readable sentence:
+
+- pass: "Extraction validated. No issues found."
+- warn: "Extraction validated with N warnings. Consultant review
+  recommended before client delivery."
+- block: "Extraction failed validation with N blocking issues.
+  Do not persist — re-run extraction."
+
+# WIRING THE VALIDATOR INTO THE CAPTURE ROUTE
+
+In `artifacts/api-server/src/routes/capture.ts`, wherever the AS-IS
+generation endpoint calls the extractor, add the following flow:
+
+```
+1. Call the extractor model as today.
+2. Parse the extractor's JSON response.
+3. Call validateCaptureExtraction() with the parsed response +
+   context (target process name from the discovery summary, source
+   file row counts from the data-assembly step, discovery context).
+4. Based on validation outcome:
+   - status: "block"  → do NOT persist. Return 422 with the
+     validation outcome to the client. The UI should show the
+     blocking issues and offer "Re-run extraction".
+   - status: "warn"   → persist as normal, but also persist the
+     validation outcome alongside the process map (new column
+     `validationOutcome` jsonb on `processMapsTable`). The UI shows
+     a non-blocking warning banner.
+   - status: "pass"   → persist as normal, validationOutcome still
+     persisted for audit.
+5. Log structured validation metrics to the console:
+   [Capture Validator] status=warn blockingIssues=0 warnings=4
+```
+
+Add a new column to `processMapsTable` in `lib/db/src/schema.ts`:
+
+```ts
+validationOutcome: jsonb("validation_outcome"),
+```
+
+Generate the migration but do not push to the database without
+confirmation.
+
+# UI SURFACE
+
+In `artifacts/actimise/src/pages/console/phases/capture.tsx`, above
+the rendered AS-IS map, add a validation banner that reads from
+`processMap.validationOutcome`:
+
+- pass: no banner, or a small subtle check-mark
+- warn: amber banner "Extraction validated with N warnings.
+  [Expand issues]" — clicking expands the list
+- block: this case should not render because blocked extractions
+  aren't persisted. But defensively, if one is ever encountered
+  (legacy data), render a red banner: "This AS-IS map failed
+  validation and may be unreliable. [Regenerate]"
+
+Each issue in the expanded list shows: the code, the field, the
+message, and the suggestion. Consultants can mark individual issues
+as "reviewed / accepted" (persisted to a new column
+`reviewedValidationIssueCodes` string[] on `processMapsTable`).
+
+# TESTS
+
+Add Vitest tests in
+`artifacts/api-server/src/lib/capture-validator.test.ts`:
+
+## Structural tests
+
+1. Empty steps array → BLOCK with code `STEPS_EMPTY`
+2. Step with `lane_id` not in swimlanes → BLOCK with code
+   `ORPHAN_STEP_LANE`
+3. Gateway with only 1 path → BLOCK with code malformed gateway
+4. Loop with non-existent `from_step_id` → BLOCK with code
+   `ORPHAN_LOOP_REF`
+
+## Target-process drift
+
+5. `targetProcessName` in context is "guest enquiry to in-stay
+   support"; extractor emitted `target_process_name` as "supplier
+   dispatch" → BLOCK with code `PROCESS_DRIFT`. **This is the
+   regression test for the Morocco bug.**
+
+## Evidence discipline
+
+6. Step with `evidence_status: "observed"` and empty
+   `evidence_source_ids` → BLOCK with code
+   `OBSERVED_WITHOUT_SOURCES`
+7. 70% of steps have `evidence_status: "inferred"` → BLOCK with
+   code `PREDOMINANTLY_INFERRED`
+8. 50% of steps have `evidence_status: "inferred"` but
+   `low_evidence_warning: false` → WARN with code
+   `MISSING_LOW_EVIDENCE_FLAG`
+9. Step has `confidence: 0.9` and `evidence_status: "inferred"`
+   → WARN with code `OVERCONFIDENT_INFERENCE`
+
+## Swimlane sanity
+
+10. Customer-facing process with no customer lane → BLOCK with
+    code `MISSING_CUSTOMER_LANE`
+11. Swimlane with zero steps → WARN with code `EMPTY_LANE`
+
+## Step naming
+
+12. Step named "Guest Dissatisfaction" (no imperative verb)
+    → WARN with code `NON_IMPERATIVE_NAME`
+13. Step named "Respond to guest's WiFi password request in the
+    messaging channel of choice" (> 6 words) → WARN with code
+    `STEP_NAME_LENGTH`
+
+## Hallucinated sources
+
+14. Step references `evidence_source_ids: ["row_9999"]` but input
+    row IDs set does not contain "row_9999" → BLOCK with code
+    `HALLUCINATED_SOURCE_ID`
+
+## Happy path
+
+15. A well-formed extraction matching the Morocco CSVs test data
+    → status: "pass" or "warn" (with at most 2 warnings acceptable),
+    never "block"
+
+Mock the Layer 2 AI call in tests. Do not hit the model in the test
+suite. Provide a separate integration test (not run by default) for
+the Layer 2 flow.
+
+# CONSTRAINTS
+
+- Do not modify the extractor prompt in this task. That is a separate
+  task. The validator is purely additive.
+- Do not block on network failures from the Layer 2 model call. If
+  the model call times out or errors, degrade to Layer-1-only and
+  emit a WARN (code: `VALIDATOR_MODEL_UNAVAILABLE`).
+- Do not push the DB migration without my confirmation.
+- Do not touch phases other than Capture.
+- Typecheck and tests must pass before the task is declared done.
+- One logical commit per: (a) validator module + Layer 1 checks,
+  (b) Layer 2 AI call, (c) route wiring, (d) UI surface, (e) tests,
+  (f) DB schema change.
+
+# REPORTING
+
+After each commit, post the commit message and a one-line summary
+of what changed. After the final commit, run the full test suite
+and paste the output. Confirm typecheck passes.
+
+Then re-run the AS-IS generation against `guest_events_messy.csv` +
+`supplier_dispatch_log.csv` from the earlier test and report the
+validation outcome. I want to see:
+
+- The status ("pass" / "warn" / "block")
+- The full list of issues with codes and fields
+- The validation banner as it appears in the UI
+
+If the status is "block" because of `PROCESS_DRIFT`, that confirms
+the validator is catching the original bug even when the extractor
+regresses. That is the acceptance criterion for this task —
+successful detection of the known-bad output that motivated the
+validator's existence.

@@ -5,7 +5,7 @@ import { EngagementLayout } from "@/components/EngagementLayout";
 import { PhaseClientVisibilityPanel } from "@/components/PhaseClientVisibilityPanel";
 import { SmartNextStep } from "@/components/SmartNextStep";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
-import { ProcessMapDiagram } from "@/components/ProcessMapDiagram";
+import { ProcessMapDiagram, type ProcessGateway, type ProcessLoop, type ProcessEndEvent } from "@/components/ProcessMapDiagram";
 import {
   DndContext, DragEndEvent, PointerSensor, useSensor, useSensors, DragOverlay, closestCenter
 } from "@dnd-kit/core";
@@ -256,6 +256,13 @@ export default function CapturePage({ params }: Props) {
   const [applyingImport, setApplyingImport] = useState(false);
 
   const [asIsMap, setAsIsMap] = useState<{ mermaidSyntax: string } | null>(null);
+  const [metaSummary, setMetaSummary] = useState<{
+    gateways: ProcessGateway[];
+    loops: ProcessLoop[];
+    endEvents: ProcessEndEvent[];
+    lowEvidenceWarning: string | null;
+    sourceCount: number;
+  } | null>(null);
   const [asIsSnapshot, setAsIsSnapshot] = useState<any | null>(null);
   const [generatingSnapshot, setGeneratingSnapshot] = useState(false);
   const [asIsLayer, setAsIsLayer] = useState<"map" | "executive" | "operational" | "diagnostic" | "evidence">("map");
@@ -379,6 +386,8 @@ export default function CapturePage({ params }: Props) {
       .then(r => { if (r?.snapshot) setAsIsSnapshot(r.snapshot); }).catch(() => {});
     apiFetch<{ gaps: any[] }>(`/capture/${engId}/gaps`, token)
       .then(r => setPersistentGaps(r?.gaps ?? [])).catch(() => {});
+    apiFetch<any>(`/capture/${engId}/extraction-meta-summary`, token)
+      .then(r => { if (r) setMetaSummary(r); }).catch(() => {});
   }, [engId, token]);
 
   const asiSteps = steps.filter(s => filterSession === null || s.captureSessionId === filterSession);
@@ -1046,7 +1055,16 @@ export default function CapturePage({ params }: Props) {
     setGeneratingMap(true);
     try {
       const map = await apiFetch<any>(`/capture/${engId}/asis-map/generate`, token, { method: "POST" });
-      setAsIsMap(map); toast({ title: "AS-IS map generated" }); setTab("map");
+      setAsIsMap(map);
+      // Refresh extraction meta overlays after synthesis
+      const summary = await apiFetch<any>(`/capture/${engId}/extraction-meta-summary`, token).catch(() => null);
+      if (summary) setMetaSummary(summary);
+      if (map?.lowEvidenceWarning) {
+        toast({ title: "AS-IS map generated", description: map.lowEvidenceWarning, variant: "default" });
+      } else {
+        toast({ title: "AS-IS map generated" });
+      }
+      setTab("map");
     } catch (err: any) { toast({ title: "Map failed", description: err.message, variant: "destructive" }); }
     finally { setGeneratingMap(false); }
   };
@@ -3072,8 +3090,24 @@ export default function CapturePage({ params }: Props) {
                     {steps.filter((s: any) => s.layer === "asis" && s.isBottleneck).length > 0 && (
                       <span className="text-red-500 font-medium">⚠ {steps.filter((s: any) => s.layer === "asis" && s.isBottleneck).length} bottleneck(s)</span>
                     )}
+                    {metaSummary?.sourceCount != null && metaSummary.sourceCount > 1 && (
+                      <span className="text-blue-600 font-medium">{metaSummary.sourceCount} sources synthesised</span>
+                    )}
                   </div>
-                  <ProcessMapDiagram steps={steps.filter((s: any) => s.layer === "asis")} title="AS-IS Process Map" layer="asis" />
+                  {metaSummary?.lowEvidenceWarning && (
+                    <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                      <span className="mt-0.5 shrink-0">⚠</span>
+                      <span>{metaSummary.lowEvidenceWarning}</span>
+                    </div>
+                  )}
+                  <ProcessMapDiagram
+                    steps={steps.filter((s: any) => s.layer === "asis")}
+                    title="AS-IS Process Map"
+                    layer="asis"
+                    gateways={metaSummary?.gateways ?? []}
+                    loops={metaSummary?.loops ?? []}
+                    endEvents={metaSummary?.endEvents ?? []}
+                  />
                 </div>
               )
             )}
