@@ -72,6 +72,7 @@ export default function ImplementPage({ params }: Props) {
   const [revoking, setRevoking] = useState(false);
   const [updatingId, setUpdatingId] = useState<number | null>(null);
   const [selectedApproach, setSelectedApproach] = useState<ApproachType | null>(null);
+  const [clientPreference, setClientPreference] = useState<ApproachType | null>(null);
   const [savingApproach, setSavingApproach] = useState(false);
 
   // Issue dialog
@@ -96,7 +97,10 @@ export default function ImplementPage({ params }: Props) {
 
   useEffect(() => {
     apiFetch<any>(`/design/${engId}/selected-approach`, token)
-      .then(r => { if (r?.selectedApproach) setSelectedApproach(r.selectedApproach as ApproachType); })
+      .then(r => {
+        if (r?.selectedApproach) setSelectedApproach(r.selectedApproach as ApproachType);
+        if (r?.clientApproachPreference) setClientPreference(r.clientApproachPreference as ApproachType);
+      })
       .catch(() => {});
     apiFetch<any[]>(`/implement/${engId}/weekly-updates`, token)
       .then(r => setWeeklyUpdates(r ?? []))
@@ -387,7 +391,7 @@ export default function ImplementPage({ params }: Props) {
         {/* ── Programme Approach ── */}
         <div className="space-y-2">
           <p className="text[11px] font-semibold uppercase tracking-wider text-muted-foreground px-0.5">Programme Approach</p>
-          <ProgrammeApproach phase="implement" selectedApproach={selectedApproach} onSelect={selectApproach} saving={savingApproach} />
+          <ProgrammeApproach phase="implement" selectedApproach={selectedApproach} onSelect={selectApproach} clientPreference={clientPreference} saving={savingApproach} />
         </div>
 
         <PhaseClientVisibilityPanel phase="implement" engId={engId} compact />

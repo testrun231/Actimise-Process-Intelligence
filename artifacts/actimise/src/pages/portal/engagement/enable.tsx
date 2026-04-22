@@ -715,10 +715,13 @@ function TrainingGrid({ materials }: { materials: any[] }) {
 }
 
 // ── Page ───────────────────────────────────────────────────────────────────────
+const CLIENT_ROLES = ["client", "client_owner", "client_viewer"];
+
 export default function PortalEnablePage({ params }: Props) {
   const engId = parseInt(params.engId, 10);
-  const { token } = useAuth();
+  const { token, user } = useAuth();
   const { toast } = useToast();
+  const isClient = CLIENT_ROLES.includes(user?.role ?? "");
 
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -726,8 +729,10 @@ export default function PortalEnablePage({ params }: Props) {
   const genKey = `portal:${engId}:enable`;
   const generating = genActive(genKey);
   const [selectedApproach, setSelectedApproach] = useState<ApproachType | null>(null);
+  const [clientPreference, setClientPreference] = useState<ApproachType | null>(null);
   const [generatedWithApproach, setGeneratedWithApproach] = useState<ApproachType | null>(null);
   const [savingApproach, setSavingApproach] = useState(false);
+  const [savingRecommend, setSavingRecommend] = useState(false);
 
   const load = async () => {
     try {
@@ -746,6 +751,7 @@ export default function PortalEnablePage({ params }: Props) {
     apiFetch<any>(`/design/${engId}/selected-approach`, token)
       .then(r => {
         if (r?.selectedApproach) setSelectedApproach(r.selectedApproach as ApproachType);
+        if (r?.clientApproachPreference) setClientPreference(r.clientApproachPreference as ApproachType);
         if (r?.enableGeneratedWithApproach) setGeneratedWithApproach(r.enableGeneratedWithApproach as ApproachType);
       })
       .catch(() => {});
@@ -762,6 +768,20 @@ export default function PortalEnablePage({ params }: Props) {
     } catch (err: any) {
       toast({ title: "Failed to save approach", description: err.message, variant: "destructive" });
     } finally { setSavingApproach(false); }
+  };
+
+  const recommendApproach = async (approach: ApproachType) => {
+    setSavingRecommend(true);
+    try {
+      await apiFetch(`/design/${engId}/client-approach-preference`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ clientApproachPreference: approach }),
+      });
+      setClientPreference(approach);
+      toast({ title: "Recommendation saved", description: "Your consultant will see your preferred approach." });
+    } catch (err: any) {
+      toast({ title: "Failed to save recommendation", description: err.message, variant: "destructive" });
+    } finally { setSavingRecommend(false); }
   };
 
   const generateContent = async () => {
@@ -847,10 +867,12 @@ export default function PortalEnablePage({ params }: Props) {
                 {exportingPdf ? "Exporting…" : "Download PDF"}
               </Button>
             )}
-            <Button onClick={generateContent} disabled={generating}>
-              <RefreshCw className={cn("h-4 w-4 mr-2", generating && "animate-spin")} />
-              {generating ? "Generating pack…" : hasContent ? "Regenerate" : "Generate Enablement Pack"}
-            </Button>
+            {!isClient && (
+              <Button onClick={generateContent} disabled={generating}>
+                <RefreshCw className={cn("h-4 w-4 mr-2", generating && "animate-spin")} />
+                {generating ? "Generating pack…" : hasContent ? "Regenerate" : "Generate Enablement Pack"}
+              </Button>
+            )}
           </div>
         </div>
 
@@ -863,7 +885,15 @@ export default function PortalEnablePage({ params }: Props) {
               <p>Your enablement pack (SOPs, governance, training) was generated using the <strong className="capitalize">{generatedWithApproach}</strong> approach, but <strong className="capitalize">{selectedApproach}</strong> is now selected. Ask your consultant to regenerate the pack to align with the updated approach.</p>
             </div>
           )}
-          <ProgrammeApproach phase="enable" selectedApproach={selectedApproach} onSelect={selectApproach} saving={savingApproach || generating} />
+          <ProgrammeApproach
+            phase="enable"
+            selectedApproach={selectedApproach}
+            onSelect={isClient ? undefined : selectApproach}
+            onRecommend={isClient ? recommendApproach : undefined}
+            clientPreference={clientPreference}
+            saving={savingApproach || generating}
+            savingRecommend={savingRecommend}
+          />
         </div>
 
         {!hasContent ? (

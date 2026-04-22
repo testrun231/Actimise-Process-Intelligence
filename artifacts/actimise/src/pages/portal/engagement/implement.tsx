@@ -56,10 +56,13 @@ const PHASE_CONFIG: Record<string, { label: string; sublabel: string; headerBg: 
   },
 };
 
+const CLIENT_ROLES = ["client", "client_owner", "client_viewer"];
+
 export default function PortalImplementPage({ params }: Props) {
   const engId = parseInt(params.engId, 10);
-  const { token } = useAuth();
+  const { token, user } = useAuth();
   const { toast } = useToast();
+  const isClient = CLIENT_ROLES.includes(user?.role ?? "");
 
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -67,7 +70,9 @@ export default function PortalImplementPage({ params }: Props) {
   const [issueForm, setIssueForm] = useState({ title: "", description: "", severity: "medium", category: "process" });
   const [savingIssue, setSavingIssue] = useState(false);
   const [selectedApproach, setSelectedApproach] = useState<ApproachType | null>(null);
+  const [clientPreference, setClientPreference] = useState<ApproachType | null>(null);
   const [savingApproach, setSavingApproach] = useState(false);
+  const [savingRecommend, setSavingRecommend] = useState(false);
   const [weeklyUpdates, setWeeklyUpdates] = useState<any[]>([]);
 
   const load = async () => {
@@ -84,7 +89,10 @@ export default function PortalImplementPage({ params }: Props) {
   useEffect(() => { load(); }, [engId, token]);
   useEffect(() => {
     apiFetch<any>(`/design/${engId}/selected-approach`, token)
-      .then(r => { if (r?.selectedApproach) setSelectedApproach(r.selectedApproach as ApproachType); })
+      .then(r => {
+        if (r?.selectedApproach) setSelectedApproach(r.selectedApproach as ApproachType);
+        if (r?.clientApproachPreference) setClientPreference(r.clientApproachPreference as ApproachType);
+      })
       .catch(() => {});
   }, [engId, token]);
 
@@ -99,6 +107,20 @@ export default function PortalImplementPage({ params }: Props) {
     } catch (err: any) {
       toast({ title: "Failed to save approach", description: err.message, variant: "destructive" });
     } finally { setSavingApproach(false); }
+  };
+
+  const recommendApproach = async (approach: ApproachType) => {
+    setSavingRecommend(true);
+    try {
+      await apiFetch(`/design/${engId}/client-approach-preference`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ clientApproachPreference: approach }),
+      });
+      setClientPreference(approach);
+      toast({ title: "Recommendation saved", description: "Your consultant will see your preferred approach." });
+    } catch (err: any) {
+      toast({ title: "Failed to save recommendation", description: err.message, variant: "destructive" });
+    } finally { setSavingRecommend(false); }
   };
 
   const updateTaskStatus = async (taskId: number, status: string) => {
@@ -173,7 +195,15 @@ export default function PortalImplementPage({ params }: Props) {
         {/* ── Programme Approach ── */}
         <div className="space-y-2">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground px-0.5">Programme Approach</p>
-          <ProgrammeApproach phase="implement" selectedApproach={selectedApproach} onSelect={selectApproach} saving={savingApproach} />
+          <ProgrammeApproach
+            phase="implement"
+            selectedApproach={selectedApproach}
+            onSelect={isClient ? undefined : selectApproach}
+            onRecommend={isClient ? recommendApproach : undefined}
+            clientPreference={clientPreference}
+            saving={savingApproach}
+            savingRecommend={savingRecommend}
+          />
         </div>
 
         {/* ── Latest Weekly Update ── */}

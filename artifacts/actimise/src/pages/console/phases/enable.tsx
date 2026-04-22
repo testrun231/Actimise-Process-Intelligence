@@ -446,6 +446,7 @@ export default function EnablePage({ params }: Props) {
   const [gateError, setGateError] = useState<{ reasons: string[]; actions: string[] } | null>(null);
   const [releasing, setReleasing] = useState(false);
   const [selectedApproach, setSelectedApproach] = useState<ApproachType | null>(null);
+  const [clientPreference, setClientPreference] = useState<ApproachType | null>(null);
   const [generatedWithApproach, setGeneratedWithApproach] = useState<ApproachType | null>(null);
   const [savingApproach, setSavingApproach] = useState(false);
   const [changePlan, setChangePlan] = useState<any>(null);
@@ -490,6 +491,7 @@ export default function EnablePage({ params }: Props) {
     apiFetch<any>(`/design/${engId}/selected-approach`, token)
       .then(r => {
         if (r?.selectedApproach) setSelectedApproach(r.selectedApproach as ApproachType);
+        if (r?.clientApproachPreference) setClientPreference(r.clientApproachPreference as ApproachType);
         if (r?.enableGeneratedWithApproach) setGeneratedWithApproach(r.enableGeneratedWithApproach as ApproachType);
       })
       .catch(() => {});
@@ -691,7 +693,7 @@ export default function EnablePage({ params }: Props) {
               <p>Enablement content (SOPs, governance, training) was generated using the <strong className="capitalize">{generatedWithApproach}</strong> approach, but <strong className="capitalize">{selectedApproach}</strong> is now selected. Click "Generate Enablement Pack" to regenerate with the updated approach.</p>
             </div>
           )}
-          <ProgrammeApproach phase="enable" selectedApproach={selectedApproach} onSelect={selectApproach} saving={savingApproach || !!generating} />
+          <ProgrammeApproach phase="enable" selectedApproach={selectedApproach} onSelect={selectApproach} clientPreference={clientPreference} saving={savingApproach || !!generating} />
         </div>
 
         <PhaseClientVisibilityPanel phase="enable" engId={engId} compact />
