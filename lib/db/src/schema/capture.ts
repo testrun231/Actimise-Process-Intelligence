@@ -421,3 +421,15 @@ export const outOfScopeEventsTable = pgTable("out_of_scope_events", {
   exclusionRule: text("exclusion_rule"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+// ── Import Preview Persistence ─────────────────────────────────────────────────
+// Stores import previews in the DB so they survive server restarts.
+// The in-memory Map is still used as a cache; DB is the fallback.
+export const captureImportPreviewsTable = pgTable("capture_import_previews", {
+  id: serial("id").primaryKey(),
+  previewId: text("preview_id").notNull().unique(),
+  engagementId: integer("engagement_id").notNull().references(() => engagementsTable.id),
+  payload: jsonb("payload").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});

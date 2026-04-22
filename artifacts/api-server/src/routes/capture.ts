@@ -23,6 +23,7 @@ import {
   rootCausesTable,
   captureGapsTable,
   captureExtractionMetaTable,
+  captureImportPreviewsTable,
 } from "@workspace/db";
 import { eq, and, asc } from "drizzle-orm";
 import { requireAuth, requireEngagementAccess } from "../lib/auth";
@@ -94,12 +95,47 @@ interface ImportPreview {
 
 const importPreviews = new Map<string, ImportPreview>();
 
-/** Clean up expired previews (called on every new preview creation) */
-function pruneImportPreviews() {
+/** Clean up expired previews from the in-memory cache and DB */
+async function pruneImportPreviews() {
   const now = Date.now();
   for (const [k, v] of importPreviews) {
     if (v.expiresAt < now) importPreviews.delete(k);
   }
+  // Best-effort DB cleanup (don't await to avoid blocking the hot path)
+  db.delete(captureImportPreviewsTable)
+    .where(sql`expires_at < now()`)
+    .catch(() => {});
+}
+
+/** Persist a preview to the DB so it survives server restarts */
+async function savePreviewToDB(previewId: string, preview: ImportPreview): Promise<void> {
+  try {
+    await db.insert(captureImportPreviewsTable).values({
+      previewId,
+      engagementId: preview.engId,
+      payload: preview as unknown as Record<string, unknown>,
+      expiresAt: new Date(preview.expiresAt),
+    }).onConflictDoUpdate({
+      target: captureImportPreviewsTable.previewId,
+      set: { payload: preview as unknown as Record<string, unknown>, expiresAt: new Date(preview.expiresAt) },
+    });
+  } catch { /* non-critical */ }
+}
+
+/** Load a preview from the DB when the in-memory cache misses */
+async function loadPreviewFromDB(previewId: string): Promise<ImportPreview | null> {
+  try {
+    const [row] = await db
+      .select()
+      .from(captureImportPreviewsTable)
+      .where(and(
+        eq(captureImportPreviewsTable.previewId, previewId),
+        sql`expires_at > now()`,
+      ))
+      .limit(1);
+    if (!row) return null;
+    return row.payload as unknown as ImportPreview;
+  } catch { return null; }
 }
 
 const STEP_FIELDS = ["stepName","rawLabel","description","painPoints","inputs","outputs","reviewNotes","classificationReason"] as const;
@@ -1734,8 +1770,10 @@ ${CAPTURE_ASIS_OUTPUT_SHAPE_V2}`;
       rowsAnalysed: sampledLines.length,
     },
     extractionMeta: evtExtractionMeta,
-    expiresAt: Date.now() + 30 * 60 * 1000,
+    expiresAt: Date.now() + 4 * 60 * 60 * 1000,
   });
+  const _evtPreview = importPreviews.get(previewId)!;
+  savePreviewToDB(previewId, _evtPreview); // fire-and-forget DB persistence
 
   req.log.info({ previewId, newItems: mergeResult.newItems.length, matches: mergeResult.matches.length }, "Import preview stored");
 
@@ -1796,11 +1834,12 @@ router.post("/capture/:engId/import-event-log/apply", requireAuth, async (req, r
 
   if (!previewId) { res.status(400).json({ error: "previewId required" }); return; }
 
-  const preview = importPreviews.get(previewId);
+  let preview = importPreviews.get(previewId) ?? await loadPreviewFromDB(previewId);
   if (!preview) { res.status(404).json({ error: "Preview expired or not found. Please re-import your data." }); return; }
   if (preview.engId !== engId) { res.status(403).json({ error: "Engagement mismatch" }); return; }
 
   importPreviews.delete(previewId);
+  db.delete(captureImportPreviewsTable).where(eq(captureImportPreviewsTable.previewId, previewId)).catch(() => {});
 
   const excludeSet = new Set(excludeStepNames);
   const forceNewSet = new Set(forceNewMatchIds);
@@ -2187,8 +2226,10 @@ ${CAPTURE_ASIS_OUTPUT_SHAPE_V2.replace('"rowCount": 0', `"rowCount": ${dataLines
       rowsAnalysed: sampledLines.length,
     },
     extractionMeta: dsExtractionMeta,
-    expiresAt: Date.now() + 30 * 60 * 1000,
+    expiresAt: Date.now() + 4 * 60 * 60 * 1000,
   });
+  const _dsPreview = importPreviews.get(previewId)!;
+  savePreviewToDB(previewId, _dsPreview); // fire-and-forget DB persistence
 
   req.log.info({ previewId, newItems: dsMergeResult.newItems.length, matches: dsMergeResult.matches.length }, "Data source import preview stored");
 
@@ -2234,11 +2275,12 @@ router.post("/capture/:engId/data-sources/import/apply", requireAuth, async (req
 
   if (!previewId) { res.status(400).json({ error: "previewId required" }); return; }
 
-  const preview = importPreviews.get(previewId);
+  let preview = importPreviews.get(previewId) ?? await loadPreviewFromDB(previewId);
   if (!preview) { res.status(404).json({ error: "Preview expired or not found. Please re-import your data." }); return; }
   if (preview.engId !== engId) { res.status(403).json({ error: "Engagement mismatch" }); return; }
 
   importPreviews.delete(previewId);
+  db.delete(captureImportPreviewsTable).where(eq(captureImportPreviewsTable.previewId, previewId)).catch(() => {});
 
   // ── Sequence-aware sort-order computation ────────────────────────────────
   const dsItemsWithHints: Array<{ item: ClassifiedStep; hint: number }> = preview.newItems.map((item, i) => ({

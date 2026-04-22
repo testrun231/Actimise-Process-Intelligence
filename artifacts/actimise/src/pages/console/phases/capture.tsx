@@ -933,7 +933,17 @@ export default function CapturePage({ params }: Props) {
       track({ type: "import_applied", engagementId: engId, itemCount: (result.applied?.inserted ?? 0) + (result.applied?.updated ?? 0) });
       setImportPreview(null);
     } catch (err: any) {
-      toast({ title: "Failed to apply import", description: err.message, variant: "destructive" });
+      const isExpired = err.message?.toLowerCase().includes("preview expired") || err.message?.toLowerCase().includes("not found");
+      if (isExpired) {
+        setImportPreview(null);
+        toast({
+          title: "Preview expired",
+          description: "The import session timed out — please re-upload your file to import again.",
+          variant: "destructive",
+        });
+      } else {
+        toast({ title: "Failed to apply import", description: err.message, variant: "destructive" });
+      }
     } finally {
       setApplyingImport(false);
     }
