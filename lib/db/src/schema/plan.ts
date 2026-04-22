@@ -17,6 +17,7 @@ export const roadmapItemsTable = pgTable("roadmap_items", {
   status: text("status").notNull().default("planned"),
   notes: text("notes"),
   sortOrder: integer("sort_order").notNull().default(0),
+  source: text("source").notNull().default("ai"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });

@@ -40,7 +40,7 @@ router.post("/implement/:engId/roadmap", requireAuth, async (req, res): Promise<
   const maxSort = await db.select({ m: roadmapItemsTable.sortOrder }).from(roadmapItemsTable).where(eq(roadmapItemsTable.engagementId, engId));
   const nextSort = maxSort.length > 0 ? Math.max(...maxSort.map((r: any) => r.m ?? 0)) + 1 : 1;
   const [item] = await db.insert(roadmapItemsTable).values(
-    encryptFields({ engagementId: engId, description, phase: phase ?? "quick_wins", owner: owner ?? "", timeline: timeline ?? "", impactLevel: impactLevel ?? "medium", status: status ?? "planned", sortOrder: nextSort } as any, ROADMAP_FIELDS)
+    encryptFields({ engagementId: engId, description, phase: phase ?? "quick_wins", owner: owner ?? "", timeline: timeline ?? "", impactLevel: impactLevel ?? "medium", status: status ?? "planned", source: "manual", sortOrder: nextSort } as any, ROADMAP_FIELDS)
   ).returning();
   res.status(201).json(decryptFields(item, ROADMAP_FIELDS));
 });

@@ -15,7 +15,7 @@ import {
   engagementsTable,
 } from "@workspace/db";
 
-import { eq, asc, and } from "drizzle-orm";
+import { eq, asc, and, ne } from "drizzle-orm";
 import { requireAuth, requireEngagementAccess } from "../lib/auth";
 import { generateText, extractJsonObject, extractJsonArray } from "../lib/ai";
 import { fetchSelectedApproach, buildApproachBlock, markPhaseGeneratedApproach } from "../lib/approach";
@@ -335,7 +335,13 @@ Generate 12-18 specific items. Each must:
     return;
   }
 
-  await db.delete(roadmapItemsTable).where(eq(roadmapItemsTable.engagementId, engId));
+  // Preserve manually-added tasks; only delete AI-generated ones
+  const manualItems = await db.select().from(roadmapItemsTable).where(
+    and(eq(roadmapItemsTable.engagementId, engId), eq(roadmapItemsTable.source, "manual"))
+  );
+  await db.delete(roadmapItemsTable).where(
+    and(eq(roadmapItemsTable.engagementId, engId), ne(roadmapItemsTable.source, "manual"))
+  );
   const inserted = [];
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
@@ -350,13 +356,14 @@ Generate 12-18 specific items. Each must:
       dependencies: (item.dependencies as string) ?? null,
       linkedRootCauseTitle: (item.linkedRootCauseTitle as string) ?? null,
       status: "planned",
+      source: "ai",
       sortOrder: i,
     };
     const [entry] = await db.insert(roadmapItemsTable).values(encryptFields(plainItem as any, ROADMAP_FIELDS)).returning();
     inserted.push(decryptFields(entry, ROADMAP_FIELDS));
   }
   await markPhaseGeneratedApproach(engId, "plan", selectedApproach);
-  res.json(inserted);
+  res.json({ items: inserted, preservedManualCount: manualItems.length });
 });
 
 router.patch("/plan/:engId/roadmap/:id", requireAuth, async (req, res): Promise<void> => {

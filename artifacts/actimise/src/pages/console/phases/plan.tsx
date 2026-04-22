@@ -169,8 +169,13 @@ export default function PlanPage({ params }: Props) {
   const generateRoadmap = async () => {
     genStart(roadmapKey, "plan", "Roadmap");
     try {
-      await apiFetch(`/plan/${engId}/roadmap/generate`, token, { method: "POST" });
-      toast({ title: "Roadmap generated" });
+      const result = await apiFetch(`/plan/${engId}/roadmap/generate`, token, { method: "POST" });
+      const preserved = result?.preservedManualCount ?? 0;
+      if (preserved > 0) {
+        toast({ title: "Roadmap regenerated", description: `${preserved} manually-added task${preserved === 1 ? "" : "s"} were kept and not overwritten.` });
+      } else {
+        toast({ title: "Roadmap generated" });
+      }
       setGeneratedWithApproach(selectedApproach);
       await refetch();
     } catch (err: any) {
