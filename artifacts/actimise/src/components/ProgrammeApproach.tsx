@@ -282,6 +282,11 @@ export function ProgrammeApproach({ phase, selectedApproach, onSelect, onRecomme
                   : <><ThumbsUp className="h-3 w-3 mr-1.5" />Recommend {focused.label}</>
                 }
               </Button>
+            ) : selectedApproach === focusedApproach ? (
+              <p className="text-xs font-semibold flex items-center gap-1.5 text-green-600 dark:text-green-400">
+                <ThumbsUp className="h-3.5 w-3.5" />
+                You recommended this approach and your consultant has confirmed it.
+              </p>
             ) : (
               <p className={cn("text-xs font-semibold flex items-center gap-1.5", focused.accentColor)}>
                 <ThumbsUp className="h-3.5 w-3.5" />
