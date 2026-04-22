@@ -415,11 +415,14 @@ router.post("/engagements/:engId/certificate", requireAuth, async (req, res): Pr
   const roiSummary = rawRoi[0] ? decryptFields(rawRoi[0], ROI_FIELDS) : null;
   const context = rawCtx[0] ? decryptFields(rawCtx[0], CTX_FIELDS) : null;
 
-  const orgName = org?.name ?? "the organisation";
-  const processName = (context as any)?.targetProcess ?? eng.title ?? "the process";
-  const startDate = eng.createdAt ? new Date(eng.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) : "programme commencement";
-  const endDate = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
-  const outcomes = (roiSummary as any)?.actualImprovementAchieved ?? "the improvements documented in the attached final report";
+  const body = req.body ?? {};
+
+  const orgName = body.orgName ?? org?.name ?? "the organisation";
+  const processName = body.processName ?? (context as any)?.targetProcess ?? eng.title ?? "the process";
+  const startDate = body.startDate ?? (eng.createdAt ? new Date(eng.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) : "programme commencement");
+  const endDate = body.endDate ?? new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+  const outcomes = body.outcomes ?? (roiSummary as any)?.actualImprovementAchieved ?? "the improvements documented in the attached final report";
+  const issuedBy = body.issuedBy ?? "Actimise Process Intelligence";
 
   // Generate PDF with jsPDF (Node.js environment)
   const { jsPDF } = await import("jspdf");
@@ -539,7 +542,7 @@ router.post("/engagements/:engId/certificate", requireAuth, async (req, res): Pr
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
   doc.setTextColor(60, 60, 60);
-  doc.text("Issued by Actimise Process Intelligence", w / 2, y, { align: "center" });
+  doc.text(`Issued by ${issuedBy}`, w / 2, y, { align: "center" });
   y += 6;
   doc.text(`Date of issue: ${endDate}`, w / 2, y, { align: "center" });
 

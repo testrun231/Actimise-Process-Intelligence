@@ -121,7 +121,8 @@ export default function PortalMeasurePage({ params }: Props) {
       };
       line("Phase 8: Measure — Outcomes Report", 18, true, 8);
       const roiSummary = data?.roiSummary;
-      if (roiSummary) { line("ROI Summary", 13, true, 4); line(roiSummary.slice(0, 800), 10); }
+      if (roiSummary?.roiNarrative) { line("ROI Summary", 13, true, 4); line(String(roiSummary.roiNarrative).replace(/[*_#`]/g, "").slice(0, 800), 10); }
+      if (roiSummary?.actualImprovementAchieved) { line("Improvements Achieved", 13, true, 4); String(roiSummary.actualImprovementAchieved).replace(/^-\s*/gm, "• ").split("\n").slice(0, 8).forEach(l => l.trim() && line(l.trim(), 10, false, 3)); }
       const outcomes = data?.outcomes ?? [];
       if (outcomes.length > 0) {
         line("Outcomes", 13, true, 4);

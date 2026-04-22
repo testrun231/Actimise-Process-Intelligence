@@ -15,10 +15,11 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
-import { Play, TrendingUp, FileBarChart, Plus, AlertTriangle, Send, RotateCcw, CheckCircle2, ShieldCheck, Star, ClipboardList, X, EyeOff, Loader2, Users, ChevronRight, Award } from "lucide-react";
+import { Play, TrendingUp, FileBarChart, Plus, AlertTriangle, Send, RotateCcw, CheckCircle2, ShieldCheck, Star, ClipboardList, X, EyeOff, Loader2, Users, ChevronRight, Award, Pencil } from "lucide-react";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from "recharts";
 import { cn } from "@/lib/utils";
 import { ProgrammeApproach, type ApproachType } from "@/components/ProgrammeApproach";
@@ -65,6 +66,8 @@ export default function MeasurePage({ params }: Props) {
   const [deliveringReport, setDeliveringReport] = useState(false);
   const [revoking, setRevoking] = useState(false);
   const [generatingCert, setGeneratingCert] = useState(false);
+  const [showCertDialog, setShowCertDialog] = useState(false);
+  const [certFields, setCertFields] = useState({ orgName: "", processName: "", startDate: "", endDate: "", outcomes: "", issuedBy: "Actimise Process Intelligence" });
   const { data: engagement } = useGetEngagement(engId);
 
   useEffect(() => {
@@ -119,12 +122,33 @@ export default function MeasurePage({ params }: Props) {
     }
   };
 
-  const downloadCertificate = async () => {
+  const openCertDialog = () => {
+    const roiSummary = (data as any)?.roiSummary;
+    const eng = engagement as any;
+    const rawStart = eng?.createdAt ? new Date(eng.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) : "";
+    const rawEnd = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+    const rawOutcomes = roiSummary?.actualImprovementAchieved
+      ? String(roiSummary.actualImprovementAchieved).replace(/^-\s*/gm, "• ").replace(/\*\*/g, "")
+      : "";
+    setCertFields({
+      orgName: eng?.organisationName ?? "",
+      processName: eng?.title ?? "",
+      startDate: rawStart,
+      endDate: rawEnd,
+      outcomes: rawOutcomes,
+      issuedBy: "Actimise Process Intelligence",
+    });
+    setShowCertDialog(true);
+  };
+
+  const downloadCertificate = async (overrides?: typeof certFields) => {
     setGeneratingCert(true);
     try {
+      const body = overrides ?? {};
       const response = await fetch(`/api/engagements/${engId}/certificate`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify(body),
       });
       if (!response.ok) throw new Error("Failed to generate certificate");
       const blob = await response.blob();
@@ -133,6 +157,7 @@ export default function MeasurePage({ params }: Props) {
       a.href = url; a.download = `actimise-certificate.pdf`; a.click();
       URL.revokeObjectURL(url);
       toast({ title: "Certificate downloaded" });
+      setShowCertDialog(false);
     } catch (err: any) {
       toast({ title: "Certificate failed", description: err.message, variant: "destructive" });
     } finally { setGeneratingCert(false); }
@@ -794,12 +819,10 @@ export default function MeasurePage({ params }: Props) {
                   <FileBarChart className={cn("h-4 w-4 mr-2", generating === "report" && "animate-pulse")} />
                   {generating === "report" ? "Generating..." : reports.length ? "Regenerate Report" : "Generate Report"}
                 </Button>
-                {reportDelivered && (
-                  <Button variant="outline" onClick={downloadCertificate} disabled={generatingCert}>
-                    {generatingCert ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Award className="h-4 w-4 mr-2" />}
-                    {generatingCert ? "Generating..." : "Completion Certificate"}
-                  </Button>
-                )}
+                <Button variant="outline" onClick={openCertDialog} disabled={generatingCert}>
+                  {generatingCert ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Award className="h-4 w-4 mr-2" />}
+                  {generatingCert ? "Generating..." : "Completion Certificate"}
+                </Button>
               </div>
             </div>
             {reports.length === 0 ? (
@@ -906,6 +929,62 @@ export default function MeasurePage({ params }: Props) {
         </div>
       </div>
       <ConsultantAssistPanel engId={engId} token={token} engagementName={(engagement as any)?.title} currentPhase="measure" />
+
+      {/* Certificate editor dialog */}
+      <Dialog open={showCertDialog} onOpenChange={setShowCertDialog}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Award className="h-5 w-5 text-primary" />
+              Completion Certificate
+            </DialogTitle>
+            <p className="text-sm text-muted-foreground">Review and edit the certificate fields before downloading. Changes here only affect the PDF — no data is saved.</p>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <Label className="text-xs font-medium">Organisation name</Label>
+                <Input value={certFields.orgName} onChange={e => setCertFields(f => ({ ...f, orgName: e.target.value }))} placeholder="Thornfield Financial Services" />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs font-medium">Process / programme name</Label>
+                <Input value={certFields.processName} onChange={e => setCertFields(f => ({ ...f, processName: e.target.value }))} placeholder="Client Onboarding" />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <Label className="text-xs font-medium">Programme start date</Label>
+                <Input value={certFields.startDate} onChange={e => setCertFields(f => ({ ...f, startDate: e.target.value }))} placeholder="1 December 2024" />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs font-medium">Completion date</Label>
+                <Input value={certFields.endDate} onChange={e => setCertFields(f => ({ ...f, endDate: e.target.value }))} placeholder="22 April 2026" />
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs font-medium">Key outcomes achieved</Label>
+              <Textarea
+                rows={5}
+                value={certFields.outcomes}
+                onChange={e => setCertFields(f => ({ ...f, outcomes: e.target.value }))}
+                placeholder="• Cycle time reduced by 22%&#10;• KYC stage reduced by 81%&#10;• ..."
+                className="text-sm resize-none"
+              />
+              <p className="text-[11px] text-muted-foreground">Shown in the Key Outcomes Achieved section of the certificate.</p>
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs font-medium">Issued by</Label>
+              <Input value={certFields.issuedBy} onChange={e => setCertFields(f => ({ ...f, issuedBy: e.target.value }))} placeholder="Actimise Process Intelligence" />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowCertDialog(false)}>Cancel</Button>
+            <Button onClick={() => downloadCertificate(certFields)} disabled={generatingCert}>
+              {generatingCert ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Generating…</> : <><Award className="h-4 w-4 mr-2" />Download Certificate</>}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </EngagementLayout>
   );
 }
