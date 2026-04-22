@@ -1125,10 +1125,13 @@ export default function CapturePage({ params }: Props) {
   const advancePhase = async () => {
     setAdvancing(true);
     try {
-      await apiFetch(`/engagements/${engId}/advance-phase`, token, { method: "POST" });
+      await apiFetch(`/engagements/${engId}/advance-phase`, token, {
+        method: "POST",
+        body: JSON.stringify({ override: true }),
+      });
       track({ type: "phase_advanced", engagementId: engId, fromPhase: 2, toPhase: 3 });
       setLocation(`/console/engagement/${engId}/analysis`);
-    } catch (err: any) { toast({ title: "Failed", description: err.message, variant: "destructive" }); }
+    } catch (err: any) { toast({ title: "Failed to advance", description: err.message, variant: "destructive" }); }
     finally { setAdvancing(false); }
   };
 
