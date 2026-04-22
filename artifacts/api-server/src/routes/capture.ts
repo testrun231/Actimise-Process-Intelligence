@@ -1325,6 +1325,7 @@ Return ONLY valid JSON — no markdown fences, no prose outside JSON:
       objectType: processStepsTable.objectType,
       painPoints: processStepsTable.painPoints,
       importBatchId: processStepsTable.importBatchId,
+      sortOrder: processStepsTable.sortOrder,
     })
     .from(processStepsTable)
     .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis")));
@@ -1332,6 +1333,7 @@ Return ONLY valid JSON — no markdown fences, no prose outside JSON:
   // Decrypt step names and pain points for comparison
   const existingSteps: ExistingStepSummary[] = existingRaw.map(e => ({
     ...e,
+    sortOrder: e.sortOrder ?? 0,
     stepName: (decryptFields(e as any, ["stepName"] as any) as any).stepName ?? e.stepName,
     painPoints: (decryptFields(e as any, ["painPoints"] as any) as any).painPoints ?? e.painPoints,
   }));
@@ -1347,6 +1349,7 @@ Return ONLY valid JSON — no markdown fences, no prose outside JSON:
     sessionId: sessionId ?? null,
     dsId: null,
     newItems: mergeResult.newItems,
+    newItemsSortHints: mergeResult.newItemsSortHints,
     matches: mergeResult.matches,
     meta: {
       processName: extracted.processName,
@@ -1432,29 +1435,57 @@ router.post("/capture/:engId/import-event-log/apply", requireAuth, async (req, r
   const excludeSet = new Set(excludeStepNames);
   const forceNewSet = new Set(forceNewMatchIds);
 
-  // New items to insert = regular new items (not excluded) + any disputed matches the user wants as new
-  const itemsToInsert = [
-    ...preview.newItems.filter(item => !excludeSet.has(item.stepName)),
-    ...preview.matches.filter(m => forceNewSet.has(m.existingId)).map(m => m.incoming),
-  ];
-
   // Matches to update = only those NOT disputed
   const matchesToUpdate = preview.matches.filter(m => !forceNewSet.has(m.existingId));
 
-  const existingStepCount = await db
-    .select({ id: processStepsTable.id })
-    .from(processStepsTable)
-    .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis")));
+  // ── Sequence-aware sort-order computation ────────────────────────────────
+  // Build (item, hint) pairs — new items carry inferred float hints; force-new
+  // matches are placed near the position of the step they matched.
+  const itemsWithHints: Array<{ item: ClassifiedStep; hint: number }> = [];
 
-  let sortOrder = existingStepCount.length;
+  preview.newItems.forEach((item, i) => {
+    if (!excludeSet.has(item.stepName)) {
+      itemsWithHints.push({ item, hint: (preview.newItemsSortHints ?? [])[i] ?? 1e9 + i });
+    }
+  });
+
+  preview.matches.filter(m => forceNewSet.has(m.existingId)).forEach(m => {
+    itemsWithHints.push({ item: m.incoming, hint: m.existingSortOrder + 0.5 });
+  });
+
+  // Load all existing steps to merge sequences
+  const allExistingSteps = await db
+    .select({ id: processStepsTable.id, sortOrder: processStepsTable.sortOrder })
+    .from(processStepsTable)
+    .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis")))
+    .orderBy(asc(processStepsTable.sortOrder));
+
+  type SeqEntry = { kind: "existing"; id: number; hint: number } | { kind: "new"; item: ClassifiedStep; hint: number };
+  const mergedSeq: SeqEntry[] = [
+    ...allExistingSteps.map(e => ({ kind: "existing" as const, id: e.id, hint: e.sortOrder as number })),
+    ...itemsWithHints.map(({ item, hint }) => ({ kind: "new" as const, item, hint })),
+  ].sort((a, b) => a.hint - b.hint);
+
   const inserted = [];
   const updated = [];
+  const sortOrderUpdates: Array<{ id: number; sortOrder: number }> = [];
 
-  for (const item of itemsToInsert) {
-    const [s] = await db.insert(processStepsTable).values(
-      buildClassifiedStepInsert(item, engId, preview.sessionId, sortOrder++, "asis", null, preview.batchId)
-    ).returning();
-    inserted.push(decryptFields(s, STEP_FIELDS));
+  for (let seqIdx = 0; seqIdx < mergedSeq.length; seqIdx++) {
+    const entry = mergedSeq[seqIdx];
+    if (entry.kind === "new") {
+      const [s] = await db.insert(processStepsTable).values(
+        buildClassifiedStepInsert(entry.item, engId, preview.sessionId, seqIdx, "asis", null, preview.batchId)
+      ).returning();
+      inserted.push(decryptFields(s, STEP_FIELDS));
+    } else {
+      const orig = allExistingSteps.find(e => e.id === entry.id);
+      if (orig && orig.sortOrder !== seqIdx) sortOrderUpdates.push({ id: entry.id, sortOrder: seqIdx });
+    }
+  }
+
+  // Shift existing steps whose position changed
+  for (const { id, sortOrder } of sortOrderUpdates) {
+    await db.update(processStepsTable).set({ sortOrder }).where(eq(processStepsTable.id, id));
   }
 
   for (const match of matchesToUpdate) {
@@ -1801,12 +1832,14 @@ Return ONLY valid JSON — no markdown fences, no prose outside JSON:
       objectType: processStepsTable.objectType,
       painPoints: processStepsTable.painPoints,
       importBatchId: processStepsTable.importBatchId,
+      sortOrder: processStepsTable.sortOrder,
     })
     .from(processStepsTable)
     .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis")));
 
   const dsExistingSteps: ExistingStepSummary[] = dsExistingRaw.map(e => ({
     ...e,
+    sortOrder: e.sortOrder ?? 0,
     stepName: (decryptFields(e as any, ["stepName"] as any) as any).stepName ?? e.stepName,
     painPoints: (decryptFields(e as any, ["painPoints"] as any) as any).painPoints ?? e.painPoints,
   }));
@@ -1822,6 +1855,7 @@ Return ONLY valid JSON — no markdown fences, no prose outside JSON:
     sessionId: sessionId ?? null,
     dsId: dsRecord.id,
     newItems: dsMergeResult.newItems,
+    newItemsSortHints: dsMergeResult.newItemsSortHints,
     matches: dsMergeResult.matches,
     meta: {
       processName: extracted.processName ?? fileName,
@@ -1887,20 +1921,44 @@ router.post("/capture/:engId/data-sources/import/apply", requireAuth, async (req
 
   importPreviews.delete(previewId);
 
-  const existingStepCount = await db
-    .select({ id: processStepsTable.id })
-    .from(processStepsTable)
-    .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis")));
+  // ── Sequence-aware sort-order computation ────────────────────────────────
+  const dsItemsWithHints: Array<{ item: ClassifiedStep; hint: number }> = preview.newItems.map((item, i) => ({
+    item,
+    hint: (preview.newItemsSortHints ?? [])[i] ?? 1e9 + i,
+  }));
 
-  let sortOrder = existingStepCount.length;
+  const dsAllExisting = await db
+    .select({ id: processStepsTable.id, sortOrder: processStepsTable.sortOrder })
+    .from(processStepsTable)
+    .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis")))
+    .orderBy(asc(processStepsTable.sortOrder));
+
+  type DsSeqEntry = { kind: "existing"; id: number; hint: number } | { kind: "new"; item: ClassifiedStep; hint: number };
+  const dsMergedSeq: DsSeqEntry[] = [
+    ...dsAllExisting.map(e => ({ kind: "existing" as const, id: e.id, hint: e.sortOrder as number })),
+    ...dsItemsWithHints.map(({ item, hint }) => ({ kind: "new" as const, item, hint })),
+  ].sort((a, b) => a.hint - b.hint);
+
   const inserted = [];
   const updated = [];
+  const dsSortOrderUpdates: Array<{ id: number; sortOrder: number }> = [];
 
-  for (const item of preview.newItems) {
-    const [s] = await db.insert(processStepsTable).values(
-      buildClassifiedStepInsert(item, engId, preview.sessionId, sortOrder++, "asis", preview.dsId ?? null, preview.batchId)
-    ).returning();
-    inserted.push(decryptFields(s, STEP_FIELDS));
+  for (let seqIdx = 0; seqIdx < dsMergedSeq.length; seqIdx++) {
+    const entry = dsMergedSeq[seqIdx];
+    if (entry.kind === "new") {
+      const [s] = await db.insert(processStepsTable).values(
+        buildClassifiedStepInsert(entry.item, engId, preview.sessionId, seqIdx, "asis", preview.dsId ?? null, preview.batchId)
+      ).returning();
+      inserted.push(decryptFields(s, STEP_FIELDS));
+    } else {
+      const orig = dsAllExisting.find(e => e.id === entry.id);
+      if (orig && orig.sortOrder !== seqIdx) dsSortOrderUpdates.push({ id: entry.id, sortOrder: seqIdx });
+    }
+  }
+
+  // Shift existing steps whose position changed
+  for (const { id, sortOrder } of dsSortOrderUpdates) {
+    await db.update(processStepsTable).set({ sortOrder }).where(eq(processStepsTable.id, id));
   }
 
   for (const match of preview.matches) {

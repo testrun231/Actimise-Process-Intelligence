@@ -56,6 +56,8 @@ export interface ImportPreview {
   sessionId: number | null;
   dsId?: number | null;
   newItems: ClassifiedStep[];
+  /** Parallel to newItems — floating-point sort-order hints for sequence-aware insertion */
+  newItemsSortHints: number[];
   matches: MergeMatch[];
   meta: {
     processName: string;

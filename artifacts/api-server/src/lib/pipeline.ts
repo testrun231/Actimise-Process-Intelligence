@@ -956,6 +956,8 @@ export interface ExistingStepSummary {
   objectType: string | null;
   painPoints: string | null;
   importBatchId: string | null;
+  /** Current sort_order in the DB — used for sequence-aware insertion */
+  sortOrder: number;
 }
 
 /** A confirmed match between an incoming classified item and an existing stored step */
@@ -965,6 +967,10 @@ export interface MergeMatch {
   existingCanonicalKey: string | null;
   matchMethod: "exact_canonical" | "fuzzy_name" | "canonical_family";
   confidence: number;
+  /** Position of this item in the incoming sequence (0-based) — used for sort-order inference */
+  incomingIndex: number;
+  /** sort_order of the existing step in the DB — used for sort-order inference */
+  existingSortOrder: number;
   /** Fields to update on the existing row */
   updates: {
     frequencyCount?: number;
@@ -980,6 +986,13 @@ export interface MergeMatch {
 export interface CrossBatchMergeResult {
   /** Genuinely new — must be inserted */
   newItems: ClassifiedStep[];
+  /**
+   * Floating-point sort-order hints, parallel to newItems.
+   * Each value sits between the sort_orders of the adjacent matched steps in the
+   * incoming sequence, so callers can insert new steps at the correct position
+   * rather than always appending to the end.
+   */
+  newItemsSortHints: number[];
   /** Match existing steps — should be updated, not duplicated */
   matches: MergeMatch[];
 }
@@ -1117,6 +1130,8 @@ export function crossBatchMerge(
       existingCanonicalKey: ex.canonicalStepKey,
       matchMethod: bestCandidate.method,
       confidence: bestCandidate.confidence,
+      incomingIndex: i,
+      existingSortOrder: ex.sortOrder,
       updates,
       incoming: item,
     };
@@ -1124,6 +1139,7 @@ export function crossBatchMerge(
   }
 
   const newItems: ClassifiedStep[] = [];
+  const newItemsIncomingIdx: number[] = [];
   const matches: MergeMatch[] = [];
 
   for (let i = 0; i < classified.length; i++) {
@@ -1131,8 +1147,72 @@ export function crossBatchMerge(
       matches.push(tentativeMatches[i]!);
     } else {
       newItems.push(classified[i]);
+      newItemsIncomingIdx.push(i);
     }
   }
 
-  return { newItems, matches };
+  // ── Sequence-aware sort-order inference ──────────────────────────────────
+  // Build a map: incomingIndex → existingSortOrder for every matched item
+  const anchorByIncomingIdx = new Map<number, number>();
+  for (const m of matches) {
+    anchorByIncomingIdx.set(m.incomingIndex, m.existingSortOrder);
+  }
+
+  // Max existing sort order — used when there are no anchors after a new item
+  const maxExistingSortOrder = existing.length > 0
+    ? Math.max(...existing.map(e => e.sortOrder))
+    : -1;
+
+  // For each new item compute a floating-point sort hint based on the nearest
+  // anchored (matched) items on each side of it in the incoming sequence.
+  const newItemsSortHints: number[] = newItemsIncomingIdx.map(idx => {
+    // Find the closest preceding anchor
+    let prevAnchorSort: number | null = null;
+    for (let j = idx - 1; j >= 0; j--) {
+      if (anchorByIncomingIdx.has(j)) { prevAnchorSort = anchorByIncomingIdx.get(j)!; break; }
+    }
+    // Find the closest following anchor
+    let nextAnchorSort: number | null = null;
+    for (let k = idx + 1; k < classified.length; k++) {
+      if (anchorByIncomingIdx.has(k)) { nextAnchorSort = anchorByIncomingIdx.get(k)!; break; }
+    }
+
+    if (prevAnchorSort !== null && nextAnchorSort !== null) {
+      // Count how many new items share this same gap so we can distribute them evenly
+      const gapNewCount = newItemsIncomingIdx.filter(
+        ni => {
+          let prev: number | null = null;
+          for (let j = ni - 1; j >= 0; j--) { if (anchorByIncomingIdx.has(j)) { prev = anchorByIncomingIdx.get(j)!; break; } }
+          let next: number | null = null;
+          for (let k = ni + 1; k < classified.length; k++) { if (anchorByIncomingIdx.has(k)) { next = anchorByIncomingIdx.get(k)!; break; } }
+          return prev === prevAnchorSort && next === nextAnchorSort;
+        }
+      );
+      const posInGap = gapNewCount.indexOf(idx) + 1; // 1-based position within gap
+      return prevAnchorSort + (nextAnchorSort - prevAnchorSort) * posInGap / (gapNewCount.length + 1);
+    }
+    if (prevAnchorSort !== null) {
+      // After the last anchor — append beyond it
+      const trailingItems = newItemsIncomingIdx.filter(ni => {
+        for (let j = ni - 1; j >= 0; j--) { if (anchorByIncomingIdx.has(j)) { return anchorByIncomingIdx.get(j)! === prevAnchorSort; } }
+        return false;
+      });
+      const posInGroup = trailingItems.indexOf(idx) + 1;
+      return prevAnchorSort + posInGroup;
+    }
+    if (nextAnchorSort !== null) {
+      // Before the first anchor — prepend ahead of it
+      const leadingItems = newItemsIncomingIdx.filter(ni => {
+        for (let k = ni + 1; k < classified.length; k++) { if (anchorByIncomingIdx.has(k)) { return anchorByIncomingIdx.get(k)! === nextAnchorSort; } }
+        return false;
+      });
+      const posInGroup = leadingItems.indexOf(idx) + 1;
+      return nextAnchorSort - (leadingItems.length - posInGroup + 1) * 0.5;
+    }
+    // No anchors at all — treat the incoming sequence as a completely fresh process
+    // and preserve its internal order by using the incoming index directly
+    return maxExistingSortOrder + 1 + idx;
+  });
+
+  return { newItems, newItemsSortHints, matches };
 }
