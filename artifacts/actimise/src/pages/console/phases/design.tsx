@@ -406,6 +406,8 @@ export default function DesignPage({ params }: Props) {
   };
 
   const [revoking, setRevoking] = useState(false);
+  const [reverting, setReverting] = useState(false);
+  const [confirmRevert, setConfirmRevert] = useState(false);
   const revokeFromClient = async () => {
     setRevoking(true);
     try {
@@ -415,6 +417,17 @@ export default function DesignPage({ params }: Props) {
     } catch (err: any) {
       toast({ title: err.message || "Could not pull back", variant: "destructive" });
     } finally { setRevoking(false); }
+  };
+  const revertPhase = async () => {
+    setReverting(true);
+    try {
+      await apiFetch(`/engagements/${engId}/revert-phase`, token, { method: "POST" });
+      toast({ title: "Phase reverted", description: "Engagement moved back to Design." });
+      setConfirmRevert(false);
+      await loadAll();
+    } catch (err: any) {
+      toast({ title: "Failed to revert", description: err.message, variant: "destructive" });
+    } finally { setReverting(false); }
   };
 
   const recommendations = data?.recommendations ?? [];
@@ -1745,12 +1758,12 @@ export default function DesignPage({ params }: Props) {
         <div className="flex items-center justify-between pt-4 border-t gap-3">
           <div className="flex items-center gap-2">
             <Button variant="outline" onClick={releaseToClient}
-              disabled={releasing || (engagement as any)?.clientVisiblePhase >= (engagement as any)?.currentPhase}
+              disabled={releasing || (engagement as any)?.clientVisiblePhase >= 4}
               className="gap-2">
               <Users className="h-4 w-4" />
-              {releasing ? "Releasing…" : (engagement as any)?.clientVisiblePhase >= (engagement as any)?.currentPhase ? "Released to client" : "Release to Client"}
+              {releasing ? "Releasing…" : (engagement as any)?.clientVisiblePhase >= 4 ? "Released to client" : "Release to Client"}
             </Button>
-            {(engagement as any)?.clientVisiblePhase >= (engagement as any)?.currentPhase && (
+            {(engagement as any)?.clientVisiblePhase >= 4 && (
               <>
                 <span className="text-xs text-muted-foreground flex items-center gap-1">
                   <CheckCircle2 className="h-3.5 w-3.5 text-green-500" />Client can see this phase
@@ -1762,10 +1775,29 @@ export default function DesignPage({ params }: Props) {
               </>
             )}
           </div>
-          <Button onClick={() => advancePhase()} disabled={advancing || (currentPhase !== null && currentPhase > 4)}>
-            {currentPhase !== null && currentPhase > 4 ? "Already Advanced" : advancing ? "Advancing..." : "Complete Design → Plan"}
-            {!advancing && (currentPhase === null || currentPhase === 4) && <ChevronRight className="h-4 w-4 ml-2" />}
-          </Button>
+          {currentPhase !== null && currentPhase > 4 ? (
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-muted-foreground border rounded px-2 py-1">✓ Design complete</span>
+              {!confirmRevert ? (
+                <Button variant="ghost" size="sm" onClick={() => setConfirmRevert(true)} className="h-7 text-xs text-destructive/70 hover:text-destructive hover:bg-destructive/10 gap-1">
+                  <RotateCcw className="h-3 w-3" />Revert
+                </Button>
+              ) : (
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs text-destructive font-medium">Revert to Design?</span>
+                  <Button size="sm" variant="destructive" className="h-7 text-xs" onClick={revertPhase} disabled={reverting}>
+                    {reverting ? <Loader2 className="h-3 w-3 animate-spin" /> : "Yes, revert"}
+                  </Button>
+                  <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setConfirmRevert(false)}>Cancel</Button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <Button onClick={() => advancePhase()} disabled={advancing}>
+              {advancing ? "Advancing..." : "Complete Design → Plan"}
+              {!advancing && <ChevronRight className="h-4 w-4 ml-2" />}
+            </Button>
+          )}
         </div>
       </div>
 

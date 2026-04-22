@@ -829,6 +829,34 @@ router.post("/engagements/:id/revoke-phase-from-client", requireConsultant, asyn
   res.json(result[0]);
 });
 
+// Consultant reverts the current phase back by one step
+router.post("/engagements/:id/revert-phase", requireConsultant, async (req, res): Promise<void> => {
+  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  const user = req.user!;
+
+  const [eng] = await db.select().from(engagementsTable).where(eq(engagementsTable.id, id));
+  if (!eng) { res.status(404).json({ error: "Not found" }); return; }
+  if (eng.currentPhase <= 1) { res.status(400).json({ error: "Already at the first phase." }); return; }
+
+  const newPhase = eng.currentPhase - 1;
+  // Cap clientVisiblePhase so the client doesn't see a phase the consultant has walked back
+  const newClientVisiblePhase = Math.min(eng.clientVisiblePhase, newPhase);
+
+  await db.update(engagementsTable)
+    .set({ currentPhase: newPhase, clientVisiblePhase: newClientVisiblePhase, phaseReviewRequestedAt: null, phaseReviewRequestedBy: null })
+    .where(eq(engagementsTable.id, id));
+
+  const [userRow] = await db.select({ name: usersTable.name }).from(usersTable).where(eq(usersTable.id, user.userId));
+  await logActivity({
+    engagementId: id, userId: user.userId, userName: userRow?.name ?? user.email,
+    action: "phase_reverted",
+    detail: `Reverted from Phase ${eng.currentPhase}: ${PHASE_LABELS[eng.currentPhase]} back to Phase ${newPhase}: ${PHASE_LABELS[newPhase]}`,
+  });
+
+  const result = await baseQuery().where(eq(engagementsTable.id, id));
+  res.json(result[0]);
+});
+
 // Client-initiated phase advancement — blocked for consultant-led (reviewed) engagements
 router.post("/engagements/:id/client-advance-phase", requireAuth, async (req, res): Promise<void> => {
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);

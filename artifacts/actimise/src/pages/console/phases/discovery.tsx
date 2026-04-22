@@ -22,7 +22,7 @@ import {
   ChevronRight, Cpu, Flame, HelpCircle, Database, CheckCircle2, AlertCircle,
   Building2, Bot, Info, AlertTriangle, XCircle, Send, Users, Target,
   Crown, BookOpen, Lock, Unlock, Crosshair, TrendingUp, ArrowRight,
-  ClipboardList, Edit2, X, CalendarCheck, CheckCircle
+  ClipboardList, Edit2, X, CalendarCheck, CheckCircle, EyeOff, RotateCcw, Loader2
 } from "lucide-react";
 import { useLocation } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
@@ -88,6 +88,9 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
   const [advancing, setAdvancing] = useState(false);
   const [gateError, setGateError] = useState<{ reasons: string[]; actions: string[] } | null>(null);
   const [releasing, setReleasing] = useState(false);
+  const [revoking, setRevoking] = useState(false);
+  const [reverting, setReverting] = useState(false);
+  const [confirmRevert, setConfirmRevert] = useState(false);
   const [streamedResponse, setStreamedResponse] = useState("");
   const [chatMessages, setChatMessages] = useState<{ role: string; content: string }[]>([]);
   const chatEndRef = useRef<HTMLDivElement>(null);
@@ -336,6 +339,29 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
     } catch (err: any) {
       toast({ title: err.message || "Already released", variant: "destructive" });
     } finally { setReleasing(false); }
+  };
+
+  const revokeFromClient = async () => {
+    setRevoking(true);
+    try {
+      await apiFetch(`/engagements/${engId}/revoke-phase-from-client`, token, { method: "POST" });
+      toast({ title: "Phase pulled back", description: "Discovery is no longer visible to the client." });
+      await refetch();
+    } catch (err: any) {
+      toast({ title: "Failed to pull back", description: err.message, variant: "destructive" });
+    } finally { setRevoking(false); }
+  };
+
+  const revertPhase = async () => {
+    setReverting(true);
+    try {
+      await apiFetch(`/engagements/${engId}/revert-phase`, token, { method: "POST" });
+      toast({ title: "Phase reverted", description: "Engagement moved back to Discovery." });
+      setConfirmRevert(false);
+      await refetch();
+    } catch (err: any) {
+      toast({ title: "Failed to revert", description: err.message, variant: "destructive" });
+    } finally { setReverting(false); }
   };
 
   const saveStakeholder = async () => {
@@ -2180,26 +2206,48 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
             <Button
               variant="outline"
               onClick={releaseToClient}
-              disabled={releasing || (engagement as any)?.clientVisiblePhase >= (engagement as any)?.currentPhase}
+              disabled={releasing || (engagement as any)?.clientVisiblePhase >= 1}
               className="gap-2"
             >
               <Users className="h-4 w-4" />
-              {releasing ? "Releasing…" : (engagement as any)?.clientVisiblePhase >= 1 && (engagement as any)?.clientVisiblePhase >= (engagement as any)?.currentPhase
-                ? "Released to client"
-                : "Release to Client"
-              }
+              {releasing ? "Releasing…" : (engagement as any)?.clientVisiblePhase >= 1 ? "Released to client" : "Release to Client"}
             </Button>
-            {(engagement as any)?.clientVisiblePhase >= (engagement as any)?.currentPhase && (
-              <span className="text-xs text-muted-foreground flex items-center gap-1">
-                <CheckCircle2 className="h-3.5 w-3.5 text-green-500" />
-                Client can see this phase
-              </span>
+            {(engagement as any)?.clientVisiblePhase >= 1 && (
+              <>
+                <span className="text-xs text-muted-foreground flex items-center gap-1">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-green-500" />
+                  Client can see this phase
+                </span>
+                <Button variant="outline" size="sm" onClick={revokeFromClient} disabled={revoking} className="gap-1.5 text-destructive border-destructive/30 hover:bg-destructive/10">
+                  {revoking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <EyeOff className="h-3.5 w-3.5" />}
+                  Pull back
+                </Button>
+              </>
             )}
           </div>
-          <Button onClick={() => advancePhase()} disabled={advancing || (engagement as any)?.currentPhase > 1}>
-            {(engagement as any)?.currentPhase > 1 ? "Already Advanced" : advancing ? "Advancing…" : "Complete Discovery → Capture"}
-            {!advancing && (engagement as any)?.currentPhase === 1 && <ChevronRight className="h-4 w-4 ml-2" />}
-          </Button>
+          {(engagement as any)?.currentPhase > 1 ? (
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-muted-foreground border rounded px-2 py-1">✓ Discovery complete</span>
+              {!confirmRevert ? (
+                <Button variant="ghost" size="sm" onClick={() => setConfirmRevert(true)} className="h-7 text-xs text-destructive/70 hover:text-destructive hover:bg-destructive/10 gap-1">
+                  <RotateCcw className="h-3 w-3" />Revert
+                </Button>
+              ) : (
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs text-destructive font-medium">Revert to Discovery?</span>
+                  <Button size="sm" variant="destructive" className="h-7 text-xs" onClick={revertPhase} disabled={reverting}>
+                    {reverting ? <Loader2 className="h-3 w-3 animate-spin" /> : "Yes, revert"}
+                  </Button>
+                  <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setConfirmRevert(false)}>Cancel</Button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <Button onClick={() => advancePhase()} disabled={advancing}>
+              {advancing ? "Advancing…" : "Complete Discovery → Capture"}
+              {!advancing && <ChevronRight className="h-4 w-4 ml-2" />}
+            </Button>
+          )}
         </div>
       </div>
 

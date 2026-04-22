@@ -7,7 +7,7 @@ import { SmartNextStep } from "@/components/SmartNextStep";
 import { StalenessAlert } from "@/components/StalenessAlert";
 import { ProgrammeApproach, type ApproachType } from "@/components/ProgrammeApproach";
 import { AnnotationButton } from "@/components/AnnotationButton";
-import { Layers, EyeOff, Loader2, LayoutList, BarChart3, ArrowDown, SortAsc } from "lucide-react";
+import { Layers, EyeOff, Loader2, LayoutList, BarChart3, ArrowDown, SortAsc, RotateCcw } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -263,6 +263,19 @@ export default function PlanPage({ params }: Props) {
     } catch (err: any) {
       toast({ title: "Failed to pull back", description: err.message, variant: "destructive" });
     } finally { setRevoking(false); }
+  };
+  const [reverting, setReverting] = useState(false);
+  const [confirmRevert, setConfirmRevert] = useState(false);
+  const revertPhase = async () => {
+    setReverting(true);
+    try {
+      await apiFetch(`/engagements/${engId}/revert-phase`, token, { method: "POST" });
+      toast({ title: "Phase reverted", description: "Engagement moved back to Plan." });
+      setConfirmRevert(false);
+      await refetch();
+    } catch (err: any) {
+      toast({ title: "Failed to revert", description: err.message, variant: "destructive" });
+    } finally { setReverting(false); }
   };
 
   if (isLoading) return (
@@ -887,27 +900,46 @@ export default function PlanPage({ params }: Props) {
         <div className="flex items-center justify-between pt-4 border-t gap-3">
           <div className="flex items-center gap-2">
             <Button variant="outline" onClick={releaseToClient}
-              disabled={releasing || (engagement as any)?.clientVisiblePhase >= (engagement as any)?.currentPhase}
+              disabled={releasing || (engagement as any)?.clientVisiblePhase >= 5}
               className="gap-2">
               <Users className="h-4 w-4" />
-              {releasing ? "Releasing…" : (engagement as any)?.clientVisiblePhase >= (engagement as any)?.currentPhase ? "Released to client" : "Release to Client"}
+              {releasing ? "Releasing…" : (engagement as any)?.clientVisiblePhase >= 5 ? "Released to client" : "Release to Client"}
             </Button>
-            {(engagement as any)?.clientVisiblePhase >= (engagement as any)?.currentPhase && (
-              <span className="text-xs text-muted-foreground flex items-center gap-1">
-                <CheckCircle2 className="h-3.5 w-3.5 text-green-500" />Client can see this phase
-              </span>
-            )}
-            {(engagement as any)?.clientVisiblePhase >= (engagement as any)?.currentPhase && (
-              <Button variant="outline" size="sm" onClick={revokeFromClient} disabled={revoking} className="gap-1.5 text-destructive border-destructive/30 hover:bg-destructive/10">
-                {revoking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <EyeOff className="h-3.5 w-3.5" />}
-                Pull back
-              </Button>
+            {(engagement as any)?.clientVisiblePhase >= 5 && (
+              <>
+                <span className="text-xs text-muted-foreground flex items-center gap-1">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-green-500" />Client can see this phase
+                </span>
+                <Button variant="outline" size="sm" onClick={revokeFromClient} disabled={revoking} className="gap-1.5 text-destructive border-destructive/30 hover:bg-destructive/10">
+                  {revoking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <EyeOff className="h-3.5 w-3.5" />}
+                  Pull back
+                </Button>
+              </>
             )}
           </div>
-          <Button onClick={() => advancePhase()} disabled={advancing || (engagement as any)?.currentPhase > 5}>
-            {(engagement as any)?.currentPhase > 5 ? "Already Advanced" : advancing ? "Advancing…" : "Complete Plan → Enable"}
-            {!advancing && (engagement as any)?.currentPhase === 5 && <ChevronRight className="h-4 w-4 ml-2" />}
-          </Button>
+          {(engagement as any)?.currentPhase > 5 ? (
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-muted-foreground border rounded px-2 py-1">✓ Plan complete</span>
+              {!confirmRevert ? (
+                <Button variant="ghost" size="sm" onClick={() => setConfirmRevert(true)} className="h-7 text-xs text-destructive/70 hover:text-destructive hover:bg-destructive/10 gap-1">
+                  <RotateCcw className="h-3 w-3" />Revert
+                </Button>
+              ) : (
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs text-destructive font-medium">Revert to Plan?</span>
+                  <Button size="sm" variant="destructive" className="h-7 text-xs" onClick={revertPhase} disabled={reverting}>
+                    {reverting ? <Loader2 className="h-3 w-3 animate-spin" /> : "Yes, revert"}
+                  </Button>
+                  <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setConfirmRevert(false)}>Cancel</Button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <Button onClick={() => advancePhase()} disabled={advancing}>
+              {advancing ? "Advancing…" : "Complete Plan → Enable"}
+              {!advancing && <ChevronRight className="h-4 w-4 ml-2" />}
+            </Button>
+          )}
         </div>
       </div>
 

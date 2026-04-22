@@ -38,7 +38,7 @@ import {
   Layers, ShieldAlert, ShieldCheck, Brain, MessageSquare, Search, GitBranch, HelpCircle,
   List, ScanSearch, Wand2, ArrowRight, ExternalLink, Shield,
   Tag, BookMarked, Target, Zap, Clock, Flag, CheckSquare, XCircle,
-  BarChart3, Activity, MapPin, Library, Lightbulb, Save, Building2, Home
+  BarChart3, Activity, MapPin, Library, Lightbulb, Save, Building2, Home, RotateCcw
 } from "lucide-react";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
@@ -1144,6 +1144,19 @@ export default function CapturePage({ params }: Props) {
   };
 
   const [revoking, setRevoking] = useState(false);
+  const [reverting, setReverting] = useState(false);
+  const [confirmRevert, setConfirmRevert] = useState(false);
+  const revertPhase = async () => {
+    setReverting(true);
+    try {
+      await apiFetch(`/engagements/${engId}/revert-phase`, token, { method: "POST" });
+      toast({ title: "Phase reverted", description: "Engagement moved back to Capture." });
+      setConfirmRevert(false);
+      await refetch();
+    } catch (err: any) {
+      toast({ title: "Failed to revert", description: err.message, variant: "destructive" });
+    } finally { setReverting(false); }
+  };
   const revokeFromClient = async () => {
     setRevoking(true);
     try {
@@ -4885,12 +4898,12 @@ export default function CapturePage({ params }: Props) {
         <div className="flex items-center justify-between pt-4 border-t gap-3">
           <div className="flex items-center gap-2">
             <Button variant="outline" onClick={releaseToClient}
-              disabled={releasing || eng?.clientVisiblePhase >= eng?.currentPhase}
+              disabled={releasing || eng?.clientVisiblePhase >= 2}
               className="gap-2">
               <Users className="h-4 w-4" />
-              {releasing ? "Releasing…" : eng?.clientVisiblePhase >= eng?.currentPhase ? "Released to client" : "Release to Client"}
+              {releasing ? "Releasing…" : eng?.clientVisiblePhase >= 2 ? "Released to client" : "Release to Client"}
             </Button>
-            {eng?.clientVisiblePhase >= eng?.currentPhase && (
+            {eng?.clientVisiblePhase >= 2 && (
               <>
                 <span className="text-xs text-muted-foreground flex items-center gap-1">
                   <CheckCircle2 className="h-3.5 w-3.5 text-green-500" />Client can see this phase
@@ -4903,7 +4916,22 @@ export default function CapturePage({ params }: Props) {
             )}
           </div>
           {eng?.currentPhase > 2 ? (
-            <Badge variant="outline" className="text-xs">✓ Capture Complete</Badge>
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-muted-foreground border rounded px-2 py-1">✓ Capture complete</span>
+              {!confirmRevert ? (
+                <Button variant="ghost" size="sm" onClick={() => setConfirmRevert(true)} className="h-7 text-xs text-destructive/70 hover:text-destructive hover:bg-destructive/10 gap-1">
+                  <RotateCcw className="h-3 w-3" />Revert
+                </Button>
+              ) : (
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs text-destructive font-medium">Revert to Capture?</span>
+                  <Button size="sm" variant="destructive" className="h-7 text-xs" onClick={revertPhase} disabled={reverting}>
+                    {reverting ? <Loader2 className="h-3 w-3 animate-spin" /> : "Yes, revert"}
+                  </Button>
+                  <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setConfirmRevert(false)}>Cancel</Button>
+                </div>
+              )}
+            </div>
           ) : (
             <Button type="button" onClick={checkGateAndConfirm} variant="outline" disabled={advancing || checkingGate}>
               {checkingGate ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Checking gate...</> : <>Complete Capture → Diagnose <ChevronRight className="h-4 w-4 ml-2" /></>}
