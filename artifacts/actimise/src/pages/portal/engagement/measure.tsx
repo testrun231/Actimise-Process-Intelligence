@@ -43,8 +43,31 @@ function FormattedText({ text, className }: { text: string; className?: string }
       </ol>
     );
   }
+  const lines = text.split("\n").map(l => l.trim()).filter(Boolean);
+  if (lines.length > 1) {
+    return (
+      <ul className={cn("space-y-2", className)}>
+        {lines.map((line, i) => {
+          const colonIdx = line.indexOf(":");
+          if (colonIdx > 0 && colonIdx < 60) {
+            const label = line.slice(0, colonIdx).trim();
+            const value = line.slice(colonIdx + 1).trim();
+            return (
+              <li key={i} className="flex flex-col gap-0.5 rounded-lg border bg-muted/20 px-3 py-2">
+                <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</span>
+                <span className={cn("text-sm text-foreground leading-snug", className)}>{value}</span>
+              </li>
+            );
+          }
+          return (
+            <li key={i} className={cn("text-sm text-foreground leading-relaxed", className)}>{line}</li>
+          );
+        })}
+      </ul>
+    );
+  }
   return (
-    <p className={cn("whitespace-pre-line", className)}>{text}</p>
+    <p className={cn("whitespace-pre-line text-sm leading-relaxed", className)}>{text}</p>
   );
 }
 

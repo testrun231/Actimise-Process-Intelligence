@@ -904,13 +904,13 @@ Three distinct waves of change affect different staff groups at different points
   if (!existingROI) {
     await db.insert(roiSummaryTable).values({
       engagementId: eng.id,
-      actualImprovementAchieved: "Cycle time reduced from 7.4 to 5.8 working days (22% reduction at Day 90). KYC stage reduced from 3.2 days to 6 hours (81% reduction). Document drop-off rate down from 38% to 22% (42% improvement). Client NPS improved from 32 to 44 (38% improvement). Data entry errors reduced from 18% to 14% (22% improvement — full benefit pending CRM-Finacle integration).",
+      actualImprovementAchieved: "- Cycle time reduced from 7.4 to 5.8 working days (22% reduction at Day 90)\n- KYC stage reduced from 3.2 days to 6 hours (81% reduction)\n- Document drop-off rate down from 38% to 22% (42% improvement)\n- Client NPS improved from 32 to 44 (38% improvement)\n- Data entry errors reduced from 18% to 14% (22% improvement — full benefit pending CRM-Finacle integration)",
       costAvoided: 237000,
       timeSaved: 2640,
       implementationCost: 285000,
       engagementCost: 68000,
       roiPercentage: 34,
-      roiNarrative: "At Day 90, the programme has delivered £142k of annualised cost avoidance — £68k from KYC efficiency gains (3.2 days → 6 hours), £52k from reduced advisor manual work, and £22k from partial drop-off rate improvement (38% → 22%). Day 90 represents 60% of the projected Year 1 benefit, giving a full-year projection of £237k. Against total investment of £353k (£285k implementation + £68k engagement), the programme reaches break-even at month 15 and delivers a projected 2-year ROI of **+34%** (£474k benefit over 2 years vs £353k investment). The 34% figure is based on the Day 90 actuals extrapolated to a full annual run-rate — it is not a projection of future conditions. Full ROI realisation is contingent on delivery of the CRM-Finacle API integration (targeted Month 9) and completion of the digital portal rollout, which together account for the remaining 40% of projected Year 1 benefit.",
+      roiNarrative: "At Day 90, the programme has delivered **£142k** of annualised cost avoidance — £68k from KYC efficiency gains (3.2 days → 6 hours), £52k from reduced advisor manual work, and £22k from partial drop-off rate improvement (38% → 22%).\n\nDay 90 represents 60% of the projected Year 1 benefit, giving a full-year projection of **£237k**. Against total investment of £353k (£285k implementation + £68k engagement), the programme reaches break-even at month 15 and delivers a projected 2-year ROI of **+34%** (£474k benefit over 2 years vs £353k investment).\n\nThe 34% figure is based on the Day 90 actuals extrapolated to a full annual run-rate — it is not a projection of future conditions. Full ROI realisation is contingent on delivery of the CRM-Finacle API integration (targeted Month 9) and completion of the digital portal rollout, which together account for the remaining 40% of projected Year 1 benefit.",
     } as any);
     console.log("    ✓ ROI summary created");
   } else { console.log("    → Already exists"); }
