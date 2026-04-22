@@ -566,7 +566,8 @@ Return valid JSON with this exact structure. All text must be clean British busi
 
   // Compute data quality gaps from saved root causes
   const insertedRCs = await db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId));
-  const hypothesisRCs = insertedRCs.filter((rc: any) => rc.confidenceLevel === "hypothesis");
+  const decryptedInsertedRCs = decryptMany(insertedRCs, RC_FIELDS);
+  const hypothesisRCs = decryptedInsertedRCs.filter((rc: any) => rc.confidenceLevel === "hypothesis");
   const stepsNoTiming = asisSteps.filter(s => !s.handleTimeMinutes && !s.waitTimeMinutes);
   const stepsNoOwner = asisSteps.filter(s => !(s as any).ownerRole && !(s as any).swimlane);
   const analysisGaps: string[] = [];
