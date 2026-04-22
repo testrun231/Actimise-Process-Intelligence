@@ -28,6 +28,17 @@ function parseMarkdown(text: string): React.ReactNode[] {
     return parts.length === 1 ? parts[0] : <>{parts}</>;
   };
 
+  const splitCells = (row: string) =>
+    row
+      .trim()
+      .replace(/^\|/, "")
+      .replace(/\|$/, "")
+      .split("|")
+      .map((c) => c.trim());
+
+  const isTableRow = (l: string) => l.trim().startsWith("|") && l.trim().endsWith("|");
+  const isSeparatorRow = (l: string) => /^\|[\s|:\-]+\|$/.test(l.trim());
+
   while (i < lines.length) {
     const line = lines[i];
     const trimmed = line.trim();
@@ -43,7 +54,7 @@ function parseMarkdown(text: string): React.ReactNode[] {
       i++;
     } else if (trimmed.startsWith("## ")) {
       nodes.push(
-        <h2 key={key++} className="text-base font-semibold text-foreground mt-5 mb-2 first:mt-0 pb-1 border-b border-slate-200">
+        <h2 key={key++} className="text-base font-semibold text-foreground mt-5 mb-2 first:mt-0 pb-1 border-b border-border">
           {inlineFormat(trimmed.slice(3))}
         </h2>
       );
@@ -78,7 +89,7 @@ function parseMarkdown(text: string): React.ReactNode[] {
       }
       nodes.push(<ol key={key++} className="list-decimal list-inside space-y-1 my-2 pl-1">{items}</ol>);
     } else if (trimmed.startsWith("---") || trimmed.startsWith("***")) {
-      nodes.push(<hr key={key++} className="my-3 border-slate-200" />);
+      nodes.push(<hr key={key++} className="my-3 border-border" />);
       i++;
     } else if (trimmed.startsWith("> ")) {
       nodes.push(
@@ -87,6 +98,47 @@ function parseMarkdown(text: string): React.ReactNode[] {
         </blockquote>
       );
       i++;
+    } else if (isTableRow(trimmed)) {
+      const tableLines: string[] = [];
+      while (i < lines.length && isTableRow(lines[i].trim())) {
+        tableLines.push(lines[i]);
+        i++;
+      }
+      const headerCells = splitCells(tableLines[0]);
+      const hasSeparator = tableLines.length > 1 && isSeparatorRow(tableLines[1]);
+      const bodyRows = hasSeparator ? tableLines.slice(2) : tableLines.slice(1);
+      nodes.push(
+        <div key={key++} className="my-3 overflow-x-auto rounded-lg border border-border">
+          <table className="w-full text-xs border-collapse">
+            <thead>
+              <tr className="bg-muted/50">
+                {headerCells.map((cell, ci) => (
+                  <th
+                    key={ci}
+                    className="px-3 py-2 text-left font-semibold text-foreground border-b border-border whitespace-nowrap"
+                  >
+                    {inlineFormat(cell)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {bodyRows.map((row, ri) => {
+                const cells = splitCells(row);
+                return (
+                  <tr key={ri} className="border-b border-border last:border-b-0 even:bg-muted/20">
+                    {cells.map((cell, ci) => (
+                      <td key={ci} className="px-3 py-2 text-foreground align-top">
+                        {inlineFormat(cell)}
+                      </td>
+                    ))}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      );
     } else {
       nodes.push(
         <p key={key++} className="text-sm text-foreground leading-relaxed">
