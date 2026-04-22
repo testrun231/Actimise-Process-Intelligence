@@ -19,7 +19,7 @@ import {
   discoverySessionsTable, clientContextTable, stakeholdersTable,
   baselineMetricsTable,
   // Phase 2 – Capture
-  processContextTable, captureSessionsTable, processStepsTable,
+  processContextTable, captureSessionsTable, processStepsTable, asisSnapshotTable,
   // Phase 3 – Diagnose
   analysisResultsTable, rootCausesTable, postDiagnosticProposalsTable,
   // Phase 4 – Design
@@ -299,6 +299,72 @@ async function seed() {
     }
     console.log(`    ✓ ${tobeSteps.length} TO-BE steps created`);
   } else { console.log(`    → ${existingTobe.length} TO-BE steps already exist`); }
+
+  console.log("  [5c] AS-IS snapshot...");
+  const [existingSnapshot] = await db.select().from(asisSnapshotTable)
+    .where(eq(asisSnapshotTable.engagementId, eng.id));
+  if (!existingSnapshot) {
+    await db.insert(asisSnapshotTable).values({
+      engagementId: eng.id,
+      executiveSummary: "Thornfield Financial Services' current account onboarding is a 10-step, largely manual workflow spanning four roles and two core systems. The process is characterised by a high rate of incomplete applications, manual data re-entry, and an unmanaged compliance approval queue — generating an average cycle time of 5–8 working days against an achievable benchmark of 1–2 days. Four bottlenecks and a systematic rework loop have been identified, all candidates for elimination through targeted automation.",
+      executiveSteps: [
+        { stage: "Enquiry", label: "Client enquiry received and application pack dispatched", notes: "Manual, advisor-led" },
+        { stage: "Application", label: "Completed application received — frequently incomplete", notes: "Primary bottleneck" },
+        { stage: "Data Entry", label: "Manual re-keying into Finacle Core Banking", notes: "No straight-through processing" },
+        { stage: "KYC", label: "KYC check submitted and result reviewed", notes: "System-assisted but manually triggered" },
+        { stage: "Compliance", label: "Compliance manager sign-off", notes: "Approval queue causes delays" },
+        { stage: "Activation", label: "Account created and welcome pack sent", notes: null },
+      ],
+      processCharacteristics: {
+        cycleTime: "5-8 working days",
+        handoffs: "3 team handoffs (Client Services → KYC → Compliance → Operations)",
+        touchpoints: "10 active touchpoints across 4 roles",
+        automationLevel: "Low — 90% manual",
+      },
+      keyDysfunctions: [
+        { label: "No straight-through processing for data entry", severity: "critical", description: "All application data is manually re-keyed into Finacle Core Banking, creating a high-error, high-effort bottleneck that could be eliminated with API integration." },
+        { label: "Incomplete applications cause systematic rework", severity: "high", description: "Missing documents trigger a chase loop affecting approximately 60% of cases, adding 1–2 days to cycle time with no automated detection or prevention." },
+        { label: "Compliance sign-off queue is unmanaged", severity: "high", description: "The compliance manager approval step has no SLA or escalation path, creating unpredictable delays at a critical gate." },
+        { label: "KYC process is manually initiated", severity: "medium", description: "KYC submission requires manual intervention despite being a deterministic, rule-based step suitable for automation." },
+      ],
+      operationalSteps: [
+        { id: 1, stepName: "Receive client enquiry", ownerRole: "Client Services Advisor", systemTool: "Salesforce CRM", isBottleneck: false, isRework: false },
+        { id: 2, stepName: "Send application pack", ownerRole: "Client Services Advisor", systemTool: "Outlook, DocuSign", isBottleneck: false, isRework: false },
+        { id: 3, stepName: "Receive completed application", ownerRole: "Client Services Advisor", systemTool: "Shared Drive", isBottleneck: true, isRework: false },
+        { id: 4, stepName: "Chase missing documents", ownerRole: "Client Services Advisor", systemTool: "Outlook", isBottleneck: false, isRework: true },
+        { id: 5, stepName: "Data entry to core banking", ownerRole: "Client Services Advisor", systemTool: "Finacle Core Banking", isBottleneck: true, isRework: false },
+        { id: 6, stepName: "Submit KYC check", ownerRole: "KYC Analyst", systemTool: "SmartSearch KYC", isBottleneck: true, isRework: false },
+        { id: 7, stepName: "Review KYC result", ownerRole: "KYC Analyst", systemTool: "SmartSearch KYC", isBottleneck: false, isRework: false },
+        { id: 8, stepName: "Compliance manager sign-off", ownerRole: "Compliance Manager", systemTool: "Outlook", isBottleneck: true, isRework: false },
+        { id: 9, stepName: "Create account in core banking", ownerRole: "Operations Analyst", systemTool: "Finacle Core Banking", isBottleneck: false, isRework: false },
+        { id: 10, stepName: "Send welcome pack and activate", ownerRole: "Client Services Advisor", systemTool: "Finacle Core Banking", isBottleneck: false, isRework: false },
+      ],
+      swimlaneOrder: ["Client Services Advisor", "KYC Analyst", "Compliance Manager", "Operations Analyst"],
+      evidenceMatrix: [
+        { stepId: 1, label: "Receive client enquiry", observedVsInferred: "observed", confidence: "high", sourceCount: 1 },
+        { stepId: 2, label: "Send application pack", observedVsInferred: "observed", confidence: "high", sourceCount: 1 },
+        { stepId: 3, label: "Receive completed application", observedVsInferred: "observed", confidence: "high", sourceCount: 1, isBottleneck: true },
+        { stepId: 4, label: "Chase missing documents", observedVsInferred: "observed", confidence: "high", sourceCount: 1, isRework: true },
+        { stepId: 5, label: "Data entry to core banking", observedVsInferred: "observed", confidence: "high", sourceCount: 1, isBottleneck: true },
+        { stepId: 6, label: "Submit KYC check", observedVsInferred: "observed", confidence: "high", sourceCount: 1, isBottleneck: true },
+        { stepId: 7, label: "Review KYC result", observedVsInferred: "observed", confidence: "high", sourceCount: 1 },
+        { stepId: 8, label: "Compliance manager sign-off", observedVsInferred: "observed", confidence: "high", sourceCount: 1, isBottleneck: true },
+        { stepId: 9, label: "Create account in core banking", observedVsInferred: "observed", confidence: "high", sourceCount: 1 },
+        { stepId: 10, label: "Send welcome pack and activate", observedVsInferred: "observed", confidence: "high", sourceCount: 1 },
+      ],
+      evidenceSummary: "10 of 10 steps have direct evidence from primary sources via consultant interview and process walkthrough. 100% of the process is evidenced.",
+      diagnosticHighlights: [
+        { type: "bottleneck_cluster", label: "4 Bottlenecks Identified", description: "Steps causing delays: Receive completed application, Data entry to core banking, Submit KYC check, Compliance manager sign-off.", severity: "high" },
+        { type: "rework_loop", label: "1 Rework Loop", description: "Chase missing documents recycles approximately 60% of cases, adding 1–2 days to cycle time.", severity: "medium" },
+      ],
+      variantSummary: "Two process variants identified: the main path (clean applications, ~40% of cases) and a rework path (incomplete applications requiring document chase, ~60% of cases).",
+      totalSteps: 10, manualSteps: 9, automatedSteps: 1, decisionPoints: 0,
+      handoffCount: 3, bottleneckCount: 4, reworkLoopCount: 1,
+      estimatedCycleTimeMinutes: 6660, estimatedWaitTimeMinutes: 6300,
+      isDraft: false,
+    } as any);
+    console.log("    ✓ AS-IS snapshot created");
+  } else { console.log("    → AS-IS snapshot already exists"); }
 
   // ═══════════════════════════════════════════════════════════════════════════
   // PHASE 3 — DIAGNOSE

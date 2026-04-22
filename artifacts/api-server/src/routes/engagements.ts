@@ -562,8 +562,8 @@ async function checkPhaseGate(engId: number, fromPhase: number): Promise<{ block
       }
       // AS-IS snapshot must have been generated (confirms the 4-layer review was completed)
       if (!asisSnapshot) {
-        reasons.push("The AS-IS process snapshot has not been generated — generate the AS-IS snapshot in the Diagnose tab to confirm the current-state review is complete");
-        actions.push("In the Diagnose tab, generate the AS-IS Process Snapshot before advancing to Design");
+        reasons.push("The AS-IS process snapshot has not been generated — generate the AS-IS snapshot in the Capture tab to confirm the current-state review is complete");
+        actions.push("In the Capture tab, generate the AS-IS Process Snapshot before advancing to Design");
       }
     }
   }

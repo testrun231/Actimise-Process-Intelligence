@@ -3288,11 +3288,8 @@ export default function CapturePage({ params }: Props) {
                   </Card>
                 )}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  {asIsSnapshot.stepCount != null && (
-                    <Card><CardContent className="pt-4 text-center"><p className="text-2xl font-bold">{asIsSnapshot.stepCount}</p><p className="text-xs text-muted-foreground mt-1">Process Steps</p></CardContent></Card>
-                  )}
-                  {asIsSnapshot.variantCount != null && (
-                    <Card><CardContent className="pt-4 text-center"><p className="text-2xl font-bold">{asIsSnapshot.variantCount}</p><p className="text-xs text-muted-foreground mt-1">Variants</p></CardContent></Card>
+                  {asIsSnapshot.totalSteps != null && (
+                    <Card><CardContent className="pt-4 text-center"><p className="text-2xl font-bold">{asIsSnapshot.totalSteps}</p><p className="text-xs text-muted-foreground mt-1">Process Steps</p></CardContent></Card>
                   )}
                   {asIsSnapshot.bottleneckCount != null && (
                     <Card><CardContent className="pt-4 text-center"><p className="text-2xl font-bold text-amber-500">{asIsSnapshot.bottleneckCount}</p><p className="text-xs text-muted-foreground mt-1">Bottlenecks</p></CardContent></Card>
@@ -3318,7 +3315,7 @@ export default function CapturePage({ params }: Props) {
                           <div className="flex-1">
                             <div className="flex items-center gap-2 flex-wrap">
                               <span className="text-sm font-medium">{s.stepName}</span>
-                              {s.role && <span className="text-xs bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded">{s.role}</span>}
+                              {(s.ownerRole || s.role) && <span className="text-xs bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded">{s.ownerRole || s.role}</span>}
                               {s.isBottleneck && <span className="text-xs bg-amber-500/10 text-amber-700 dark:text-amber-400 px-1.5 py-0.5 rounded-full">⚠ Bottleneck</span>}
                               {s.isRework && <span className="text-xs bg-red-500/10 text-red-700 dark:text-red-400 px-1.5 py-0.5 rounded-full">↩ Rework</span>}
                             </div>
@@ -3329,11 +3326,11 @@ export default function CapturePage({ params }: Props) {
                     ))}
                   </div>
                 )}
-                {asIsSnapshot.dysfunctions && Array.isArray(asIsSnapshot.dysfunctions) && asIsSnapshot.dysfunctions.length > 0 && (
+                {asIsSnapshot.keyDysfunctions && Array.isArray(asIsSnapshot.keyDysfunctions) && asIsSnapshot.keyDysfunctions.length > 0 && (
                   <div>
                     <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">Process Dysfunctions</h4>
                     <div className="space-y-2">
-                      {asIsSnapshot.dysfunctions.map((d: any, i: number) => (
+                      {asIsSnapshot.keyDysfunctions.map((d: any, i: number) => (
                         <Card key={i} className="border-red-500/20 bg-red-500/5">
                           <CardContent className="py-3 px-4">
                             <p className="text-sm font-medium text-red-700 dark:text-red-400">{d.name || d.label || d}</p>
@@ -3431,40 +3428,18 @@ export default function CapturePage({ params }: Props) {
                   );
                 })() : null}
 
-                {/* AI diagnostic layer below */}
+                {/* AI diagnostic highlights */}
                 <AiDraftBanner message="AI-generated diagnostic layer — findings require validation against evidence." />
-                {asIsSnapshot.diagnosticLayer && (
-                  <div className="space-y-3">
-                    {asIsSnapshot.diagnosticLayer.painPoints && asIsSnapshot.diagnosticLayer.painPoints.length > 0 && (
-                      <Card>
-                        <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><AlertTriangle className="h-4 w-4 text-amber-500" />Pain Points</CardTitle></CardHeader>
-                        <CardContent className="space-y-1">
-                          {asIsSnapshot.diagnosticLayer.painPoints.map((p: string, i: number) => (
-                            <p key={i} className="text-sm text-muted-foreground flex items-start gap-2"><span className="shrink-0 text-amber-500">⚠</span>{p}</p>
-                          ))}
+                {asIsSnapshot.diagnosticHighlights && Array.isArray(asIsSnapshot.diagnosticHighlights) && asIsSnapshot.diagnosticHighlights.length > 0 && (
+                  <div className="space-y-2">
+                    {asIsSnapshot.diagnosticHighlights.map((h: any, i: number) => (
+                      <Card key={i} className={`border ${h.severity === "high" || h.severity === "critical" ? "border-red-500/20 bg-red-500/5" : "border-amber-500/20 bg-amber-500/5"}`}>
+                        <CardContent className="py-3 px-4">
+                          <p className={`text-sm font-medium ${h.severity === "high" || h.severity === "critical" ? "text-red-700 dark:text-red-400" : "text-amber-700 dark:text-amber-400"}`}>{h.label}</p>
+                          {h.description && <p className="text-xs text-muted-foreground mt-1">{h.description}</p>}
                         </CardContent>
                       </Card>
-                    )}
-                    {asIsSnapshot.diagnosticLayer.rootCauseSignals && asIsSnapshot.diagnosticLayer.rootCauseSignals.length > 0 && (
-                      <Card>
-                        <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><ScanSearch className="h-4 w-4 text-red-500" />Root Cause Signals</CardTitle></CardHeader>
-                        <CardContent className="space-y-1">
-                          {asIsSnapshot.diagnosticLayer.rootCauseSignals.map((r: string, i: number) => (
-                            <p key={i} className="text-sm text-muted-foreground flex items-start gap-2"><span className="shrink-0 text-red-500">✗</span>{r}</p>
-                          ))}
-                        </CardContent>
-                      </Card>
-                    )}
-                    {asIsSnapshot.diagnosticLayer.improvementOpportunities && asIsSnapshot.diagnosticLayer.improvementOpportunities.length > 0 && (
-                      <Card>
-                        <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><TrendingUp className="h-4 w-4 text-green-600" />Improvement Opportunities</CardTitle></CardHeader>
-                        <CardContent className="space-y-1">
-                          {asIsSnapshot.diagnosticLayer.improvementOpportunities.map((o: string, i: number) => (
-                            <p key={i} className="text-sm text-muted-foreground flex items-start gap-2"><span className="shrink-0 text-green-600">→</span>{o}</p>
-                          ))}
-                        </CardContent>
-                      </Card>
-                    )}
+                    ))}
                   </div>
                 )}
               </div>
