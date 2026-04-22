@@ -84,10 +84,13 @@ function ScoreArc({ score }: { score: number }) {
   );
 }
 
+const CLIENT_ROLES = ["client", "client_owner", "client_viewer"];
+
 export default function PortalPlanPage({ params }: Props) {
   const engId = parseInt(params.engId, 10);
-  const { token } = useAuth();
+  const { token, user } = useAuth();
   const { toast } = useToast();
+  const isClient = CLIENT_ROLES.includes(user?.role ?? "");
 
   const [readiness, setReadiness] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -96,13 +99,16 @@ export default function PortalPlanPage({ params }: Props) {
   const generating = genActive(genKey);
   const [togglingIdx, setTogglingIdx] = useState<number | null>(null);
   const [selectedApproach, setSelectedApproach] = useState<ApproachType | null>(null);
+  const [clientPreference, setClientPreference] = useState<ApproachType | null>(null);
   const [generatedWithApproach, setGeneratedWithApproach] = useState<ApproachType | null>(null);
   const [savingApproach, setSavingApproach] = useState(false);
+  const [savingRecommend, setSavingRecommend] = useState(false);
 
   useEffect(() => {
     apiFetch<any>(`/design/${engId}/selected-approach`, token)
       .then(r => {
         if (r?.selectedApproach) setSelectedApproach(r.selectedApproach as ApproachType);
+        if (r?.clientApproachPreference) setClientPreference(r.clientApproachPreference as ApproachType);
         if (r?.planGeneratedWithApproach) setGeneratedWithApproach(r.planGeneratedWithApproach as ApproachType);
       })
       .catch(() => {});
@@ -119,6 +125,20 @@ export default function PortalPlanPage({ params }: Props) {
     } catch (err: any) {
       toast({ title: "Failed to save approach", description: err.message, variant: "destructive" });
     } finally { setSavingApproach(false); }
+  };
+
+  const recommendApproach = async (approach: ApproachType) => {
+    setSavingRecommend(true);
+    try {
+      await apiFetch(`/design/${engId}/client-approach-preference`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ clientApproachPreference: approach }),
+      });
+      setClientPreference(approach);
+      toast({ title: "Recommendation saved", description: "Your consultant will see your preferred approach." });
+    } catch (err: any) {
+      toast({ title: "Failed to save recommendation", description: err.message, variant: "destructive" });
+    } finally { setSavingRecommend(false); }
   };
 
   const load = useCallback(async () => {
@@ -192,7 +212,15 @@ export default function PortalPlanPage({ params }: Props) {
               <p>Your readiness plan was generated using the <strong className="capitalize">{generatedWithApproach}</strong> approach, but <strong className="capitalize">{selectedApproach}</strong> is now selected. Ask your consultant to regenerate the plan to align with the updated approach.</p>
             </div>
           )}
-          <ProgrammeApproach phase="plan" selectedApproach={selectedApproach} onSelect={selectApproach} saving={savingApproach || generating} />
+          <ProgrammeApproach
+            phase="plan"
+            selectedApproach={selectedApproach}
+            onSelect={isClient ? undefined : selectApproach}
+            onRecommend={isClient ? recommendApproach : undefined}
+            clientPreference={clientPreference}
+            saving={savingApproach || generating}
+            savingRecommend={savingRecommend}
+          />
         </div>
         <PhaseGuide phaseKey="plan" />
 
@@ -203,10 +231,12 @@ export default function PortalPlanPage({ params }: Props) {
               Change readiness assessment — understand your starting position before implementation begins.
             </p>
           </div>
-          <Button onClick={generate} disabled={generating} className="shrink-0">
-            <RefreshCw className={cn("h-4 w-4 mr-2", generating && "animate-spin")} />
-            {generating ? "Assessing..." : readiness ? "Regenerate" : "Generate Readiness Plan"}
-          </Button>
+          {!isClient && (
+            <Button onClick={generate} disabled={generating} className="shrink-0">
+              <RefreshCw className={cn("h-4 w-4 mr-2", generating && "animate-spin")} />
+              {generating ? "Assessing..." : readiness ? "Regenerate" : "Generate Readiness Plan"}
+            </Button>
+          )}
         </div>
 
         {!readiness ? (

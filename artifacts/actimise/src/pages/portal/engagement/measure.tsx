@@ -53,10 +53,13 @@ function ReviewTitle({ period }: { period: string }) {
   return <>{normalised} Review</>;
 }
 
+const CLIENT_ROLES = ["client", "client_owner", "client_viewer"];
+
 export default function PortalMeasurePage({ params }: Props) {
   const engId = parseInt(params.engId, 10);
-  const { token } = useAuth();
+  const { token, user } = useAuth();
   const { toast } = useToast();
+  const isClient = CLIENT_ROLES.includes(user?.role ?? "");
 
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -74,8 +77,10 @@ export default function PortalMeasurePage({ params }: Props) {
   const [formRootCauses, setFormRootCauses] = useState<any[]>([]);
   const [savingReview, setSavingReview] = useState(false);
   const [selectedApproach, setSelectedApproach] = useState<ApproachType | null>(null);
+  const [clientPreference, setClientPreference] = useState<ApproachType | null>(null);
   const [generatedWithApproach, setGeneratedWithApproach] = useState<ApproachType | null>(null);
   const [savingApproach, setSavingApproach] = useState(false);
+  const [savingRecommend, setSavingRecommend] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [generatingCert, setGeneratingCert] = useState(false);
   const handleExportPdf = async () => {
@@ -147,6 +152,7 @@ export default function PortalMeasurePage({ params }: Props) {
     apiFetch<any>(`/design/${engId}/selected-approach`, token)
       .then(r => {
         if (r?.selectedApproach) setSelectedApproach(r.selectedApproach as ApproachType);
+        if (r?.clientApproachPreference) setClientPreference(r.clientApproachPreference as ApproachType);
         if (r?.measureGeneratedWithApproach) setGeneratedWithApproach(r.measureGeneratedWithApproach as ApproachType);
       })
       .catch(() => {});
@@ -163,6 +169,20 @@ export default function PortalMeasurePage({ params }: Props) {
     } catch (err: any) {
       toast({ title: "Failed to save approach", description: err.message, variant: "destructive" });
     } finally { setSavingApproach(false); }
+  };
+
+  const recommendApproach = async (approach: ApproachType) => {
+    setSavingRecommend(true);
+    try {
+      await apiFetch(`/design/${engId}/client-approach-preference`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ clientApproachPreference: approach }),
+      });
+      setClientPreference(approach);
+      toast({ title: "Recommendation saved", description: "Your consultant will see your preferred approach." });
+    } catch (err: any) {
+      toast({ title: "Failed to save recommendation", description: err.message, variant: "destructive" });
+    } finally { setSavingRecommend(false); }
   };
 
   const generateRoi = async () => {
@@ -275,10 +295,12 @@ export default function PortalMeasurePage({ params }: Props) {
                 {generatingCert ? "Generating…" : "Completion Certificate"}
               </Button>
             )}
-            <Button onClick={generateRoi} disabled={generating}>
-              <RefreshCw className={cn("h-4 w-4 mr-2", generating && "animate-spin")} />
-              {generating ? "Calculating..." : roiSummary ? "Recalculate ROI" : "Calculate ROI"}
-            </Button>
+            {!isClient && (
+              <Button onClick={generateRoi} disabled={generating}>
+                <RefreshCw className={cn("h-4 w-4 mr-2", generating && "animate-spin")} />
+                {generating ? "Calculating..." : roiSummary ? "Recalculate ROI" : "Calculate ROI"}
+              </Button>
+            )}
           </div>
         </div>
 
@@ -291,7 +313,15 @@ export default function PortalMeasurePage({ params }: Props) {
               <p>Your outcomes report and ROI analysis were generated using the <strong className="capitalize">{generatedWithApproach}</strong> approach, but <strong className="capitalize">{selectedApproach}</strong> is now selected. Ask your consultant to regenerate the reports to reflect the updated approach.</p>
             </div>
           )}
-          <ProgrammeApproach phase="measure" selectedApproach={selectedApproach} onSelect={selectApproach} saving={savingApproach || generating} />
+          <ProgrammeApproach
+            phase="measure"
+            selectedApproach={selectedApproach}
+            onSelect={isClient ? undefined : selectApproach}
+            onRecommend={isClient ? recommendApproach : undefined}
+            clientPreference={clientPreference}
+            saving={savingApproach || generating}
+            savingRecommend={savingRecommend}
+          />
         </div>
 
         {/* Programme Progress at a Glance */}

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { CheckCircle2, Target, TrendingUp, Loader2, ChevronDown, ChevronUp } from "lucide-react";
+import { CheckCircle2, Target, TrendingUp, Loader2, ChevronDown, ChevronUp, ThumbsUp } from "lucide-react";
 
 export type ApproachType = "lean" | "practical" | "optimal";
 
@@ -82,10 +82,13 @@ interface Props {
   phase: "design" | "enable" | "implement" | "plan" | "measure";
   selectedApproach: ApproachType | null;
   onSelect?: (approach: ApproachType) => void;
+  onRecommend?: (approach: ApproachType) => void;
+  clientPreference?: ApproachType | null;
   saving?: boolean;
+  savingRecommend?: boolean;
 }
 
-export function ProgrammeApproach({ phase, selectedApproach, onSelect, saving }: Props) {
+export function ProgrammeApproach({ phase, selectedApproach, onSelect, onRecommend, clientPreference, saving, savingRecommend }: Props) {
   const approaches: ApproachType[] = ["lean", "practical", "optimal"];
   const [browsing, setBrowsing] = useState<ApproachType | null>(null);
   const [collapsed, setCollapsed] = useState<boolean>(!!selectedApproach);
@@ -94,6 +97,8 @@ export function ProgrammeApproach({ phase, selectedApproach, onSelect, saving }:
   const focused = APPROACH_META[focusedApproach] ?? APPROACH_META["lean"];
   const isCurrentlySelected = focusedApproach === selectedApproach;
   const canSelect = !!onSelect;
+  const canRecommend = !!onRecommend;
+  const isMyRecommendation = clientPreference === focusedApproach;
 
   const selectedMeta = selectedApproach ? (APPROACH_META[selectedApproach] ?? null) : null;
 
@@ -113,6 +118,11 @@ export function ProgrammeApproach({ phase, selectedApproach, onSelect, saving }:
               {selectedMeta.label}
             </span>
             <span className="text-xs text-muted-foreground ml-2">— {selectedMeta.tagline}</span>
+            {canSelect && clientPreference && (
+              <span className="ml-2 text-[10px] text-muted-foreground italic">
+                (Client recommended: <span className="capitalize font-medium">{clientPreference}</span>)
+              </span>
+            )}
           </div>
           <Badge className={cn("text-[10px] px-2 py-0.5 shrink-0", selectedMeta.effortBadge)}>
             {selectedMeta.effort}
@@ -125,6 +135,18 @@ export function ProgrammeApproach({ phase, selectedApproach, onSelect, saving }:
             <ChevronDown className="h-4 w-4" />
           </button>
         </div>
+        {canRecommend && clientPreference === selectedApproach && (
+          <div className="px-4 py-2 bg-green-500/5 border-t border-green-500/20 flex items-center gap-2">
+            <ThumbsUp className="h-3 w-3 text-green-600 dark:text-green-400 shrink-0" />
+            <p className="text-xs text-green-700 dark:text-green-400">You recommended this approach — your consultant has confirmed it.</p>
+          </div>
+        )}
+        {canRecommend && clientPreference && clientPreference !== selectedApproach && (
+          <div className="px-4 py-2 bg-amber-500/5 border-t border-amber-500/20 flex items-center gap-2">
+            <ThumbsUp className="h-3 w-3 text-amber-600 dark:text-amber-400 shrink-0" />
+            <p className="text-xs text-amber-700 dark:text-amber-400">You recommended <span className="font-semibold capitalize">{clientPreference}</span> — your consultant has chosen <span className="font-semibold capitalize">{selectedApproach}</span>.</p>
+          </div>
+        )}
       </div>
     );
   }
@@ -140,6 +162,7 @@ export function ProgrammeApproach({ phase, selectedApproach, onSelect, saving }:
           const meta = APPROACH_META[opt];
           const isSelected = selectedApproach === opt;
           const isFocused = focusedApproach === opt;
+          const isClientPref = clientPreference === opt;
           return (
             <button
               key={opt}
@@ -157,6 +180,9 @@ export function ProgrammeApproach({ phase, selectedApproach, onSelect, saving }:
               {meta.label}
               {isSelected && (
                 <Badge className="ml-0.5 text-[8px] px-1 py-0 h-3.5 bg-primary text-primary-foreground leading-none">✓</Badge>
+              )}
+              {isClientPref && !isSelected && (
+                <ThumbsUp className="h-2.5 w-2.5 ml-0.5 opacity-60" />
               )}
             </button>
           );
@@ -187,9 +213,16 @@ export function ProgrammeApproach({ phase, selectedApproach, onSelect, saving }:
             {focused.icon}
           </span>
           <div className="flex-1">
-            <p className={cn("font-semibold text-sm", isCurrentlySelected ? focused.accentColor : "text-foreground")}>
-              {focused.label} — {focused.tagline}
-            </p>
+            <div className="flex items-center gap-2 flex-wrap">
+              <p className={cn("font-semibold text-sm", isCurrentlySelected ? focused.accentColor : "text-foreground")}>
+                {focused.label} — {focused.tagline}
+              </p>
+              {canSelect && clientPreference === focusedApproach && (
+                <Badge className="text-[10px] px-1.5 py-0 h-4 bg-amber-100 text-amber-800 dark:bg-amber-500/10 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30 flex items-center gap-1">
+                  <ThumbsUp className="h-2.5 w-2.5" />Client's recommendation
+                </Badge>
+              )}
+            </div>
             <p className="text-sm text-muted-foreground mt-1 leading-relaxed">{focused[phase]}</p>
           </div>
         </div>
@@ -208,7 +241,7 @@ export function ProgrammeApproach({ phase, selectedApproach, onSelect, saving }:
           ))}
         </div>
 
-        {/* Select / selected footer */}
+        {/* Select footer — consultant only */}
         {canSelect && (
           <div className="pl-5 pt-1 border-t border-border/40">
             {!isCurrentlySelected ? (
@@ -233,10 +266,38 @@ export function ProgrammeApproach({ phase, selectedApproach, onSelect, saving }:
           </div>
         )}
 
-        {!canSelect && !selectedApproach && (
+        {/* Recommend footer — client only */}
+        {canRecommend && (
+          <div className="pl-5 pt-1 border-t border-border/40 space-y-1.5">
+            {!isMyRecommendation ? (
+              <Button
+                size="sm"
+                variant="outline"
+                className={cn("text-xs font-semibold", focused.accentColor, focused.accentBorder)}
+                onClick={() => onRecommend(focusedApproach)}
+                disabled={savingRecommend}
+              >
+                {savingRecommend
+                  ? <><Loader2 className="h-3 w-3 animate-spin mr-1.5" />Saving…</>
+                  : <><ThumbsUp className="h-3 w-3 mr-1.5" />Recommend {focused.label}</>
+                }
+              </Button>
+            ) : (
+              <p className={cn("text-xs font-semibold flex items-center gap-1.5", focused.accentColor)}>
+                <ThumbsUp className="h-3.5 w-3.5" />
+                You've recommended the {focused.label} approach — your consultant will review and confirm.
+              </p>
+            )}
+            {!selectedApproach && (
+              <p className="text-[11px] text-muted-foreground">Your consultant will make the final selection. You can share your preference here.</p>
+            )}
+          </div>
+        )}
+
+        {!canSelect && !canRecommend && !selectedApproach && (
           <p className="text-xs text-muted-foreground pl-5">No approach has been selected for this engagement yet.</p>
         )}
-        {!canSelect && selectedApproach && (
+        {!canSelect && !canRecommend && selectedApproach && (
           <p className="text-xs text-muted-foreground pl-5">Click the tabs above to explore what each approach means for this phase.</p>
         )}
       </div>

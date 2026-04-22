@@ -112,6 +112,7 @@ export default function DesignPage({ params }: Props) {
   const [options, setOptions] = useState<{ lean: any; practical: any; optimal: any }>({ lean: null, practical: null, optimal: null });
   const [activeOption, setActiveOption] = useState<"lean" | "practical" | "optimal">("lean");
   const [selectedApproach, setSelectedApproach] = useState<ApproachType | null>(null);
+  const [clientPreference, setClientPreference] = useState<ApproachType | null>(null);
   const [savingApproach, setSavingApproach] = useState(false);
   const [generatedWithApproach, setGeneratedWithApproach] = useState<ApproachType | null>(null);
   const [editingMiField, setEditingMiField] = useState<string | null>(null);
@@ -166,13 +167,14 @@ export default function DesignPage({ params }: Props) {
 
   const loadAll = async () => {
     try {
-      const [d, mapData, eng, opts, stepsData, rcData] = await Promise.all([
+      const [d, mapData, eng, opts, stepsData, rcData, approachData] = await Promise.all([
         apiFetch<any>(`/design/${engId}`, token),
         apiFetch<any>(`/design/${engId}/tobe-map`, token).catch(() => ({ steps: [], iterations: [] })),
         apiFetch<any>(`/engagements/${engId}`, token).catch(() => null),
         apiFetch<any>(`/design/${engId}/tobe-map/options`, token).catch(() => ({ lean: null, practical: null, optimal: null })),
         apiFetch<any>(`/capture/${engId}/steps`, token).catch(() => []),
         apiFetch<any>(`/analysis/${engId}/root-causes`, token).catch(() => []),
+        apiFetch<any>(`/design/${engId}/selected-approach`, token).catch(() => null),
       ]);
       setData(d);
       setTobeSteps(mapData?.steps ?? []);
@@ -184,6 +186,7 @@ export default function DesignPage({ params }: Props) {
       setOptions(opts ?? { lean: null, practical: null, optimal: null });
       if (d?.selectedApproach) setSelectedApproach(d.selectedApproach as ApproachType);
       if (d?.generatedWithApproach) setGeneratedWithApproach(d.generatedWithApproach as ApproachType);
+      if (approachData?.clientApproachPreference) setClientPreference(approachData.clientApproachPreference as ApproachType);
     } finally { setLoading(false); }
   };
 
@@ -464,6 +467,7 @@ export default function DesignPage({ params }: Props) {
             phase="design"
             selectedApproach={selectedApproach}
             onSelect={selectApproach}
+            clientPreference={clientPreference}
             saving={savingApproach}
           />
         </div>

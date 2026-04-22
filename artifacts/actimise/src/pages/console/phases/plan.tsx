@@ -113,6 +113,7 @@ export default function PlanPage({ params }: Props) {
   const [releasing, setReleasing] = useState(false);
   const [revoking, setRevoking] = useState(false);
   const [selectedApproach, setSelectedApproach] = useState<ApproachType | null>(null);
+  const [clientPreference, setClientPreference] = useState<ApproachType | null>(null);
   const [generatedWithApproach, setGeneratedWithApproach] = useState<ApproachType | null>(null);
   const [savingApproach, setSavingApproach] = useState(false);
 
@@ -120,6 +121,7 @@ export default function PlanPage({ params }: Props) {
     apiFetch<any>(`/design/${engId}/selected-approach`, token)
       .then(r => {
         if (r?.selectedApproach) setSelectedApproach(r.selectedApproach as ApproachType);
+        if (r?.clientApproachPreference) setClientPreference(r.clientApproachPreference as ApproachType);
         if (r?.planGeneratedWithApproach) setGeneratedWithApproach(r.planGeneratedWithApproach as ApproachType);
       })
       .catch(() => {});
@@ -307,7 +309,7 @@ export default function PlanPage({ params }: Props) {
               <p>Plan content was generated using the <strong className="capitalize">{generatedWithApproach}</strong> approach, but <strong className="capitalize">{selectedApproach}</strong> is now selected. Regenerate the roadmap and risk register to align with the updated approach.</p>
             </div>
           )}
-          <ProgrammeApproach phase="plan" selectedApproach={selectedApproach} onSelect={selectApproach} saving={savingApproach || generating || generatingRisks} />
+          <ProgrammeApproach phase="plan" selectedApproach={selectedApproach} onSelect={selectApproach} clientPreference={clientPreference} saving={savingApproach || generating || generatingRisks} />
         </div>
         <PhaseClientVisibilityPanel phase="plan" engId={engId} compact />
 

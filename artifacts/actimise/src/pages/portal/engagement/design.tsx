@@ -60,10 +60,13 @@ const CATEGORY_CONFIG: Record<string, { label: string; color: string; icon: Reac
   standardise:    { label: "Standardise",   color: "bg-teal-100 text-teal-800 dark:text-teal-300",     icon: <CheckCircle2 className="h-3 w-3" /> },
 };
 
+const CLIENT_ROLES = ["client", "client_owner", "client_viewer"];
+
 export default function PortalDesignPage({ params }: Props) {
   const engId = parseInt(params.engId, 10);
-  const { token } = useAuth();
+  const { token, user } = useAuth();
   const { toast } = useToast();
+  const isClient = CLIENT_ROLES.includes(user?.role ?? "");
   const iterInputRef = useRef<HTMLTextAreaElement>(null);
 
   const [data, setData] = useState<any>(null);
@@ -84,7 +87,9 @@ export default function PortalDesignPage({ params }: Props) {
   const [showBreakdown, setShowBreakdown] = useState(true);
   const [instruction, setInstruction] = useState("");
   const [selectedApproach, setSelectedApproach] = useState<ApproachType | null>(null);
+  const [clientPreference, setClientPreference] = useState<ApproachType | null>(null);
   const [savingApproach, setSavingApproach] = useState(false);
+  const [savingRecommend, setSavingRecommend] = useState(false);
   const [generatedWithApproach, setGeneratedWithApproach] = useState<ApproachType | null>(null);
 
   // 3A — client approval state per recommendation id
@@ -124,13 +129,28 @@ export default function PortalDesignPage({ params }: Props) {
     } finally { setSavingApproach(false); }
   };
 
+  const recommendApproach = async (approach: ApproachType) => {
+    setSavingRecommend(true);
+    try {
+      await apiFetch(`/design/${engId}/client-approach-preference`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ clientApproachPreference: approach }),
+      });
+      setClientPreference(approach);
+      toast({ title: "Recommendation saved", description: "Your consultant will see your preferred approach." });
+    } catch (err: any) {
+      toast({ title: "Failed to save recommendation", description: err.message, variant: "destructive" });
+    } finally { setSavingRecommend(false); }
+  };
+
   const load = async () => {
     try {
-      const [d, mapData, captureData, sopData] = await Promise.all([
+      const [d, mapData, captureData, sopData, approachData] = await Promise.all([
         apiFetch<any>(`/design/${engId}`, token),
         apiFetch<any>(`/design/${engId}/tobe-map`, token).catch(() => ({ steps: [], iterations: [] })),
         apiFetch<any>(`/capture/${engId}`, token).catch(() => ({ steps: [] })),
         apiFetch<any>(`/design/${engId}/sop`, token).catch(() => null),
+        apiFetch<any>(`/design/${engId}/selected-approach`, token).catch(() => null),
       ]);
       setData(d);
       setTobeSteps(mapData?.steps ?? []);
@@ -139,6 +159,7 @@ export default function PortalDesignPage({ params }: Props) {
       setSop(sopData);
       if (d?.selectedApproach) setSelectedApproach(d.selectedApproach as ApproachType);
       if (d?.generatedWithApproach) setGeneratedWithApproach(d.generatedWithApproach as ApproachType);
+      if (approachData?.clientApproachPreference) setClientPreference(approachData.clientApproachPreference as ApproachType);
     } catch { } finally { setLoading(false); }
   };
 
@@ -271,7 +292,15 @@ export default function PortalDesignPage({ params }: Props) {
               </span>
             </div>
           )}
-          <ProgrammeApproach phase="design" selectedApproach={selectedApproach} onSelect={selectApproach} saving={savingApproach || generating || generatingMap || generatingSop} />
+          <ProgrammeApproach
+            phase="design"
+            selectedApproach={selectedApproach}
+            onSelect={isClient ? undefined : selectApproach}
+            onRecommend={isClient ? recommendApproach : undefined}
+            clientPreference={clientPreference}
+            saving={savingApproach || generating || generatingMap || generatingSop}
+            savingRecommend={savingRecommend}
+          />
         </div>
 
         <Tabs defaultValue="recommendations">

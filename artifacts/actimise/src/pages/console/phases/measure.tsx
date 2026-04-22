@@ -58,6 +58,7 @@ export default function MeasurePage({ params }: Props) {
   const genKey = `console:${engId}:measure`;
   const [addingReview, setAddingReview] = useState(false);
   const [selectedApproach, setSelectedApproach] = useState<ApproachType | null>(null);
+  const [clientPreference, setClientPreference] = useState<ApproachType | null>(null);
   const [generatedWithApproach, setGeneratedWithApproach] = useState<ApproachType | null>(null);
   const [savingApproach, setSavingApproach] = useState(false);
   const [reportDelivered, setReportDelivered] = useState(false);
@@ -70,6 +71,7 @@ export default function MeasurePage({ params }: Props) {
     apiFetch<any>(`/design/${engId}/selected-approach`, token)
       .then(r => {
         if (r?.selectedApproach) setSelectedApproach(r.selectedApproach as ApproachType);
+        if (r?.clientApproachPreference) setClientPreference(r.clientApproachPreference as ApproachType);
         if (r?.measureGeneratedWithApproach) setGeneratedWithApproach(r.measureGeneratedWithApproach as ApproachType);
       })
       .catch(() => {});
@@ -284,7 +286,7 @@ export default function MeasurePage({ params }: Props) {
               <p>Measure content was generated using the <strong className="capitalize">{generatedWithApproach}</strong> approach, but <strong className="capitalize">{selectedApproach}</strong> is now selected. Regenerate the ROI analysis or outcomes report to reflect the updated approach.</p>
             </div>
           )}
-          <ProgrammeApproach phase="measure" selectedApproach={selectedApproach} onSelect={selectApproach} saving={savingApproach || !!generating} />
+          <ProgrammeApproach phase="measure" selectedApproach={selectedApproach} onSelect={selectApproach} clientPreference={clientPreference} saving={savingApproach || !!generating} />
         </div>
 
         <PhaseClientVisibilityPanel phase="measure" engId={engId} compact />

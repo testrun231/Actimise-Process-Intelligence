@@ -180,6 +180,7 @@ router.get("/design/:engId/selected-approach", requireAuth, async (req, res): Pr
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
   const [row] = await db.select({
     selectedApproach: processContextTable.selectedApproach,
+    clientApproachPreference: processContextTable.clientApproachPreference,
     designGeneratedWithApproach: processContextTable.designGeneratedWithApproach,
     planGeneratedWithApproach: processContextTable.planGeneratedWithApproach,
     enableGeneratedWithApproach: processContextTable.enableGeneratedWithApproach,
@@ -188,6 +189,7 @@ router.get("/design/:engId/selected-approach", requireAuth, async (req, res): Pr
   }).from(processContextTable).where(eq(processContextTable.engagementId, engId));
   res.json({
     selectedApproach: row?.selectedApproach ?? null,
+    clientApproachPreference: row?.clientApproachPreference ?? null,
     designGeneratedWithApproach: row?.designGeneratedWithApproach ?? null,
     planGeneratedWithApproach: row?.planGeneratedWithApproach ?? null,
     enableGeneratedWithApproach: row?.enableGeneratedWithApproach ?? null,
@@ -198,6 +200,11 @@ router.get("/design/:engId/selected-approach", requireAuth, async (req, res): Pr
 
 router.patch("/design/:engId/selected-approach", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const role = req.user?.role ?? "";
+  if (["client", "client_owner", "client_viewer"].includes(role)) {
+    res.status(403).json({ error: "Clients cannot set the programme approach — use the recommendation endpoint instead" });
+    return;
+  }
   const { selectedApproach } = req.body as { selectedApproach: string };
   if (!["lean", "practical", "optimal"].includes(selectedApproach)) {
     res.status(400).json({ error: "selectedApproach must be lean | practical | optimal" });
@@ -210,6 +217,22 @@ router.patch("/design/:engId/selected-approach", requireAuth, async (req, res): 
     await db.insert(processContextTable).values({ engagementId: engId, selectedApproach });
   }
   res.json({ selectedApproach });
+});
+
+router.patch("/design/:engId/client-approach-preference", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const { clientApproachPreference } = req.body as { clientApproachPreference: string };
+  if (!["lean", "practical", "optimal"].includes(clientApproachPreference)) {
+    res.status(400).json({ error: "clientApproachPreference must be lean | practical | optimal" });
+    return;
+  }
+  const [existing] = await db.select({ id: processContextTable.id }).from(processContextTable).where(eq(processContextTable.engagementId, engId));
+  if (existing) {
+    await db.update(processContextTable).set({ clientApproachPreference }).where(eq(processContextTable.engagementId, engId));
+  } else {
+    await db.insert(processContextTable).values({ engagementId: engId, clientApproachPreference });
+  }
+  res.json({ clientApproachPreference });
 });
 
 router.post("/design/:engId/recommendations/generate", requireAuth, async (req, res): Promise<void> => {
