@@ -2528,29 +2528,50 @@ export default function CapturePage({ params }: Props) {
                     )}
                   </div>
 
-                  {/* Live transcript (audio modes) */}
-                  {(recorder.mode === "audio" || recorder.mode === "screen+audio") && (
+                  {/* Live transcript — shown only while recording */}
+                  {recorder.recording && (recorder.mode === "audio" || recorder.mode === "screen+audio") && (
                     <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <Label className="text-sm">{recorder.recording ? "🔴 Live Transcript" : "Transcript"}</Label>
-                        {!recorder.recording && recorder.transcript && (
-                          <Button type="button" variant="ghost" size="sm" onClick={recorder.reset} className="text-xs h-6">
-                            <RefreshCw className="h-3 w-3 mr-1" />Clear
-                          </Button>
-                        )}
-                      </div>
+                      <Label className="text-sm mb-1 block">🔴 Live Transcript</Label>
                       <Textarea
+                        readOnly
                         value={recorder.transcript}
-                        onChange={e => recorder.setTranscript(e.target.value)}
-                        placeholder="Live transcript appears here as you speak, or type manually..."
-                        rows={5}
-                        className={cn("font-mono text-xs", recorder.recording && "border-red-300 bg-red-500/10 dark:bg-red-500/10")}
+                        placeholder="Transcribing as you speak…"
+                        rows={4}
+                        className="font-mono text-xs border-red-300 bg-red-500/10 dark:bg-red-500/10 resize-none"
                       />
                     </div>
                   )}
 
-                  {/* Screen capture summary */}
-                  {!recorder.recording && recorder.hasScreenData && (
+                  {/* Post-recording: transcript review panel (audio modes) */}
+                  {!recorder.recording && (recorder.mode === "audio" || recorder.mode === "screen+audio") && recorder.hasAudioData && (
+                    <div className="rounded-lg border border-blue-200 dark:border-blue-500/30 bg-blue-50/60 dark:bg-blue-500/10 p-3 space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="text-sm font-semibold text-blue-900 dark:text-blue-200">Review transcript before extracting</p>
+                          <p className="text-xs text-blue-700 dark:text-blue-400 mt-0.5">Correct any mis-heard words, jargon, or names — the AI will use this text verbatim to identify process steps.</p>
+                        </div>
+                        <Button type="button" variant="ghost" size="sm" onClick={recorder.reset} className="text-xs h-7 shrink-0 text-blue-700 dark:text-blue-400">
+                          <RefreshCw className="h-3 w-3 mr-1" />Discard
+                        </Button>
+                      </div>
+                      <Textarea
+                        value={recorder.transcript}
+                        onChange={e => recorder.setTranscript(e.target.value)}
+                        placeholder="Transcript will appear here after recording — or type / paste text manually…"
+                        rows={8}
+                        className="font-mono text-xs bg-white dark:bg-card resize-y"
+                      />
+                      <div className="flex items-center justify-between pt-1">
+                        <span className="text-xs text-muted-foreground tabular-nums">{recorder.transcript.length.toLocaleString()} chars</span>
+                        {recorder.hasScreenData && (
+                          <span className="text-xs text-muted-foreground">{recorder.screenshots.length} screenshots also captured</span>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Screen-only capture summary */}
+                  {!recorder.recording && recorder.mode === "screen" && recorder.hasScreenData && (
                     <div className="text-sm bg-green-50 dark:bg-green-500/10 border border-green-200 dark:border-green-500/30 rounded p-3 text-green-800 dark:text-green-300 flex items-center gap-2">
                       <CheckCircle2 className="h-4 w-4 shrink-0" />
                       <span><strong>{recorder.screenshots.length} screenshots</strong> captured — ready for AI vision analysis</span>
@@ -2559,15 +2580,23 @@ export default function CapturePage({ params }: Props) {
 
                   {/* Process button */}
                   {!recorder.recording && (recorder.hasScreenData || recorder.hasAudioData) && (
-                    <Button type="button" onClick={processRecording} disabled={processing} className="w-full gap-2" size="lg">
+                    <Button
+                      type="button"
+                      onClick={processRecording}
+                      disabled={processing || ((recorder.mode === "audio" || recorder.mode === "screen+audio") && !recorder.transcript.trim())}
+                      className="w-full gap-2"
+                      size="lg"
+                    >
                       {processing ? (
                         <><Loader2 className="h-4 w-4 animate-spin" />
-                          {recorder.hasScreenData ? "Analysing screenshots with AI vision..." : "Extracting steps from transcript..."}</>
+                          {recorder.hasScreenData && recorder.mode !== "audio" ? "Analysing screenshots with AI vision…" : "Extracting steps from transcript…"}</>
                       ) : (
                         <><Cpu className="h-4 w-4" />
-                          {recorder.hasScreenData
+                          {recorder.mode === "screen"
                             ? `Analyse ${recorder.screenshots.length} Screenshots with AI`
-                            : "Extract Process Steps with AI"
+                            : recorder.mode === "screen+audio"
+                              ? `Extract Steps from ${recorder.screenshots.length} Screenshots + Transcript`
+                              : "Extract Process Steps from Transcript"
                           }</>
                       )}
                     </Button>
