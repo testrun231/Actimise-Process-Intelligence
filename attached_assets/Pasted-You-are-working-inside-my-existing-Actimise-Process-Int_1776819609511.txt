@@ -1,0 +1,339 @@
+You are working inside my existing Actimise Process Intelligence Platform
+monorepo (pnpm workspaces, TypeScript, React + Vite frontend at
+`artifacts/actimise`, Express 5 API at `artifacts/api-server`, Drizzle ORM
+at `lib/db`). Do not rebuild from scratch. Edit the existing code.
+
+# THE PROBLEM
+
+I ran messy test data through the Capture phase. Two CSVs:
+`guest_events_messy.csv` (122 rows — the primary process) and
+`supplier_dispatch_log.csv` (85 rows — a supporting sub-process). The
+discovery summary named the target process as "guest enquiry → booking →
+in-stay support".
+
+The AS-IS map the platform produced is wrong in the following concrete
+ways — every one of these must be fixed before I trust this for a client
+deliverable:
+
+1. **The map only models the supplier dispatch sub-process.** There is no
+   guest lane, no triage, no WiFi/check-in responses, no founder
+   escalation. The extractor appears to have privileged the cleaner,
+   smaller CSV (supplier_dispatch_log) over the larger, messier one
+   (guest_events_messy) that actually represents the target process.
+
+2. **Swimlanes collapsed from 5 to 2.** Only "Hosting operations" and
+   "External suppliers" are shown. The data supports at least Guest,
+   Agent, Property Manager, Operations Coordinator, Supplier. The
+   External Suppliers lane is rendered but contains zero steps — a
+   structural rendering bug or schema mistake.
+
+3. **No gateways, no end events, no loops are rendered.** The map is a
+   flat linear chain of 9 steps with dashed retry arrows. The upgraded
+   Capture prompt requires first-class gateway diamonds, named end
+   events, and loopback arrows. None are in the rendered output.
+
+4. **The scope gateway is missing.** The prompt requires a first-or-near-first
+   scope decision that branches out-of-scope events (e.g. the Skool course
+   Instagram DMs mixed into the data). It is absent. I do not know
+   whether the extractor silently dropped those events or silently
+   included them.
+
+5. **7 of 9 steps are flagged as evidence gaps.** Either the model is
+   hallucinating and honestly flagging low confidence, or the evidence-gap
+   threshold is miscalibrated. Either way, a map where the dominant
+   visual signal is "we're not sure about this" is unusable for a client.
+
+6. **Step names are weak.** "Flag Guest Dissatisfaction" is an outcome,
+   not an imperative action. Steps must be concrete verb-object actions
+   a named actor performs.
+
+# WHAT I WANT YOU TO DO
+
+Do not guess the fix. Follow this exact investigation sequence, report
+findings at each step, then implement fixes in the layer where the bugs
+actually live.
+
+## PHASE 1 — DIAGNOSE (read-only, no code changes yet)
+
+Report findings as a bulleted list in your response before making any
+edits. Do not make edits until this phase is complete.
+
+### 1.1 Locate the Capture extraction pipeline
+
+Find the server-side code that handles AS-IS map generation from captured
+data. Start in `artifacts/api-server/src/routes/capture.ts` and follow
+the call chain. Specifically look for:
+
+- The route handler that consumes uploaded CSVs or captured events
+- The AI call that produces canonical steps / process structure
+- The pipeline functions that classify, cluster, and merge events
+  (these are tested in `artifacts/api-server/src/lib/pipeline.test.ts`)
+- The code that writes to `processMapsTable`, `processStepsTable`,
+  `processContextTable`, and any gateway/loop/end-event tables
+
+Report: which files, which functions, which order of calls.
+
+### 1.2 Inspect the raw AI output for the last run
+
+The AI output before rendering is the single most important artefact.
+Find where it is persisted (likely the `processMapsTable` row or a raw
+response logged in a capture session). Retrieve the raw JSON from the
+most recent AS-IS generation for the affected engagement.
+
+For that JSON, report:
+
+- Does it contain a `gateways[]` array? How many entries?
+- Does it contain an `end_events[]` array? How many entries?
+- Does it contain a `loops[]` array? How many entries?
+- Does it contain `out_of_scope_events[]`? How many entries?
+- Does it contain `alias_resolutions[]`? How many entries?
+- How many `swimlanes[]` did it emit? What are their names?
+- How many `steps[]` did it emit? What are their `lane_id` assignments?
+
+This diagnostic tells us whether the bug is in **extraction** (model
+didn't produce the richer structure) or **rendering** (model produced
+it, UI dropped it).
+
+### 1.3 Inspect the input the extractor actually received
+
+Find the code that assembles the prompt payload from captured data.
+Look for where CSVs, transcripts, and other sources are read and
+concatenated into the AI input. For the affected engagement, report:
+
+- How many rows from guest_events_messy.csv were included in the prompt?
+- How many rows from supplier_dispatch_log.csv were included?
+- Was there a per-source token budget that may have truncated the
+  larger/messier file?
+- Was there any pre-filtering or deduplication applied before the AI
+  call that may have disproportionately removed guest events?
+
+This tells us whether the bug is in **data assembly** (extractor never
+saw the guest events at full weight).
+
+### 1.4 Inspect the Mermaid / process-map renderer
+
+The frontend renderer is in `artifacts/actimise/src/components/MermaidChart.tsx`
+and the AS-IS page logic is in `artifacts/actimise/src/pages/console/phases/capture.tsx`.
+Find the function that converts the schema (steps, gateways, loops,
+end events, cross-lane linkages) into Mermaid syntax.
+
+Report:
+
+- Does the converter iterate over `gateways[]` and emit diamond nodes
+  with multiple outgoing paths, or does it flatten them into the
+  `steps[]` list?
+- Does it iterate over `end_events[]` and emit terminal circle nodes?
+- Does it iterate over `loops[]` and emit loopback edges with a distinct
+  visual style (e.g. dashed + curved) separate from forward retry edges?
+- Does it support empty swimlanes gracefully, or does it render them as
+  blank rows (which looks like a bug)?
+- Does it draw cross-lane arrows with linkage-quality labels?
+
+This tells us whether the bug is in **rendering** (schema is correct,
+renderer is dropping data).
+
+### 1.5 Inspect the system prompt actually in use
+
+The Capture AS-IS prompt should be a const or a file loaded at
+generation time. Find it. Confirm whether the upgraded prompt I provided
+(476-line version with scope gateway, evidence discipline, multi-source
+balancing, self-check) is actually being sent to the model, or whether
+the older linear-extraction prompt is still wired in.
+
+Report the exact location of the prompt and a diff summary between what
+is currently in the code and the upgraded version.
+
+### 1.6 Report back with a root-cause hypothesis
+
+Based on 1.1–1.5, tell me which of the following is true (it may be
+more than one):
+
+- (A) Extraction bug: the model received both CSVs but the prompt is
+  still the old linear one, so it produced a linear output.
+- (B) Data-assembly bug: the model received a disproportionately small
+  slice of the guest events, so it clustered around the supplier data.
+- (C) Schema bug: the model emitted a richer structure (gateways, end
+  events, loops) but the database schema or the persistence layer is
+  dropping these fields before render.
+- (D) Rendering bug: the richer structure is in the DB, but the Mermaid
+  converter is flattening it.
+- (E) Evidence-threshold bug: the confidence threshold that flags an
+  evidence gap is set too low, firing on most steps.
+- (F) Swimlane-inference bug: the swimlane-assignment logic collapses
+  distinct actors into too few lanes.
+
+Stop. Wait for my confirmation before implementing fixes.
+
+## PHASE 2 — FIX (only after I confirm root cause)
+
+Implement fixes in the layer(s) identified in Phase 1. Do not make
+changes outside those layers. For each fix, write the change, then
+add or extend a test.
+
+Likely fixes, in probability order based on what I'm seeing:
+
+### Fix A — Wire in the upgraded system prompt (if not already)
+
+If 1.5 shows the old prompt is still in use, replace it with the
+upgraded 476-line prompt I provided previously. Persist the prompt as
+a versioned string in a new file at
+`artifacts/api-server/src/lib/prompts/capture-asis-v2.ts` exporting a
+const. Update the route handler to import from this file.
+
+Add a console log at generation time: "Using Capture AS-IS prompt v2"
+so I can verify in logs that the new prompt is being sent.
+
+### Fix B — Multi-source balancing in data assembly
+
+If 1.3 shows disproportionate input, change the data-assembly logic so
+that every provided source is represented in the AI input at a minimum
+floor (e.g., at least 30% of the token budget per source, or round-robin
+sampling across sources). Guest-events rows must not be crowded out by
+supplier-dispatch rows regardless of their relative volume.
+
+Add a structured log of per-source row counts in the extraction result,
+and surface this in the Capture UI as a small "Source contribution"
+indicator under the map. This prevents silent file-bias bugs in future.
+
+### Fix C — Schema extension for branching
+
+If 1.2 shows the model emits gateways/loops/end_events but these are not
+persisted, extend the Drizzle schema in `lib/db/src/schema.ts`:
+
+- `processGatewaysTable` (engagementId, fromStepId, question, type,
+  paths jsonb, evidenceStatus, confidence)
+- `processLoopsTable` (engagementId, fromStepId, backToStepId,
+  triggerCondition, observedFrequency)
+- `processEndEventsTable` (engagementId, name, description, desirable,
+  evidenceSourceIds)
+- `processCrossLaneLinkagesTable` (engagementId, fromStepId, toStepId,
+  linkageQuality, notes)
+- `aliasResolutionsTable` (engagementId, canonical, surfaceForms jsonb,
+  mergeRule, confidence)
+- `outOfScopeEventsTable` (engagementId, sourceIds jsonb, apparentProcess,
+  exclusionRule)
+
+Generate the migration with `pnpm --filter @workspace/db run generate`.
+Do not push to DB until I confirm.
+
+Update the persistence code in capture.ts to write to these new tables
+when the model emits the corresponding fields.
+
+### Fix D — Renderer support for branches
+
+Extend `MermaidChart.tsx` (or whichever renderer is in use) to:
+
+1. Iterate over `gateways` and emit Mermaid diamond nodes with labelled
+   outgoing edges (Yes/No or custom labels). Use the `{ }` syntax for
+   diamond shapes.
+2. Iterate over `endEvents` and emit terminal circle nodes. Use the
+   `(( ))` syntax.
+3. Iterate over `loops` and emit loopback edges with a dashed-curved
+   style (`-. label .->` in Mermaid) that is visually distinct from
+   forward retry edges.
+4. Iterate over `crossLaneLinkages` and annotate the edge with the
+   linkage quality (e.g., "link: 35%").
+5. For empty swimlanes, either hide them or show them with a placeholder
+   "No activity captured" label — do not render blank bars.
+
+Add visual legend entries for the new shapes so the client can read the
+map without explanation.
+
+### Fix E — Evidence-threshold calibration
+
+If 1.2 shows the model emits confidence scores but most come back low,
+the fix is upstream in the prompt (already handled by the v2 prompt's
+self-check gate). But also add a post-processing step: if more than 40%
+of steps have `evidence_status` = `inferred` or `hypothesis`, return a
+structured warning on the generation endpoint rather than silently
+rendering a low-quality map. The UI should show this warning above the
+map: "Low evidence quality — consider capturing more sources before
+presenting to client."
+
+### Fix F — Swimlane inference robustness
+
+In the Capture prompt and in any server-side post-processing, require:
+
+- Minimum of 3 swimlanes for any process with at least 2 distinct
+  external parties (customer + supplier + internal team = 3 lanes
+  minimum)
+- Guest/customer lane must always be present if the target process is
+  customer-facing (derive this from the discovery summary)
+- If the model collapses actors into fewer lanes than the data supports,
+  force an expansion pass
+
+## PHASE 3 — VERIFY
+
+After fixes are implemented, re-run the AS-IS generation against the
+same two CSVs I uploaded (`guest_events_messy.csv` and
+`supplier_dispatch_log.csv`). The new output must pass ALL of these
+acceptance tests — report pass/fail for each:
+
+1. The swimlane count is at least 4 (expect: Guest, Agent/Ops, Supplier,
+   and at least one more — Property Manager or Operations Coordinator).
+2. A Guest lane exists and contains at least 3 steps (receive,
+   respond/FAQ, resolve/close at minimum).
+3. At least one `gateway` is rendered as a diamond with at least 2
+   outgoing paths.
+4. At least one `end_event` is rendered as a terminal circle.
+5. At least one `loop` is rendered with a visually-distinct loopback
+   edge.
+6. A scope gateway exists at or near the start of the process,
+   branching out-of-scope events.
+7. The `out_of_scope_events` array in the raw JSON is non-empty and
+   specifically contains the Skool course enquiries (messages containing
+   "hosting course", "Skool", or "course").
+8. Fewer than 40% of steps carry an evidence-gap flag (target: 1–2 of
+   the total step count).
+9. The `alias_resolutions` array is non-empty and contains at least one
+   entry for a merged person (e.g., Sarah variants) and one for a merged
+   property (e.g., Riad Zitoune variants).
+10. At least one step is flagged as `ownership_bottleneck` (expected:
+    an escalation step where the founder is the single actor).
+11. The supplier sub-process and the guest main-process are connected by
+    at least one `cross_lane_linkage` with a labelled linkage-quality
+    value (expected: ~35% based on the test data).
+12. No step name is a bare outcome word. Every step is a verb-object
+    imperative phrase (e.g., "Send WiFi credentials", not "WiFi issue").
+
+If any test fails, do not declare victory. Report the failure and
+propose the next fix.
+
+## PHASE 4 — DOCUMENT
+
+Update `replit.md` with a new section `## Capture AS-IS Upgrade v2`
+describing:
+
+- Which layers were changed
+- The new schema tables
+- The new prompt file path
+- The acceptance tests that now gate this feature
+- Known limitations that remain
+
+## CONSTRAINTS
+
+- Do not regenerate the entire Capture codebase. Edit surgically.
+- Do not touch unrelated phases (Diagnose, Design, Plan, Enable,
+  Implement, Measure) unless you are fixing the persistence schema and
+  a downstream reader genuinely needs an update.
+- Do not push DB schema changes without my confirmation.
+- Do not invent features I didn't ask for (e.g., no "new AI model",
+  no "new UI theme"). This is a bug-fix pass, not a product pass.
+- Every change must be typecheck-clean (`pnpm run typecheck`) and
+  test-clean (`pnpm --filter @workspace/api-server run test`) before
+  you declare a phase complete.
+- If you realise mid-way that the root cause is different from what
+  Phase 1 identified, stop and re-report before continuing.
+- Write one logical commit per fix (A/B/C/D/E/F) with a clear message.
+  Do not bundle unrelated changes.
+
+## REPORTING
+
+At the end of each phase, produce a short written report:
+
+- Phase 1: findings + root-cause hypothesis
+- Phase 2: list of changes made, file-by-file
+- Phase 3: acceptance-test pass/fail table
+- Phase 4: link to the updated replit.md section
+
+Begin with Phase 1. Do not skip to Phase 2.
