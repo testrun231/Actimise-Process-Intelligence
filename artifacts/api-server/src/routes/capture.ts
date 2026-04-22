@@ -22,6 +22,7 @@ import {
   variantsTable,
   rootCausesTable,
   captureGapsTable,
+  captureExtractionMetaTable,
 } from "@workspace/db";
 import { eq, and, asc } from "drizzle-orm";
 import { requireAuth, requireEngagementAccess } from "../lib/auth";
@@ -48,6 +49,24 @@ router.use(requireAuth);
 router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next));
 
 // ── Import preview store (in-memory, TTL 30 min) ─────────────────────────────
+interface ExtractionMeta {
+  targetProcessName?: string | null;
+  scopeSummary?: unknown;
+  swimlanes?: unknown[];
+  gateways?: unknown[];
+  loops?: unknown[];
+  endEvents?: unknown[];
+  crossLaneLinkages?: unknown[];
+  aliasResolutions?: unknown[];
+  columnSemantics?: unknown[];
+  outOfScopeEvents?: unknown[];
+  unplacedEvents?: unknown[];
+  unusedInputs?: unknown[];
+  evidenceGaps?: unknown[];
+  captureReadiness?: { score_0_100: number; reasons: string[] } | null;
+  selfCheckNotes?: string | null;
+}
+
 interface ImportPreview {
   batchId: string;
   engId: number;
@@ -67,6 +86,7 @@ interface ImportPreview {
     totalRowsInFile: number;
     rowsAnalysed: number;
   };
+  extractionMeta?: ExtractionMeta;
   expiresAt: number;
 }
 
@@ -231,8 +251,111 @@ function buildClassifiedStepInsert(
     dataSourceId: dataSourceId ?? null,
     evidenceSource: "imported",
     stepStatus: "confirmed",
-    evidenceStatus: "inferred",
+    evidenceStatus: (classified as any).evidenceStatus ?? "inferred",
+    ownershipBottleneck: (classified as any).ownershipBottleneck ?? false,
+    evidenceGapFlag: (classified as any).evidenceGapFlag ?? false,
+    reworkRate: (classified as any).reworkRate ?? null,
+    ownerConcentration: (classified as any).ownerConcentration ?? null,
+    branchLabels: (classified as any).branchLabels ?? null,
   } as any, STEP_FIELDS);
+}
+
+// ── Parse Phase A-E extraction output into RawExtractedItem[] ─────────────────
+function parseExtractionOutputToItems(
+  parsed: Record<string, unknown>,
+  batchId: string,
+): { rawItems: RawExtractedItem[]; extractionMeta: ExtractionMeta } {
+  const swimlanes = (parsed.swimlanes as any[] | undefined) ?? [];
+  const steps = (parsed.steps as any[] | undefined) ?? [];
+  const gateways = (parsed.gateways as any[] | undefined) ?? [];
+  const loops = (parsed.loops as any[] | undefined) ?? [];
+
+  const swMap: Record<string, string> = {};
+  for (const sw of swimlanes) swMap[sw.id ?? ""] = sw.name ?? sw.id ?? "";
+
+  const stepNameById: Record<string, string> = {};
+  for (const s of steps) stepNameById[s.id ?? ""] = s.name ?? "";
+
+  const gwEnrich: Record<string, { primary: string; alternate: string; altTarget: string | null }> = {};
+  for (const gw of gateways) {
+    const paths = (gw.paths as any[]) ?? [];
+    if (paths.length >= 2) {
+      const gwStepId = gw.id ?? gw.after_step_id ?? "";
+      const altTargetId = paths[1].to_step_id;
+      gwEnrich[gwStepId] = {
+        primary: paths[0].label ?? "Yes",
+        alternate: paths[1].label ?? "No",
+        altTarget: altTargetId ? (stepNameById[altTargetId] ?? altTargetId) : null,
+      };
+    }
+  }
+  // Ensure gateway-type steps have enrichment
+  for (const s of steps) {
+    if ((s.type === "gateway" || s.type === "decision") && !gwEnrich[s.id]) {
+      gwEnrich[s.id] = { primary: "Yes", alternate: "No", altTarget: null };
+    }
+  }
+
+  const loopEnrich: Record<string, { backToName: string | null }> = {};
+  for (const loop of loops) {
+    loopEnrich[loop.from_step_id ?? ""] = {
+      backToName: loop.back_to_step_id ? (stepNameById[loop.back_to_step_id] ?? null) : null,
+    };
+  }
+
+  const rawItems: RawExtractedItem[] = steps
+    .filter((s: any) => s.type !== "loop_marker")
+    .map((s: any) => {
+      const stepType = (s.type === "gateway") ? "decision" : (s.type ?? "task");
+      const gw = gwEnrich[s.id];
+      const loop = loopEnrich[s.id];
+      return {
+        rawLabel: s.name ?? "Unnamed step",
+        hint: (s.type === "gateway" || s.type === "decision") ? "action" : (loop ? "rework" : "action"),
+        abstractionHint: "action-level",
+        stepType,
+        ownerRole: swMap[s.lane_id ?? ""] ?? (s.lane_id ?? null),
+        swimlane: swMap[s.lane_id ?? ""] ?? null,
+        systemTool: Array.isArray(s.systems_used) ? (s.systems_used as string[]).join(", ") : (s.systems_used ?? null),
+        frequencyCount: s.metrics?.event_count ?? null,
+        avgDurationMinutes: s.metrics?.median_time_to_complete_mins ?? null,
+        description: s.description ?? null,
+        painPoints: null,
+        isBottleneck: s.flags?.volume_bottleneck === true,
+        ownershipBottleneck: s.flags?.ownership_bottleneck === true,
+        evidenceGapFlag: s.flags?.evidence_gap === true,
+        isAutomationCandidate: s.flags?.automation_candidate === true,
+        reworkRate: s.metrics?.rework_rate ?? null,
+        ownerConcentration: s.owner_concentration ?? null,
+        actionType: s.action_type ?? null,
+        evidenceStatus: s.evidence_status ?? null,
+        aiConfidence: s.confidence ?? null,
+        branchLabelPrimary: gw?.primary ?? null,
+        branchLabelAlternate: gw?.alternate ?? null,
+        altBranchTargetLabel: gw?.altTarget ?? null,
+        importBatchId: batchId,
+      } as RawExtractedItem;
+    });
+
+  const extractionMeta: ExtractionMeta = {
+    targetProcessName: parsed.target_process_name as string ?? null,
+    scopeSummary: parsed.scope_summary ?? null,
+    swimlanes,
+    gateways,
+    loops,
+    endEvents: (parsed.end_events as any[]) ?? [],
+    crossLaneLinkages: (parsed.cross_lane_linkages as any[]) ?? [],
+    aliasResolutions: (parsed.alias_resolutions as any[]) ?? [],
+    columnSemantics: (parsed.column_semantics as any[]) ?? [],
+    outOfScopeEvents: (parsed.out_of_scope_events as any[]) ?? [],
+    unplacedEvents: (parsed.unplaced_events as any[]) ?? [],
+    unusedInputs: (parsed.unused_inputs as any[]) ?? [],
+    evidenceGaps: (parsed.evidence_gaps as any[]) ?? [],
+    captureReadiness: (parsed.capture_readiness as any) ?? null,
+    selfCheckNotes: (parsed.self_check_notes as string) ?? null,
+  };
+
+  return { rawItems, extractionMeta };
 }
 
 // ── Session + Step CRUD delegated to capture-sessions sub-router ──────────────
@@ -1009,125 +1132,121 @@ router.post("/capture/:engId/import-event-log", requireAuth, async (req, res): P
     ? `Column mapping provided by user: CaseID="${columnHints.caseId ?? "auto-detect"}", Activity="${columnHints.activity ?? "auto-detect"}", Timestamp="${columnHints.timestamp ?? "auto-detect"}", Resource="${columnHints.resource ?? "auto-detect"}"`
     : "Auto-detect column mapping from headers.";
 
-  // Stage 1: AI infers process steps from data — data-type-aware extraction
-  const prompt = `You are a senior process improvement consultant analysing data to build a process map. Your job is to identify the PROCESS STEPS that this data reveals — not to repeat the data back.
+  // Stage 1: AI extracts full AS-IS process model (Phase A–E spec)
+  const prompt = `You are a senior process analyst. Your task is to produce a structured, evidence-linked AS-IS process model from the event log below.
 
-${contextStr ? `ENGAGEMENT CONTEXT (read this first — it tells you what process you are mapping):\n${contextStr}${sourceSystemStr}\n\n` : sourceSystemStr ? `SOURCE SYSTEM: ${sourceSystem}\n\n` : ""}${hintText}
+${contextStr ? `ENGAGEMENT CONTEXT:\n${contextStr}${sourceSystemStr}\n\n` : sourceSystemStr ? `SOURCE SYSTEM: ${sourceSystem}\n\n` : ""}${hintText}
 ${rowStats}
 
-━━━ STEP 1: IDENTIFY DATA TYPE ━━━
-First, understand what kind of data this is:
+━━━ HARD RULES ━━━
+1. Scope: extract only steps within the target process boundary. Log anything that falls outside as out_of_scope_events.
+2. Names: verb + object, sentence case, British English. No raw data values (e.g. "Handle guest enquiry", NOT "Hi, early check-in?").
+3. Abstraction: one step per action type across all cases. NOT one step per data row.
+4. Evidence: every step must carry evidence_status ∈ {observed, transcript_supported, inferred, hypothesis}. Cap confidence at 0.7 unless evidence_status is "observed" or "transcript_supported".
+5. Aliases: if the same actor/step appears under multiple names in the data, normalise to one canonical name in alias_resolutions.
+6. Gateways: model XOR/AND/OR gateways as separate gateway entries with labelled paths — not as free-text descriptions.
+7. Loops: every rework loop must have a loop entry with from_step_id, back_to_step_id, and trigger_condition.
+8. Swimlanes: assign every step to a swimlane (one per distinct actor/role). Cross-lane handoffs become cross_lane_linkages entries.
+9. Do NOT place anything in steps[] that belongs in gateways[], loops[], or end_events[].
+10. Self-check: before returning, verify no step appears twice, every gateway path's to_step_id resolves to a real step id, and every loop's back_to_step_id resolves to a real step id.
 
-A) NAMED ACTIVITY LOG — has a column containing recognised process step names (e.g. "Application received", "Credit check run", "Approval sent"). If so, extract those named activities directly.
+━━━ PHASE A — SCOPE BOUNDARY ━━━
+Decide what is in-scope vs out-of-scope for the target process. Record scope_summary with in_scope[], out_of_scope[], and scope_confidence.
 
-B) COMMUNICATIONS / MESSAGE / TICKET LOG — rows represent individual messages, conversations, support tickets, or interactions. The text in message/description/notes columns is CUSTOMER CONTENT, not process step names. If so, you must INFER the process from the patterns.
+━━━ PHASE B — COLUMN SEMANTICS + ALIAS RESOLUTION ━━━
+For each column in the data, record its role (case_id|activity|timestamp|resource|channel|status|data|unknown) in column_semantics. Resolve aliases: if the same concept appears under multiple names, record the canonical name and all aliases in alias_resolutions.
 
-C) METRICS / KPI DATA — aggregates, counts, rates, percentages that describe process performance. Extract the process stages these metrics relate to.
+━━━ PHASE C — SWIMLANES + STEP EXTRACTION ━━━
+1. Identify distinct actor/role groups → swimlanes[].
+2. Extract steps[], assigning each to a lane_id from swimlanes[].
+3. Record cross-lane handoffs in cross_lane_linkages[].
+4. For every step, populate all flags, metrics, evidence_status, confidence, and owner_concentration.
 
-D) REFERENCE / CONFIGURATION DATA — lookup tables, master data, configuration. Extract any process-relevant concepts.
+━━━ PHASE D — GATEWAYS, LOOPS, END EVENTS ━━━
+1. For each branching point, create a gateway entry (XOR, AND, or OR) with labelled paths. Each path must have a to_step_id matching a step in steps[].
+2. For each rework loop, create a loop entry with from_step_id, back_to_step_id, trigger_condition, and observed_frequency.
+3. For each process end state, create an end_event entry.
 
-━━━ STEP 2: INFER THE PROCESS ━━━
-For type B (communications/ticket logs), do NOT use raw message text as step names. Instead:
-- Look at columns like: status, channel, agent, category, priority, outcome, type
-- Group message content into categories (e.g. "check-in queries", "maintenance issues", "booking enquiries")
-- Each category → a process step (e.g. "Handle check-in query", not "Hi is early check in possible?")
-- Identify the STAGES a case goes through: receive → classify → assign → handle → resolve/escalate
-- Identify EXCEPTION PATHS from status/escalation fields
-- Identify CHANNEL variants if a channel column exists (e.g. Airbnb, WhatsApp, Instagram)
-- Identify MULTI-CHANNEL CASES where the same case_id appears across different channels (this is a process pain point — cases switching channels mid-journey)
-
-━━━ STEP 3: ABSTRACTION RULES ━━━
-Process steps must be at the right level for a process map:
-✓ CORRECT step names: "Receive guest enquiry", "Classify issue type", "Assign to agent", "Resolve urgent maintenance request", "Handle channel-switch case", "Escalate unresolved issue"
-✗ WRONG step names: "Hi is early check in possible?", "Door code not working", "Still cold" — these are customer messages, not steps
-✓ CORRECT: one step covers all instances of that type of action (e.g. all urgency assessments → one step "Assess urgency and assign priority")
-✗ WRONG: one step per data row
-
-━━━ STEP 4: MULTI-CHANNEL HANDLING ━━━
-If you see a case_id appearing across multiple channels:
-- This is ONE case that switched channels — it represents a specific step or pain point ("Handle cross-channel case escalation")
-- Count how many cases are multi-channel — this is a KPI
-- Note which channel combinations are most common
-- This usually indicates a gap in the process (no unified inbox, guest switching platform to get a response)
-
-━━━ STEP 5: USE THE ENGAGEMENT CONTEXT ━━━
-The engagement context tells you exactly what process you are mapping. Use it to:
-- Name steps in domain-appropriate language
-- Know what a "done" state looks like for this process
-- Understand what types of exception are expected
-- Assign the right owner roles (e.g. property manager, agent, guest)
-- Identify which system/channel each step relates to
-
-━━━ STEP 6: MODEL DECISION POINTS (BRANCHING) ━━━
-Real processes branch. If the data shows cases following different paths based on a condition:
-- Mark the branching step as "decision" in stepType
-- Provide branchLabelPrimary = the label on the continuing/positive path (e.g. "Yes", "Qualifies", "Approved", "Passes check")
-- Provide branchLabelAlternate = the label on the alternative path (e.g. "No", "Does not qualify", "Rejected", "Fails check")
-- Provide altBranchTargetLabel = the rawLabel of the step where the alternate path leads (e.g. "End — application rejected", or a later step in the process)
-EXAMPLES:
-  • Bank account opening: "Assess customer eligibility" → Yes: continue to "Open account" | No: go to "End — not eligible"
-  • Insurance claim: "Review claim validity" → Valid: "Process payment" | Invalid: "Reject claim and notify customer"
-  • Support ticket: "Classify issue urgency" → Urgent: "Escalate to senior agent" | Standard: "Add to queue"
+━━━ PHASE E — EVIDENCE AUDIT + CAPTURE READINESS ━━━
+1. List all events/rows that could not be placed in steps[] as unplaced_events[].
+2. List columns/fields that were not used as unused_inputs[].
+3. List steps or areas with thin/contradictory evidence as evidence_gaps[].
+4. Score capture_readiness 0–100 with reasons.
+5. Write self_check_notes: confirm no duplicate steps, all gateway paths and loop back-targets resolve.
 
 DATA:
 ${csvSample}
 
-Return ONLY valid JSON. No markdown, no explanation outside JSON:
+Return ONLY valid JSON — no markdown fences, no prose outside JSON:
 {
+  "target_process_name": "string",
   "dataType": "named_activity_log|communications_log|metrics|reference|mixed",
-  "dataTypeRationale": "One sentence explaining why you classified it this way",
-  "columnsDetected": {
-    "caseId": "column name or null",
-    "activity": "column name or null",
-    "timestamp": "column name or null",
-    "resource": "column name or null",
-    "channel": "column name or null",
-    "status": "column name or null"
-  },
-  "stats": {
-    "totalCases": 0,
-    "totalEvents": 0,
-    "uniqueActivities": 0,
-    "multiChannelCases": 0,
-    "dateRange": "YYYY-MM-DD to YYYY-MM-DD or null",
-    "channels": ["channel1", "channel2"],
-    "statusValues": ["open", "urgent"]
-  },
-  "processName": "Short inferred process name (e.g. 'Guest enquiry and issue management')",
-  "summary": "2-3 sentences describing what this data reveals about the process — not describing the data itself",
-  "keyInsights": [
-    "Specific insight about the process (e.g. '30% of cases switch channel mid-journey, suggesting no unified inbox')"
-  ],
-  "warnings": [
-    "Data quality issue or gap (e.g. 'Agent field blank for 40% of rows — unclear who handled these cases')"
-  ],
-  "items": [
+  "processName": "string",
+  "summary": "2-3 sentences on what this data reveals about the process",
+  "keyInsights": ["string"],
+  "warnings": ["string"],
+  "columnsDetected": { "caseId": null, "activity": null, "timestamp": null, "resource": null, "channel": null, "status": null },
+  "stats": { "totalCases": 0, "totalEvents": 0, "uniqueActivities": 0, "multiChannelCases": 0, "dateRange": null, "channels": [], "statusValues": [] },
+  "scope_summary": { "in_scope": ["string"], "out_of_scope": ["string"], "scope_confidence": "high|medium|low" },
+  "column_semantics": [{ "column": "string", "role": "case_id|activity|timestamp|resource|channel|status|data|unknown", "notes": null }],
+  "alias_resolutions": [{ "canonical_name": "string", "aliases": ["string"], "rationale": "string" }],
+  "swimlanes": [{ "id": "sl_1", "name": "string", "description": null }],
+  "steps": [
     {
-      "rawLabel": "Step name at the right abstraction level (verb + noun, process map language)",
-      "hint": "action|issue|label|change|stakeholder|fragment",
-      "abstractionHint": "action-level|issue-level|initiative-level|label-level|fragment",
-      "stepType": "task|decision|start|end",
-      "ownerRole": "Role responsible for this step (e.g. 'Agent', 'Property manager', 'Guest') or null",
-      "systemTool": "Channel or system this step uses (e.g. 'Airbnb', 'WhatsApp', 'CRM') or null",
-      "frequencyCount": 0,
-      "avgDurationMinutes": null,
-      "description": "What happens in this step, what types of case trigger it, what the output is",
-      "painPoints": "Pain points visible from the data (e.g. delays, no-response cases, cross-channel confusion) or null",
-      "branchLabelPrimary": "Label on the primary/positive branch — e.g. 'Yes', 'Qualifies', 'Approved' (null if not a decision step)",
-      "branchLabelAlternate": "Label on the alternate branch — e.g. 'No', 'Does not qualify', 'Rejected' (null if not a decision step)",
-      "altBranchTargetLabel": "The rawLabel of the step the alternate branch leads to — must match another item's rawLabel exactly (null if not a decision, or if alternate path leads to end of process)"
+      "id": "s_1",
+      "name": "Verb + object step name",
+      "type": "task|decision|start|end",
+      "lane_id": "sl_1",
+      "sequence": 1,
+      "description": "string or null",
+      "action_type": "manual|system|mixed|wait",
+      "systems_used": [],
+      "evidence_status": "observed|transcript_supported|inferred|hypothesis",
+      "confidence": 0.6,
+      "flags": { "volume_bottleneck": false, "ownership_bottleneck": false, "evidence_gap": false, "automation_candidate": false },
+      "owner_concentration": null,
+      "metrics": { "event_count": null, "median_time_to_complete_mins": null, "rework_rate": null }
     }
-  ]
-}
-
-Order items by process sequence (trigger → main path → exceptions → resolution). Include main path steps, exception paths, waiting steps, rework steps, and decision gateways. Do NOT include raw customer message text as step names.`;
+  ],
+  "gateways": [
+    {
+      "id": "gw_1",
+      "type": "XOR|AND|OR",
+      "description": "string",
+      "after_step_id": "s_2",
+      "paths": [
+        { "label": "Yes", "to_step_id": "s_3" },
+        { "label": "No", "to_step_id": "s_7" }
+      ]
+    }
+  ],
+  "loops": [
+    {
+      "id": "loop_1",
+      "from_step_id": "s_5",
+      "back_to_step_id": "s_2",
+      "trigger_condition": "string",
+      "observed_frequency": "always|often|sometimes|rarely"
+    }
+  ],
+  "end_events": [{ "id": "ee_1", "name": "string", "description": null, "after_step_id": "s_9" }],
+  "cross_lane_linkages": [{ "from_step_id": "s_3", "to_step_id": "s_4", "linkage_type": "trigger|inform|handoff", "quality": null }],
+  "out_of_scope_events": [{ "description": "string", "rationale": "string" }],
+  "unplaced_events": [{ "description": "string", "reason": "string" }],
+  "unused_inputs": [{ "column_or_field": "string", "reason": "string" }],
+  "evidence_gaps": [{ "step_id": null, "description": "string", "recommendation": "string" }],
+  "capture_readiness": { "score_0_100": 65, "reasons": ["string"] },
+  "self_check_notes": "string"
+}`;
 
   const raw = await generateText(
-    "You are a senior process improvement consultant. Identify process steps from data — never repeat raw message text as step names. Return only valid JSON.",
+    "You are a senior process analyst producing evidence-linked AS-IS process models for client deliverables. Follow extraction phases A–E exactly. Return only valid JSON.",
     prompt,
     8192
   );
 
+  let extractedRaw: Record<string, unknown> = {};
+  let extractedLegacyItems: RawExtractedItem[] = [];
   let extracted: {
     columnsDetected?: Record<string, string | null>;
     stats?: Record<string, unknown>;
@@ -1138,14 +1257,6 @@ Order items by process sequence (trigger → main path → exceptions → resolu
     warnings?: unknown;
   } = { items: [], processName: "", summary: "" };
 
-  try {
-    const jsonMatch = raw.match(/\{[\s\S]*\}/);
-    if (jsonMatch) extracted = JSON.parse(jsonMatch[0]);
-  } catch {
-    req.log.warn("Failed to parse event log import JSON");
-    res.status(500).json({ error: "Failed to parse AI response" }); return;
-  }
-
   // Normalise keyInsights / warnings to arrays
   const toArray = (v: unknown): string[] => {
     if (Array.isArray(v)) return v.map(String);
@@ -1153,11 +1264,41 @@ Order items by process sequence (trigger → main path → exceptions → resolu
     return [];
   };
 
+  try {
+    const jsonMatch = raw.match(/\{[\s\S]*\}/);
+    if (jsonMatch) {
+      extractedRaw = JSON.parse(jsonMatch[0]);
+      extracted = {
+        items: [],
+        processName: (extractedRaw.processName as string) ?? (extractedRaw.target_process_name as string) ?? "",
+        summary: (extractedRaw.summary as string) ?? "",
+        keyInsights: extractedRaw.keyInsights,
+        warnings: extractedRaw.warnings,
+        columnsDetected: extractedRaw.columnsDetected as Record<string, string | null> | undefined,
+        stats: extractedRaw.stats as Record<string, unknown> | undefined,
+      };
+    }
+  } catch {
+    req.log.warn("Failed to parse event log import JSON");
+    res.status(500).json({ error: "Failed to parse AI response" }); return;
+  }
+
   const batchId = `evtlog_${engId}_${Date.now()}`;
-  const rawItems: RawExtractedItem[] = (extracted.items ?? []).map(item => ({
-    ...item,
-    importBatchId: batchId,
-  }));
+
+  // Parse new Phase A-E structured output → RawExtractedItem[] + ExtractionMeta
+  let evtExtractionMeta: ExtractionMeta | undefined;
+  let rawItems: RawExtractedItem[];
+  if (Array.isArray(extractedRaw.steps) && (extractedRaw.steps as any[]).length > 0) {
+    const parsed = parseExtractionOutputToItems(extractedRaw, batchId);
+    rawItems = parsed.rawItems;
+    evtExtractionMeta = parsed.extractionMeta;
+  } else {
+    // Fallback: legacy items[] format
+    rawItems = ((extractedRaw.items ?? []) as RawExtractedItem[]).map(item => ({
+      ...item,
+      importBatchId: batchId,
+    }));
+  }
 
   // Stage 2-9: Apply deterministic pipeline to classify all raw items
   const classified = classifyItems(rawItems);
@@ -1219,6 +1360,7 @@ Order items by process sequence (trigger → main path → exceptions → resolu
       totalRowsInFile: dataLines.length,
       rowsAnalysed: sampledLines.length,
     },
+    extractionMeta: evtExtractionMeta,
     expiresAt: Date.now() + 30 * 60 * 1000,
   });
 
@@ -1355,6 +1497,33 @@ router.post("/capture/:engId/import-event-log/apply", requireAuth, async (req, r
     }
   }
 
+  // ── Store Phase A-E extraction metadata ──
+  if (preview.extractionMeta) {
+    try {
+      await db.insert(captureExtractionMetaTable).values({
+        engagementId: engId,
+        batchId: preview.batchId,
+        targetProcessName: preview.extractionMeta.targetProcessName ?? null,
+        scopeSummary: preview.extractionMeta.scopeSummary ?? null,
+        swimlanes: preview.extractionMeta.swimlanes ?? [],
+        gateways: preview.extractionMeta.gateways ?? [],
+        loops: preview.extractionMeta.loops ?? [],
+        endEvents: preview.extractionMeta.endEvents ?? [],
+        crossLaneLinkages: preview.extractionMeta.crossLaneLinkages ?? [],
+        aliasResolutions: preview.extractionMeta.aliasResolutions ?? [],
+        columnSemantics: preview.extractionMeta.columnSemantics ?? [],
+        outOfScopeEvents: preview.extractionMeta.outOfScopeEvents ?? [],
+        unplacedEvents: preview.extractionMeta.unplacedEvents ?? [],
+        unusedInputs: preview.extractionMeta.unusedInputs ?? [],
+        evidenceGaps: preview.extractionMeta.evidenceGaps ?? [],
+        captureReadiness: preview.extractionMeta.captureReadiness ?? null,
+        selfCheckNotes: preview.extractionMeta.selfCheckNotes ?? null,
+      } as any).onConflictDoNothing();
+    } catch (e) {
+      req.log.warn({ err: e }, "Failed to store extraction meta (non-fatal)");
+    }
+  }
+
   req.log.info({ engId, inserted: inserted.length, updated: updated.length, batchId: preview.batchId }, "Import applied");
 
   res.json({
@@ -1425,126 +1594,106 @@ router.post("/capture/:engId/data-sources/import", requireAuth, async (req, res)
   const csvSample = [header, ...sampledLines].join("\n");
   const rowStats = `Total rows: ${dataLines.length.toLocaleString()} | Sent for analysis: ${sampledLines.length}${truncated ? " (sampled)" : ""}`;
 
-  // Stage 1: AI classifies file type and infers process steps — data-type-aware
-  const prompt = `You are a senior process improvement consultant. A consultant uploaded "${fileName}" for process mapping. Your job is to identify the PROCESS STEPS this data reveals — not to repeat the data back.
+  // Stage 1: AI extracts full AS-IS process model from data source (Phase A–E spec)
+  const prompt = `You are a senior process analyst. Produce a structured, evidence-linked AS-IS process model from the file "${fileName}" below.
 
-${contextStr ? `ENGAGEMENT CONTEXT (read this first — it tells you what process you are mapping):\n${contextStr}\n\n` : ""}FILENAME: ${fileName}
+${contextStr ? `ENGAGEMENT CONTEXT:\n${contextStr}\n\n` : ""}FILENAME: ${fileName}
 ${rowStats}
 
-━━━ STEP 1: CLASSIFY THE DATA TYPE ━━━
-Determine what kind of data this is:
+━━━ HARD RULES ━━━
+1. Scope: extract only steps within the target process boundary. Log anything outside as out_of_scope_events.
+2. Names: verb + object, sentence case, British English. No raw data values.
+3. Abstraction: one step per action type. NOT one step per data row.
+4. Evidence: every step must carry evidence_status ∈ {observed, transcript_supported, inferred, hypothesis}. Cap confidence at 0.7 unless "observed" or "transcript_supported".
+5. Aliases: normalise the same actor/step that appears under multiple names in alias_resolutions.
+6. Gateways: XOR/AND/OR gateways as separate gateway entries with labelled paths — not free-text descriptions.
+7. Loops: rework loops must have from_step_id, back_to_step_id, trigger_condition.
+8. Swimlanes: assign every step to a swimlane. Cross-lane handoffs → cross_lane_linkages.
+9. Do NOT put gateways, loop markers, or end events inside steps[].
+10. Self-check: no duplicate steps; every gateway to_step_id and loop back_to_step_id must resolve to a real step id.
 
-A) NAMED ACTIVITY LOG ("event_log") — has a column of recognised process step names (e.g. "Application received", "Credit check run"). Extract those activities directly.
+━━━ PHASE A — SCOPE BOUNDARY ━━━
+Decide what is in-scope vs out-of-scope. Record scope_summary.
 
-B) COMMUNICATIONS / MESSAGE / TICKET LOG ("communications_log") — rows are messages, support tickets, conversations, or interactions. Raw message/description text is CUSTOMER CONTENT, not process step names. You must INFER the process from patterns.
+━━━ PHASE B — COLUMN SEMANTICS + ALIAS RESOLUTION ━━━
+Label each column's role in column_semantics. Resolve aliases in alias_resolutions.
 
-C) METRICS / KPI DATA ("metrics") — aggregates, counts, rates, percentages. Extract the process stages these metrics describe.
+━━━ PHASE C — SWIMLANES + STEP EXTRACTION ━━━
+Identify actor/role groups → swimlanes[]. Extract steps[], assign each to a lane_id. Record cross-lane handoffs in cross_lane_linkages[]. Populate all flags, metrics, evidence_status, confidence, owner_concentration.
 
-D) REFERENCE DATA ("reference") — lookup tables, master data, configuration.
+━━━ PHASE D — GATEWAYS, LOOPS, END EVENTS ━━━
+Create gateways[] (labelled paths), loops[] (rework/exception loops), end_events[] (terminal states).
 
-E) DOCUMENT / NOTES ("document") — free text, procedures, policies.
-
-F) OTHER ("other").
-
-━━━ STEP 2: INFER THE PROCESS ━━━
-For communications/ticket logs (type B), do NOT use raw message text as step names. Instead:
-- Analyse columns like: status, channel, agent, category, priority, outcome, type
-- Group message content into issue/request categories by semantic meaning
-- Map each category to a process step with a proper verb+noun name
-- Identify the journey stages: receive → triage → assign → handle → resolve/escalate
-- Identify EXCEPTION PATHS from status escalation or priority fields
-- Identify CHANNEL variants (e.g. Airbnb, WhatsApp, Instagram, email)
-- Detect MULTI-CHANNEL CASES: same case_id appearing across multiple channels = guest switching channel mid-journey (this is a process pain point — flag it and count it)
-- Identify cases with no agent assigned, no response, or repeated messages (waiting/rework steps)
-
-━━━ STEP 3: ABSTRACTION RULES ━━━
-Steps must be at process-map level:
-✓ CORRECT: "Receive guest enquiry via Airbnb", "Classify issue type", "Handle urgent maintenance request", "Manage cross-channel case", "Escalate unresolved issue", "Resolve booking query"
-✗ WRONG: "Hi is early check in possible?", "Door code not working", "Still cold", "??" — these are message contents, NOT steps
-✓ ONE step covers ALL instances of that action type
-✗ NOT one step per data row
-
-━━━ STEP 4: MULTI-CHANNEL ━━━
-If the same case_id appears across multiple channels:
-- This is ONE case that switched channel — count these multi-channel cases
-- Create a specific step or pain point capturing this (e.g. "Manage cross-channel case escalation")
-- Note which channel combinations appear (e.g. Airbnb → WhatsApp most common)
-- This typically signals a process gap: no unified inbox, slow response on primary channel
-
-━━━ STEP 5: DATA QUALITY ━━━
-Note in warnings: missing agents, missing case IDs, duplicate rows, fields that are mostly blank, ambiguous statuses, cases with no resolution recorded.
-
-━━━ STEP 6: MODEL DECISION POINTS (BRANCHING) ━━━
-Real processes branch. If the data shows cases following different paths based on a condition:
-- Mark the branching step as "decision" in stepType
-- Provide branchLabelPrimary = label on the positive/continuing path (e.g. "Yes", "Qualifies", "Approved")
-- Provide branchLabelAlternate = label on the alternate path (e.g. "No", "Does not qualify", "Rejected")
-- Provide altBranchTargetLabel = the rawLabel of the step where the alternate path leads (must match another item's rawLabel exactly, or null if it ends the process)
-EXAMPLES:
-  • "Assess customer eligibility" → Primary: "Qualifies" → continues | Alternate: "Does not qualify" → "End — application declined"
-  • "Validate claim details" → Primary: "Valid" → "Process payment" | Alternate: "Invalid" → "Reject claim and notify customer"
+━━━ PHASE E — EVIDENCE AUDIT + CAPTURE READINESS ━━━
+Unplaced events → unplaced_events[]. Unused columns → unused_inputs[]. Thin evidence → evidence_gaps[]. Score capture_readiness 0–100. Write self_check_notes.
 
 DATA:
 ${csvSample}
 
-Return ONLY valid JSON (no markdown):
+Return ONLY valid JSON — no markdown fences, no prose outside JSON:
 {
+  "target_process_name": "string",
   "sourceType": "event_log|communications_log|metrics|reference|document|other",
-  "dataTypeRationale": "One sentence explaining why you classified this data type",
-  "processName": "Short name for the process this data covers (e.g. 'Guest enquiry and issue management')",
-  "description": "2-3 sentences describing the process this data reveals — not the data itself",
-  "aiSummary": "Detailed analysis: key process patterns, volume, channels, issue types, response performance, and what this data tells us about how the process actually works",
-  "keyInsights": [
-    "Process-level insight (e.g. '~40% of cases involve a guest switching channel, suggesting slow first response on Airbnb')"
-  ],
-  "warnings": [
-    "Data quality or process gap (e.g. 'Agent field blank for 35% of rows — unclear ownership across cases')"
-  ],
-  "dateRange": "YYYY-MM-DD to YYYY-MM-DD or null",
+  "processName": "string",
+  "description": "2-3 sentences on what this data reveals",
+  "aiSummary": "Detailed process analysis",
+  "keyInsights": ["string"],
+  "warnings": ["string"],
+  "dateRange": null,
   "rowCount": ${dataLines.length},
-  "columnsDetected": {
-    "caseId": "column or null",
-    "activity": "column or null",
-    "timestamp": "column or null",
-    "resource": "column or null",
-    "channel": "column or null",
-    "status": "column or null"
-  },
-  "stats": {
-    "totalCases": 0,
-    "totalEvents": 0,
-    "uniqueActivities": 0,
-    "multiChannelCases": 0,
-    "channels": [],
-    "statusValues": []
-  },
-  "items": [
+  "columnsDetected": { "caseId": null, "activity": null, "timestamp": null, "resource": null, "channel": null, "status": null },
+  "stats": { "totalCases": 0, "totalEvents": 0, "uniqueActivities": 0, "multiChannelCases": 0, "channels": [], "statusValues": [] },
+  "scope_summary": { "in_scope": ["string"], "out_of_scope": ["string"], "scope_confidence": "high|medium|low" },
+  "column_semantics": [{ "column": "string", "role": "case_id|activity|timestamp|resource|channel|status|data|unknown", "notes": null }],
+  "alias_resolutions": [{ "canonical_name": "string", "aliases": ["string"], "rationale": "string" }],
+  "swimlanes": [{ "id": "sl_1", "name": "string", "description": null }],
+  "steps": [
     {
-      "rawLabel": "Process step name — verb + noun, map-level abstraction (NOT raw message text)",
-      "hint": "action|issue|label|change|stakeholder|fragment",
-      "abstractionHint": "action-level|issue-level|initiative-level|label-level|fragment",
-      "stepType": "task|decision|start|end",
-      "ownerRole": "Role responsible (e.g. 'Agent', 'Property manager', 'Guest') or null",
-      "systemTool": "Channel or system (e.g. 'Airbnb', 'WhatsApp', 'CRM') or null",
-      "frequencyCount": 0,
-      "avgDurationMinutes": null,
-      "description": "What happens in this step, what triggers it, what the output is, and what issue types it covers",
-      "painPoints": "Pain points visible from data (delays, no-response, cross-channel confusion, missing agents) or null",
-      "branchLabelPrimary": "Label on the primary/positive branch (null if not a decision step)",
-      "branchLabelAlternate": "Label on the alternate branch (null if not a decision step)",
-      "altBranchTargetLabel": "rawLabel of the step the alternate branch leads to — must match another item exactly (null if not a decision or if alternate path ends the process)"
+      "id": "s_1",
+      "name": "Verb + object step name",
+      "type": "task|decision|start|end",
+      "lane_id": "sl_1",
+      "sequence": 1,
+      "description": null,
+      "action_type": "manual|system|mixed|wait",
+      "systems_used": [],
+      "evidence_status": "inferred",
+      "confidence": 0.6,
+      "flags": { "volume_bottleneck": false, "ownership_bottleneck": false, "evidence_gap": false, "automation_candidate": false },
+      "owner_concentration": null,
+      "metrics": { "event_count": null, "median_time_to_complete_mins": null, "rework_rate": null }
     }
-  ]
-}
-
-Order items by process sequence: trigger → main path → decision gateways → exception paths → resolution/escalation. Do NOT put raw customer message text in rawLabel.`;
+  ],
+  "gateways": [
+    {
+      "id": "gw_1",
+      "type": "XOR",
+      "description": "string",
+      "after_step_id": "s_2",
+      "paths": [
+        { "label": "Yes", "to_step_id": "s_3" },
+        { "label": "No", "to_step_id": "s_7" }
+      ]
+    }
+  ],
+  "loops": [{ "id": "loop_1", "from_step_id": "s_5", "back_to_step_id": "s_2", "trigger_condition": "string", "observed_frequency": "sometimes" }],
+  "end_events": [{ "id": "ee_1", "name": "string", "description": null, "after_step_id": "s_9" }],
+  "cross_lane_linkages": [{ "from_step_id": "s_3", "to_step_id": "s_4", "linkage_type": "handoff", "quality": null }],
+  "out_of_scope_events": [{ "description": "string", "rationale": "string" }],
+  "unplaced_events": [{ "description": "string", "reason": "string" }],
+  "unused_inputs": [{ "column_or_field": "string", "reason": "string" }],
+  "evidence_gaps": [{ "step_id": null, "description": "string", "recommendation": "string" }],
+  "capture_readiness": { "score_0_100": 65, "reasons": ["string"] },
+  "self_check_notes": "string"
+}`;
 
   const raw = await generateText(
-    "You are a senior process improvement consultant. Classify data files, then infer process steps from patterns — never use raw message text as step names. Return only valid JSON.",
+    "You are a senior process analyst producing evidence-linked AS-IS process models for client deliverables. Follow extraction phases A–E exactly. Return only valid JSON.",
     prompt,
     8192
   );
 
+  let dsExtractedRaw: Record<string, unknown> = {};
   let extracted: {
     sourceType: string;
     processName: string;
@@ -1561,7 +1710,22 @@ Order items by process sequence: trigger → main path → decision gateways →
 
   try {
     const jsonMatch = raw.match(/\{[\s\S]*\}/);
-    if (jsonMatch) extracted = JSON.parse(jsonMatch[0]);
+    if (jsonMatch) {
+      dsExtractedRaw = JSON.parse(jsonMatch[0]);
+      extracted = {
+        items: [],
+        sourceType: (dsExtractedRaw.sourceType as string) ?? "other",
+        processName: (dsExtractedRaw.processName as string) ?? (dsExtractedRaw.target_process_name as string) ?? "",
+        description: (dsExtractedRaw.description as string) ?? "",
+        aiSummary: (dsExtractedRaw.aiSummary as string) ?? "",
+        keyInsights: dsExtractedRaw.keyInsights,
+        warnings: dsExtractedRaw.warnings,
+        dateRange: (dsExtractedRaw.dateRange as string | null) ?? null,
+        rowCount: (dsExtractedRaw.rowCount as number) ?? dataLines.length,
+        columnsDetected: dsExtractedRaw.columnsDetected as Record<string, string | null> | undefined,
+        stats: dsExtractedRaw.stats as Record<string, unknown> | undefined,
+      };
+    }
   } catch {
     req.log.warn("Failed to parse data source import JSON");
     res.status(500).json({ error: "Failed to parse AI response" }); return;
@@ -1600,10 +1764,20 @@ Order items by process sequence: trigger → main path → decision gateways →
 
   // Apply pipeline to classify raw extracted items
   const batchId = `ds_${engId}_${dsRecord.id}_${Date.now()}`;
-  const rawItems: RawExtractedItem[] = (extracted.items ?? []).map(item => ({
-    ...item,
-    importBatchId: batchId,
-  }));
+
+  // Parse Phase A-E structured output or fallback to legacy items[]
+  let dsExtractionMeta: ExtractionMeta | undefined;
+  let rawItems: RawExtractedItem[];
+  if (Array.isArray(dsExtractedRaw.steps) && (dsExtractedRaw.steps as any[]).length > 0) {
+    const parsed = parseExtractionOutputToItems(dsExtractedRaw, batchId);
+    rawItems = parsed.rawItems;
+    dsExtractionMeta = parsed.extractionMeta;
+  } else {
+    rawItems = ((dsExtractedRaw.items ?? []) as RawExtractedItem[]).map(item => ({
+      ...item,
+      importBatchId: batchId,
+    }));
+  }
 
   const classified = classifyItems(rawItems);
 
@@ -1659,6 +1833,7 @@ Order items by process sequence: trigger → main path → decision gateways →
       totalRowsInFile: dataLines.length,
       rowsAnalysed: sampledLines.length,
     },
+    extractionMeta: dsExtractionMeta,
     expiresAt: Date.now() + 30 * 60 * 1000,
   });
 
@@ -1772,6 +1947,33 @@ router.post("/capture/:engId/data-sources/import/apply", requireAuth, async (req
     await db.update(captureDataSourcesTable)
       .set({ stepsExtracted: inserted.length })
       .where(eq(captureDataSourcesTable.id, preview.dsId));
+  }
+
+  // ── Store Phase A-E extraction metadata ──
+  if (preview.extractionMeta) {
+    try {
+      await db.insert(captureExtractionMetaTable).values({
+        engagementId: engId,
+        batchId: preview.batchId,
+        targetProcessName: preview.extractionMeta.targetProcessName ?? null,
+        scopeSummary: preview.extractionMeta.scopeSummary ?? null,
+        swimlanes: preview.extractionMeta.swimlanes ?? [],
+        gateways: preview.extractionMeta.gateways ?? [],
+        loops: preview.extractionMeta.loops ?? [],
+        endEvents: preview.extractionMeta.endEvents ?? [],
+        crossLaneLinkages: preview.extractionMeta.crossLaneLinkages ?? [],
+        aliasResolutions: preview.extractionMeta.aliasResolutions ?? [],
+        columnSemantics: preview.extractionMeta.columnSemantics ?? [],
+        outOfScopeEvents: preview.extractionMeta.outOfScopeEvents ?? [],
+        unplacedEvents: preview.extractionMeta.unplacedEvents ?? [],
+        unusedInputs: preview.extractionMeta.unusedInputs ?? [],
+        evidenceGaps: preview.extractionMeta.evidenceGaps ?? [],
+        captureReadiness: preview.extractionMeta.captureReadiness ?? null,
+        selfCheckNotes: preview.extractionMeta.selfCheckNotes ?? null,
+      } as any).onConflictDoNothing();
+    } catch (e) {
+      req.log.warn({ err: e }, "Failed to store extraction meta (non-fatal)");
+    }
   }
 
   req.log.info({ engId, inserted: inserted.length, updated: updated.length, batchId: preview.batchId }, "Data source import applied");

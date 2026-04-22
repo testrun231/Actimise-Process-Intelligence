@@ -78,6 +78,18 @@ export interface RawExtractedItem {
   branchLabelAlternate?: string | null;
   /** rawLabel of the step the alternate branch leads to (used post-insert to set linked_step_id) */
   altBranchTargetLabel?: string | null;
+  /** Separate from volume bottleneck — one actor handles disproportionate share */
+  ownershipBottleneck?: boolean;
+  /** Evidence is thin, contradictory, or low-confidence */
+  evidenceGapFlag?: boolean;
+  /** Fraction of cases that loop back through this step */
+  reworkRate?: number | null;
+  /** { top_actor: string; top_actor_share: number } */
+  ownerConcentration?: { top_actor: string; top_actor_share: number } | null;
+  /** AI-provided evidence status tier */
+  evidenceStatus?: string | null;
+  /** Explicit confidence from AI (0–1) */
+  aiConfidence?: number | null;
 }
 
 /** Fully classified step/object ready for DB insertion */
@@ -139,6 +151,16 @@ export interface ClassifiedStep {
   branchLabels: { primary: string; alternate: string } | null;
   /** rawLabel of the alternate-branch target step (used to set linked_step_id after insert) */
   altBranchTargetLabel: string | null;
+  /** One actor handles a disproportionate share of this step — distinct from volume bottleneck */
+  ownershipBottleneck: boolean;
+  /** Evidence is thin, contradictory, or low-confidence */
+  evidenceGapFlag: boolean;
+  /** Fraction of cases that loop back through this step (0–1) */
+  reworkRate: number | null;
+  /** Concentration of ownership: who handles most of this step and what share */
+  ownerConcentration: { top_actor: string; top_actor_share: number } | null;
+  /** AI-provided evidence status tier */
+  evidenceStatus: string | null;
 }
 
 // ── Vocabulary ────────────────────────────────────────────────────────────────
@@ -913,6 +935,11 @@ export function classifyItems(items: RawExtractedItem[]): ClassifiedStep[] {
         ? { primary: item.branchLabelPrimary ?? "Yes", alternate: item.branchLabelAlternate ?? "No" }
         : null,
       altBranchTargetLabel: stepType === "decision" ? (item.altBranchTargetLabel ?? null) : null,
+      ownershipBottleneck: item.ownershipBottleneck === true,
+      evidenceGapFlag: item.evidenceGapFlag === true,
+      reworkRate: item.reworkRate ?? null,
+      ownerConcentration: item.ownerConcentration ?? null,
+      evidenceStatus: item.evidenceStatus ?? null,
     };
   });
 }

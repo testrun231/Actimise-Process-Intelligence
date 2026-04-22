@@ -21,6 +21,9 @@ export interface ProcessStep {
   waitTimeMinutes?: number | null;
   handleTimeMinutes?: number | null;
   branchLabels?: { primary: string; alternate: string } | null;
+  ownershipBottleneck?: boolean;
+  evidenceGapFlag?: boolean;
+  reworkRate?: number | null;
 }
 
 interface ProcessMapDiagramProps {
@@ -59,11 +62,13 @@ const C = {
   laneHeader: "#1E3A5F",
   laneBorder: "#D1D5DB",
   titleBar:   "#1E3A5F",
-  bottleneck: "#EF4444",
-  rework:     "#F97316",
-  automation: "#8B5CF6",
-  arrowDefault: "#6B7280",
-  bg:         "#F1F5F9",
+  bottleneck:          "#EF4444",
+  ownershipBottleneck: "#7C3AED",
+  evidenceGap:         "#9CA3AF",
+  rework:              "#F97316",
+  automation:          "#8B5CF6",
+  arrowDefault:        "#6B7280",
+  bg:                  "#F1F5F9",
 };
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -266,20 +271,34 @@ function ParallelGatewayNode({ x, y, step, idx }: { x: number; y: number; step: 
 function TaskNode({ x, y, step, idx }: { x: number; y: number; step: ProcessStep; idx: number }) {
   const col = C.task;
   const lines = wrapText(step.stepName);
-  const strokeColor = step.isBottleneck ? C.bottleneck : col.border;
-  const strokeW = step.isBottleneck ? 2.5 : 1.5;
+  const isOwnerBN  = Boolean(step.ownershipBottleneck);
+  const isVolBN    = step.isBottleneck;
+  const isEvGap    = Boolean(step.evidenceGapFlag);
+
+  // Priority: volume bottleneck (red) > ownership bottleneck (purple) > normal
+  const strokeColor = isVolBN ? C.bottleneck : isOwnerBN ? C.ownershipBottleneck : col.border;
+  const strokeW     = (isVolBN || isOwnerBN) ? 2.5 : 1.5;
+  const dashArray   = isEvGap ? "6 3" : undefined;
   const clipId = `clip-task-${step.id}`;
+
+  // Badge layout: up to 3 badge positions at top-right
+  const badges: Array<{ fill: string; symbol: string }> = [];
+  if (isVolBN)  badges.push({ fill: C.bottleneck, symbol: "!" });
+  if (isOwnerBN && !isVolBN) badges.push({ fill: C.ownershipBottleneck, symbol: "P" });
+  if (step.isAutomationCandidate && !isVolBN && !isOwnerBN) badges.push({ fill: C.automation, symbol: "⚡" });
+  if (step.isRework) badges.push({ fill: C.rework, symbol: "↺" });
+  if (isEvGap)  badges.push({ fill: C.evidenceGap, symbol: "?" });
 
   return (
     <g transform={`translate(${x - STEP_W / 2}, ${y - STEP_H / 2})`}>
-      {/* Clip path — keeps system tool text inside the box */}
       <clipPath id={clipId}>
         <rect x="3" y="3" width={STEP_W - 6} height={STEP_H - 6} rx="5" />
       </clipPath>
       {/* Drop shadow */}
       <rect x="2" y="3" width={STEP_W} height={STEP_H} rx="7" fill="rgba(0,0,0,0.07)" />
       {/* Body */}
-      <rect width={STEP_W} height={STEP_H} rx="7" fill={col.bg} stroke={strokeColor} strokeWidth={strokeW} />
+      <rect width={STEP_W} height={STEP_H} rx="7" fill={col.bg}
+        stroke={strokeColor} strokeWidth={strokeW} strokeDasharray={dashArray} />
       {/* Top colour band */}
       <rect width={STEP_W} height="5" rx="5" fill={col.header} />
       <rect y="3" width={STEP_W} height="2" fill={col.header} />
@@ -291,30 +310,19 @@ function TaskNode({ x, y, step, idx }: { x: number; y: number; step: ProcessStep
           textAnchor="middle" fontSize={FONT_MD} fontWeight="600"
           fill={col.text} fontFamily="Inter,system-ui,sans-serif">{ln}</text>
       ))}
-      {/* System tool label — clipped and truncated to stay within the box */}
+      {/* System tool label */}
       {step.systemTool && (
         <text x={STEP_W / 2} y={STEP_H - 9} textAnchor="middle" fontSize={FONT_SM - 1} fill={col.border}
           fontFamily="Inter,system-ui,sans-serif" opacity="0.85"
           clipPath={`url(#${clipId})`}>{truncateTool(step.systemTool)}</text>
       )}
-      {/* Bottleneck badge */}
-      {step.isBottleneck && (
-        <g transform={`translate(${STEP_W - 14}, 9)`}>
-          <circle r="7" fill={C.bottleneck} /><text x="0" y="4" textAnchor="middle" fontSize="9" fill="white" fontWeight="700">!</text>
+      {/* Badges (right-to-left so first is outermost) */}
+      {badges.map((b, bi) => (
+        <g key={bi} transform={`translate(${STEP_W - 14 - bi * 16}, 9)`}>
+          <circle r="7" fill={b.fill} />
+          <text x="0" y="4" textAnchor="middle" fontSize="9" fill="white" fontWeight="700">{b.symbol}</text>
         </g>
-      )}
-      {/* Automation badge */}
-      {step.isAutomationCandidate && !step.isBottleneck && (
-        <g transform={`translate(${STEP_W - 14}, 9)`}>
-          <circle r="7" fill={C.automation} /><text x="0" y="4" textAnchor="middle" fontSize="9" fill="white">⚡</text>
-        </g>
-      )}
-      {/* Rework badge */}
-      {step.isRework && (
-        <g transform={`translate(${step.isBottleneck || step.isAutomationCandidate ? STEP_W - 28 : STEP_W - 14}, 9)`}>
-          <circle r="7" fill={C.rework} /><text x="0" y="4" textAnchor="middle" fontSize="9" fill="white">↺</text>
-        </g>
-      )}
+      ))}
     </g>
   );
 }
@@ -430,8 +438,11 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
   }, [layer, visualTypes]);
 
   const badgeLegend = [
-    { color: C.bottleneck, symbol: "!", label: "Bottleneck", desc: "Causes delays or queues in the current process" },
-    { color: C.automation, symbol: "⚡", label: "Automation", desc: "Can be or is automated in the future state" },
+    { color: C.bottleneck,          symbol: "!",  label: "Volume bottleneck",    desc: "High-volume step causing delays or queues" },
+    { color: C.ownershipBottleneck, symbol: "P",  label: "Ownership bottleneck", desc: "One actor handles a disproportionate share" },
+    { color: C.automation,          symbol: "⚡", label: "Automation candidate", desc: "Can be or is automated in the future state" },
+    { color: C.rework,              symbol: "↺",  label: "Rework / loop",        desc: "Step is part of a rework loop or exception path" },
+    { color: C.evidenceGap,         symbol: "?",  label: "Evidence gap",         desc: "Thin or contradictory evidence — confidence capped" },
   ];
 
   return (
@@ -458,6 +469,8 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
         <defs>
           <ArrowMarker id="arrow-default" color={C.arrowDefault} />
           <ArrowMarker id="arrow-bottleneck" color={C.bottleneck} />
+          <ArrowMarker id="arrow-ownership" color={C.ownershipBottleneck} />
+          <ArrowMarker id="arrow-rework" color={C.rework} />
           <ArrowMarker id="arrow-crosslink" color="#3B82F6" />
           <ArrowMarker id="arrow-message" color={C.message.border} />
           <ArrowMarker id="arrow-parallel" color={C.parallel.border} />
@@ -522,16 +535,27 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
           const ty = yOf(tgtLi);
           const path = arrowPath(sx, sy, tx, ty, vt, vtNext);
           const isMsg = vt === "message";
-          const markerId = step.isBottleneck ? "url(#arrow-bottleneck)" : isMsg ? "url(#arrow-message)" : "url(#arrow-default)";
-          const strokeColor = step.isBottleneck ? C.bottleneck : isMsg ? C.message.border : C.arrowDefault;
+          const isRw  = step.isRework;
+          const isOBN = Boolean(step.ownershipBottleneck);
+          const markerId = step.isBottleneck
+            ? "url(#arrow-bottleneck)"
+            : isOBN ? "url(#arrow-ownership)"
+            : isRw  ? "url(#arrow-rework)"
+            : isMsg ? "url(#arrow-message)"
+            : "url(#arrow-default)";
+          const strokeColor = step.isBottleneck ? C.bottleneck
+            : isOBN ? C.ownershipBottleneck
+            : isRw  ? C.rework
+            : isMsg ? C.message.border
+            : C.arrowDefault;
           const branchLabel = (vt === "decision" && step.branchLabels?.primary) ? step.branchLabels.primary : null;
           const midX = (sx + tx) / 2;
           const midY2 = (sy + ty) / 2;
           return (
             <g key={step.id}>
               <path d={path} fill="none" stroke={strokeColor}
-                strokeWidth={step.isBottleneck ? 2 : 1.5}
-                strokeDasharray={step.isBottleneck ? "5 3" : isMsg ? "6 3" : undefined}
+                strokeWidth={(step.isBottleneck || isOBN) ? 2 : 1.5}
+                strokeDasharray={step.isBottleneck ? "5 3" : isRw ? "4 2" : isMsg ? "6 3" : undefined}
                 markerEnd={markerId} />
               {branchLabel && (
                 <g>

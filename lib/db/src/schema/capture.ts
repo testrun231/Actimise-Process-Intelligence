@@ -3,6 +3,31 @@ import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { engagementsTable } from "./engagements";
 
+// ── Capture Extraction Metadata ────────────────────────────────────────────────
+// Stores the full structured output from the spec's Phase A-E extraction:
+// gateways, loops, end events, cross-lane linkages, alias resolutions, etc.
+export const captureExtractionMetaTable = pgTable("capture_extraction_meta", {
+  id: serial("id").primaryKey(),
+  engagementId: integer("engagement_id").notNull().references(() => engagementsTable.id),
+  batchId: text("batch_id").notNull().unique(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  targetProcessName: text("target_process_name"),
+  scopeSummary: jsonb("scope_summary"),        // { in_scope, out_of_scope, scope_confidence }
+  swimlanes: jsonb("swimlanes"),               // swimlanes[]
+  gateways: jsonb("gateways"),                 // gateways[]
+  loops: jsonb("loops"),                       // loops[]
+  endEvents: jsonb("end_events"),              // end_events[]
+  crossLaneLinkages: jsonb("cross_lane_linkages"),
+  aliasResolutions: jsonb("alias_resolutions"),
+  columnSemantics: jsonb("column_semantics"),
+  outOfScopeEvents: jsonb("out_of_scope_events"),
+  unplacedEvents: jsonb("unplaced_events"),
+  unusedInputs: jsonb("unused_inputs"),
+  evidenceGaps: jsonb("evidence_gaps"),
+  captureReadiness: jsonb("capture_readiness"), // { score_0_100, reasons }
+  selfCheckNotes: text("self_check_notes"),
+});
+
 // ── Process Context Brief ──────────────────────────────────────────────────────
 // Foundational context collected before deep analysis
 export const processContextTable = pgTable("process_context", {
@@ -148,6 +173,10 @@ export const processStepsTable = pgTable("process_steps", {
   swimlane: text("swimlane"),
   linkedStepId: integer("linked_step_id"), // cross-area link: this step triggers/connects to another step
   branchLabels: jsonb("branch_labels"), // { primary: string, alternate: string } — only set for decision steps
+  ownershipBottleneck: boolean("ownership_bottleneck").notNull().default(false), // one actor handles disproportionate share
+  evidenceGapFlag: boolean("evidence_gap_flag").notNull().default(false), // thin evidence, contradictory signals
+  reworkRate: real("rework_rate"), // fraction of cases that loop back through this step (0–1)
+  ownerConcentration: jsonb("owner_concentration"), // { top_actor: string, top_actor_share: number }
   confidenceScore: real("confidence_score"), // AI confidence in this step (0-1)
   aiGenerated: boolean("ai_generated").notNull().default(false),
   dataSourceId: integer("data_source_id"), // which data source this step was extracted from (nullable)

@@ -28,6 +28,26 @@ export const PROC_CONTEXT_FIELDS = [
   "missingRolesToInterview","missingSystemsToCapture","missingDocumentsToCollect",
 ] as const;
 
+// ── Extraction metadata (from new Phase A-E structured output) ────────────────
+
+export interface ExtractionMeta {
+  targetProcessName?: string | null;
+  scopeSummary?: unknown;
+  swimlanes?: unknown[];
+  gateways?: unknown[];
+  loops?: unknown[];
+  endEvents?: unknown[];
+  crossLaneLinkages?: unknown[];
+  aliasResolutions?: unknown[];
+  columnSemantics?: unknown[];
+  outOfScopeEvents?: unknown[];
+  unplacedEvents?: unknown[];
+  unusedInputs?: unknown[];
+  evidenceGaps?: unknown[];
+  captureReadiness?: { score_0_100: number; reasons: string[] } | null;
+  selfCheckNotes?: string | null;
+}
+
 // ── Import preview store (in-memory, TTL 30 min) ─────────────────────────────
 
 export interface ImportPreview {
@@ -49,7 +69,117 @@ export interface ImportPreview {
     totalRowsInFile: number;
     rowsAnalysed: number;
   };
+  extractionMeta?: ExtractionMeta;
   expiresAt: number;
+}
+
+// ── Parse new Phase A-E structured output into RawExtractedItem[] ─────────────
+
+export function parseExtractionOutputToItems(
+  parsed: Record<string, unknown>,
+  batchId: string,
+): { rawItems: RawExtractedItem[]; extractionMeta: ExtractionMeta } {
+  const swimlanes = (parsed.swimlanes as any[] | undefined) ?? [];
+  const steps = (parsed.steps as any[] | undefined) ?? [];
+  const gateways = (parsed.gateways as any[] | undefined) ?? [];
+  const loops = (parsed.loops as any[] | undefined) ?? [];
+
+  // Swimlane ID → name lookup
+  const swMap: Record<string, string> = {};
+  for (const sw of swimlanes) swMap[sw.id ?? ""] = sw.name ?? sw.id ?? "";
+
+  // Step ID → name lookup (for gateway/loop target resolution)
+  const stepNameById: Record<string, string> = {};
+  for (const s of steps) stepNameById[s.id ?? ""] = s.name ?? "";
+
+  // Gateway enrichment: the step that is a gateway gets branch labels from gateways[]
+  // Key: the step ID that acts as the gateway (type="gateway" in steps[], or after_step_id in gateways[])
+  const gwEnrich: Record<string, { primary: string; alternate: string; altTarget: string | null }> = {};
+  for (const gw of gateways) {
+    const paths = (gw.paths as any[]) ?? [];
+    if (paths.length >= 2) {
+      // Find the step that IS this gateway (step with type "gateway" that this gw describes)
+      // gw.after_step_id is the step BEFORE the gateway; the gateway is often a separate step in steps[]
+      // If there is a step with type "gateway" right after after_step_id, use that. Otherwise use after_step_id.
+      const gwStepId = gw.id ?? gw.after_step_id ?? "";
+      const altTargetId = paths[1].to_step_id;
+      gwEnrich[gwStepId] = {
+        primary: paths[0].label ?? "Yes",
+        alternate: paths[1].label ?? "No",
+        altTarget: altTargetId ? (stepNameById[altTargetId] ?? altTargetId) : null,
+      };
+    }
+  }
+  // Also enrich steps that have type "gateway" using their own ID
+  for (const s of steps) {
+    if ((s.type === "gateway" || s.type === "decision") && !gwEnrich[s.id]) {
+      // Try to find a matching gateway by looking for one where after_step_id is the previous step
+      gwEnrich[s.id] = gwEnrich[s.id] ?? { primary: "Yes", alternate: "No", altTarget: null };
+    }
+  }
+
+  // Loop enrichment: step ID → loopback info
+  const loopEnrich: Record<string, { backToName: string | null }> = {};
+  for (const loop of loops) {
+    loopEnrich[loop.from_step_id ?? ""] = {
+      backToName: loop.back_to_step_id ? (stepNameById[loop.back_to_step_id] ?? null) : null,
+    };
+  }
+
+  // Map steps[] to RawExtractedItem[]
+  const rawItems: RawExtractedItem[] = steps
+    .filter((s: any) => s.type !== "loop_marker")
+    .map((s: any) => {
+      const stepType = (s.type === "gateway") ? "decision" : (s.type ?? "task");
+      const gw = gwEnrich[s.id];
+      const loop = loopEnrich[s.id];
+      return {
+        rawLabel: s.name ?? "Unnamed step",
+        hint: (s.type === "gateway" || s.type === "decision") ? "action" : (loop ? "rework" : "action"),
+        abstractionHint: "action-level",
+        stepType,
+        ownerRole: swMap[s.lane_id ?? ""] ?? (s.lane_id ?? null),
+        swimlane: swMap[s.lane_id ?? ""] ?? null,
+        systemTool: Array.isArray(s.systems_used) ? (s.systems_used as string[]).join(", ") : (s.systems_used ?? null),
+        frequencyCount: s.metrics?.event_count ?? null,
+        avgDurationMinutes: s.metrics?.median_time_to_complete_mins ?? null,
+        description: s.description ?? null,
+        painPoints: null,
+        isBottleneck: s.flags?.volume_bottleneck === true,
+        ownershipBottleneck: s.flags?.ownership_bottleneck === true,
+        evidenceGapFlag: s.flags?.evidence_gap === true,
+        isAutomationCandidate: s.flags?.automation_candidate === true,
+        reworkRate: s.metrics?.rework_rate ?? null,
+        ownerConcentration: s.owner_concentration ?? null,
+        actionType: s.action_type ?? null,
+        evidenceStatus: s.evidence_status ?? null,
+        aiConfidence: s.confidence ?? null,
+        branchLabelPrimary: gw?.primary ?? null,
+        branchLabelAlternate: gw?.alternate ?? null,
+        altBranchTargetLabel: gw?.altTarget ?? null,
+        importBatchId: batchId,
+      } as RawExtractedItem;
+    });
+
+  const extractionMeta: ExtractionMeta = {
+    targetProcessName: parsed.target_process_name as string ?? null,
+    scopeSummary: parsed.scope_summary ?? null,
+    swimlanes: swimlanes,
+    gateways: gateways,
+    loops: loops,
+    endEvents: (parsed.end_events as any[]) ?? [],
+    crossLaneLinkages: (parsed.cross_lane_linkages as any[]) ?? [],
+    aliasResolutions: (parsed.alias_resolutions as any[]) ?? [],
+    columnSemantics: (parsed.column_semantics as any[]) ?? [],
+    outOfScopeEvents: (parsed.out_of_scope_events as any[]) ?? [],
+    unplacedEvents: (parsed.unplaced_events as any[]) ?? [],
+    unusedInputs: (parsed.unused_inputs as any[]) ?? [],
+    evidenceGaps: (parsed.evidence_gaps as any[]) ?? [],
+    captureReadiness: (parsed.capture_readiness as any) ?? null,
+    selfCheckNotes: (parsed.self_check_notes as string) ?? null,
+  };
+
+  return { rawItems, extractionMeta };
 }
 
 export const importPreviews = new Map<string, ImportPreview>();
@@ -122,6 +252,10 @@ export function buildStepInsertValues(step: Record<string, unknown>, engId: numb
     outputs: step.outputs ? String(step.outputs) : null,
     sortOrder: sortOrder ?? 0,
     branchLabels: (step.branchLabels && typeof step.branchLabels === "object") ? step.branchLabels : null,
+    ownershipBottleneck: Boolean((step as any).ownershipBottleneck),
+    evidenceGapFlag: Boolean((step as any).evidenceGapFlag),
+    reworkRate: (step as any).reworkRate ?? null,
+    ownerConcentration: (step as any).ownerConcentration ?? null,
   } as any, STEP_FIELDS);
 }
 
@@ -190,7 +324,11 @@ export function buildClassifiedStepInsert(
     dataSourceId: dataSourceId ?? null,
     evidenceSource: "imported",
     stepStatus: "confirmed",
-    evidenceStatus: "inferred",
+    evidenceStatus: classified.evidenceStatus ?? "inferred",
     branchLabels: classified.branchLabels ?? null,
+    ownershipBottleneck: classified.ownershipBottleneck ?? false,
+    evidenceGapFlag: classified.evidenceGapFlag ?? false,
+    reworkRate: classified.reworkRate ?? null,
+    ownerConcentration: classified.ownerConcentration ?? null,
   } as any, STEP_FIELDS);
 }

@@ -105,6 +105,8 @@ export function SortableStepRow({
                 {step.duplicateArtefactFlag && <span title="Possible duplicate artefact from import" className="text-xs px-1.5 py-0.5 rounded bg-orange-100 text-orange-700 dark:text-orange-400 border border-orange-200 dark:border-orange-500/30">≈ Dup</span>}
                 {step.objectTypeConfidence != null && step.objectTypeConfidence < 0.65 && <span title={`Classification confidence: ${Math.round((step.objectTypeConfidence ?? 0) * 100)}%`} className="text-xs px-1.5 py-0.5 rounded bg-yellow-100 text-yellow-700 border border-yellow-200">⚠ Low conf.</span>}
                 {step.isBottleneck && <span className="text-xs px-1.5 py-0.5 rounded bg-red-100 text-red-700 dark:text-red-400">⚠ Bottleneck</span>}
+                {step.ownershipBottleneck && <span className="text-xs px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 dark:text-purple-400">P Ownership bottleneck</span>}
+                {step.evidenceGapFlag && <span className="text-xs px-1.5 py-0.5 rounded bg-gray-100 text-gray-600 dark:text-gray-400 border border-dashed border-gray-400">? Evidence gap</span>}
                 {step.isRework && <span className="text-xs px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 dark:text-amber-400">↩ Rework</span>}
                 {step.isAutomationCandidate && <span className="text-xs px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 dark:text-blue-400">⚡ Automate</span>}
                 {step.stepType === "decision" && step.branchLabels && (

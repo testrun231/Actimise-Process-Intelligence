@@ -73,6 +73,10 @@ export interface Step {
   classificationDisputeNote?: string | null;
   linkedStepId?: number | null;
   branchLabels?: { primary: string; alternate: string } | null;
+  ownershipBottleneck?: boolean;
+  evidenceGapFlag?: boolean;
+  reworkRate?: number | null;
+  ownerConcentration?: { top_actor: string; top_actor_share: number } | null;
 }
 
 export interface CaptureGap {
