@@ -314,7 +314,8 @@ function EvidenceBasisBanner({ result }: { result: any }) {
 
 export default function AnalysisPage({ params }: Props) {
   const engId = parseInt(params.engId, 10);
-  const { token } = useAuth();
+  const { token, user } = useAuth();
+  const isAdmin = user?.role === "actimise_admin";
   const { toast } = useToast();
   const { track } = useAnalytics();
   const [, setLocation] = useLocation();
@@ -633,7 +634,7 @@ export default function AnalysisPage({ params }: Props) {
   return (
     <EngagementLayout engagementId={engId} phaseName="Phase 3: Diagnose" phaseKey="analysis">
       <div className="space-y-4">
-        <StalenessAlert engagementId={engId} phase="analysis" onRerun={runAnalysis} rerunLabel="Re-run diagnostic analysis" />
+        <StalenessAlert engagementId={engId} phase="analysis" onRerun={isAdmin ? runAnalysis : undefined} rerunLabel="Re-run diagnostic analysis" />
 
         {stepsModifiedSinceAnalysis && (
           <div className="flex items-center justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3">
@@ -641,9 +642,11 @@ export default function AnalysisPage({ params }: Props) {
               <AlertTriangle className="h-4 w-4 shrink-0" />
               Process steps have been updated since the last analysis run — consider re-running to reflect the latest captured data.
             </div>
-            <Button size="sm" variant="outline" onClick={runAnalysis} disabled={running} className="shrink-0 border-amber-400/50 text-amber-700 dark:text-amber-400 hover:bg-amber-500/10">
-              Re-run analysis
-            </Button>
+            {isAdmin && (
+              <Button size="sm" variant="outline" onClick={runAnalysis} disabled={running} className="shrink-0 border-amber-400/50 text-amber-700 dark:text-amber-400 hover:bg-amber-500/10">
+                Re-run analysis
+              </Button>
+            )}
           </div>
         )}
 
@@ -696,10 +699,19 @@ export default function AnalysisPage({ params }: Props) {
                 {generatingProposal ? "Generating…" : proposal ? "View Proposal" : "Generate Proposal"}
               </Button>
             )}
-            <Button onClick={runAnalysis} disabled={running}>
-              <Play className={cn("h-4 w-4 mr-2", running && "animate-pulse")} />
-              {running ? "Analysing…" : result ? "Re-run Analysis" : "Run Analysis"}
-            </Button>
+            {result ? (
+              isAdmin && (
+                <Button onClick={runAnalysis} disabled={running}>
+                  <Play className={cn("h-4 w-4 mr-2", running && "animate-pulse")} />
+                  {running ? "Analysing…" : "Re-run Analysis"}
+                </Button>
+              )
+            ) : (
+              <Button onClick={runAnalysis} disabled={running}>
+                <Play className={cn("h-4 w-4 mr-2", running && "animate-pulse")} />
+                {running ? "Analysing…" : "Run Analysis"}
+              </Button>
+            )}
           </div>
         </div>
 
