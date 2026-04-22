@@ -1917,8 +1917,9 @@ router.post("/capture/:engId/import-event-log/apply", requireAuth, async (req, r
   }
 
   // ── Link alternate decision branches (best-effort name match) ──
-  for (let i = 0; i < itemsToInsert.length; i++) {
-    const item = itemsToInsert[i];
+  const newMergedEntries = mergedSeq.filter((e): e is { kind: "new"; item: ClassifiedStep; hint: number } => e.kind === "new");
+  for (let i = 0; i < newMergedEntries.length; i++) {
+    const item = newMergedEntries[i].item;
     const targetLabel = item.altBranchTargetLabel;
     if (!targetLabel || !inserted[i]) continue;
     const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
