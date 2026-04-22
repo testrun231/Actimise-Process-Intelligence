@@ -321,12 +321,14 @@ export default function PortalDesignPage({ params }: Props) {
 
           {/* ── RECOMMENDATIONS ─────────────────────────────────────────────── */}
           <TabsContent value="recommendations" className="mt-4 space-y-4">
-            <div className="flex justify-end">
-              <Button onClick={generateDesign} disabled={generating}>
-                <RefreshCw className={cn("h-4 w-4 mr-2", generating && "animate-spin")} />
-                {generating ? "Designing..." : recommendations.length > 0 ? "Regenerate" : "Design Improvements"}
-              </Button>
-            </div>
+            {!isClient && (
+              <div className="flex justify-end">
+                <Button onClick={generateDesign} disabled={generating}>
+                  <RefreshCw className={cn("h-4 w-4 mr-2", generating && "animate-spin")} />
+                  {generating ? "Designing..." : recommendations.length > 0 ? "Regenerate" : "Design Improvements"}
+                </Button>
+              </div>
+            )}
 
             {recommendations.length > 0 && (
               <div className="rounded-xl border bg-blue-50 dark:bg-blue-500/10 border-blue-100 dark:border-blue-500/20 px-4 py-3 mb-2">
@@ -665,10 +667,12 @@ export default function PortalDesignPage({ params }: Props) {
                   <p className="text-sm mb-6 max-w-md mx-auto">
                     Actimise will design an optimised future-state from your AS-IS steps, diagnosis, and sector best practices — removing waste and surfacing automation.
                   </p>
-                  <Button size="lg" onClick={generateTobeMap} disabled={generatingMap}>
-                    <GitMerge className="h-4 w-4 mr-2" />
-                    {generatingMap ? "Generating TO-BE map…" : "Generate Future State Map"}
-                  </Button>
+                  {!isClient && (
+                    <Button size="lg" onClick={generateTobeMap} disabled={generatingMap}>
+                      <GitMerge className="h-4 w-4 mr-2" />
+                      {generatingMap ? "Generating TO-BE map…" : "Generate Future State Map"}
+                    </Button>
+                  )}
                 </CardContent>
               </Card>
             ) : (
@@ -688,10 +692,12 @@ export default function PortalDesignPage({ params }: Props) {
                         History
                       </Button>
                     )}
-                    <Button variant="outline" size="sm" onClick={generateTobeMap} disabled={generatingMap}>
-                      <RefreshCw className={cn("h-4 w-4 mr-1.5", generatingMap && "animate-spin")} />
-                      Regenerate
-                    </Button>
+                    {!isClient && (
+                      <Button variant="outline" size="sm" onClick={generateTobeMap} disabled={generatingMap}>
+                        <RefreshCw className={cn("h-4 w-4 mr-1.5", generatingMap && "animate-spin")} />
+                        Regenerate
+                      </Button>
+                    )}
                   </div>
                 </div>
 
@@ -876,53 +882,55 @@ export default function PortalDesignPage({ params }: Props) {
                       );
                     })()}
 
-                    {/* AI Iteration panel */}
-                    <Card className="border-dashed border-2 border-primary/30">
-                      <CardHeader className="pb-3">
-                        <CardTitle className="text-sm flex items-center gap-2">
-                          <Wand2 className="h-4 w-4 text-primary" /> Refine Design
-                        </CardTitle>
-                        <CardDescription className="text-xs">
-                          Tell Actimise how to improve this map — e.g. "Remove the approval gate", "Add a QA check after step 4", "Automate the data entry step"
-                        </CardDescription>
-                      </CardHeader>
-                      <CardContent className="space-y-3">
-                        <Textarea
-                          ref={iterInputRef}
-                          placeholder="e.g. Remove the approval gate and route directly to fulfilment…"
-                          value={instruction}
-                          onChange={e => setInstruction(e.target.value)}
-                          className="resize-none text-sm"
-                          rows={3}
-                          onKeyDown={e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) iterateMap(); }}
-                        />
-                        <div className="flex items-center justify-between">
-                          <p className="text-xs text-muted-foreground">⌘↵ to submit</p>
-                          <Button size="sm" onClick={iterateMap} disabled={iterating || !instruction.trim()}>
-                            <Wand2 className={cn("h-3.5 w-3.5 mr-1.5", iterating && "animate-spin")} />
-                            {iterating ? "Refining…" : "Refine Map"}
-                          </Button>
-                        </div>
+                    {/* AI Iteration panel — consultant/admin only */}
+                    {!isClient && (
+                      <Card className="border-dashed border-2 border-primary/30">
+                        <CardHeader className="pb-3">
+                          <CardTitle className="text-sm flex items-center gap-2">
+                            <Wand2 className="h-4 w-4 text-primary" /> Refine Design
+                          </CardTitle>
+                          <CardDescription className="text-xs">
+                            Tell Actimise how to improve this map — e.g. "Remove the approval gate", "Add a QA check after step 4", "Automate the data entry step"
+                          </CardDescription>
+                        </CardHeader>
+                        <CardContent className="space-y-3">
+                          <Textarea
+                            ref={iterInputRef}
+                            placeholder="e.g. Remove the approval gate and route directly to fulfilment…"
+                            value={instruction}
+                            onChange={e => setInstruction(e.target.value)}
+                            className="resize-none text-sm"
+                            rows={3}
+                            onKeyDown={e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) iterateMap(); }}
+                          />
+                          <div className="flex items-center justify-between">
+                            <p className="text-xs text-muted-foreground">⌘↵ to submit</p>
+                            <Button size="sm" onClick={iterateMap} disabled={iterating || !instruction.trim()}>
+                              <Wand2 className={cn("h-3.5 w-3.5 mr-1.5", iterating && "animate-spin")} />
+                              {iterating ? "Refining…" : "Refine Map"}
+                            </Button>
+                          </div>
 
-                        {/* Quick-fire suggestions */}
-                        <div className="flex gap-2 flex-wrap pt-1">
-                          {[
-                            "Remove all bottlenecks",
-                            "Add automated notifications",
-                            "Eliminate rework loops",
-                            "Add parallel processing",
-                          ].map(suggestion => (
-                            <button
-                              key={suggestion}
-                              onClick={() => setInstruction(suggestion)}
-                              className="text-xs px-2.5 py-1 rounded-full border border-primary/20 text-primary/80 hover:bg-primary/5 transition-colors"
-                            >
-                              {suggestion}
-                            </button>
-                          ))}
-                        </div>
-                      </CardContent>
-                    </Card>
+                          {/* Quick-fire suggestions */}
+                          <div className="flex gap-2 flex-wrap pt-1">
+                            {[
+                              "Remove all bottlenecks",
+                              "Add automated notifications",
+                              "Eliminate rework loops",
+                              "Add parallel processing",
+                            ].map(suggestion => (
+                              <button
+                                key={suggestion}
+                                onClick={() => setInstruction(suggestion)}
+                                className="text-xs px-2.5 py-1 rounded-full border border-primary/20 text-primary/80 hover:bg-primary/5 transition-colors"
+                              >
+                                {suggestion}
+                              </button>
+                            ))}
+                          </div>
+                        </CardContent>
+                      </Card>
+                    )}
                   </div>
 
                   {/* Version History sidebar */}
@@ -992,10 +1000,12 @@ export default function PortalDesignPage({ params }: Props) {
                     <Printer className="h-4 w-4 mr-2" /> Print / Export PDF
                   </Button>
                 )}
-                <Button onClick={generateSop} disabled={generatingSop} size="sm">
-                  <RefreshCw className={cn("h-4 w-4 mr-2", generatingSop && "animate-spin")} />
-                  {generatingSop ? "Generating SOP..." : sop ? "Regenerate" : "Generate SOP"}
-                </Button>
+                {!isClient && (
+                  <Button onClick={generateSop} disabled={generatingSop} size="sm">
+                    <RefreshCw className={cn("h-4 w-4 mr-2", generatingSop && "animate-spin")} />
+                    {generatingSop ? "Generating SOP..." : sop ? "Regenerate" : "Generate SOP"}
+                  </Button>
+                )}
               </div>
             </div>
 
@@ -1007,9 +1017,11 @@ export default function PortalDesignPage({ params }: Props) {
                   <p className="text-sm mb-6 max-w-md mx-auto">
                     First generate your TO-BE map in the previous tab, then generate the SOP here. Actimise will write step-by-step staff instructions from your future process.
                   </p>
-                  <Button size="lg" onClick={generateSop} disabled={generatingSop}>
-                    {generatingSop ? "Writing SOP..." : "Generate SOP"}
-                  </Button>
+                  {!isClient && (
+                    <Button size="lg" onClick={generateSop} disabled={generatingSop}>
+                      {generatingSop ? "Writing SOP..." : "Generate SOP"}
+                    </Button>
+                  )}
                 </CardContent>
               </Card>
             )}
