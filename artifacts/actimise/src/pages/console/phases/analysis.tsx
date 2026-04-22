@@ -322,6 +322,7 @@ export default function AnalysisPage({ params }: Props) {
   const { data, isLoading, refetch } = useGetAnalysis(engId);
   const { data: engagement } = useGetEngagement(engId);
   const [running, setRunning] = useState(false);
+  const [showTracePanel, setShowTracePanel] = useState<boolean | null>(null);
   const [advancing, setAdvancing] = useState(false);
   const [releasing, setReleasing] = useState(false);
   const [gateBlocked, setGateBlocked] = useState<{ reasons: string[]; actions: string[] } | null>(null);
@@ -1754,21 +1755,23 @@ export default function AnalysisPage({ params }: Props) {
           </div>
         )}
 
-        {/* Traceability Chain — shown once recommendations exist in Design */}
-        <Card>
-          <CardHeader className="pb-2">
-            <div className="flex items-center gap-2">
-              <GitMerge className="h-4 w-4 text-muted-foreground" />
-              <CardTitle className="text-base">Traceability Chain</CardTitle>
-            </div>
-            <CardDescription>
-              Evidence → Root Cause → Recommendation → SOP → Expected KPI Effect. Chains are built as Design progresses.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <TraceabilityChainPanel engId={engId} />
-          </CardContent>
-        </Card>
+        {/* Traceability Chain — hidden until recommendations exist in Design */}
+        {showTracePanel !== false && (
+          <Card>
+            <CardHeader className="pb-2">
+              <div className="flex items-center gap-2">
+                <GitMerge className="h-4 w-4 text-muted-foreground" />
+                <CardTitle className="text-base">Traceability Chain</CardTitle>
+              </div>
+              <CardDescription>
+                Evidence → Root Cause → Recommendation → SOP → Expected KPI Effect. Chains are built as Design progresses.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <TraceabilityChainPanel engId={engId} hideWhenEmpty onData={setShowTracePanel} />
+            </CardContent>
+          </Card>
+        )}
 
         <PhaseClientVisibilityPanel phase="analysis" engId={engId} />
 

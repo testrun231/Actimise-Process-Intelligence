@@ -98,17 +98,25 @@ function TraceChainRow({ chain }: { chain: TraceChain }) {
 interface TraceabilityChainPanelProps {
   engId: number;
   className?: string;
+  hideWhenEmpty?: boolean;
+  onData?: (hasData: boolean) => void;
 }
 
-export function TraceabilityChainPanel({ engId, className }: TraceabilityChainPanelProps) {
+export function TraceabilityChainPanel({ engId, className, hideWhenEmpty = false, onData }: TraceabilityChainPanelProps) {
   const { token } = useAuth();
   const [chains, setChains] = useState<TraceChain[] | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     apiFetch<{ chains: TraceChain[] }>(`/design/${engId}/traceability`, token)
-      .then(r => setChains(r.chains))
-      .catch(() => setChains([]))
+      .then(r => {
+        setChains(r.chains);
+        onData?.(r.chains.length > 0);
+      })
+      .catch(() => {
+        setChains([]);
+        onData?.(false);
+      })
       .finally(() => setLoading(false));
   }, [engId, token]);
 
@@ -120,13 +128,16 @@ export function TraceabilityChainPanel({ engId, className }: TraceabilityChainPa
     </div>
   );
 
-  if (!chains || chains.length === 0) return (
-    <div className={cn("py-8 text-center text-muted-foreground border rounded-lg", className)}>
-      <GitMerge className="h-8 w-8 mx-auto mb-2 opacity-30" />
-      <p className="text-sm font-medium">No traceability chains yet</p>
-      <p className="text-xs mt-1 max-w-xs mx-auto">Generate recommendations in the Design phase to build the evidence chain.</p>
-    </div>
-  );
+  if (!chains || chains.length === 0) {
+    if (hideWhenEmpty) return null;
+    return (
+      <div className={cn("py-8 text-center text-muted-foreground border rounded-lg", className)}>
+        <GitMerge className="h-8 w-8 mx-auto mb-2 opacity-30" />
+        <p className="text-sm font-medium">No traceability chains yet</p>
+        <p className="text-xs mt-1 max-w-xs mx-auto">Generate recommendations in the Design phase to build the evidence chain.</p>
+      </div>
+    );
+  }
 
   const full = chains.filter(c => c.traceabilityStatus === "full").length;
   const partial = chains.filter(c => c.traceabilityStatus === "partial").length;
