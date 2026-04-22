@@ -359,11 +359,15 @@ export default function PortalDesignPage({ params }: Props) {
                   <Lightbulb className="h-12 w-12 mx-auto mb-4 opacity-30" />
                   <p className="font-semibold text-lg mb-2">Future state not yet designed</p>
                   <p className="text-sm mb-6 max-w-md mx-auto">
-                    Complete the Diagnose phase to identify root causes, then generate specific process improvement recommendations here.
+                    {isClient
+                      ? "Your consultant is working on the process improvement recommendations. They'll appear here once ready."
+                      : "Complete the Diagnose phase to identify root causes, then generate specific process improvement recommendations here."}
                   </p>
-                  <Button size="lg" onClick={generateDesign} disabled={generating}>
-                    {generating ? "Designing your future state..." : "Design Future State"}
-                  </Button>
+                  {!isClient && (
+                    <Button size="lg" onClick={generateDesign} disabled={generating}>
+                      {generating ? "Designing your future state..." : "Design Future State"}
+                    </Button>
+                  )}
                 </CardContent>
               </Card>
             ) : (
