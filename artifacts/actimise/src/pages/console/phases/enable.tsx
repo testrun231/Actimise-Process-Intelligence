@@ -23,13 +23,14 @@ import {
   Play, ChevronRight, FileText, Shield, GraduationCap,
   ChevronDown, Download, Users, Clock, Calendar, Target,
   AlertTriangle, CheckCircle2, ArrowUp, ClipboardCheck, XCircle, Info, Rocket, UserCircle2, Layers, EyeOff, Loader2, Pencil, X,
-  History, RotateCcw, UserCheck
+  History, RotateCcw, UserCheck, GitMerge
 } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
 import { ProgrammeApproach, type ApproachType } from "@/components/ProgrammeApproach";
 import { ConsultantAssistPanel } from "@/components/ConsultantAssistPanel";
+import { TraceabilityPanel } from "@/components/TraceabilityPanel";
 
 interface Props { params: { engId: string } }
 
@@ -1136,6 +1137,19 @@ export default function EnablePage({ params }: Props) {
                 )}
               </div>
             )}
+          </CardContent>
+        </Card>
+
+        {/* Traceability */}
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="flex items-center gap-2 text-base">
+              <GitMerge className="h-4 w-4 text-indigo-500" /> Traceability
+            </CardTitle>
+            <p className="text-sm text-muted-foreground mt-0.5">How each recommendation links back to a diagnosed root cause and forward to SOPs and KPI outcomes</p>
+          </CardHeader>
+          <CardContent>
+            <TraceabilityPanel engagementId={engId} compact />
           </CardContent>
         </Card>
 

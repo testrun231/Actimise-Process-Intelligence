@@ -28,6 +28,7 @@ import {
   Trash2, Plus, RefreshCw, LayoutGrid, List, ThumbsUp, ThumbsDown, Minus, XCircle
 } from "lucide-react";
 import { ProgrammeApproach, type ApproachType } from "@/components/ProgrammeApproach";
+import { TraceabilityPanel } from "@/components/TraceabilityPanel";
 import { AnnotationButton } from "@/components/AnnotationButton";
 import { useGetEngagement } from "@workspace/api-client-react";
 import { useLocation } from "wouter";
@@ -1756,6 +1757,21 @@ export default function DesignPage({ params }: Props) {
                 </Card>
           </TabsContent>
         </Tabs>
+
+        {/* Traceability */}
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="flex items-center gap-2 text-base">
+              <GitMerge className="h-4 w-4 text-indigo-500" /> Traceability
+            </CardTitle>
+            <CardDescription className="mt-0.5">
+              How each recommendation links back to a diagnosed root cause and forward to SOPs and KPI outcomes
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <TraceabilityPanel engagementId={engId} compact />
+          </CardContent>
+        </Card>
 
         <PhaseClientVisibilityPanel phase="design" engId={engId} />
 

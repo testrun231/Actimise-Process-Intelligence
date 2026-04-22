@@ -152,7 +152,7 @@ export function TraceabilityPanel({ engagementId, compact = false }: Traceabilit
   const { data, isLoading, isError } = useQuery<{ engagementId: number; chains: TraceabilityChain[] }>({
     queryKey: ["traceability", engagementId],
     queryFn: async () => {
-      const res = await fetch(getApiUrl(`/api/design/${engagementId}/traceability`), { credentials: "include" });
+      const res = await fetch(getApiUrl(`/design/${engagementId}/traceability`), { credentials: "include" });
       if (!res.ok) throw new Error("Failed to load traceability data");
       return res.json();
     },
