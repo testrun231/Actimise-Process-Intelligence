@@ -36,15 +36,40 @@ export function SortableStepRow({
   const saveEdit = () => { onUpdate(draft); setEditing(false); };
 
   return (
-    <div ref={setNodeRef} style={style} className={cn("border rounded-lg bg-white dark:bg-card transition-shadow", isDragging && "shadow-xl")}>
+    <div ref={setNodeRef} style={style} className={cn(
+      "border rounded-lg bg-white dark:bg-card transition-shadow",
+      isDragging && "shadow-xl",
+      step.stepType === "decision" && "border-orange-300 dark:border-orange-500/50 bg-orange-50/30 dark:bg-orange-500/5",
+      (step as any).isParallelTrack && "border-dashed border-purple-300 dark:border-purple-500/50 bg-purple-50/20 dark:bg-purple-500/5",
+      (step as any).terminatesPath && "border-b-2",
+    )}>
       {/* Step header */}
       <div className="flex items-start gap-2 p-3">
         <button {...attributes} {...listeners} className="flex-shrink-0 mt-0.5 text-muted-foreground/40 hover:text-muted-foreground cursor-grab active:cursor-grabbing">
           <GripVertical className="h-4 w-4" />
         </button>
 
-        <div className="flex-shrink-0 w-6 h-6 rounded-full bg-primary/10 text-primary text-xs flex items-center justify-center font-bold mt-0.5">
-          {step.sortOrder + 1}
+        <div className="flex-shrink-0 flex flex-col items-center gap-0.5">
+          {(step as any).pathLabel && (
+            <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full bg-blue-100 dark:bg-blue-500/20 text-blue-700 dark:text-blue-300 whitespace-nowrap max-w-[80px] truncate" title={(step as any).pathLabel}>
+              ↳ {(step as any).pathLabel}
+            </span>
+          )}
+          {(step as any).isParallelTrack && (
+            <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full bg-purple-100 dark:bg-purple-500/20 text-purple-700 dark:text-purple-300 whitespace-nowrap">
+              ⟳ Parallel
+            </span>
+          )}
+          <div className={cn(
+            "w-6 h-6 rounded-full text-xs flex items-center justify-center font-bold",
+            step.stepType === "decision"
+              ? "bg-orange-100 dark:bg-orange-500/20 text-orange-700 dark:text-orange-300"
+              : (step as any).isParallelTrack
+              ? "bg-purple-100 dark:bg-purple-500/20 text-purple-700 dark:text-purple-300"
+              : "bg-primary/10 text-primary"
+          )}>
+            {step.stepType === "decision" ? "◇" : step.sortOrder + 1}
+          </div>
         </div>
 
         <div className="flex-1 min-w-0">
@@ -516,7 +541,7 @@ export function SortableStepRow({
               <Label className="text-xs">Exceptions / Special Conditions</Label>
               <Input value={draft.exceptions ?? ""} onChange={e => setDraft(d => ({ ...d, exceptions: e.target.value }))} className="text-sm mt-0.5" placeholder="e.g. duplicate matter already exists" />
             </div>
-            <div>
+            <div className="col-span-2">
               <Label className="text-xs">Gateway Type</Label>
               <Select value={draft.gatewayType ?? "none"} onValueChange={v => setDraft(d => ({ ...d, gatewayType: v === "none" ? null : v }))}>
                 <SelectTrigger className="text-sm mt-0.5"><SelectValue placeholder="None" /></SelectTrigger>
@@ -528,24 +553,45 @@ export function SortableStepRow({
                 </SelectContent>
               </Select>
             </div>
-            <div>
-              <Label className="text-xs">Incoming Path Label</Label>
-              <Input value={draft.pathLabel ?? ""} onChange={e => setDraft(d => ({ ...d, pathLabel: e.target.value || null }))} className="text-sm mt-0.5" placeholder='e.g. "Approved", "Yes", "Urgent"' />
-            </div>
             <div className="col-span-2 flex flex-wrap gap-4">
               {([
                 ["isBottleneck", "Bottleneck"],
                 ["isRework", "Rework Loop"],
                 ["isValueAdd", "Value-Add"],
                 ["isAutomationCandidate", "Automation Candidate"],
-                ["isParallelTrack", "Parallel Track"],
-                ["terminatesPath", "Terminates Path"],
               ] as [keyof Step, string][]).map(([field, label]) => (
                 <div key={field} className="flex items-center gap-2">
                   <Switch checked={Boolean(draft[field])} onCheckedChange={v => setDraft(d => ({ ...d, [field]: v }))} />
                   <Label className="text-xs">{label}</Label>
                 </div>
               ))}
+            </div>
+            <div className="col-span-2 grid grid-cols-2 gap-3">
+              <div>
+                <Label className="text-xs">Path Label <span className="text-muted-foreground font-normal">(branch condition leading to this step)</span></Label>
+                <Input
+                  value={(draft as any).pathLabel ?? ""}
+                  onChange={e => setDraft(d => ({ ...d, pathLabel: e.target.value || null } as any))}
+                  className="text-sm mt-0.5"
+                  placeholder="e.g. Escalate to call, Resolved in writing"
+                />
+              </div>
+              <div className="flex flex-col gap-2 justify-end">
+                <div className="flex items-center gap-2">
+                  <Switch
+                    checked={Boolean((draft as any).isParallelTrack)}
+                    onCheckedChange={v => setDraft(d => ({ ...d, isParallelTrack: v } as any))}
+                  />
+                  <Label className="text-xs">Parallel track <span className="text-muted-foreground font-normal">(runs concurrently, not sequentially)</span></Label>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Switch
+                    checked={Boolean((draft as any).terminatesPath)}
+                    onCheckedChange={v => setDraft(d => ({ ...d, terminatesPath: v } as any))}
+                  />
+                  <Label className="text-xs">Terminates branch <span className="text-muted-foreground font-normal">(end of this path only)</span></Label>
+                </div>
+              </div>
             </div>
             <div className="col-span-2">
               <Label className="text-xs">Session</Label>

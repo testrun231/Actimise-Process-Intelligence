@@ -1,0 +1,367 @@
+CAPTURE — STEPS VIEW + AS-IS MAP GENERATOR (non-linear process structure)
+
+Two changes. Both in existing files. No schema changes needed — the existing
+pathType, stepType, and swimlane fields are enough to derive structure.
+The map generator stops using AI to infer connections and builds Mermaid
+deterministically instead.
+
+---
+
+CHANGE 1 — STEPS VIEW: GROUP BY SWIMLANE WITH FLOW INDICATORS
+
+In artifacts/actimise/src/components/capture/SortableStepRow.tsx:
+
+Find the step header div — the outermost div of the step row. Currently it
+renders every step identically with just a number badge. Add visual flow
+indicators before the number badge to show process structure:
+
+Replace this section at the top of the return statement:
+
+  <div ref={setNodeRef} style={style} className={cn("border rounded-lg bg-white dark:bg-card transition-shadow", isDragging && "shadow-xl")}>
+
+With:
+
+  <div ref={setNodeRef} style={style} className={cn(
+    "border rounded-lg bg-white dark:bg-card transition-shadow",
+    isDragging && "shadow-xl",
+    step.stepType === "decision" && "border-orange-300 dark:border-orange-500/50 bg-orange-50/30 dark:bg-orange-500/5",
+    (step as any).isParallelTrack && "border-dashed border-purple-300 dark:border-purple-500/50 bg-purple-50/20 dark:bg-purple-500/5",
+    (step as any).terminatesPath && "border-b-2",
+  )}>
+
+Then find the number badge:
+  <div className="flex-shrink-0 w-6 h-6 rounded-full bg-primary/10 text-primary text-xs flex items-center justify-center font-bold mt-0.5">
+    {step.sortOrder + 1}
+  </div>
+
+Replace with:
+  <div className="flex-shrink-0 flex flex-col items-center gap-0.5">
+    {/* Flow type indicator above the step number */}
+    {(step as any).pathLabel && (
+      <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full bg-blue-100 dark:bg-blue-500/20 text-blue-700 dark:text-blue-300 whitespace-nowrap max-w-[80px] truncate" title={(step as any).pathLabel}>
+        ↳ {(step as any).pathLabel}
+      </span>
+    )}
+    {(step as any).isParallelTrack && (
+      <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full bg-purple-100 dark:bg-purple-500/20 text-purple-700 dark:text-purple-300 whitespace-nowrap">
+        ⟳ Parallel
+      </span>
+    )}
+    <div className={cn(
+      "w-6 h-6 rounded-full text-xs flex items-center justify-center font-bold",
+      step.stepType === "decision"
+        ? "bg-orange-100 dark:bg-orange-500/20 text-orange-700 dark:text-orange-300"
+        : (step as any).isParallelTrack
+        ? "bg-purple-100 dark:bg-purple-500/20 text-purple-700 dark:text-purple-300"
+        : "bg-primary/10 text-primary"
+    )}>
+      {step.stepType === "decision" ? "◇" : step.sortOrder + 1}
+    </div>
+  </div>
+
+Also add these two fields to the inline editor section in SortableStepRow.
+Find the toggles section (isBottleneck, isRework etc.) and add after it:
+
+  <div className="col-span-2 grid grid-cols-2 gap-3">
+    <div>
+      <Label className="text-xs">Path Label <span className="text-muted-foreground font-normal">(branch condition leading to this step)</span></Label>
+      <Input
+        value={(draft as any).pathLabel ?? ""}
+        onChange={e => setDraft(d => ({ ...d, pathLabel: e.target.value || null } as any))}
+        className="text-sm mt-0.5"
+        placeholder="e.g. Escalate to call, Resolved in writing"
+      />
+    </div>
+    <div className="flex flex-col gap-2 justify-end">
+      <div className="flex items-center gap-2">
+        <Switch
+          checked={Boolean((draft as any).isParallelTrack)}
+          onCheckedChange={v => setDraft(d => ({ ...d, isParallelTrack: v } as any))}
+        />
+        <Label className="text-xs">Parallel track <span className="text-muted-foreground font-normal">(runs concurrently, not sequentially)</span></Label>
+      </div>
+      <div className="flex items-center gap-2">
+        <Switch
+          checked={Boolean((draft as any).terminatesPath)}
+          onCheckedChange={v => setDraft(d => ({ ...d, terminatesPath: v } as any))}
+        />
+        <Label className="text-xs">Terminates branch <span className="text-muted-foreground font-normal">(end of this path only)</span></Label>
+      </div>
+    </div>
+  </div>
+
+Also update the PATCH /capture/:engId/steps/:stepId endpoint in capture.ts to
+accept and persist pathLabel, isParallelTrack, and terminatesPath alongside the
+existing fields it already updates. These can be stored as nullable columns —
+check if they already exist in the schema (they may have been added by the
+previous prompt). If not, add them as text/boolean nullable columns to
+processStepsTable and run the migration.
+
+Now update the steps list in capture.tsx to group steps by swimlane so the
+flat list becomes organised sections.
+
+Find the section in capture.tsx where SortableStepRow is rendered:
+  <SortableContext items={viewedAsiSteps.map(s => s.id)} strategy={verticalListSortingStrategy}>
+    ...
+    <SortableStepRow ... />
+    ...
+  </SortableContext>
+
+Wrap the SortableStepRow rendering with swimlane grouping. Before the
+SortableContext, compute the grouped structure:
+
+  // Group steps by swimlane for visual organisation
+  const swimlaneGroups = viewedAsiSteps.reduce((acc: Record<string, typeof viewedAsiSteps>, step) => {
+    const lane = step.swimlane ?? step.ownerRole ?? "Unassigned";
+    if (!acc[lane]) acc[lane] = [];
+    acc[lane].push(step);
+    return acc;
+  }, {});
+  const laneOrder = Object.keys(swimlaneGroups);
+
+Then replace the flat map inside SortableContext with grouped rendering:
+
+  {laneOrder.map(lane => (
+    <div key={lane} className="space-y-1">
+      {/* Swimlane header */}
+      <div className="flex items-center gap-2 px-1 pt-3 pb-1 first:pt-0">
+        <div className="h-px flex-1 bg-border" />
+        <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider px-2 shrink-0">
+          {lane}
+        </span>
+        <div className="h-px flex-1 bg-border" />
+      </div>
+      {swimlaneGroups[lane].map(s => (
+        <SortableStepRow
+          key={s.id}
+          step={s}
+          sessions={sessions}
+          onUpdate={handleStepUpdate}
+          onDelete={handleStepDelete}
+          onRefine={setRefineTarget}
+          onSplit={setSplitTarget}
+          isExpanded={expandedStepIds.has(s.id)}
+          onToggleExpand={id => setExpandedStepIds(prev => {
+            const next = new Set(prev);
+            next.has(id) ? next.delete(id) : next.add(id);
+            return next;
+          })}
+        />
+      ))}
+    </div>
+  ))}
+
+This groups steps visually under their swimlane without breaking drag-and-drop
+(DndContext still wraps everything, items are still identified by id).
+
+---
+
+CHANGE 2 — AS-IS MAP GENERATOR: DETERMINISTIC MERMAID BUILDER
+
+In artifacts/api-server/src/routes/capture.ts, in the
+POST /capture/:engId/asis-map/generate endpoint:
+
+REPLACE the entire prompt construction and generateText call with this
+deterministic Mermaid builder. This builds the diagram from step data
+directly rather than asking the AI to infer structure.
+
+Replace from:
+  const stepsText = steps.map(...)
+  const prompt = `Generate a valid Mermaid flowchart...`
+  const raw = await generateText(...)
+  const mermaidSyntax = sanitizeMermaid(raw);
+
+With:
+
+  // ── Deterministic Mermaid builder ──────────────────────────────────────────
+  // Build the diagram from step metadata rather than asking AI to infer structure.
+  // AI is still used as a fallback if the deterministic build produces <3 nodes.
+
+  function buildMermaidDeterministic(steps: any[]): string {
+    const lines: string[] = ["flowchart LR"];
+
+    // Collect unique swimlanes
+    const lanes = [...new Set(steps.map(s => s.swimlane ?? s.ownerRole ?? "Process"))] as string[];
+
+    // Build node ID map
+    const nodeId = (s: any) => `s${s.id}`;
+    const sanitiseLabel = (text: string) =>
+      (text ?? "Step")
+        .replace(/[(){}%#<>]/g, " ")
+        .replace(/"/g, "'")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 45);
+
+    // Render subgraphs per lane
+    for (const lane of lanes) {
+      const laneSteps = steps.filter(s => (s.swimlane ?? s.ownerRole ?? "Process") === lane);
+      if (laneSteps.length === 0) continue;
+      const safeSubgraphId = lane.replace(/[^a-zA-Z0-9_]/g, "_");
+      lines.push(`  subgraph ${safeSubgraphId}["${lane}"]`);
+      for (const s of laneSteps) {
+        const id = nodeId(s);
+        const label = sanitiseLabel(s.stepName ?? "Step");
+        const isDecision = s.stepType === "decision" || s.bpmnElementType === "gatewayExclusive";
+        const isParallel = s.isParallelTrack;
+        const isStart = s.stepType === "start" || s.bpmnElementType === "startEvent";
+        const isEnd = s.stepType === "end" || s.bpmnElementType === "endEvent" || s.terminatesPath;
+        if (isDecision) {
+          lines.push(`    ${id}{"${label}"}`);
+        } else if (isStart || isEnd) {
+          lines.push(`    ${id}(["${label}"])`);
+        } else if (isParallel) {
+          lines.push(`    ${id}[["${label}"]]`);
+        } else {
+          lines.push(`    ${id}["${label}"]`);
+        }
+      }
+      lines.push("  end");
+      lines.push("");
+    }
+
+    // Build connection logic
+    // Separate parallel track steps from the main flow
+    const mainFlow = steps.filter(s => !s.isParallelTrack);
+    const parallelSteps = steps.filter(s => s.isParallelTrack);
+
+    // Find decision steps and their branch targets
+    const decisionSteps = mainFlow.filter(s =>
+      s.stepType === "decision" || s.bpmnElementType === "gatewayExclusive"
+    );
+
+    // Group steps by their pathLabel to find branches
+    // Steps with pathLabel branch from the most recent decision step before them
+    const branchSteps = mainFlow.filter(s => s.pathLabel);
+    const nonBranchMainFlow = mainFlow.filter(s => !s.pathLabel);
+
+    // Connect the main linear flow (steps without path labels)
+    for (let i = 0; i < nonBranchMainFlow.length - 1; i++) {
+      const curr = nonBranchMainFlow[i];
+      const next = nonBranchMainFlow[i + 1];
+      // Skip connection if current step terminates
+      if (curr.terminatesPath) continue;
+      lines.push(`  ${nodeId(curr)} --> ${nodeId(next)}`);
+    }
+
+    // Connect branch steps from their parent decision
+    // Find the last decision step before each branch step (by sortOrder)
+    for (const branchStep of branchSteps) {
+      const precedingDecisions = mainFlow
+        .filter(s =>
+          s.sortOrder < branchStep.sortOrder &&
+          (s.stepType === "decision" || s.bpmnElementType === "gatewayExclusive")
+        )
+        .sort((a: any, b: any) => b.sortOrder - a.sortOrder);
+
+      const parentDecision = precedingDecisions[0];
+      if (parentDecision) {
+        const safeLabel = (branchStep.pathLabel ?? "")
+          .replace(/[(){}%#<>"]/g, " ")
+          .trim();
+        lines.push(`  ${nodeId(parentDecision)} -->|"${safeLabel}"| ${nodeId(branchStep)}`);
+      } else {
+        // No parent decision found — connect from previous step
+        const prevStep = mainFlow
+          .filter(s => s.sortOrder < branchStep.sortOrder)
+          .sort((a: any, b: any) => b.sortOrder - a.sortOrder)[0];
+        if (prevStep) {
+          lines.push(`  ${nodeId(prevStep)} --> ${nodeId(branchStep)}`);
+        }
+      }
+    }
+
+    // Connect parallel steps with dotted lines from the start of the process
+    // or from the nearest decision step
+    if (parallelSteps.length > 0) {
+      lines.push("  %% Parallel tracks (run independently)");
+      const firstMainStep = nonBranchMainFlow[0];
+      for (const ps of parallelSteps) {
+        if (firstMainStep) {
+          lines.push(`  ${nodeId(firstMainStep)} -.->|"Parallel / Scheduled"| ${nodeId(ps)}`);
+        }
+      }
+    }
+
+    // Add styling for bottlenecks and automation candidates
+    const bottlenecks = steps.filter(s => s.isBottleneck);
+    const automationCandidates = steps.filter(s => s.isAutomationCandidate);
+    if (bottlenecks.length > 0 || automationCandidates.length > 0) {
+      lines.push("");
+      if (bottlenecks.length > 0) {
+        lines.push("  classDef bottleneck fill:#FEF2F2,stroke:#EF4444,stroke-width:2px,color:#991B1B");
+        lines.push(`  class ${bottlenecks.map(nodeId).join(",")} bottleneck`);
+      }
+      if (automationCandidates.length > 0) {
+        lines.push("  classDef automate fill:#EFF6FF,stroke:#3B82F6,stroke-width:2px,color:#1D40AE");
+        lines.push(`  class ${automationCandidates.map(nodeId).join(",")} automate`);
+      }
+    }
+
+    return lines.join("\n");
+  }
+
+  // Build deterministically first
+  let mermaidSyntax = buildMermaidDeterministic(steps);
+  const nodeCount = (mermaidSyntax.match(/-->/g) ?? []).length;
+
+  // Fall back to AI only if deterministic build has no connections at all
+  // (e.g. all steps are parallel or all are branch steps with no decisions)
+  if (nodeCount === 0 && steps.length > 1) {
+    const stepsText = steps.map((s, i) =>
+      `${i + 1}. [${s.swimlane ?? s.ownerRole ?? "Process"}] ${s.stepName}${s.stepType === "decision" ? " (DECISION)" : ""}${(s as any).isParallelTrack ? " (PARALLEL - do not connect sequentially)" : ""}${(s as any).pathLabel ? ` [branch: "${(s as any).pathLabel}"]` : ""}${s.isBottleneck ? " BOTTLENECK" : ""}`
+    ).join("\n");
+
+    const raw = await generateText(
+      "You are a process mapping expert. Generate valid Mermaid flowchart syntax only. No markdown fences. No explanation.",
+      `Generate a Mermaid flowchart LR for this process. Steps marked PARALLEL must use dotted arrows from the first step, not sequential arrows. Steps with [branch: X] must connect from the nearest DECISION step above them with that label on the arrow.\n\nSteps:\n${stepsText}\n\nReturn only Mermaid syntax starting with "flowchart LR".`,
+      4096
+    );
+    mermaidSyntax = sanitizeMermaid(raw);
+  }
+
+  // ── End deterministic builder ───────────────────────────────────────────────
+
+---
+
+WHAT THE SKOOL MAP SHOULD NOW LOOK LIKE
+
+After this change, regenerate the AS-IS map for the Skool engagement.
+
+Before regenerating, set these fields on the relevant steps via the step
+edit dialog (using the new pathLabel and isParallelTrack fields from Change 1):
+
+  Step 13 "Run Weekly Group Support Call":
+    → isParallelTrack = true
+
+  Steps that branch from the triage decision (step 5 "Triage request"):
+    → Step 7 "Send written guidance": pathLabel = "Written response"
+    → Step 10 "Escalate conversation to call": pathLabel = "Escalate to call"
+    → Step 3 "Route off-topic message away": pathLabel = "Off-topic"
+
+  Steps that terminate a branch:
+    → Step 3 "Route off-topic": terminatesPath = true
+    → Step 7 "Send written guidance": terminatesPath = true (if it leads to close)
+
+The deterministic builder will then:
+  1. Draw main flow steps sequentially
+  2. Draw branch steps as labelled arrows from the triage decision gateway
+  3. Draw the weekly group call with a dotted arrow as a parallel track
+  4. Apply red styling to bottleneck steps, blue to automation candidates
+
+---
+
+VERIFICATION
+
+1. pnpm run typecheck — must pass with zero errors
+2. Check the steps list view: steps should appear grouped under swimlane headers
+   (Student / Founders Karim / Founders Nadia / Programme Operations)
+3. Steps with pathLabel should show a small blue "↳ [label]" badge above the number
+4. The parallel track step should show "⟳ Parallel" badge and dashed border
+5. Decision steps should show a diamond ◇ instead of a number
+6. Regenerate the AS-IS map — it should show:
+   - The triage gateway with multiple labelled exits
+   - The weekly call as a dotted parallel track
+   - Bottleneck steps in red
+   - Automation candidates in blue
+   - NOT a straight line 1→2→3→...→19

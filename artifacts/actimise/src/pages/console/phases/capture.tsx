@@ -3201,25 +3201,62 @@ export default function CapturePage({ params }: Props) {
                 ) : (
                 <DndContext sensors={dndSensors} collisionDetection={closestCenter} onDragStart={e => setActiveDragId(Number(e.active.id))} onDragEnd={handleDragEnd}>
                   <SortableContext items={viewedAsiSteps.map(s => s.id)} strategy={verticalListSortingStrategy}>
-                    <div className="space-y-2">
-                      {viewedAsiSteps.map(step => (
-                        <SortableStepRow
-                          key={step.id}
-                          step={step}
-                          sessions={sessions}
-                          onUpdate={updateStep}
-                          onDelete={deleteStep}
-                          onRefine={s => { setRefineStep(s); setRefineSuggestion(""); }}
-                          onSplit={s => { setSplitStep(s); setSplitLines(""); }}
-                          isExpanded={expandedSteps.has(step.id)}
-                          onToggleExpand={id => setExpandedSteps(prev => {
-                            const next = new Set(prev);
-                            next.has(id) ? next.delete(id) : next.add(id);
-                            return next;
-                          })}
-                        />
-                      ))}
-                    </div>
+                    {(() => {
+                      const swimlaneGroups = viewedAsiSteps.reduce((acc: Record<string, typeof viewedAsiSteps>, step) => {
+                        const lane = step.swimlane ?? step.ownerRole ?? "Unassigned";
+                        if (!acc[lane]) acc[lane] = [];
+                        acc[lane].push(step);
+                        return acc;
+                      }, {});
+                      const laneOrder = Object.keys(swimlaneGroups);
+                      const isGrouped = laneOrder.length > 1;
+                      return (
+                        <div className="space-y-1">
+                          {isGrouped ? laneOrder.map(lane => (
+                            <div key={lane} className="space-y-1">
+                              <div className="flex items-center gap-2 px-1 pt-3 pb-1 first:pt-0">
+                                <div className="h-px flex-1 bg-border" />
+                                <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider px-2 shrink-0">{lane}</span>
+                                <div className="h-px flex-1 bg-border" />
+                              </div>
+                              {swimlaneGroups[lane].map(step => (
+                                <SortableStepRow
+                                  key={step.id}
+                                  step={step}
+                                  sessions={sessions}
+                                  onUpdate={updateStep}
+                                  onDelete={deleteStep}
+                                  onRefine={s => { setRefineStep(s); setRefineSuggestion(""); }}
+                                  onSplit={s => { setSplitStep(s); setSplitLines(""); }}
+                                  isExpanded={expandedSteps.has(step.id)}
+                                  onToggleExpand={id => setExpandedSteps(prev => {
+                                    const next = new Set(prev);
+                                    next.has(id) ? next.delete(id) : next.add(id);
+                                    return next;
+                                  })}
+                                />
+                              ))}
+                            </div>
+                          )) : viewedAsiSteps.map(step => (
+                            <SortableStepRow
+                              key={step.id}
+                              step={step}
+                              sessions={sessions}
+                              onUpdate={updateStep}
+                              onDelete={deleteStep}
+                              onRefine={s => { setRefineStep(s); setRefineSuggestion(""); }}
+                              onSplit={s => { setSplitStep(s); setSplitLines(""); }}
+                              isExpanded={expandedSteps.has(step.id)}
+                              onToggleExpand={id => setExpandedSteps(prev => {
+                                const next = new Set(prev);
+                                next.has(id) ? next.delete(id) : next.add(id);
+                                return next;
+                              })}
+                            />
+                          ))}
+                        </div>
+                      );
+                    })()}
                   </SortableContext>
                 </DndContext>
                 )}

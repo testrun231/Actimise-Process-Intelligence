@@ -1048,30 +1048,6 @@ router.post("/capture/:engId/asis-map/generate", requireAuth, async (req, res): 
     );
   }
 
-  const stepsText = steps.map((s: any, i: number) => {
-    const labels = s.branchLabels as { primary?: string; alternate?: string } | null;
-    const annotations: string[] = [];
-    // Gateway type annotation
-    if (s.gatewayType) annotations.push(`GATEWAY:${s.gatewayType}`);
-    // Branch labels for decision steps
-    if (s.stepType === "decision" && labels) {
-      annotations.push(`PRIMARY→"${labels.primary ?? "Yes"}"`, `ALTERNATE→"${labels.alternate ?? "No"}"`);
-    } else if (s.stepType === "decision") {
-      annotations.push("DECISION");
-    }
-    // Path label (which branch this step is on)
-    if (s.pathLabel) annotations.push(`PATH:"${s.pathLabel}"`);
-    // Parallel and path-termination flags
-    if (s.isParallelTrack) annotations.push("PARALLEL");
-    if (s.terminatesPath) annotations.push("TERMINATES");
-    // Evidence / quality flags
-    if (s.evidenceGapFlag) annotations.push("EVIDENCE_GAP");
-    if (s.isBottleneck) annotations.push("BOTTLENECK");
-    if (s.isRework) annotations.push("REWORK");
-    const bracketStr = annotations.length ? ` [${annotations.join(", ")}]` : "";
-    return `${i + 1}. db_id=${(rawSteps[i] as any)?.id ?? "?"} [${s.swimlane ?? s.ownerRole ?? "Unknown"}] ${s.stepName}${bracketStr}: ${s.description ?? ""}`;
-  }).join("\n");
-
   const ctxStr = engCtx ? [
     `Target process: ${engCtx.targetProcess ?? "N/A"}`,
     `Sector: ${engCtx.sector ?? "N/A"}`,
@@ -1079,141 +1055,139 @@ router.post("/capture/:engId/asis-map/generate", requireAuth, async (req, res): 
     engCtx.successCriteria ? `Success criteria: ${engCtx.successCriteria}` : null,
   ].filter(Boolean).join("\n") : "";
 
-  // Per-source step count (Step 3: source balance audit)
+  // Per-source step count (for validator source balance audit)
   const batchStepCounts: Record<string, number> = {};
   for (const s of steps as any[]) {
     const bid = (s as any).importBatchId ?? "manual";
     batchStepCounts[bid] = (batchStepCounts[bid] ?? 0) + 1;
   }
-  const sourceBalance = Object.entries(batchStepCounts)
-    .map(([bid, n]) => `  - Batch "${bid}": ${n} step(s)`)
-    .join("\n");
 
-  const synthesisPrompt = `You are a senior process consultant performing a multi-source synthesis for a client engagement.
+  // ── Deterministic Mermaid builder ──────────────────────────────────────────
+  // Build the diagram from step metadata rather than asking AI to infer structure.
+  // AI is still used as a fallback if the deterministic build produces no connections.
 
-${ctxStr ? `ENGAGEMENT CONTEXT:\n${ctxStr}\n\n` : ""}SOURCES PROCESSED (${metas.length} batch${metas.length !== 1 ? "es" : ""}):
-${sourcesSummary.join("\n") || "(no extraction meta — single source)"}
+  function buildMermaidDeterministic(stepsData: any[]): string {
+    const lines: string[] = ["flowchart LR"];
 
-CURRENT SWIMLANES: ${allLaneNames.join(", ") || "(none recorded)"}
+    const lanes = [...new Set(stepsData.map((s: any) => s.swimlane ?? s.ownerRole ?? "Process"))] as string[];
 
-CURRENT STEPS PER SOURCE (source-balance audit):
-${sourceBalance || "  (no batch data)"}
+    const nodeId = (s: any) => `s${s.id}`;
+    const sanitiseLabel = (text: string) =>
+      (text ?? "Step")
+        .replace(/[(){}%#<>]/g, " ")
+        .replace(/"/g, "'")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 45);
 
-ALL CURRENT STEPS (${steps.length} total):
-${stepsText}
-
-━━━ SYNTHESIS RULES ━━━
-1. SOURCE BALANCE: All source batches must contribute to the unified model. Do not drop any batch's steps unless they genuinely duplicate another source's steps. If one batch has more steps, that source likely represents the primary process — prioritise it.
-2. TARGET PROCESS: The unified model must represent the TARGET process stated in the engagement context. If current steps are modelling the wrong process (e.g. a sub-process instead of the main process), correct them.
-3. SWIMLANES: Minimum 3 for customer-facing processes — Guest/Customer, internal operations, external party/supplier. Assign every step to the CORRECT swimlane for its actor. Do NOT collapse lanes.
-4. GATEWAYS: Steps annotated [GATEWAY:XOR] are exclusive branching points — render as a diamond: gw_id{"Question?"}. Steps annotated [GATEWAY:AND] are parallel splits — render as a double-diamond or annotated diamond with label "AND". Steps annotated [GATEWAY:OR] are inclusive splits. Where step data shows branching but no GATEWAY annotation, infer and add a gateway node.
-5. PATH LABELS: Steps annotated [PATH:"label"] lie on the named branch from the preceding gateway. Use that label on the arrow from the gateway to that step: gw_1 -->|"Approved"| s_5
-6. PARALLEL TRACKS: Steps annotated [PARALLEL] run concurrently. Render them as separate branches from an AND fork and merge them at a joining node (use subgraph or explicit merge step).
-7. PATH TERMINATION: Steps annotated [TERMINATES] are branch endpoints. Connect them to the next join gateway or to an end_event — never leave them dangling.
-8. END EVENTS: Where the process terminates, add terminal node syntax: ee_1(("Case closed"))
-9. LOOPS: Where cases retry, use dashed loopback arrows: s_5 -. "Supplier no-reply" .-> s_3
-10. EMPTY LANES: If a swimlane has no steps after synthesis, omit it from the Mermaid output entirely.
-11. STEP NAMING: Every step name is an imperative verb-object phrase. No outcome labels, noun phrases, or status descriptions.
-12. NO PARENTHESES INSIDE LABELS: Never use () inside step label strings — replace with commas or dashes.
-
-━━━ OUTPUT — return ONLY valid JSON (no markdown fences, no prose) ━━━
-{
-  "corrected_steps": [
-    {
-      "db_step_id": <integer matching db_id= above, or null if is_new>,
-      "step_name": "Imperative verb-object phrase, sentence case",
-      "swimlane": "Correct swimlane name",
-      "evidence_status": "observed|transcript_supported|inferred|hypothesis",
-      "is_new": false
+    for (const lane of lanes) {
+      const laneSteps = stepsData.filter((s: any) => (s.swimlane ?? s.ownerRole ?? "Process") === lane);
+      if (laneSteps.length === 0) continue;
+      const safeSubgraphId = lane.replace(/[^a-zA-Z0-9_]/g, "_");
+      lines.push(`  subgraph ${safeSubgraphId}["${lane}"]`);
+      for (const s of laneSteps) {
+        const id = nodeId(s);
+        const label = sanitiseLabel(s.stepName ?? "Step");
+        const isDecision = s.stepType === "decision" || s.bpmnElementType === "gatewayExclusive";
+        const isParallel = s.isParallelTrack;
+        const isStart = s.stepType === "start" || s.bpmnElementType === "startEvent";
+        const isEnd = s.stepType === "end" || s.bpmnElementType === "endEvent" || s.terminatesPath;
+        if (isDecision) {
+          lines.push(`    ${id}{"${label}"}`);
+        } else if (isStart || isEnd) {
+          lines.push(`    ${id}(["${label}"])`);
+        } else if (isParallel) {
+          lines.push(`    ${id}[["${label}"]]`);
+        } else {
+          lines.push(`    ${id}["${label}"]`);
+        }
+      }
+      lines.push("  end");
+      lines.push("");
     }
-  ],
-  "unified_swimlanes": ["Guest / Customer", "Operations Team", "Supplier"],
-  "mermaid": "flowchart TD\\n    subgraph Guest_Customer[Guest / Customer]\\n        s1[Receive guest enquiry via channel]\\n        s2[Review FAQ response]\\n    end\\n    subgraph Ops[Operations Team]\\n        s3[Triage enquiry and assign urgency]\\n        gw1{\\"Is urgent?\\"}\\n    end\\n    subgraph Supplier[Supplier]\\n        s4[Dispatch maintenance request]\\n        ee1((Case resolved))\\n    end\\n    s1 --> s3\\n    s3 --> gw1\\n    gw1 -->|Yes| s4\\n    gw1 -->|No| s2\\n    s4 -. Supplier no-reply .-> s3",
-  "synthesis_notes": "1-2 sentence summary of changes made"
-}
 
-CRITICAL:
-- db_step_id MUST match one of the db_id= values above for existing steps.
-- Set is_new=true ONLY for genuinely new inferred steps not in the current list.
-- Mermaid MUST use: flowchart TD, subgraph per swimlane, NO parentheses inside task node labels.
-- Gateway nodes: gw_id{"Question text?"} — curly braces, no parens.
-- End-event nodes: ee_id(("Event name")) — double parentheses.
-- Loop arrows: from_id -. "condition" .-> back_to_id — dashed with condition label.
-- Omit empty subgraphs (swimlanes with no steps).`;
+    const mainFlow = stepsData.filter((s: any) => !s.isParallelTrack);
+    const parallelSteps = stepsData.filter((s: any) => s.isParallelTrack);
+    const branchSteps = mainFlow.filter((s: any) => s.pathLabel);
+    const nonBranchMainFlow = mainFlow.filter((s: any) => !s.pathLabel);
 
-  const synthRaw = await generateText(
-    "You are a senior process consultant producing unified multi-source process models. Return only valid JSON.",
-    synthesisPrompt,
-    6144,
-  );
+    for (let i = 0; i < nonBranchMainFlow.length - 1; i++) {
+      const curr = nonBranchMainFlow[i];
+      const next = nonBranchMainFlow[i + 1];
+      if (curr.terminatesPath) continue;
+      lines.push(`  ${nodeId(curr)} --> ${nodeId(next)}`);
+    }
 
-  let synthParsed: Record<string, any> = {};
-  try {
-    const cleaned = synthRaw.replace(/^```[a-z]*\n?/i, "").replace(/\n?```$/i, "").trim();
-    synthParsed = JSON.parse(cleaned);
-  } catch { /* non-fatal — keep empty */ }
+    for (const branchStep of branchSteps) {
+      const precedingDecisions = mainFlow
+        .filter((s: any) =>
+          s.sortOrder < branchStep.sortOrder &&
+          (s.stepType === "decision" || s.bpmnElementType === "gatewayExclusive")
+        )
+        .sort((a: any, b: any) => b.sortOrder - a.sortOrder);
 
-  const correctedSteps: any[] = Array.isArray(synthParsed.corrected_steps) ? synthParsed.corrected_steps : [];
-  const synthBatchId = `synthesis_${engId}_${Date.now()}`;
-
-  // Apply swimlane corrections and insert new inferred steps
-  let swimlanesUpdated = 0;
-  let stepsAdded = 0;
-
-  for (const cs of correctedSteps) {
-    if (cs.is_new === true) {
-      const newSortOrder = steps.length + stepsAdded;
-      await db.insert(processStepsTable).values(encryptFields({
-        engagementId: engId,
-        layer: "asis",
-        stepName: cs.step_name ?? "Inferred step",
-        swimlane: cs.swimlane ?? null,
-        ownerRole: cs.swimlane ?? null,
-        stepType: "task",
-        stepClass: "normal",
-        objectType: "process_step",
-        abstractionLevel: "action-level",
-        sortOrder: newSortOrder,
-        isBottleneck: false,
-        isRework: false,
-        isAutomationCandidate: false,
-        isValueAdd: true,
-        aiGenerated: true,
-        evidenceSource: "imported",
-        stepStatus: "confirmed",
-        evidenceStatus: cs.evidence_status ?? "inferred",
-        importBatchId: synthBatchId,
-      } as any, STEP_FIELDS));
-      stepsAdded++;
-    } else if (typeof cs.db_step_id === "number" && cs.swimlane) {
-      const existingRaw = rawSteps.find((s: any) => s.id === cs.db_step_id);
-      if (existingRaw) {
-        const existing = decryptFields(existingRaw, STEP_FIELDS) as any;
-        if (existing.swimlane !== cs.swimlane) {
-          await db.update(processStepsTable)
-            .set(encryptFields({ swimlane: cs.swimlane, ownerRole: cs.swimlane, updatedAt: new Date() } as any, STEP_FIELDS))
-            .where(eq(processStepsTable.id, cs.db_step_id));
-          swimlanesUpdated++;
+      const parentDecision = precedingDecisions[0];
+      if (parentDecision) {
+        const safeLabel = (branchStep.pathLabel ?? "")
+          .replace(/[(){}%#<>"]/g, " ")
+          .trim();
+        lines.push(`  ${nodeId(parentDecision)} -->|"${safeLabel}"| ${nodeId(branchStep)}`);
+      } else {
+        const prevStep = mainFlow
+          .filter((s: any) => s.sortOrder < branchStep.sortOrder)
+          .sort((a: any, b: any) => b.sortOrder - a.sortOrder)[0];
+        if (prevStep) {
+          lines.push(`  ${nodeId(prevStep)} --> ${nodeId(branchStep)}`);
         }
       }
     }
+
+    if (parallelSteps.length > 0) {
+      lines.push("  %% Parallel tracks (run independently)");
+      const firstMainStep = nonBranchMainFlow[0];
+      for (const ps of parallelSteps) {
+        if (firstMainStep) {
+          lines.push(`  ${nodeId(firstMainStep)} -.->|"Parallel / Scheduled"| ${nodeId(ps)}`);
+        }
+      }
+    }
+
+    const bottlenecks = stepsData.filter((s: any) => s.isBottleneck);
+    const automationCandidates = stepsData.filter((s: any) => s.isAutomationCandidate);
+    if (bottlenecks.length > 0 || automationCandidates.length > 0) {
+      lines.push("");
+      if (bottlenecks.length > 0) {
+        lines.push("  classDef bottleneck fill:#FEF2F2,stroke:#EF4444,stroke-width:2px,color:#991B1B");
+        lines.push(`  class ${bottlenecks.map(nodeId).join(",")} bottleneck`);
+      }
+      if (automationCandidates.length > 0) {
+        lines.push("  classDef automate fill:#EFF6FF,stroke:#3B82F6,stroke-width:2px,color:#1D40AE");
+        lines.push(`  class ${automationCandidates.map(nodeId).join(",")} automate`);
+      }
+    }
+
+    return lines.join("\n");
   }
 
-  // Save Mermaid (use synthesis output; fall back to simple generated diagram)
-  let mermaidSyntax = sanitizeMermaid(typeof synthParsed.mermaid === "string" ? synthParsed.mermaid : "");
-  if (!mermaidSyntax) {
-    // Fallback: generate simple Mermaid from current steps
-    const fallbackStepsText = steps.map((s: any, i: number) => {
-      const labels = s.branchLabels as { primary?: string; alternate?: string } | null;
-      const branchInfo = s.stepType === "decision" && labels
-        ? ` [PRIMARY→"${labels.primary ?? "Yes"}", ALTERNATE→"${labels.alternate ?? "No"}"]`
-        : s.stepType === "decision" ? " [DECISION: Yes/No branches]" : "";
-      return `${i + 1}. [${s.swimlane ?? s.ownerRole ?? "Process"}] ${s.stepName}${branchInfo}: ${s.description ?? ""}`;
-    }).join("\n");
-    const fallbackPrompt = `Generate a valid Mermaid flowchart TD for this AS-IS process. One subgraph per swimlane. No parentheses inside labels. Return ONLY Mermaid syntax.\n\n${fallbackStepsText}`;
-    const fallbackRaw = await generateText("Generate Mermaid flowchart only.", fallbackPrompt, 3000);
-    mermaidSyntax = sanitizeMermaid(fallbackRaw);
+  // Build deterministically first
+  let mermaidSyntax = buildMermaidDeterministic(steps);
+  const nodeCount = (mermaidSyntax.match(/-->/g) ?? []).length;
+
+  // Fall back to AI only if deterministic build has no connections at all
+  if (nodeCount === 0 && steps.length > 1) {
+    const stepsText = (steps as any[]).map((s: any, i: number) =>
+      `${i + 1}. [${s.swimlane ?? s.ownerRole ?? "Process"}] ${s.stepName}${s.stepType === "decision" ? " (DECISION)" : ""}${s.isParallelTrack ? " (PARALLEL - do not connect sequentially)" : ""}${s.pathLabel ? ` [branch: "${s.pathLabel}"]` : ""}${s.isBottleneck ? " BOTTLENECK" : ""}`
+    ).join("\n");
+
+    const raw = await generateText(
+      "You are a process mapping expert. Generate valid Mermaid flowchart syntax only. No markdown fences. No explanation.",
+      `Generate a Mermaid flowchart LR for this process. Steps marked PARALLEL must use dotted arrows from the first step, not sequential arrows. Steps with [branch: X] must connect from the nearest DECISION step above them with that label on the arrow.\n\nSteps:\n${stepsText}\n\nReturn only Mermaid syntax starting with "flowchart LR".`,
+      4096
+    );
+    mermaidSyntax = sanitizeMermaid(raw);
   }
+
+  // ── End deterministic builder ─────────────────────────────────────────────
 
   // ── Validator: run before persisting the final process map ───────────────────
   let mapValidationOutcome: object | null = null;
@@ -1303,16 +1277,11 @@ CRITICAL:
     } as any).returning();
   }
 
-  req.log.info({ engId, swimlanesUpdated, stepsAdded, gapPct }, "AS-IS synthesis complete");
+  req.log.info({ engId, gapPct }, "AS-IS map generation complete");
 
   res.json({
     ...decryptFields(mapRecord, MAP_FIELDS),
     lowEvidenceWarning,
-    synthesisApplied: {
-      swimlanesUpdated,
-      stepsAdded,
-      synthesisNotes: synthParsed.synthesis_notes ?? null,
-    },
   });
 });
 
