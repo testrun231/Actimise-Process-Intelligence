@@ -77,6 +77,11 @@ export interface Step {
   evidenceGapFlag?: boolean;
   reworkRate?: number | null;
   ownerConcentration?: { top_actor: string; top_actor_share: number } | null;
+  gatewayType?: string | null;
+  pathLabel?: string | null;
+  parentGatewayStepId?: number | null;
+  isParallelTrack?: boolean;
+  terminatesPath?: boolean;
 }
 
 export interface CaptureGap {

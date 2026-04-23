@@ -1,0 +1,285 @@
+CAPTURE — AS-IS MAP GENERATOR FIX (parallel paths and gateways)
+
+Two changes. The map generator currently connects all steps in a straight
+line because it passes no flow information to the AI. The result is a flat
+sequence diagram instead of a branching process map. This fix adds gateway
+and path data to the prompt so the AI can draw the correct structure.
+
+---
+
+THE PROBLEM
+
+The map generator builds stepsText like this:
+  "1. [Student] Send support request..."
+  "2. [Founders] Acknowledge and triage..."
+  "3. [Founders] Route to self-serve..."
+  ...
+  "8. [Founders] Deliver weekly group call..."
+  "9. [Founders] Run ad hoc 1:1 call..."
+
+The AI sees a numbered list and draws arrows 1→2→3→4→5→6→7→8→9→10→11.
+It has no way to know that:
+  - Steps 8 (weekly group call) and 9 (ad hoc 1:1 call) are PARALLEL PATHS
+    from a gateway after step 6, not sequential steps
+  - The weekly group call is a recurring scheduled event, not part of
+    the escalation chain
+  - Some paths terminate early (resolved in writing → close thread)
+    without going through the call steps
+
+---
+
+CHANGE 1 — ADD GATEWAY AND PATH METADATA TO THE STEPS TABLE
+
+In lib/db/src/schema/capture.ts, in processStepsTable, add these columns
+if they do not already exist:
+
+  gatewayType: text("gateway_type"),
+  -- Values: "exclusive" (XOR - one path taken) | "parallel" (AND - all paths)
+  -- | "inclusive" (OR - one or more paths) | null (not a gateway)
+  -- Set this on DECISION steps to indicate the branching type
+
+  pathLabel: text("path_label"),
+  -- The label on the incoming arrow to this step
+  -- e.g. "Resolved in writing", "Escalate to call", "Weekly scheduled"
+  -- null for steps on the main path with no branch label
+
+  parentGatewayStepId: integer("parent_gateway_step_id"),
+  -- FK to processStepsTable.id — which decision/gateway step does this
+  -- step branch FROM? null if on the main path
+
+  isParallelTrack: boolean("is_parallel_track").default(false),
+  -- true if this step is on a separate concurrent track
+  -- (e.g. weekly group call runs independently, not as part of escalation)
+
+  terminatesPath: boolean("terminates_path").default(false),
+  -- true if this step ends one branch of the process
+  -- (e.g. "Close support thread" after resolution in writing)
+
+Generate and push the migration:
+  pnpm --filter @workspace/db run generate
+  -- STOP. Show me the generated SQL before pushing.
+
+---
+
+CHANGE 2 — UPDATE THE EXTRACTION OUTPUT TO POPULATE THESE FIELDS
+
+In the batch extraction prompt (the generateText call in the import session
+complete endpoint), add these fields to the step output schema:
+
+In the steps array schema, add:
+
+  "gatewayType": null,
+  -- If this step IS a decision point: "exclusive" | "parallel" | "inclusive"
+  -- For most steps: null
+
+  "pathLabel": null,
+  -- The label on the arrow LEADING INTO this step
+  -- e.g. "Escalate to call", "Resolved in writing", "Weekly scheduled"
+  -- null for main path steps
+
+  "isParallelTrack": false,
+  -- true if this step runs concurrently rather than sequentially
+  -- Use for: recurring scheduled activities (weekly calls), system
+  -- notifications, background monitoring steps
+
+  "terminatesPath": false,
+  -- true if this step is an end point for one branch only
+  -- Use for: "Close thread after written resolution",
+  -- "Student pauses programme"
+
+Also add instructions to the prompt explaining when to use these:
+
+  GATEWAY AND PATH RULES:
+  - When a step is a DECISION point (multiple different paths can follow),
+    set gatewayType = "exclusive" and stepType = "decision"
+  - Steps that branch OFF a decision get pathLabel = the condition that
+    leads to them (e.g. "Yes - inputs complete", "No - request more info",
+    "Escalate to call")
+  - Recurring scheduled activities that run independently of the main
+    request flow get isParallelTrack = true
+    Example: a weekly group call that happens on a schedule regardless
+    of individual requests is parallel, not sequential
+  - Steps that end one branch (but not the whole process) get
+    terminatesPath = true
+
+---
+
+CHANGE 3 — REWRITE THE MAP GENERATOR PROMPT
+
+In artifacts/api-server/src/routes/capture.ts, in the
+POST /capture/:engId/asis-map/generate endpoint:
+
+Replace the current stepsText construction and prompt with the following:
+
+---REPLACEMENT---
+
+  // Build structured step data including gateway and path info
+  const stepsData = steps.map((s, i) => ({
+    num: i + 1,
+    id: `s${s.id}`,
+    name: s.stepName,
+    lane: s.swimlane ?? s.ownerRole ?? "Process",
+    type: s.stepType,
+    isDecision: s.stepType === "decision",
+    isParallel: (s as any).isParallelTrack ?? false,
+    terminates: (s as any).terminatesPath ?? false,
+    pathLabel: (s as any).pathLabel ?? null,
+    gatewayType: (s as any).gatewayType ?? null,
+    parentGatewayId: (s as any).parentGatewayStepId ?? null,
+    isBottleneck: s.isBottleneck,
+    isRework: s.isRework,
+    duration: s.handleTimeMinutes ? `${s.handleTimeMinutes} min` : null,
+  }));
+
+  // Identify unique swimlanes
+  const lanes = [...new Set(steps.map(s => s.swimlane ?? s.ownerRole ?? "Process"))];
+
+  // Build gateway relationships description
+  const gatewaySteps = stepsData.filter(s => s.isDecision || s.gatewayType);
+  const parallelSteps = stepsData.filter(s => s.isParallel);
+  const branchSteps = stepsData.filter(s => s.pathLabel);
+
+  const flowDescription = [
+    gatewaySteps.length > 0 ? `DECISION POINTS (these create branches in the flow):\n${gatewaySteps.map(s => `  - Step ${s.num} "${s.name}" is a ${s.gatewayType ?? "exclusive"} gateway`).join("\n")}` : "",
+    parallelSteps.length > 0 ? `PARALLEL/CONCURRENT STEPS (these run independently, not sequentially):\n${parallelSteps.map(s => `  - Step ${s.num} "${s.name}" runs as a separate track`).join("\n")}` : "",
+    branchSteps.length > 0 ? `BRANCH PATHS (these steps follow specific conditions):\n${branchSteps.map(s => `  - Step ${s.num} "${s.name}" is reached via: "${s.pathLabel}"`).join("\n")}` : "",
+  ].filter(Boolean).join("\n\n");
+
+  const stepsText = stepsData.map(s =>
+    `${s.num}. [${s.lane}] ${s.name}${s.isDecision ? " (DECISION GATEWAY)" : ""}${s.isParallel ? " (PARALLEL TRACK)" : ""}${s.terminates ? " (PATH END)" : ""}${s.pathLabel ? ` ← via "${s.pathLabel}"` : ""}${s.isBottleneck ? " ⚠️BOTTLENECK" : ""}${s.duration ? ` ⏱${s.duration}` : ""}`
+  ).join("\n");
+
+  const prompt = `Generate a valid Mermaid flowchart diagram for this AS-IS business process.
+
+SWIMLANES (one subgraph per lane):
+${lanes.map(l => `  - ${l}`).join("\n")}
+
+PROCESS STEPS:
+${stepsText}
+
+${flowDescription ? `FLOW STRUCTURE — READ THIS CAREFULLY:\n${flowDescription}\n` : ""}
+
+MERMAID GENERATION RULES:
+
+1. SWIMLANES: Create one subgraph block per lane. Every step node goes inside
+   its lane's subgraph.
+
+2. DECISION GATEWAYS: Steps marked (DECISION GATEWAY) use diamond {label} syntax.
+   Draw separate arrows from the gateway to each branch path, labelled with
+   the path condition.
+   Example:
+     s2{Triage request}
+     s2 -->|"Resolved in writing"| s6
+     s2 -->|"Needs call"| s7
+     s2 -->|"Self-serve"| s3
+
+3. PARALLEL TRACKS: Steps marked (PARALLEL TRACK) do NOT connect sequentially
+   to the previous step. Draw them in a separate visual column. Use a note or
+   separate flow line to show they are independent.
+   Example for a weekly group call running in parallel:
+     s8([Deliver weekly group call])
+     %% Parallel track — runs independently of support request flow
+
+4. BRANCH PATHS: Steps with ← via "condition" labels are reached only via
+   that condition from a gateway. Draw the arrow from the gateway with that
+   label, not from the previous numbered step.
+
+5. PATH ENDINGS: Steps marked (PATH END) terminate one branch. Draw an end
+   event after them for that branch only.
+
+6. SYNTAX RULES — NEVER VIOLATE THESE:
+   - flowchart LR at the top (left-to-right layout for process maps)
+   - Node IDs: alphanumeric only, no spaces (s1, s2, gw1, etc.)
+   - NEVER use parentheses () inside node labels — causes parse errors
+   - Decision diamonds: {label without parens}
+   - Tasks: [label without parens]
+   - Start/end events: ([label])
+   - Arrows: A --> B or A -->|label| B
+   - Subgraph syntax: subgraph LaneName / end
+   - Maximum 40 nodes
+   - Return ONLY the Mermaid syntax, no markdown fences
+
+EXAMPLE of correct branching structure:
+flowchart LR
+    subgraph Student
+        s1[Send support request]
+        s5[Provide details]
+    end
+    subgraph Founders
+        s2{Triage request}
+        s3[Route to self-serve]
+        s6[Provide written guidance]
+        s7[Set up ad hoc call]
+        s9[Run 1-to-1 call]
+        s8([Deliver weekly group call])
+    end
+    s1 --> s2
+    s2 -->|"Self-serve"| s3
+    s2 -->|"Needs info"| s4
+    s2 -->|"Written response"| s6
+    s2 -->|"Escalate to call"| s7
+    s3 --> s_end1([Resolved])
+    s6 --> s_end2([Resolved])
+    s7 --> s9
+    s9 --> s_end3([Resolved])
+    %% Parallel track
+    s8 -.->|"Weekly scheduled"| s2`;
+
+---END REPLACEMENT---
+
+---
+
+CHANGE 4 — MANUAL OVERRIDE ON EXISTING STEPS
+
+For the steps already extracted in this engagement, allow the consultant to
+manually set pathLabel and isParallelTrack from the step edit dialog in the
+Capture phase UI.
+
+In artifacts/actimise/src/pages/console/phases/capture.tsx, in the step
+edit dialog, add two fields:
+
+  1. "Parallel track" toggle (boolean) — with tooltip:
+     "Enable if this step runs concurrently rather than as part of the
+     main request flow. Example: a scheduled weekly meeting that happens
+     independently of individual requests."
+
+  2. "Path label" text field — with placeholder "e.g. Escalate to call" and tooltip:
+     "The condition that leads to this step from a decision point above it.
+     Leave blank if this step is on the main path."
+
+Save these via PATCH /capture/:engId/steps/:stepId with the new fields.
+In the backend step PATCH handler, accept and save isParallelTrack and pathLabel.
+
+---
+
+WHAT THE MAP SHOULD LOOK LIKE AFTER THIS FIX
+
+The correct structure for the Skool coaching engagement:
+
+  Student lane:
+    [Send support request] → [Provide details when asked]
+
+  Founders lane:
+    {Triage request} — gateway with four exits:
+      → "Self-serve" → [Route to self-serve] → END
+      → "Written response" → [Provide written guidance] → END
+      → "Escalate to call" → [Set up ad hoc call] → [Run 1:1 call] → END
+      → "Access issue" → [Provide access support] → END
+
+    PARALLEL TRACK (dotted box, separate):
+      [Deliver weekly group call] (recurring, scheduled independently)
+
+  This structure correctly shows that the weekly group call is NOT in the
+  escalation chain, and that different request types resolve differently
+  rather than all going through every step.
+
+---
+
+VERIFICATION
+
+1. pnpm --filter @workspace/db run generate — show me the SQL before pushing
+2. pnpm run typecheck — must pass with zero errors
+3. Re-generate the AS-IS map for the Skool engagement
+4. Expected: branching structure with gateway from triage, parallel track
+   for weekly call, separate path endings for written resolution vs call resolution
+5. The map should NOT show a straight line 1→2→3→4→5→6→7→8→9→10→11

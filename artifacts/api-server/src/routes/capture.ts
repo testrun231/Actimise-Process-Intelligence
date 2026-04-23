@@ -1050,14 +1050,26 @@ router.post("/capture/:engId/asis-map/generate", requireAuth, async (req, res): 
 
   const stepsText = steps.map((s: any, i: number) => {
     const labels = s.branchLabels as { primary?: string; alternate?: string } | null;
-    const branchInfo = s.stepType === "decision" && labels
-      ? ` [PRIMARY→"${labels.primary ?? "Yes"}", ALTERNATE→"${labels.alternate ?? "No"}"]`
-      : s.stepType === "decision" ? " [DECISION]" : "";
-    const flags: string[] = [];
-    if (s.evidenceGapFlag) flags.push("EVIDENCE_GAP");
-    if (s.isBottleneck) flags.push("BOTTLENECK");
-    if (s.isRework) flags.push("REWORK");
-    return `${i + 1}. db_id=${(rawSteps[i] as any)?.id ?? "?"} [${s.swimlane ?? s.ownerRole ?? "Unknown"}] ${s.stepName}${branchInfo}${flags.length ? ` {${flags.join(",")}}` : ""}: ${s.description ?? ""}`;
+    const annotations: string[] = [];
+    // Gateway type annotation
+    if (s.gatewayType) annotations.push(`GATEWAY:${s.gatewayType}`);
+    // Branch labels for decision steps
+    if (s.stepType === "decision" && labels) {
+      annotations.push(`PRIMARY→"${labels.primary ?? "Yes"}"`, `ALTERNATE→"${labels.alternate ?? "No"}"`);
+    } else if (s.stepType === "decision") {
+      annotations.push("DECISION");
+    }
+    // Path label (which branch this step is on)
+    if (s.pathLabel) annotations.push(`PATH:"${s.pathLabel}"`);
+    // Parallel and path-termination flags
+    if (s.isParallelTrack) annotations.push("PARALLEL");
+    if (s.terminatesPath) annotations.push("TERMINATES");
+    // Evidence / quality flags
+    if (s.evidenceGapFlag) annotations.push("EVIDENCE_GAP");
+    if (s.isBottleneck) annotations.push("BOTTLENECK");
+    if (s.isRework) annotations.push("REWORK");
+    const bracketStr = annotations.length ? ` [${annotations.join(", ")}]` : "";
+    return `${i + 1}. db_id=${(rawSteps[i] as any)?.id ?? "?"} [${s.swimlane ?? s.ownerRole ?? "Unknown"}] ${s.stepName}${bracketStr}: ${s.description ?? ""}`;
   }).join("\n");
 
   const ctxStr = engCtx ? [
@@ -1094,11 +1106,15 @@ ${stepsText}
 1. SOURCE BALANCE: All source batches must contribute to the unified model. Do not drop any batch's steps unless they genuinely duplicate another source's steps. If one batch has more steps, that source likely represents the primary process — prioritise it.
 2. TARGET PROCESS: The unified model must represent the TARGET process stated in the engagement context. If current steps are modelling the wrong process (e.g. a sub-process instead of the main process), correct them.
 3. SWIMLANES: Minimum 3 for customer-facing processes — Guest/Customer, internal operations, external party/supplier. Assign every step to the CORRECT swimlane for its actor. Do NOT collapse lanes.
-4. GATEWAYS: Where steps branch, add gateway nodes to the Mermaid map. Use diamond syntax: gw_1{"Is in scope?"}
-5. END EVENTS: Where the process terminates, add terminal node syntax: ee_1(("Case closed"))
-6. LOOPS: Where cases retry, use dashed loopback arrows: s_5 -. "Supplier no-reply" .-> s_3
-7. EMPTY LANES: If a swimlane has no steps after synthesis, omit it from the Mermaid output entirely.
-8. STEP NAMING: Every step name is an imperative verb-object phrase. No outcome labels, noun phrases, or status descriptions.
+4. GATEWAYS: Steps annotated [GATEWAY:XOR] are exclusive branching points — render as a diamond: gw_id{"Question?"}. Steps annotated [GATEWAY:AND] are parallel splits — render as a double-diamond or annotated diamond with label "AND". Steps annotated [GATEWAY:OR] are inclusive splits. Where step data shows branching but no GATEWAY annotation, infer and add a gateway node.
+5. PATH LABELS: Steps annotated [PATH:"label"] lie on the named branch from the preceding gateway. Use that label on the arrow from the gateway to that step: gw_1 -->|"Approved"| s_5
+6. PARALLEL TRACKS: Steps annotated [PARALLEL] run concurrently. Render them as separate branches from an AND fork and merge them at a joining node (use subgraph or explicit merge step).
+7. PATH TERMINATION: Steps annotated [TERMINATES] are branch endpoints. Connect them to the next join gateway or to an end_event — never leave them dangling.
+8. END EVENTS: Where the process terminates, add terminal node syntax: ee_1(("Case closed"))
+9. LOOPS: Where cases retry, use dashed loopback arrows: s_5 -. "Supplier no-reply" .-> s_3
+10. EMPTY LANES: If a swimlane has no steps after synthesis, omit it from the Mermaid output entirely.
+11. STEP NAMING: Every step name is an imperative verb-object phrase. No outcome labels, noun phrases, or status descriptions.
+12. NO PARENTHESES INSIDE LABELS: Never use () inside step label strings — replace with commas or dashes.
 
 ━━━ OUTPUT — return ONLY valid JSON (no markdown fences, no prose) ━━━
 {

@@ -160,6 +160,10 @@ export function parseExtractionOutputToItems(
         branchLabelAlternate: gw?.alternate ?? null,
         altBranchTargetLabel: gw?.altTarget ?? null,
         importBatchId: batchId,
+        gatewayType: s.gateway_type ?? null,
+        pathLabel: s.path_label ?? null,
+        isParallelTrack: s.is_parallel_track === true,
+        terminatesPath: s.terminates_path === true,
       } as RawExtractedItem;
     });
 
@@ -333,5 +337,9 @@ export function buildClassifiedStepInsert(
     reworkRate: classified.reworkRate ?? null,
     ownerConcentration: classified.ownerConcentration ?? null,
     sourceStepId: classified.sourceStepId ?? null,
+    gatewayType: classified.gatewayType ?? null,
+    pathLabel: classified.pathLabel ?? null,
+    isParallelTrack: classified.isParallelTrack ?? false,
+    terminatesPath: classified.terminatesPath ?? false,
   } as any, STEP_FIELDS);
 }

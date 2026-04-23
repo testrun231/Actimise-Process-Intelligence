@@ -516,12 +516,30 @@ export function SortableStepRow({
               <Label className="text-xs">Exceptions / Special Conditions</Label>
               <Input value={draft.exceptions ?? ""} onChange={e => setDraft(d => ({ ...d, exceptions: e.target.value }))} className="text-sm mt-0.5" placeholder="e.g. duplicate matter already exists" />
             </div>
+            <div>
+              <Label className="text-xs">Gateway Type</Label>
+              <Select value={draft.gatewayType ?? "none"} onValueChange={v => setDraft(d => ({ ...d, gatewayType: v === "none" ? null : v }))}>
+                <SelectTrigger className="text-sm mt-0.5"><SelectValue placeholder="None" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">None (not a gateway)</SelectItem>
+                  <SelectItem value="XOR">XOR — Exclusive (one path)</SelectItem>
+                  <SelectItem value="OR">OR — Inclusive (one or more)</SelectItem>
+                  <SelectItem value="AND">AND — Parallel (all paths)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label className="text-xs">Incoming Path Label</Label>
+              <Input value={draft.pathLabel ?? ""} onChange={e => setDraft(d => ({ ...d, pathLabel: e.target.value || null }))} className="text-sm mt-0.5" placeholder='e.g. "Approved", "Yes", "Urgent"' />
+            </div>
             <div className="col-span-2 flex flex-wrap gap-4">
               {([
                 ["isBottleneck", "Bottleneck"],
                 ["isRework", "Rework Loop"],
                 ["isValueAdd", "Value-Add"],
                 ["isAutomationCandidate", "Automation Candidate"],
+                ["isParallelTrack", "Parallel Track"],
+                ["terminatesPath", "Terminates Path"],
               ] as [keyof Step, string][]).map(([field, label]) => (
                 <div key={field} className="flex items-center gap-2">
                   <Switch checked={Boolean(draft[field])} onCheckedChange={v => setDraft(d => ({ ...d, [field]: v }))} />

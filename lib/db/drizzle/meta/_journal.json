@@ -36,6 +36,13 @@
       "when": 1776822235318,
       "tag": "0004_optimal_doctor_doom",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1776984541764,
+      "tag": "0005_worried_vision",
+      "breakpoints": true
     }
   ]
 }

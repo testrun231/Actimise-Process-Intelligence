@@ -251,6 +251,18 @@ export const processStepsTable = pgTable("process_steps", {
   classificationDisputed: boolean("classification_disputed").notNull().default(false),
   classificationDisputeNote: text("classification_dispute_note"),
 
+  // ── Gateway / branching metadata (Change 1) ──────────────────────────────
+  // gatewayType: XOR (exclusive) | OR (inclusive) | AND (parallel) — only set when stepType="decision"
+  gatewayType: text("gateway_type"),
+  // pathLabel: label on the incoming path FROM a gateway (e.g. "Approved", "Yes", "Track A")
+  pathLabel: text("path_label"),
+  // parentGatewayStepId: FK back to the decision step that branched into this step
+  parentGatewayStepId: integer("parent_gateway_step_id"),
+  // isParallelTrack: true when this step runs concurrently with sibling steps under an AND gateway
+  isParallelTrack: boolean("is_parallel_track").notNull().default(false),
+  // terminatesPath: true for the last step on a branch before it re-joins or ends the process
+  terminatesPath: boolean("terminates_path").notNull().default(false),
+
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });

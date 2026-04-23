@@ -133,6 +133,20 @@ Before emitting your JSON, verify:
 
 Record your self-check findings in self_check_notes.
 
+━━━ RULE L — GATEWAY TYPE AND PATH METADATA ━━━
+For every step that follows a branching point, populate the following fields in the steps[] output:
+
+  gateway_type: (only on the decision step itself) "XOR" for exclusive branches, "OR" for inclusive branches, "AND" for parallel splits. If a step is not a decision point, leave null.
+  path_label: the label of the incoming gateway path that leads to this step — e.g. "Approved", "Yes", "Urgent", "Track A", "Supplier no-reply". Set on every step that lies on a named branch from a gateway. Leave null for steps on the main path before any gateway.
+  is_parallel_track: true ONLY when this step runs concurrently with sibling steps under an AND (parallel) gateway. When you emit an AND gateway, every step in each concurrent lane must have is_parallel_track=true.
+  terminates_path: true when this step is the last step on a branch before the flow re-joins (merge) or the process ends. Set true on steps immediately before a joining gateway or a terminal end_event. Leave false for all other steps.
+
+EXAMPLE — a decision step "Is complaint valid?" with XOR branches:
+  - The decision step: gateway_type="XOR", path_label=null, is_parallel_track=false, terminates_path=false
+  - Step on "Valid" branch: gateway_type=null, path_label="Valid", is_parallel_track=false, terminates_path=false
+  - Last step on "Invalid" branch (before re-join): gateway_type=null, path_label="Invalid", is_parallel_track=false, terminates_path=true
+  - Last step on "Valid" branch (before re-join): gateway_type=null, path_label="Valid", is_parallel_track=false, terminates_path=true
+
 ━━━ PHASE A — SCOPE BOUNDARY ━━━
 1. Read the engagement context and identify the exact target process.
 2. Open a <target_process> block (for your reasoning only) listing: process name, trigger event, end state, in-scope actors, out-of-scope processes.
@@ -373,7 +387,11 @@ export const CAPTURE_ASIS_OUTPUT_SHAPE_V2 = `{
         "manual": true
       },
       "metrics": { "event_count": 0, "median_time_to_complete_mins": null, "rework_rate": 0.0 },
-      "owner_concentration": { "top_actor": "", "top_actor_share": 0.0 }
+      "owner_concentration": { "top_actor": "", "top_actor_share": 0.0 },
+      "gateway_type": null,
+      "path_label": null,
+      "is_parallel_track": false,
+      "terminates_path": false
     }
   ],
   "gateways": [

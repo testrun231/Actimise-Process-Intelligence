@@ -282,6 +282,11 @@ router.patch("/capture/:engId/steps/:id", requireAuth, async (req, res): Promise
     sortOrder: z.number().optional(),
     classificationDisputed: z.boolean().optional(),
     classificationDisputeNote: z.string().nullable().optional(),
+    gatewayType: z.string().nullable().optional(),
+    pathLabel: z.string().nullable().optional(),
+    parentGatewayStepId: z.number().nullable().optional(),
+    isParallelTrack: z.boolean().optional(),
+    terminatesPath: z.boolean().optional(),
   });
   const parsed = PartialStepPatch.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
@@ -300,7 +305,7 @@ router.put("/capture/:engId/steps/reorder", requireAuth, async (req, res): Promi
 
 router.put("/capture/:engId/steps/:stepId", requireAuth, async (req, res): Promise<void> => {
   const stepId = parseInt(Array.isArray(req.params.stepId) ? req.params.stepId[0] : req.params.stepId, 10);
-  const { stepName, description, ownerRole, assignedUserId, assignedUserName, systemTool, stepClass, stepType, swimlane, bpmnElementType, handleTimeMinutes, waitTimeMinutes, isBottleneck, isRework, isValueAdd, isAutomationCandidate, painPoints, inputs, outputs, stage, captureSessionId } = req.body as Record<string, any>;
+  const { stepName, description, ownerRole, assignedUserId, assignedUserName, systemTool, stepClass, stepType, swimlane, bpmnElementType, handleTimeMinutes, waitTimeMinutes, isBottleneck, isRework, isValueAdd, isAutomationCandidate, painPoints, inputs, outputs, stage, captureSessionId, gatewayType, pathLabel, parentGatewayStepId, isParallelTrack, terminatesPath } = req.body as Record<string, any>;
   const [step] = await db.update(processStepsTable).set(encryptFields({
     stepName, description, ownerRole,
     assignedUserId: assignedUserId ?? null,
@@ -314,6 +319,11 @@ router.put("/capture/:engId/steps/:stepId", requireAuth, async (req, res): Promi
     isAutomationCandidate: Boolean(isAutomationCandidate),
     painPoints, inputs, outputs, stage,
     captureSessionId: captureSessionId ?? null,
+    gatewayType: gatewayType ?? null,
+    pathLabel: pathLabel ?? null,
+    parentGatewayStepId: parentGatewayStepId ?? null,
+    isParallelTrack: Boolean(isParallelTrack),
+    terminatesPath: Boolean(terminatesPath),
   } as any, STEP_FIELDS)).where(eq(processStepsTable.id, stepId)).returning();
   if (!step) { res.status(404).json({ error: "Not found" }); return; }
   res.json(decryptFields(step, STEP_FIELDS));

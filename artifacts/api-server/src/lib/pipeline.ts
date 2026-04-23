@@ -92,6 +92,14 @@ export interface RawExtractedItem {
   aiConfidence?: number | null;
   /** AI step ID from the extraction output (e.g. "s_1") — used to correlate gateways/loops/end_events */
   sourceStepId?: string | null;
+  /** Gateway type — XOR | OR | AND — only set for decision steps */
+  gatewayType?: string | null;
+  /** Incoming path label from a preceding gateway (e.g. "Approved", "Yes", "Track A") */
+  pathLabel?: string | null;
+  /** True when this step runs concurrently with sibling steps under an AND gateway */
+  isParallelTrack?: boolean;
+  /** True when this is the last step on a branch before re-join or process end */
+  terminatesPath?: boolean;
 }
 
 /** Fully classified step/object ready for DB insertion */
@@ -165,6 +173,14 @@ export interface ClassifiedStep {
   evidenceStatus: string | null;
   /** AI step ID from the extraction output (e.g. "s_1") */
   sourceStepId: string | null;
+  /** Gateway type — XOR | OR | AND — only set for decision steps */
+  gatewayType: string | null;
+  /** Incoming path label from a preceding gateway (e.g. "Approved", "Yes", "Track A") */
+  pathLabel: string | null;
+  /** True when this step runs concurrently with sibling steps under an AND gateway */
+  isParallelTrack: boolean;
+  /** True when this is the last step on a branch before re-join or process end */
+  terminatesPath: boolean;
 }
 
 // ── Vocabulary ────────────────────────────────────────────────────────────────
@@ -945,6 +961,10 @@ export function classifyItems(items: RawExtractedItem[]): ClassifiedStep[] {
       ownerConcentration: item.ownerConcentration ?? null,
       evidenceStatus: item.evidenceStatus ?? null,
       sourceStepId: item.sourceStepId ?? null,
+      gatewayType: item.gatewayType ?? null,
+      pathLabel: item.pathLabel ?? null,
+      isParallelTrack: item.isParallelTrack === true,
+      terminatesPath: item.terminatesPath === true,
     };
   });
 }
