@@ -240,6 +240,7 @@ router.patch("/engagement-requests/:id/approve", requireAuth, requireConsultant,
   const body = z.object({
     consultantNotes: z.string().max(2000).optional().nullable(),
     leadConsultantId: z.number().optional().nullable(),
+    engagementType: z.enum(["full", "trial"]).optional().default("full"),
   }).safeParse(req.body);
 
   if (!body.success) { res.status(400).json({ error: "Invalid body." }); return; }
@@ -258,6 +259,7 @@ router.patch("/engagement-requests/:id/approve", requireAuth, requireConsultant,
   }
 
   const leadConsultantId = body.data.leadConsultantId ?? user.userId;
+  const isTrial = body.data.engagementType === "trial";
 
   // Create the organisation + engagement + access in a transaction
   const eng = await db.transaction(async (tx) => {
@@ -275,6 +277,7 @@ router.patch("/engagement-requests/:id/approve", requireAuth, requireConsultant,
       clientCanAdvancePhase: false,
       deliveryMode: "reviewed",
       autoReleaseEnabled: false,
+      isFreeTrialEngagement: isTrial,
     }).returning();
 
     await tx.insert(engagementAccessTable).values({

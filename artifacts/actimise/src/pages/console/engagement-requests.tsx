@@ -11,9 +11,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
   Clock, CheckCircle2, XCircle, Building2, User, MessageSquare,
-  Briefcase, ChevronDown, ChevronUp, ExternalLink, Loader2,
+  Briefcase, ChevronDown, ChevronUp, ExternalLink, Loader2, FlaskConical, Star,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -65,6 +66,7 @@ export default function EngagementRequestsPage() {
   const [actionType, setActionType] = useState<"approve" | "reject">("approve");
   const [selectedRequest, setSelectedRequest] = useState<EngagementRequest | null>(null);
   const [consultantNotes, setConsultantNotes] = useState("");
+  const [engagementType, setEngagementType] = useState<"full" | "trial">("full");
   const [actioning, setActioning] = useState(false);
 
   const loadRequests = async () => {
@@ -85,6 +87,7 @@ export default function EngagementRequestsPage() {
     setSelectedRequest(req);
     setActionType(type);
     setConsultantNotes("");
+    setEngagementType("full");
     setActionDialogOpen(true);
   };
 
@@ -94,12 +97,15 @@ export default function EngagementRequestsPage() {
     try {
       await apiFetch(`/engagement-requests/${selectedRequest.id}/${actionType}`, token, {
         method: "PATCH",
-        body: JSON.stringify({ consultantNotes: consultantNotes.trim() || null }),
+        body: JSON.stringify({
+          consultantNotes: consultantNotes.trim() || null,
+          ...(actionType === "approve" ? { engagementType } : {}),
+        }),
       });
       toast({
         title: actionType === "approve" ? "Request approved" : "Request rejected",
         description: actionType === "approve"
-          ? "The engagement has been created and the client notified."
+          ? `${engagementType === "trial" ? "Trial" : "Full"} engagement created and the client notified.`
           : "The client has been notified.",
       });
       setActionDialogOpen(false);
@@ -309,7 +315,56 @@ export default function EngagementRequestsPage() {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3 py-1">
+          <div className="space-y-4 py-1">
+            {actionType === "approve" && (
+              <div>
+                <Label className="text-sm font-medium">Engagement type</Label>
+                <RadioGroup
+                  value={engagementType}
+                  onValueChange={v => setEngagementType(v as "full" | "trial")}
+                  className="mt-2 grid grid-cols-2 gap-3"
+                >
+                  <label
+                    htmlFor="type-full"
+                    className={cn(
+                      "flex flex-col gap-1.5 rounded-lg border p-3 cursor-pointer transition-colors",
+                      engagementType === "full"
+                        ? "border-primary bg-primary/5"
+                        : "border-border hover:border-muted-foreground/40"
+                    )}
+                  >
+                    <div className="flex items-center gap-2">
+                      <RadioGroupItem id="type-full" value="full" />
+                      <span className="flex items-center gap-1.5 font-semibold text-sm">
+                        <Star className="h-3.5 w-3.5 text-primary" />Full engagement
+                      </span>
+                    </div>
+                    <p className="text-xs text-muted-foreground leading-snug pl-5">
+                      Complete programme with all phases, full data access and reporting.
+                    </p>
+                  </label>
+                  <label
+                    htmlFor="type-trial"
+                    className={cn(
+                      "flex flex-col gap-1.5 rounded-lg border p-3 cursor-pointer transition-colors",
+                      engagementType === "trial"
+                        ? "border-amber-400 bg-amber-50 dark:bg-amber-500/10"
+                        : "border-border hover:border-muted-foreground/40"
+                    )}
+                  >
+                    <div className="flex items-center gap-2">
+                      <RadioGroupItem id="type-trial" value="trial" />
+                      <span className="flex items-center gap-1.5 font-semibold text-sm">
+                        <FlaskConical className="h-3.5 w-3.5 text-amber-600" />Trial
+                      </span>
+                    </div>
+                    <p className="text-xs text-muted-foreground leading-snug pl-5">
+                      Time-limited or scoped engagement for evaluation purposes.
+                    </p>
+                  </label>
+                </RadioGroup>
+              </div>
+            )}
             <div>
               <Label htmlFor="notes">
                 {actionType === "approve" ? "Note to client" : "Reason"}{" "}
@@ -344,7 +399,7 @@ export default function EngagementRequestsPage() {
               {actioning
                 ? <><Loader2 className="h-4 w-4 animate-spin" />{actionType === "approve" ? "Approving…" : "Declining…"}</>
                 : actionType === "approve"
-                ? <><CheckCircle2 className="h-4 w-4" />Approve & Create Engagement</>
+                ? <>{engagementType === "trial" ? <FlaskConical className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />}Approve as {engagementType === "trial" ? "Trial" : "Full"}</>
                 : <><XCircle className="h-4 w-4" />Decline Request</>}
             </Button>
           </DialogFooter>
