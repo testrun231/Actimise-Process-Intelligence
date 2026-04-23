@@ -1980,17 +1980,80 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                       </div>
                     )}
                     <AiDraftBanner />
-                    {[
-                      ["Sector Benchmarks", research.sectorBenchmarks],
-                      ["Best Practices", research.bestPractices],
-                      ["Regulatory Context", research.regulatoryContext],
-                      ["Technology Landscape", research.technologyLandscape],
-                    ].map(([label, value]) => value ? (
-                      <div key={label as string} className="border-b pb-4 last:border-0">
-                        <h4 className="font-medium text-sm mb-2">{label}</h4>
-                        <p className="text-sm text-muted-foreground whitespace-pre-line">{value}</p>
-                      </div>
-                    ) : null)}
+                    {([
+                      { label: "Sector Benchmarks",   value: research.sectorBenchmarks,   accent: "border-amber-400 dark:border-amber-500",   bg: "bg-amber-50 dark:bg-amber-500/10",   heading: "text-amber-800 dark:text-amber-300",   dot: "bg-amber-500" },
+                      { label: "Best Practices",       value: research.bestPractices,       accent: "border-emerald-400 dark:border-emerald-500", bg: "bg-emerald-50 dark:bg-emerald-500/10", heading: "text-emerald-800 dark:text-emerald-300", dot: "bg-emerald-500" },
+                      { label: "Regulatory Context",   value: research.regulatoryContext,   accent: "border-violet-400 dark:border-violet-500",  bg: "bg-violet-50 dark:bg-violet-500/10",   heading: "text-violet-800 dark:text-violet-300",  dot: "bg-violet-500" },
+                      { label: "Technology Landscape", value: research.technologyLandscape, accent: "border-blue-400 dark:border-blue-500",     bg: "bg-blue-50 dark:bg-blue-500/10",       heading: "text-blue-800 dark:text-blue-300",     dot: "bg-blue-500" },
+                    ] as const).filter(s => s.value).map(({ label, value, accent, bg, heading, dot }) => {
+                      const lines = (value as string).split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+                      type Item = { kind: "numbered"; n: string; content: string } | { kind: "bullet"; content: string } | { kind: "labeled"; label: string; content: string } | { kind: "paragraph"; content: string };
+                      const items: Item[] = lines.map((line): Item => {
+                        const num = line.match(/^(\d+)[\.\)]\s+(.+)/s);
+                        if (num) return { kind: "numbered", n: num[1], content: num[2] };
+                        const bul = line.match(/^[•\-\*]\s+(.*)/);
+                        if (bul) return { kind: "bullet", content: bul[1] };
+                        const lbl = line.match(/^([^:(]{3,60}):\s+(.+)/);
+                        if (lbl && lbl[1].split(/\s+/).length <= 8) return { kind: "labeled", label: lbl[1].trim(), content: lbl[2].trim() };
+                        return { kind: "paragraph", content: line };
+                      });
+                      const hasNumbered = items.some(i => i.kind === "numbered");
+                      const hasBullet   = items.some(i => i.kind === "bullet");
+                      const hasLabeled  = !hasNumbered && !hasBullet && items.some(i => i.kind === "labeled");
+                      return (
+                        <div key={label} className={`rounded-xl border-l-4 border border-border overflow-hidden ${accent}`}>
+                          <div className={`px-4 py-2.5 ${bg} border-b border-border/50`}>
+                            <span className={`text-xs font-bold uppercase tracking-widest ${heading}`}>{label}</span>
+                          </div>
+                          <div className="px-4 py-3">
+                            {hasNumbered ? (
+                              <ol className="space-y-3">
+                                {items.map((item, i) => {
+                                  if (item.kind !== "numbered" && item.kind !== "paragraph") return null;
+                                  if (item.kind === "paragraph") return <p key={i} className="text-xs text-muted-foreground italic">{item.content}</p>;
+                                  const sub = item.content.match(/^([^:]{3,60}):\s+(.+)/s);
+                                  return (
+                                    <li key={i} className="flex gap-3 text-sm leading-relaxed">
+                                      <span className={`flex-shrink-0 w-5 h-5 rounded-full ${dot} text-white text-xs font-bold flex items-center justify-center mt-0.5`}>{item.n}</span>
+                                      <span className="text-foreground">{sub ? <><strong className="font-semibold">{sub[1]}:</strong> {sub[2]}</> : item.content}</span>
+                                    </li>
+                                  );
+                                })}
+                              </ol>
+                            ) : hasBullet ? (
+                              <ul className="space-y-2">
+                                {items.map((item, i) => {
+                                  if (item.kind === "labeled") return <div key={i} className="text-sm"><span className="font-semibold text-foreground">{item.label}: </span><span className="text-muted-foreground">{item.content}</span></div>;
+                                  if (item.kind === "paragraph") return <p key={i} className="text-sm text-muted-foreground">{item.content}</p>;
+                                  if (item.kind !== "bullet") return null;
+                                  return (
+                                    <li key={i} className="flex items-start gap-2 text-sm">
+                                      <span className={`flex-shrink-0 w-1.5 h-1.5 rounded-full ${dot} mt-2`} />
+                                      <span className="text-foreground leading-relaxed">{item.content}</span>
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                            ) : hasLabeled ? (
+                              <dl className="space-y-2.5">
+                                {items.map((item, i) => {
+                                  if (item.kind === "paragraph") return <p key={i} className="text-sm text-muted-foreground">{item.content}</p>;
+                                  if (item.kind !== "labeled") return null;
+                                  return (
+                                    <div key={i} className="text-sm">
+                                      <dt className="font-semibold text-foreground inline">{item.label}: </dt>
+                                      <dd className="text-muted-foreground inline">{item.content}</dd>
+                                    </div>
+                                  );
+                                })}
+                              </dl>
+                            ) : (
+                              <p className="text-sm text-muted-foreground leading-relaxed whitespace-pre-line">{value as string}</p>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
 
                     {/* Part 12 — Consultant research validation notes */}
                     <div className={cn("border-t pt-4 space-y-2", consultantResearchNotes && "border-emerald-200 dark:border-emerald-500/30")}>

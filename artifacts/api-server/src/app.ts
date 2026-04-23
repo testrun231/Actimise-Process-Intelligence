@@ -11,6 +11,7 @@ import express, { type Express } from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
 import pinoHttp from "pino-http";
+import { rateLimit } from "express-rate-limit";
 import router from "./routes";
 import { logger } from "./lib/logger";
 
@@ -48,8 +49,12 @@ app.use(
 app.use((_req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "DENY");
-  res.setHeader("X-XSS-Protection", "1; mode=block");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()");
+  // HSTS — only send in production so local dev doesn't get permanently locked to HTTPS
+  if (process.env.NODE_ENV === "production") {
+    res.setHeader("Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload");
+  }
   res.setHeader(
     "Content-Security-Policy",
     [
@@ -64,6 +69,18 @@ app.use((_req, res, next) => {
   );
   next();
 });
+
+// Global rate limiter — broad ceiling to protect against bulk scraping / DoS.
+// Tighter per-route limits (auth, AI, intake) are applied at the route level.
+const globalLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 600,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many requests, please try again later." },
+  skip: (req) => req.method === "OPTIONS",
+});
+app.use("/api", globalLimiter);
 
 // CORS configuration.
 // In development (Replit), the frontend and API share the same proxy domain,
