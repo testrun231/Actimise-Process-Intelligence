@@ -1,0 +1,456 @@
+You are working inside my existing Actimise Process Intelligence Platform
+(pnpm monorepo, TypeScript, Express 5 API at `artifacts/api-server`,
+React + Vite frontend at `artifacts/actimise`, Drizzle ORM at `lib/db`).
+Do not rebuild. Edit existing code surgically.
+
+# WHAT THIS TASK DELIVERS
+
+Two related upgrades to the Capture phase, to be shipped together because
+they share plumbing:
+
+**Upgrade A — Batch-atomic extraction.**
+When a consultant uploads multiple CSVs (or other sources) in a single
+import session, the platform must run ONE extraction across ALL uploaded
+sources together, not one extraction per file. The validator runs once,
+on the combined output.
+
+**Upgrade B — Persistent encrypted source memory.**
+When a consultant later uploads NEW sources to the same engagement, the
+platform must load the previously-captured sources from the database
+(stored encrypted), combine them with the new sources, and run a
+refinement extraction that updates the existing canonical process model
+rather than rebuilding it from scratch.
+
+These two together solve the failure the current behaviour produced:
+per-file extraction with no memory across uploads, which caused the
+validator to block small single-file extractions that lacked enough
+evidence to stand alone.
+
+# WHY THE CURRENT BEHAVIOUR BREAKS
+
+Test scenario: consultant uploaded four CSVs for one engagement —
+whatsapp_11_log.csv (153 rows), skool_activity_log.csv (55 rows),
+call_log.csv (21 rows), deal_assessment_requests.csv (34 rows).
+
+What happened:
+- Each file ran its own isolated extraction
+- call_log.csv alone produced mostly-inferred steps and was blocked by
+  the validator (`PREDOMINANTLY_INFERRED` or similar)
+- whatsapp_11_log.csv passed validation but extracted zero steps
+  because the v2 prompt's target-process anchoring couldn't commit to
+  a process model from a single channel
+- deal_assessment_requests.csv stalled waiting for input
+- skool_activity_log.csv was still processing
+
+The v2 extraction prompt is designed for multi-source balancing — the
+whole point of rule A is "every source must contribute" — but if the
+infrastructure runs each file separately, rule A can never fire.
+
+The fix is infrastructural, not prompt-level. The prompt is fine.
+
+# CONSTRAINTS — READ BEFORE CODING
+
+1. **Use existing encryption.** `artifacts/api-server/src/lib/crypto.ts`
+   (or wherever `encryptFields` lives — find it, don't invent) already
+   handles field-level encryption using `ENCRYPTION_KEY` from env. Use
+   the same pattern for source payloads. Do not add a new library, new
+   key, or new encryption scheme.
+
+2. **GDPR right-to-erasure.** Persisted sources must support a
+   `reusable_for_refinement` boolean (default true) that consultants
+   can set to false. When false, the source is retained for audit but
+   NOT re-fed to the extractor on future imports. This is the erasure
+   path the consultant gives a client.
+
+3. **Token budget cap.** Re-fed previous sources must respect a
+   configurable cap (`MAX_REFEED_TOKENS`, default 40000). If cumulative
+   re-feed size exceeds this, sample intelligently — see Step 4.
+
+4. **Do not re-run the extractor on every small edit.** Refinement
+   should only trigger on new source upload or explicit "re-extract"
+   action, never on consultant UI edits to existing steps.
+
+5. **Do not break existing engagements.** The refinement path is an
+   additive flow. Existing engagements continue to work via the
+   "rebuild from current sources" path.
+
+6. **Do not push DB migrations without confirmation.** Generate the
+   migration SQL and stop.
+
+# STEP 1 — DIAGNOSE (read-only, no edits)
+
+Report findings before writing any code.
+
+## 1.1 Locate the current extraction trigger
+
+In `artifacts/api-server/src/routes/capture.ts`, find the import
+endpoint(s) that process uploaded CSVs. Specifically:
+
+- `POST /capture/:engId/data-sources/import`
+- `POST /capture/:engId/import-event-log`
+- Any other CSV-consuming endpoint
+
+Report for each: does it process one file per call or accept multiple
+files? Does it trigger extraction synchronously inline or queue a job?
+Does it run the validator per-file or per-batch?
+
+## 1.2 Locate the existing encryption helper
+
+Find the file that exports the encryption helpers (likely
+`artifacts/api-server/src/lib/crypto.ts` or similar). Report the
+function signatures — e.g., `encryptFields(obj, fields)` — so the new
+source-payload encryption uses the same pattern.
+
+## 1.3 Inspect the data-sources table
+
+In `lib/db/src/schema.ts` or `lib/db/src/schema/capture.ts`, find
+`dataSourcesTable` (or whatever it is called). Report:
+
+- What fields exist today
+- Is the source content persisted (raw CSV text or parsed rows)?
+- Is it encrypted today?
+- What foreign keys does it have (engagementId, captureSessionId, etc.)?
+
+## 1.4 Locate the Capture UI upload flow
+
+In `artifacts/actimise/src/pages/console/phases/capture.tsx`, find the
+data-sources tab or the import-session UI. Report:
+
+- How are multiple file uploads handled today (one at a time or batch)?
+- Is there an explicit "import session" concept, or does each file
+  trigger its own extraction?
+- Where is the "0 steps extracted" / validator-blocked state rendered?
+
+STOP. Report findings. Wait for confirmation before proceeding.
+
+# STEP 2 — BATCH-ATOMIC EXTRACTION
+
+Only after Step 1 is confirmed.
+
+## 2.1 Introduce an import-session concept
+
+If one doesn't already exist, add a lightweight `captureImportSessions`
+table:
+
+```
+captureImportSessionsTable:
+  id                 uuid primary key
+  engagementId       uuid fk -> engagements
+  createdBy          uuid fk -> users
+  createdAt          timestamp
+  status             enum('collecting' | 'extracting' | 'completed' | 'failed')
+  sourceIds          uuid[]  (fk -> dataSources, populated as files arrive)
+  extractionMode     enum('initial' | 'refinement')
+  extractionResult   jsonb nullable
+  validationOutcome  jsonb nullable
+  tokensUsed         integer nullable
+  completedAt        timestamp nullable
+```
+
+## 2.2 Change the import endpoint to defer extraction
+
+`POST /capture/:engId/data-sources/import` must no longer run
+extraction inline. Instead:
+
+1. Accept the uploaded file(s).
+2. Parse, encrypt source payload, persist a `dataSource` row.
+3. If there is no active `captureImportSession` for this engagement,
+   create one in `status: collecting`. Append the new sourceId to
+   `sourceIds`.
+4. Return 202 Accepted with the import session id and a
+   "collecting" status. DO NOT trigger extraction yet.
+
+## 2.3 Add an explicit "finish import and extract" action
+
+`POST /capture/:engId/import-sessions/:sessionId/complete` — called
+when the consultant clicks "Extract from N sources" in the UI. This:
+
+1. Transitions the session to `status: extracting`.
+2. Loads all sources referenced by `sourceIds`, decrypts them.
+3. Determines `extractionMode`:
+   - `initial` if there is no existing canonical process model for
+     this engagement
+   - `refinement` if canonical steps already exist
+4. Calls the appropriate extraction pipeline (see Step 3 for
+   refinement, Step 4 for source budgeting).
+5. Runs the validator ONCE on the combined output.
+6. If validator status is `block`: persist the validation outcome
+   but do NOT update canonical steps. Set session status to `failed`.
+   Return 422.
+7. If validator status is `warn` or `pass`: update canonical steps,
+   persist session result, set status to `completed`. Return 200.
+
+## 2.4 Add auto-complete timeout
+
+If an import session sits in `status: collecting` for longer than 30
+minutes with no further activity, a scheduled job either:
+- Auto-completes it if ≥1 source was added
+- Deletes it if 0 sources were added
+
+This prevents orphan sessions from piling up.
+
+## 2.5 UI changes
+
+In `artifacts/actimise/src/pages/console/phases/capture.tsx`:
+
+- File uploads during an active session stream into a single "Import
+  batch" panel showing each uploaded file with a pending/parsed badge
+- Below the batch: an "Extract from N sources" button (disabled while
+  files are still parsing, enabled once ≥1 is parsed)
+- Clicking calls `POST .../import-sessions/:sessionId/complete`
+- While extraction runs, the panel shows a progress indicator
+- Once complete, the extraction result is displayed with the single
+  validation outcome banner
+
+Replace the current per-file validation banners with the per-session
+banner. Per-file upload failures (parse errors, encoding issues) still
+show on the file, but extraction/validation is per-session.
+
+# STEP 3 — PERSISTENT ENCRYPTED SOURCE MEMORY
+
+## 3.1 Extend dataSourcesTable
+
+Add columns:
+
+```
+dataSourcesTable:
+  ... existing fields ...
+  reusableForRefinement  boolean default true
+  contentEncrypted       text  (encrypted parsed content, using existing
+                                encryptFields helper)
+  contentSha256          text  (hash of decrypted content, for dedup)
+  tokenCount             integer nullable  (estimated prompt tokens)
+  lastUsedInExtraction   timestamp nullable
+```
+
+If `contentEncrypted` and `contentSha256` already exist under different
+names, use the existing ones — don't duplicate.
+
+## 3.2 Source-loading helper
+
+New helper in `artifacts/api-server/src/lib/capture-source-memory.ts`:
+
+```ts
+export async function loadReusableSources(
+  engagementId: string,
+  opts: { excludeIds?: string[]; maxTokens?: number }
+): Promise<LoadedSource[]>;
+```
+
+This:
+
+1. Fetches all `dataSources` for the engagement where
+   `reusableForRefinement = true`.
+2. Excludes sources in `excludeIds` (the new sources being imported
+   now, which are already in context).
+3. Orders by most-recently-uploaded first.
+4. Decrypts `contentEncrypted`.
+5. Fills up to `maxTokens` (default `process.env.MAX_REFEED_TOKENS`
+   or 40000). If cumulative size exceeds, stop adding sources and
+   record the truncation — see 3.3.
+6. Updates `lastUsedInExtraction` timestamp on each loaded source.
+
+## 3.3 Intelligent sampling when budget exceeds cap
+
+If total previous-source size exceeds the token cap:
+
+1. Include the most recent N sources in full (most likely to be
+   relevant to the current scope).
+2. For older sources, include only:
+   - Source name + row count
+   - A structured summary of the previous extraction's canonical steps
+     that were primarily evidenced by this source
+   - The first 10 rows of the raw content as a sample
+3. Record which sources were truncated in the import session's
+   `tokensUsed` metadata for consultant visibility.
+
+Never silently drop a source from consideration without flagging it.
+
+## 3.4 Refinement extraction prompt addition
+
+Do NOT rewrite the v2 prompt. Instead, add a PREAMBLE that is
+prepended to the v2 prompt when `extractionMode === "refinement"`:
+
+```
+━━━ REFINEMENT MODE ━━━
+
+You are refining an existing canonical process model for this
+engagement, not building a new one from scratch.
+
+You will receive:
+- PREVIOUS CANONICAL MODEL: the current steps, gateways, loops,
+  end events, swimlanes, alias resolutions, and out-of-scope
+  events for this engagement
+- PREVIOUSLY-ANALYSED SOURCES (summarised or sampled, some may be
+  truncated)
+- NEW SOURCES (full content)
+
+Your job:
+
+1. Re-read the PREVIOUS CANONICAL MODEL. Treat its step IDs and
+   lane IDs as STABLE — downstream phases (Diagnose, Design) reference
+   them. Do not churn IDs unnecessarily.
+
+2. For each existing step, decide one of:
+   - KEEP: still valid, no update needed
+   - UPDATE: same step, but evidence/confidence/flags have changed
+     given new sources. Preserve the id; update the fields.
+   - SPLIT: the previous step was a conflation of two activities
+     now visible in the new data. Emit two new steps and mark the
+     old id as split-parent in `refinement_changes`.
+   - REMOVE: the new sources contradict the previous step and show
+     it was inferred incorrectly. Mark for removal in
+     `refinement_changes` with a clear reason.
+
+3. Add NEW steps only when the new sources evidence activity not
+   previously captured.
+
+4. Same logic applies to gateways, loops, end events, swimlanes.
+
+5. Alias resolutions are additive — never remove an existing alias
+   merge; only add new ones or extend existing groups.
+
+6. Emit a top-level `refinement_changes` array alongside the normal
+   output shape:
+
+{
+  "refinement_changes": [
+    { "type": "kept" | "updated" | "split" | "removed" | "added",
+      "entity": "step" | "gateway" | "loop" | "end_event" | "swimlane",
+      "id": "step_3",
+      "rationale": "string — why this change, with evidence",
+      "evidence_source_ids": [...]
+    }
+  ]
+}
+
+7. The consultant will review these changes before they apply. Make
+   every change traceable.
+```
+
+This preamble is prepended to the v2 system prompt in the
+refinement-mode flow only.
+
+## 3.5 UI — consent for source re-use
+
+In the Capture phase data-sources tab, each persisted source should
+have a toggle "Reusable for future extractions" (default on). Toggling
+off:
+- Sets `reusableForRefinement = false`
+- Displays an audit message: "This source will not be re-fed to future
+  extractions. It remains in the audit trail."
+- Fires an analytics event: `source_marked_non_reusable`
+
+Add a tooltip explaining: "Some clients may ask that historical data
+not be re-processed. Turning this off keeps the source for audit but
+excludes it from future extractions."
+
+## 3.6 UI — refinement preview
+
+When a refinement extraction completes, show a "Refinement changes"
+panel above the canonical steps list:
+
+- N steps kept, M updated, K split, R removed, A added
+- Each change is individually reviewable
+- Consultant can accept all, reject all, or accept per-change
+- Until accepted, the refined model is held in a "proposed" state and
+  the current canonical model continues to be authoritative
+
+This is a consent/review step that prevents refinement from silently
+overwriting the current model.
+
+# STEP 4 — VALIDATOR TUNING (smaller but important)
+
+One real finding from the failed test: a 21-row call log legitimately
+produces mostly-inferred steps. The current `PREDOMINANTLY_INFERRED`
+block at >60% is too aggressive for small sources.
+
+## 4.1 Relax the threshold for small sources
+
+In `artifacts/api-server/src/lib/capture-validator.ts`, modify
+`checkEvidenceDiscipline`:
+
+- If the combined input source row count is < 50:
+  raise the `PREDOMINANTLY_INFERRED` block threshold from >60% to >85%
+- If combined row count is 50–200: block at >70%
+- If ≥200: block at >60% (current)
+
+Add a new WARN code `SMALL_DATASET_ADJUSTMENT` that fires whenever
+this relaxation is applied, with message: "Evidence thresholds
+relaxed due to small dataset (N rows). Consider capturing additional
+sources before presenting to client."
+
+## 4.2 Batch-only validation (remove per-file validation)
+
+Remove any remaining per-file validator calls in `capture.ts`. The
+validator runs exactly once per import session, on the combined
+extraction output. Per-file parse errors remain (those are upload
+errors, not validation).
+
+# STEP 5 — TESTS
+
+Extend `artifacts/api-server/src/lib/capture-validator.test.ts` with:
+
+1. A 20-row source with 70% inferred steps → should now PASS (not
+   block) due to small-dataset adjustment, with
+   `SMALL_DATASET_ADJUSTMENT` warning present.
+2. A 250-row source with 65% inferred → should BLOCK (full threshold
+   applies).
+3. Refinement mode: given a previous canonical model with 10 steps
+   and a new extraction proposing 2 updates + 1 split + 1 added → the
+   `refinement_changes` array has 4 entries with correct types and
+   rationales.
+4. `reusableForRefinement = false` source is excluded from
+   `loadReusableSources`.
+5. Token-cap overflow: 60000 tokens of previous sources with 40000
+   cap → most recent sources included in full, older ones included
+   as summary/sample, `tokensUsed` metadata records truncation.
+
+Add a new integration-flavoured test for the batch-atomic flow:
+upload 4 mock CSVs to an import session, call complete, verify ONE
+extraction call happened and ONE validation ran.
+
+# STEP 6 — DOCUMENTATION
+
+Update `replit.md` with a new section
+`## Capture Batch Extraction + Source Memory (§39)` describing:
+
+- The import-session lifecycle
+- The refinement vs initial extraction flow
+- Encryption approach (referencing existing `encryptFields` helper)
+- The `reusableForRefinement` consent model and its GDPR rationale
+- The token-cap behaviour
+- The validator threshold adjustments for small sources
+
+# CONSTRAINTS RECAP
+
+- No new encryption library. Use existing `encryptFields`.
+- No DB migration push without confirmation.
+- No changes outside Capture phase.
+- Typecheck and tests clean before declaring any step done.
+- One logical commit per step.
+- If you find the existing encryption helper signature is different
+  from assumed, report before adapting — don't guess.
+- If the existing `dataSourcesTable` already stores content encrypted,
+  note it in Step 1 and skip the duplicate column additions.
+- Refinement mode must preserve step IDs. An extraction that churns
+  IDs will break downstream phases silently. Fail hard if the model
+  emits new IDs for kept steps.
+
+# REPORTING
+
+- After Step 1: diagnostic report of current state of files and
+  tables
+- After Step 2: list of files changed and commit SHAs
+- After Step 3: the refinement preamble text in full, for my review
+  before it goes live
+- After Step 4: test output showing the threshold adjustments in action
+- After Step 5: test suite output
+- After Step 6: link to the new replit.md section
+
+At the end: re-run the four Skool CSVs as a single import session.
+Report the extraction outcome, validation status, and whether the
+process model reflects all four sources. Screenshot the final AS-IS
+map if possible.
+
+Begin with Step 1. Do not skip ahead.
