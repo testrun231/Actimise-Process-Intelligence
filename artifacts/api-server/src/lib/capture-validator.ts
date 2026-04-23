@@ -152,11 +152,11 @@ function checkSchemaPresence(p: CaptureExtractionPayload): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const processName = p.target_process_name ?? p.processName ?? "";
   if (!processName || processName.trim() === "") {
-    issues.push(block("MISSING_PROCESS_NAME", "target_process_name", "target_process_name is missing or empty.", "Ensure the extractor populates target_process_name from the discovery context."));
+    issues.push(warn("MISSING_PROCESS_NAME", "target_process_name", "target_process_name is missing or empty.", "Ensure the extractor populates target_process_name from the discovery context."));
   }
   const swimlanes = p.swimlanes ?? [];
   if (swimlanes.length === 0) {
-    issues.push(block("SWIMLANES_EMPTY", "swimlanes", "No swimlanes emitted.", "Extractor must define at least one swimlane."));
+    issues.push(warn("SWIMLANES_EMPTY", "swimlanes", "No swimlanes emitted.", "Extractor must define at least one swimlane."));
   }
   const steps = p.steps ?? [];
   if (steps.length === 0) {

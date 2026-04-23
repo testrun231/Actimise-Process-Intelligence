@@ -240,6 +240,8 @@ export default function CapturePage({ params }: Props) {
     dsId: number; fileName: string; rowCount: number; reusable: boolean;
   }>>([]);
   const [batchExtracting, setBatchExtracting] = useState(false);
+  const [batchExtractionError, setBatchExtractionError] = useState<{ message: string; hint?: string } | null>(null);
+  const [discoveryTargetProcess, setDiscoveryTargetProcess] = useState<string | null | undefined>(undefined);
   const [refinementInfo, setRefinementInfo] = useState<{ sourceCount: number; sampleSummary: string } | null>(null);
   const [correlating, setCorrelating] = useState(false);
   const [correlationResult, setCorrelationResult] = useState<Record<string, string> | null>(null);
@@ -388,6 +390,9 @@ export default function CapturePage({ params }: Props) {
       .then(r => {
         if (r?.context) { setProcessContext(r.context); setContextDraft(r.context); }
       }).catch(() => {});
+    apiFetch<{ clientContext: { targetProcess?: string | null } | null }>(`/discovery/${engId}`, token)
+      .then(r => { setDiscoveryTargetProcess(r?.clientContext?.targetProcess ?? null); })
+      .catch(() => { setDiscoveryTargetProcess(null); });
     apiFetch<any>(`/capture/${engId}/readiness`, token)
       .then(r => { if (r) setReadiness(r); }).catch(() => {});
     apiFetch<{ traces: any[] }>(`/capture/${engId}/traces`, token)
@@ -938,6 +943,7 @@ export default function CapturePage({ params }: Props) {
   const runBatchExtraction = async () => {
     if (!importSessionId || importSessionSources.length === 0) return;
     setBatchExtracting(true);
+    setBatchExtractionError(null);
     try {
       const result = await apiFetch<any>(
         `/capture/${engId}/import-sessions/${importSessionId}/complete`, token,
@@ -959,6 +965,8 @@ export default function CapturePage({ params }: Props) {
       setImportSessionSources([]);
       setRefinementInfo(null);
     } catch (err: any) {
+      const hint = (err as any).data?.hint ?? (err as any).data?.error ?? null;
+      setBatchExtractionError({ message: err.message, hint: hint !== err.message ? hint : undefined });
       toast({ title: "Extraction failed", description: err.message, variant: "destructive" });
     } finally {
       setBatchExtracting(false);
@@ -1689,6 +1697,18 @@ export default function CapturePage({ params }: Props) {
                   <p className="text-xs text-blue-600">Not sure if your file will work? Just try uploading it — the AI will tell you what it found.</p>
                 </div>
 
+                {discoveryTargetProcess !== undefined && !discoveryTargetProcess?.trim() && (
+                  <div className="rounded-lg bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 p-3 flex items-start gap-2.5">
+                    <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="text-xs font-semibold text-amber-800 dark:text-amber-300">Discovery context not set</p>
+                      <p className="text-xs text-amber-700 dark:text-amber-400 mt-0.5 leading-snug">
+                        The AI needs to know the target process name and sector before it can extract accurate steps. Go to the <strong>Discovery</strong> tab and complete the client context, then return here to upload data files.
+                      </p>
+                    </div>
+                  </div>
+                )}
+
                 <div
                   className={cn(
                     "border-2 border-dashed rounded-lg p-6 text-center cursor-pointer transition-colors",
@@ -1768,6 +1788,17 @@ export default function CapturePage({ params }: Props) {
                       <p className="text-[10px] text-amber-600 mt-1">
                         Refinement mode — {refinementInfo.sourceCount} prior source{refinementInfo.sourceCount !== 1 ? "s" : ""} will be included to enrich context
                       </p>
+                    )}
+                    {batchExtractionError && (
+                      <div className="rounded-md bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 p-2.5 mt-1">
+                        <p className="text-xs font-semibold text-red-700 dark:text-red-400 flex items-center gap-1.5">
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />Extraction failed
+                        </p>
+                        <p className="text-xs text-red-600 dark:text-red-400 mt-1 leading-snug">{batchExtractionError.message}</p>
+                        {batchExtractionError.hint && (
+                          <p className="text-xs text-red-500 dark:text-red-500 mt-1 leading-snug italic">{batchExtractionError.hint}</p>
+                        )}
+                      </div>
                     )}
                   </div>
                 )}

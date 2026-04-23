@@ -2065,8 +2065,12 @@ function buildBatchPrompt(opts: {
   previousSources?: Array<{ fileName: string; rowCount: number | null; content: string; truncated: boolean }>;
   canonicalModel?: Record<string, unknown>;
   extractionMode: "initial" | "refinement";
+  targetProcessName?: string | null;
+  sectorName?: string | null;
+  problemStatement?: string | null;
+  systemsInUse?: string | null;
 }): string {
-  const { systemPromptPrefix, contextStr, sources, previousSources, canonicalModel, extractionMode } = opts;
+  const { systemPromptPrefix, contextStr, sources, previousSources, canonicalModel, extractionMode, targetProcessName, sectorName, problemStatement, systemsInUse } = opts;
 
   const MAX_ROWS_PER_SOURCE = 2000;
   const sampledSources = sources.map(s => {
@@ -2105,9 +2109,18 @@ NEW SOURCES (full content):
 `;
   }
 
-  return `${systemPromptPrefix}
+  const anchorBlock = `ENGAGEMENT CONTEXT — anchor every decision to these values. Do not contradict them.
+Target process name: ${targetProcessName?.trim() || "Not yet defined — infer the most specific name you can from the source data and set it as target_process_name (e.g. \"Deal assessment and onboarding\" not just \"Process\")"}
+Sector: ${sectorName?.trim() || "Not provided — infer from the data if possible"}
+Problem statement: ${problemStatement?.trim() || "Not provided"}
+Systems in use: ${systemsInUse?.trim() || "Not provided"}
+IMPORTANT: The target_process_name field in your JSON output MUST be populated. If an engagement context value is given above, use it verbatim. If not, infer the most specific descriptive name from the source data.`;
 
-${contextStr ? `ENGAGEMENT CONTEXT:\n${contextStr}\n` : ""}
+  return `${anchorBlock}
+
+${systemPromptPrefix}
+
+${contextStr ? `ENGAGEMENT CONTEXT (full):\n${contextStr}\n` : ""}
 BATCH IMPORT — ${sources.length} SOURCE${sources.length !== 1 ? "S" : ""}, ${totalRows.toLocaleString()} TOTAL ROWS:
 ${refinementBlock}${sourcesBlock}
 
@@ -2276,6 +2289,10 @@ router.post("/capture/:engId/import-sessions/:sessionId/complete", requireAuth, 
       previousSources,
       canonicalModel,
       extractionMode,
+      targetProcessName: context?.targetProcess ?? null,
+      sectorName: context?.sector ?? null,
+      problemStatement: context?.problemStatement ?? null,
+      systemsInUse: context?.systemsInUse ?? null,
     });
 
     const totalRows = sourcesWithContent.reduce((a, s) => a + s.rowCount, 0);
@@ -2309,6 +2326,20 @@ router.post("/capture/:engId/import-sessions/:sessionId/complete", requireAuth, 
       extractionMeta = parsed.extractionMeta;
     } else {
       rawItems = ((extractedRaw.items ?? []) as RawExtractedItem[]).map(item => ({ ...item, importBatchId: batchId }));
+    }
+
+    // Fix 3: Guard — if extraction returned no steps, short-circuit with a helpful 422
+    if (!Array.isArray(extractedRaw.steps) || (extractedRaw.steps as any[]).length === 0) {
+      await db.update(captureImportSessionsTable)
+        .set({ status: "failed", extractionResult: extractedRaw as any, completedAt: new Date() })
+        .where(eq(captureImportSessionsTable.id, sessionId));
+      res.status(422).json({
+        importSessionId: sessionId,
+        extractionMode,
+        error: "The AI extraction returned no process steps. This usually means the source files did not contain recognisable process data, or the engagement context (target process name, sector) has not been set in Discovery. Please complete the Discovery context and try again.",
+        hint: "Set target process name and sector in the Discovery tab before extracting.",
+      });
+      return;
     }
 
     // Run validator ONCE on combined output (Step 4.2)
