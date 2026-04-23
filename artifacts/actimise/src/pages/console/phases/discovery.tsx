@@ -130,6 +130,11 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
   // NextSteps checklist
   const [nextStepsChecked, setNextStepsChecked] = useState<Record<number, boolean>>({});
 
+  // Consultant context notes (private, feeds AI)
+  const [consultantInput, setConsultantInput] = useState("");
+  const [processingConsultantInput, setProcessingConsultantInput] = useState(false);
+  const [consultantInputSaved, setConsultantInputSaved] = useState(false);
+
   // Session preparation (Part 1 / Part 7)
   const [sessionType, setSessionType] = useState("");
   const [sessionNotes, setSessionNotes] = useState("");
@@ -520,6 +525,25 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
     } finally { setProcessingNotes(false); }
   };
 
+  const processConsultantInput = async () => {
+    if (!consultantInput.trim()) return;
+    setProcessingConsultantInput(true);
+    setConsultantInputSaved(false);
+    try {
+      await apiFetch(`/discovery/${engId}/process-notes`, token, {
+        method: "POST",
+        body: JSON.stringify({ notes: consultantInput }),
+      });
+      toast({ title: "Context updated", description: "The AI has extracted any new information and merged it into the client context." });
+      setConsultantInput("");
+      setConsultantInputSaved(true);
+      await refetch();
+      loadReadinessScore();
+    } catch (err: any) {
+      toast({ title: "Extraction failed", description: err.message, variant: "destructive" });
+    } finally { setProcessingConsultantInput(false); }
+  };
+
   // Per-field lock / inline edit handlers (Parts 4, 5, 6)
   const toggleFieldLock = async (field: string) => {
     const nowLocked = !lockedFields.has(field);
@@ -722,6 +746,9 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
             <TabsTrigger value="session" className="gap-2">
               <ClipboardList className="h-4 w-4" />Session Prep
               {sessionCompleted && <CalendarCheck className="h-3 w-3 text-emerald-500 ml-0.5" />}
+            </TabsTrigger>
+            <TabsTrigger value="consultant-notes" className="gap-2">
+              <EyeOff className="h-4 w-4" />Consultant Notes
             </TabsTrigger>
             <TabsTrigger value="interview" className="gap-2"><MessageSquare className="h-4 w-4" />Interview</TabsTrigger>
             <TabsTrigger value="context" className="gap-2"><UserCheck className="h-4 w-4" />Context</TabsTrigger>
@@ -975,6 +1002,71 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
                   </Card>
                 );
               })()}
+            </div>
+          </TabsContent>
+
+          {/* CONSULTANT NOTES TAB — private context input, not visible to client */}
+          <TabsContent value="consultant-notes" className="mt-4">
+            <div className="space-y-4">
+              {/* Header card */}
+              <Card className="border-amber-200/60 dark:border-amber-500/20 bg-amber-50/40 dark:bg-amber-500/5">
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <EyeOff className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                    Consultant Context Notes
+                    <Badge variant="outline" className="ml-1 text-[10px] px-1.5 py-0 h-4 bg-amber-100 dark:bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-500/30">
+                      Not visible to client
+                    </Badge>
+                  </CardTitle>
+                  <CardDescription className="text-amber-700/70 dark:text-amber-400/60">
+                    Add any information you have gathered outside the interview — from emails, calls, secondary research, client documents, or post-session follow-ups. The AI will extract structured context fields from your notes and merge them into the engagement, filling any gaps left from the interview. These notes are never shown to the client.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <Textarea
+                    value={consultantInput}
+                    onChange={e => { setConsultantInput(e.target.value); setConsultantInputSaved(false); }}
+                    placeholder={`Write anything you know about this engagement that would help the AI:\n\n• Context from sales emails or pre-sales calls\n• What the client mentioned informally that wasn't captured in the interview\n• Documents or data the client sent over\n• Your own professional assessment of risks, dynamics, or priorities\n• Corrections to anything the AI misunderstood\n• Names of key people, their roles, or political dynamics\n\nExample: "Client mentioned in a follow-up email that the compliance team is resistant to change — they had a bad experience with a failed system implementation in 2022. The CFO (James Hartley) is the actual sponsor, not the ops director. Volume figure of 800/month was for one region only — total across all regions is approx 3,200/month."`}
+                    rows={12}
+                    className="resize-y font-mono text-sm bg-white dark:bg-background border-amber-200 dark:border-amber-500/30 focus-visible:ring-amber-400/40"
+                  />
+                  <div className="flex items-center gap-3 flex-wrap">
+                    <Button
+                      onClick={processConsultantInput}
+                      disabled={processingConsultantInput || !consultantInput.trim()}
+                      className="gap-2 bg-amber-600 hover:bg-amber-700 text-white"
+                    >
+                      <Bot className={cn("h-4 w-4", processingConsultantInput && "animate-pulse")} />
+                      {processingConsultantInput ? "Processing…" : "Process with AI"}
+                    </Button>
+                    {consultantInputSaved && (
+                      <span className="flex items-center gap-1.5 text-sm text-emerald-600 dark:text-emerald-400">
+                        <CheckCircle2 className="h-4 w-4" />
+                        Context updated — new information merged into client context
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    The AI will only fill context fields that are currently empty — it will not overwrite anything that was captured in the interview. After processing, check the <strong>Context</strong> tab to review what was updated.
+                  </p>
+                </CardContent>
+              </Card>
+
+              {/* Show already-captured session notes for reference */}
+              {sessionNotes && (
+                <Card>
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-sm flex items-center gap-2 text-muted-foreground">
+                      <ClipboardList className="h-3.5 w-3.5" />
+                      Pre-session notes (from Session Prep tab)
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <p className="text-xs text-muted-foreground whitespace-pre-wrap line-clamp-6 font-mono">{sessionNotes}</p>
+                    <p className="text-xs text-muted-foreground/60 mt-2 italic">These notes were entered before the session. Use the input above to add anything gathered since.</p>
+                  </CardContent>
+                </Card>
+              )}
             </div>
           </TabsContent>
 
