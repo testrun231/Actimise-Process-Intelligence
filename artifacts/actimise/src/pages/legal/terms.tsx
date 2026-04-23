@@ -4,7 +4,7 @@ import { LegalFooter } from "@/components/LegalFooter";
 
 const LAST_UPDATED = "23 April 2025";
 const COMPANY = "Actimise Ltd";
-const LEGAL_EMAIL = "legal@actimise.co.uk";
+const LEGAL_EMAIL = "info@actimise.co.uk";
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -299,7 +299,7 @@ export default function TermsOfServicePage() {
             For legal enquiries or questions about these Terms, please contact:
           </p>
           <div className="mt-3 p-4 rounded-lg bg-muted border border-border text-sm space-y-1">
-            <p className="font-semibold text-foreground">Legal Team — {COMPANY}</p>
+            <p className="font-semibold text-foreground">{COMPANY}</p>
             <p>England, United Kingdom</p>
             <p>
               Email:{" "}
