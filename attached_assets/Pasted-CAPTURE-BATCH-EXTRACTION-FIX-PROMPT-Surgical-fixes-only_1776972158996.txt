@@ -1,0 +1,185 @@
+CAPTURE BATCH EXTRACTION — FIX PROMPT
+Surgical fixes only. Do not refactor, do not rewrite the extraction prompt, do not touch anything outside the files listed below.
+
+The screenshot shows all four CSVs failing with identical errors:
+  1. target_process_name is missing or empty
+  2. No swimlanes emitted
+  3. No steps emitted
+
+All four files failing identically means the extraction is not running properly — this is a wiring failure, not a data quality problem. A 153-row WhatsApp log has more than enough signal to produce steps.
+
+---
+
+STEP A — FIND THE RELEVANT FILES FIRST (read-only, report before changing anything)
+
+Run these searches and report what you find:
+
+1. Find the new capture validator file. Search for files containing "target_process_name" and "No swimlanes emitted":
+   grep -r "target_process_name" artifacts/api-server/src/ --include="*.ts" -l
+   grep -r "No swimlanes emitted" artifacts/api-server/src/ --include="*.ts" -l
+
+2. Find the new batch session completion endpoint. Search for the route that processes import sessions:
+   grep -r "import-sessions\|importSession\|session.*complete\|extractionMode" artifacts/api-server/src/routes/ --include="*.ts" -l
+
+3. Find where the v2 extraction prompt or batch extraction generateText call lives:
+   grep -r "target_process_name\|REFINEMENT MODE\|batch.*extract\|extractionMode" artifacts/api-server/src/ --include="*.ts" -l
+
+4. Find the new captureImportSessionsTable in the schema:
+   grep -r "captureImportSession\|capture_import_session" lib/db/src/ --include="*.ts" -l
+
+Report the file paths. Then proceed with the fixes below.
+
+---
+
+FIX 1 — PASS DISCOVERY CONTEXT INTO THE BATCH EXTRACTOR
+
+In whatever file contains the v2/batch extraction generateText call (found in Step A.3):
+
+Find the block that builds the extraction prompt string. It will be a large template literal passed to generateText.
+
+Before that block, add a discovery context load if it isn't already there:
+
+  const rawCtx = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const ctx = rawCtx[0] ? decryptFields(rawCtx[0], CTX_FIELDS) : null;
+  const targetProcessName = (ctx as any)?.targetProcess ?? null;
+  const sectorName = (ctx as any)?.sector ?? null;
+  const problemStatement = (ctx as any)?.problemStatement ?? null;
+  const systemsInUse = (ctx as any)?.systemsInUse ?? null;
+
+Note: CTX_FIELDS is already defined in capture.ts — import it or reference it from wherever it lives in this file.
+
+Then, at the TOP of the extraction prompt template literal (before anything else), add this block:
+
+  ENGAGEMENT CONTEXT — use these to anchor your extraction. Do not contradict them.
+  Target process name: ${targetProcessName ?? "Not yet defined — infer the most likely process name from the source data and use it as target_process_name"}
+  Sector: ${sectorName ?? "Financial services — infer more specifically from the data if possible"}
+  Problem statement: ${problemStatement ?? "Not provided"}
+  Systems in use: ${systemsInUse ?? "Not provided"}
+
+  The target_process_name field in your JSON output MUST be set. If the engagement context provides one, use it exactly. If not, infer the most specific name you can from the source data (e.g. "Deal assessment and onboarding" not just "Process").
+
+This ensures target_process_name is never empty.
+
+---
+
+FIX 2 — CHANGE VALIDATOR SEVERITY: WARN NOT BLOCK FOR target_process_name AND SWIMLANES
+
+In the validator file (found in Step A.1):
+
+Find the check for target_process_name. It will look something like:
+  if (!result.target_process_name || result.target_process_name.trim() === "") {
+    issues.push({ code: "...", message: "target_process_name is missing or empty", severity: "block", ... })
+  }
+
+Change severity from "block" to "warn" for this check.
+
+Find the check for swimlanes. It will look something like:
+  if (!result.swimlanes || result.swimlanes.length === 0) {
+    issues.push({ code: "...", message: "No swimlanes emitted", severity: "block", ... })
+  }
+
+Change severity from "block" to "warn" for this check.
+
+DO NOT change the "No steps emitted" check — keep that as "block". An extraction with zero steps genuinely cannot be applied.
+
+The validator should now only hard-block when there are zero steps. Missing process name and missing swimlanes become warnings the consultant sees but can proceed past.
+
+---
+
+FIX 3 — GUARD AGAINST EMPTY EXTRACTION RESULT BEFORE VALIDATION
+
+In the file that calls the validator (found in Step A.2 — the session complete endpoint):
+
+Find where the validator is called, e.g.:
+  const validationResult = validateExtraction(extractionResult);
+  or
+  const issues = checkExtractionQuality(result);
+
+Immediately BEFORE that call, add this guard:
+
+  if (!extractionResult || typeof extractionResult !== "object") {
+    res.status(422).json({
+      error: "extraction_parse_failed",
+      message: "The extractor did not return a valid result. This usually means the AI response could not be parsed as JSON. Check that the engagement has discovery context set (target process, sector) before importing sources.",
+      blocked: true,
+      issues: [{ code: "PARSE_FAILURE", message: "Extractor returned no parseable output", severity: "block" }],
+    });
+    return;
+  }
+
+  if (!Array.isArray(extractionResult.steps) || extractionResult.steps.length === 0) {
+    // Check if this is genuinely empty or just the target_process_name issue
+    // If we have no steps but we DO have a process name, the data likely had no extractable process evidence
+    // If we have no steps AND no process name, context was probably missing — more helpful error
+    const hasContext = !!(extractionResult.target_process_name?.trim());
+    res.status(422).json({
+      error: "no_steps_extracted",
+      message: hasContext
+        ? "The extractor found no process steps in this source data. The file may not contain enough process evidence. Try adding context in Session Notes or uploading a more detailed source."
+        : "The extractor produced no steps and has no process name. This usually means discovery context (target process) has not been set for this engagement. Go to the Discovery phase and complete the interview or set the target process manually before importing sources.",
+      blocked: true,
+      issues: [{ code: "NO_STEPS", message: "No steps extracted", severity: "block" }],
+    });
+    return;
+  }
+
+This gives the consultant a much clearer error message that tells them what to actually do.
+
+---
+
+FIX 4 — REMOVE PER-FILE VALIDATION BANNERS FROM THE UI
+
+The screenshot shows per-file error banners — "Extraction failed quality checks — 3 issues prevented it from being saved" appearing on each individual file card. The batch extraction prompt was supposed to replace per-file banners with a single per-session banner.
+
+In artifacts/actimise/src/pages/console/phases/capture.tsx:
+
+Find where the per-file validation error is rendered. It will be in the data source card rendering, something like:
+  {dataSource.validationIssues && dataSource.validationIssues.length > 0 && (
+    <div className="...">Extraction failed quality checks...</div>
+  )}
+  or similar
+
+Check whether this is the OLD per-file banner from before the batch prompt, or a new one added by the batch prompt.
+
+If the per-file banner is rendering inside the individual file/source card (not in the import session panel), and if the batch import session panel now has its own validation outcome display, then remove the per-file banner entirely.
+
+If the batch session panel does NOT have a validation outcome display yet, add one there instead:
+  - Show the overall validation status (passed / warned / blocked)
+  - Show each issue with its severity (warn vs block)
+  - Only block shows a red banner; warn shows amber
+  - Keep the "Retry this file" and "Remove" actions on the file card but remove the red error banner from the file card itself
+
+---
+
+FIX 5 — ADD A FALLBACK FOR MISSING DISCOVERY CONTEXT IN THE UI
+
+In the capture sources tab or import session panel, if an engagement has no discovery context (targetProcess is null/empty), show an amber warning BEFORE the file upload dropzone:
+
+  {!hasDiscoveryContext && (
+    <div className="rounded-lg border border-amber-200 bg-amber-50 dark:bg-amber-500/10 dark:border-amber-500/30 p-4 mb-4">
+      <p className="text-sm font-semibold text-amber-800 dark:text-amber-200">Discovery context not set</p>
+      <p className="text-xs text-amber-700 dark:text-amber-400 mt-1">
+        Source extraction works best when Discovery is complete. Without a target process defined, the extractor has to guess what to extract. 
+        <a href={`/console/engagement/${engId}/discovery`} className="underline ml-1">Complete Discovery first →</a>
+      </p>
+    </div>
+  )}
+
+To check hasDiscoveryContext: it is true when the engagement's clientContext has a non-empty targetProcess field. This data is already loaded in the capture page — check the existing context load.
+
+---
+
+VERIFICATION
+
+After all five fixes:
+
+1. pnpm run typecheck — must pass with zero errors
+2. Test with a single CSV on an engagement that HAS discovery context (target process set):
+   - Should extract successfully, show steps, show any swimlane warnings as amber not red
+3. Test with a single CSV on an engagement that does NOT have discovery context:
+   - Should show the amber "Discovery context not set" warning in the UI before upload
+   - If uploaded anyway, should give the clearer error message from Fix 3 explaining what to do
+4. Test with all four CSVs (call_log, deal_assessment_requests, skool_activity_log, whatsapp_11_log) in a batch session on an engagement WITH discovery context:
+   - All four should extract successfully
+   - Validation banner should appear once at the session level, not once per file
+   - Steps should be visible in the AS-IS map after applying
