@@ -1932,4 +1932,40 @@ router.get("/engagements/:engId/health-overview", requireConsultant, async (req,
   });
 });
 
+// ── Internal notes — consultant-only read/write ──────────────────────────────
+router.get("/engagements/:id/internal-notes", requireConsultant, async (req, res): Promise<void> => {
+  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  const user = req.user!;
+
+  const [eng] = await db.select({ id: engagementsTable.id, internalNotes: engagementsTable.internalNotes, leadConsultantId: engagementsTable.leadConsultantId })
+    .from(engagementsTable).where(eq(engagementsTable.id, id));
+  if (!eng) { res.status(404).json({ error: "Not found" }); return; }
+  if (user.role === "actimise_consultant" && eng.leadConsultantId !== user.userId) {
+    res.status(403).json({ error: "Forbidden" }); return;
+  }
+  res.json({ internalNotes: eng.internalNotes ?? "" });
+});
+
+router.patch("/engagements/:id/internal-notes", requireConsultant, async (req, res): Promise<void> => {
+  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  const user = req.user!;
+
+  const [eng] = await db.select({ id: engagementsTable.id, leadConsultantId: engagementsTable.leadConsultantId })
+    .from(engagementsTable).where(eq(engagementsTable.id, id));
+  if (!eng) { res.status(404).json({ error: "Not found" }); return; }
+  if (user.role === "actimise_consultant" && eng.leadConsultantId !== user.userId) {
+    res.status(403).json({ error: "Forbidden" }); return;
+  }
+
+  const body = z.object({ internalNotes: z.string().max(10000) }).safeParse(req.body);
+  if (!body.success) { res.status(400).json({ error: body.error.message }); return; }
+
+  const [updated] = await db.update(engagementsTable)
+    .set({ internalNotes: body.data.internalNotes || null })
+    .where(eq(engagementsTable.id, id))
+    .returning({ internalNotes: engagementsTable.internalNotes });
+
+  res.json({ internalNotes: updated.internalNotes ?? "" });
+});
+
 export default router;

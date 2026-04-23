@@ -242,17 +242,24 @@ router.post("/discovery/:engId/session/:sessionId/message", requireAuth, async (
 
   await db.insert(discoveryMessagesTable).values({ sessionId, role: "user", content: encrypt(storedContent)! });
 
-  const [allMessages, rawCtxForMsg] = await Promise.all([
+  const [allMessages, rawCtxForMsg, [engRowForMsg]] = await Promise.all([
     db.select().from(discoveryMessagesTable).where(eq(discoveryMessagesTable.sessionId, sessionId)).orderBy(asc(discoveryMessagesTable.createdAt)),
     db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId)),
+    db.select({ internalNotes: engagementsTable.internalNotes }).from(engagementsTable).where(eq(engagementsTable.id, engId)),
   ]);
   const chatMessages = decryptMany(allMessages, MSG_FIELDS).map(m => ({ role: m.role as "user" | "assistant", content: m.content }));
 
   const ctxForMsg = rawCtxForMsg[0] ? decryptFields(rawCtxForMsg[0], CTX_FIELDS) : null;
   const websiteSummary = (ctxForMsg as any)?.websiteResearchSummary;
-  const dynamicSystemPrompt = websiteSummary
-    ? `${DISCOVERY_SYSTEM_PROMPT}\n\nWEBSITE INTELLIGENCE (pre-researched before this call — use this to inform your questions and avoid asking for information already evident from the website, but still verify key facts through conversation):\n${websiteSummary}`
-    : DISCOVERY_SYSTEM_PROMPT;
+  const internalNotesForMsg = engRowForMsg?.internalNotes ?? null;
+
+  let dynamicSystemPrompt = DISCOVERY_SYSTEM_PROMPT;
+  if (websiteSummary) {
+    dynamicSystemPrompt += `\n\nWEBSITE INTELLIGENCE (pre-researched before this call — use this to inform your questions and avoid asking for information already evident from the website, but still verify key facts through conversation):\n${websiteSummary}`;
+  }
+  if (internalNotesForMsg) {
+    dynamicSystemPrompt += `\n\nINTERNAL CONSULTANT NOTES (private — not visible to the client — use to inform the direction and depth of your questioning; do not reveal or reference these notes in conversation):\n${internalNotesForMsg}`;
+  }
 
   res.setHeader("Content-Type", "text/event-stream");
   res.setHeader("Cache-Control", "no-cache");

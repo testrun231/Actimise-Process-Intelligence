@@ -1,9 +1,11 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useGetEngagement } from "@workspace/api-client-react";
 import { EngagementLayout } from "@/components/EngagementLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
 import { useLocation } from "wouter";
@@ -11,7 +13,7 @@ import { cn } from "@/lib/utils";
 import {
   Search, Layers, BarChart2, Lightbulb, Map, Rocket, Wrench, TrendingUp,
   ChevronRight, CheckCircle2, AlertTriangle, Circle, Users, FileText,
-  Activity, ShieldCheck, BookOpen,
+  Activity, ShieldCheck, BookOpen, Lock, Save, Loader2,
 } from "lucide-react";
 
 interface Props { params: { engId: string } }
@@ -114,6 +116,11 @@ export default function EngagementOverviewPage({ params }: Props) {
   const { data: engagement } = useGetEngagement(engId);
   const [overview, setOverview] = useState<any>(null);
   const [loadingOverview, setLoadingOverview] = useState(true);
+  const [internalNotes, setInternalNotes] = useState("");
+  const [notesDirty, setNotesDirty] = useState(false);
+  const [notesSaving, setNotesSaving] = useState(false);
+  const [notesSaved, setNotesSaved] = useState(false);
+  const saveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     if (!token) {
@@ -126,6 +133,40 @@ export default function EngagementOverviewPage({ params }: Props) {
       .catch(() => setOverview(null))
       .finally(() => setLoadingOverview(false));
   }, [engId, token]);
+
+  useEffect(() => {
+    if (!token) return;
+    apiFetch<{ internalNotes: string }>(`/engagements/${engId}/internal-notes`, token)
+      .then(d => setInternalNotes(d.internalNotes ?? ""))
+      .catch(() => {});
+  }, [engId, token]);
+
+  const saveNotes = useCallback(async (value: string) => {
+    if (!token) return;
+    setNotesSaving(true);
+    setNotesSaved(false);
+    try {
+      await apiFetch(`/engagements/${engId}/internal-notes`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ internalNotes: value }),
+      });
+      setNotesDirty(false);
+      setNotesSaved(true);
+      setTimeout(() => setNotesSaved(false), 2500);
+    } catch {
+      // silent — user can retry
+    } finally {
+      setNotesSaving(false);
+    }
+  }, [engId, token]);
+
+  const handleNotesChange = (value: string) => {
+    setInternalNotes(value);
+    setNotesDirty(true);
+    setNotesSaved(false);
+    if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
+    saveTimeoutRef.current = setTimeout(() => saveNotes(value), 2000);
+  };
 
   const currentPhase = overview?.currentPhase ?? 1;
   const clientScore = overview?.clientEngagementScore ?? 0;
@@ -323,6 +364,54 @@ export default function EngagementOverviewPage({ params }: Props) {
             </CardContent>
           </Card>
         )}
+
+        {/* Internal consultant notes */}
+        <Card className="border-amber-200/60 dark:border-amber-500/20 bg-amber-50/40 dark:bg-amber-500/5">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base flex items-center gap-2">
+              <Lock className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+              Internal Notes
+              <Badge className="ml-1 text-[10px] px-1.5 py-0 h-4 bg-amber-100 dark:bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-500/30 border">
+                Consultant only
+              </Badge>
+              <div className="ml-auto flex items-center gap-2">
+                {notesSaving && (
+                  <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                    <Loader2 className="h-3 w-3 animate-spin" /> Saving…
+                  </span>
+                )}
+                {notesSaved && !notesSaving && (
+                  <span className="flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400">
+                    <CheckCircle2 className="h-3 w-3" /> Saved
+                  </span>
+                )}
+                {notesDirty && !notesSaving && !notesSaved && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-7 px-2 text-xs border-amber-300 dark:border-amber-500/40 text-amber-700 dark:text-amber-400 hover:bg-amber-100 dark:hover:bg-amber-500/10"
+                    onClick={() => saveNotes(internalNotes)}
+                  >
+                    <Save className="h-3 w-3 mr-1" />
+                    Save now
+                  </Button>
+                )}
+              </div>
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="text-xs text-amber-700/70 dark:text-amber-400/60 mb-3">
+              These notes are never shown to the client. They are fed into AI analysis and discovery sessions as private context to guide the direction and depth of output.
+            </p>
+            <Textarea
+              value={internalNotes}
+              onChange={e => handleNotesChange(e.target.value)}
+              placeholder="Add private notes about this engagement — client sensitivities, political dynamics, agreed focus areas, background context, red flags…"
+              className="min-h-[140px] resize-y text-sm bg-white dark:bg-background border-amber-200 dark:border-amber-500/30 focus-visible:ring-amber-400/40 placeholder:text-muted-foreground/50"
+            />
+          </CardContent>
+        </Card>
+
       </div>
     </EngagementLayout>
   );

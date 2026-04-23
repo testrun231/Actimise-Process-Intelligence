@@ -27,6 +27,7 @@ export const engagementsTable = pgTable("engagements", {
   phaseReviewRequestedBy: integer("phase_review_requested_by").references(() => usersTable.id),
   trialReminderSentAt: timestamp("trial_reminder_sent_at", { withTimezone: true }),
   quotedFee: integer("quoted_fee"),
+  internalNotes: text("internal_notes"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });

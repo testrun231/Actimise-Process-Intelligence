@@ -121,6 +121,10 @@ router.post("/analysis/:engId/run", requireAuth, async (req, res): Promise<void>
   const rawProcCtx = await db.select().from(processContextTable).where(eq(processContextTable.engagementId, engId));
   const procCtx = rawProcCtx[0] ? decryptFields(rawProcCtx[0], PROC_CTX_FIELDS) : null;
 
+  const [engRow] = await db.select({ internalNotes: engagementsTable.internalNotes })
+    .from(engagementsTable).where(eq(engagementsTable.id, engId));
+  const internalNotes = engRow?.internalNotes ?? null;
+
   // Part 2A: Fetch Actimise benchmark data for this sector
   const benchmarkRows = (context as any)?.sector
     ? await db.select().from(benchmarkDataTable).where(eq(benchmarkDataTable.sector, (context as any).sector)).limit(3)
@@ -347,6 +351,9 @@ Use these in clientVsBenchmark. Label benchmarkSource as "Actimise benchmark dat
 
 CONSULTANT RESEARCH VALIDATION NOTES (manually verified by the lead consultant — treat as authoritative corrections to AI-generated market research):
 ${(context as any)?.consultantResearchNotes ? (context as any).consultantResearchNotes : "None provided"}
+
+INTERNAL CONSULTANT NOTES (private working notes from the lead consultant — not visible to the client — use as additional context to inform findings, tone, and emphasis; do not quote or reference these notes directly in client-facing output):
+${internalNotes ? internalNotes : "None recorded"}
 
 AVAILABLE INPUTS FOR BUSINESS CASE (what has been captured and can be used in calculations):
 ${uniqueInputs.length > 0 ? uniqueInputs.join("\n- ") : "None — no timing or metric data has been captured yet"}
