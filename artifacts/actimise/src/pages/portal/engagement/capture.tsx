@@ -39,6 +39,11 @@ interface ImportQueueItem {
   status: "pending" | "processing" | "done" | "error";
   result?: any;
   error?: string;
+  validationOutcome?: {
+    blockingIssues: Array<{ code: string; field: string; message: string; suggestion?: string }>;
+    warnings: Array<{ code: string; field: string; message: string; suggestion?: string }>;
+    summary: string;
+  } | null;
 }
 
 interface Props { params: { engId: string } }
@@ -797,7 +802,8 @@ export default function PortalCapturePage({ params }: Props) {
           pipeline: result.pipeline ?? {},
         });
       } catch (err: any) {
-        updateQueueItem(item.id, { status: "error", error: err.message });
+        const validationOutcome = err?.data?.validationOutcome ?? null;
+        updateQueueItem(item.id, { status: "error", error: err.message, validationOutcome });
       }
     }
 
@@ -807,6 +813,41 @@ export default function PortalCapturePage({ params }: Props) {
       setDisputedMatchIds(new Set());
     }
     setCsvImporting(false);
+  };
+
+  const retryQueueItem = async (item: ImportQueueItem) => {
+    if (csvImporting) return;
+    updateQueueItem(item.id, { status: "processing", error: undefined, validationOutcome: null });
+    setCsvImporting(true);
+    try {
+      const result = await apiFetch<any>(`/capture/${engId}/import-event-log`, token, {
+        method: "POST",
+        body: JSON.stringify({
+          csvText: item.rawText,
+          sessionId: activeSessionId,
+          sourceSystem: item.sourceSystem || item.fileName,
+        }),
+      });
+      updateQueueItem(item.id, { status: "done", result });
+      setBatchPreview(prev => {
+        const newFile = {
+          previewId: result.previewId,
+          fileName: item.fileName,
+          summary: result.summary ?? "",
+          newItems: result.preview?.newItems ?? [],
+          matches: result.preview?.matches ?? [],
+          pipeline: result.pipeline ?? {},
+        };
+        if (!prev) return { files: [newFile] };
+        const already = prev.files.some(f => f.fileName === item.fileName);
+        return { files: already ? prev.files.map(f => f.fileName === item.fileName ? newFile : f) : [...prev.files, newFile] };
+      });
+    } catch (err: any) {
+      const validationOutcome = err?.data?.validationOutcome ?? null;
+      updateQueueItem(item.id, { status: "error", error: err.message, validationOutcome });
+    } finally {
+      setCsvImporting(false);
+    }
   };
 
   const applyBatchImport = async () => {
@@ -1563,7 +1604,54 @@ export default function PortalCapturePage({ params }: Props) {
                         })()}
 
                         {item.status === "error" && (
-                          <p className="text-xs text-red-600">{item.error ?? "Import failed"}</p>
+                          <div className="space-y-3">
+                            {item.validationOutcome ? (
+                              <>
+                                <div className="rounded-md bg-red-50 dark:bg-red-500/5 border border-red-200 dark:border-red-500/20 px-3 py-2.5 space-y-2">
+                                  <p className="text-xs font-semibold text-red-700 dark:text-red-400">
+                                    Extraction failed quality checks — {item.validationOutcome.blockingIssues.length} issue{item.validationOutcome.blockingIssues.length !== 1 ? "s" : ""} prevented it from being saved
+                                  </p>
+                                  <ul className="space-y-2">
+                                    {item.validationOutcome.blockingIssues.map((iss, i) => (
+                                      <li key={i} className="space-y-0.5">
+                                        <p className="text-xs text-red-700 dark:text-red-300 leading-snug">{iss.message}</p>
+                                        {iss.suggestion && (
+                                          <p className="text-xs text-red-500 dark:text-red-400/70 italic leading-snug">Suggestion: {iss.suggestion}</p>
+                                        )}
+                                      </li>
+                                    ))}
+                                  </ul>
+                                </div>
+                                <p className="text-xs text-muted-foreground">
+                                  This can happen when the file doesn't contain enough clear process evidence, or when the data belongs to a different process. Try adding more context in the Session Notes, or upload a more detailed log file.
+                                </p>
+                              </>
+                            ) : (
+                              <p className="text-xs text-red-600 dark:text-red-400">{item.error ?? "Import failed"}</p>
+                            )}
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-7 text-xs gap-1.5 border-red-200 dark:border-red-500/30 text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10"
+                                onClick={() => retryQueueItem(item)}
+                                disabled={csvImporting}
+                              >
+                                <RefreshCw className="h-3 w-3" />
+                                Retry this file
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-7 text-xs gap-1.5 text-muted-foreground"
+                                onClick={() => removeFromQueue(item.id)}
+                                disabled={csvImporting}
+                              >
+                                <X className="h-3 w-3" />
+                                Remove
+                              </Button>
+                            </div>
+                          </div>
                         )}
                       </div>
                     ))}
