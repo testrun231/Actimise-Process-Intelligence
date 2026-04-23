@@ -428,66 +428,92 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
   const xOf = (col: number) => HEADER_W + col * COL_W + COL_W / 2;
   const yOf = (li: number) => TOP_BAR + li * LANE_H + LANE_H / 2;
 
-  // ── Layout engine ──────────────────────────────────────────────────────────
-  // Assigns a column slot to each step based on process flow structure.
-  // Main flow steps advance the column counter sequentially.
-  // Branch steps from a gateway share the column range after the decision but
-  // each gets its own row (swimlane). Parallel steps go into an extra row below.
-  const stepLayout = useMemo(() => {
+  // ── Layout engine + explicit flow graph ────────────────────────────────────
+  // Produces:
+  //   stepLayout  — Map<id, {col, row}>  node positions
+  //   flowConnections — Array<{from, to, label?}>  explicit arrows
+  //
+  // Key insight: ALL branches from one gateway land at the SAME column,
+  // different rows (like the image). Each path continues rightward from there.
+  // The merge step (first main-flow step after the decision) comes after
+  // max(branch-path-length) columns. Fan-out and fan-in arrows are explicit.
+  const { stepLayout, flowConnections } = useMemo(() => {
     const layout = new Map<number, { col: number; row: number }>();
-    let col = 0;
+    const conns: Array<{ from: number; to: number; label?: string }> = [];
 
     const parallelStepsArr = sorted.filter(s => s.isParallelTrack);
-    const branchStepsArr = sorted.filter(s => s.pathLabel && !s.isParallelTrack);
-    const mainFlowSteps = sorted.filter(s => !s.isParallelTrack && !s.pathLabel);
+    const branchStepsArr   = sorted.filter(s => s.pathLabel && !s.isParallelTrack);
+    const mainFlowSteps    = sorted.filter(s => !s.isParallelTrack && !s.pathLabel);
 
-    // Assign columns to main flow steps sequentially
-    for (const step of mainFlowSteps) {
+    // Build decision → paths map (each decision maps to {pathLabel → steps[]})
+    const decisionPaths = new Map<number, Map<string, ProcessStep[]>>();
+    for (const mStep of mainFlowSteps) {
+      if (mStep.stepType !== "decision") continue;
+      const mIdx = mainFlowSteps.indexOf(mStep);
+      const nextDecision = mainFlowSteps.slice(mIdx + 1).find(s => s.stepType === "decision");
+      const myBranches = branchStepsArr
+        .filter(bs =>
+          bs.sortOrder > mStep.sortOrder &&
+          (!nextDecision || bs.sortOrder < nextDecision.sortOrder)
+        )
+        .sort((a, b) => a.sortOrder - b.sortOrder);
+      if (myBranches.length === 0) continue;
+      const pathMap = new Map<string, ProcessStep[]>();
+      for (const branch of myBranches) {
+        const label = branch.pathLabel ?? "Branch";
+        if (!pathMap.has(label)) pathMap.set(label, []);
+        pathMap.get(label)!.push(branch);
+      }
+      decisionPaths.set(mStep.id, pathMap);
+    }
+
+    // Walk main flow steps, expanding column for branches inline
+    let col = 0;
+    for (let i = 0; i < mainFlowSteps.length; i++) {
+      const step = mainFlowSteps[i];
       const li = lanes.indexOf(laneOf(step));
       layout.set(step.id, { col, row: li < 0 ? 0 : li });
-      col++;
-    }
 
-    // Branch steps: find parent decision by sortOrder, place after it
-    const decisionSteps = mainFlowSteps.filter(
-      s => s.stepType === "decision" || (s as any).bpmnElementType === "gatewayExclusive"
-    );
+      const myPaths = decisionPaths.get(step.id);
+      if (myPaths) {
+        // All branch paths start at the SAME column (col+1), different rows.
+        // If a path has N steps they occupy cols col+1 … col+N.
+        const branchStartCol = col + 1;
+        const pathsArr = Array.from(myPaths.values());
+        const maxLen = pathsArr.reduce((m, p) => Math.max(m, p.length), 0);
 
-    let branchColCursor = col;
-    for (const decision of decisionSteps) {
-      const myBranches = branchStepsArr.filter(bs => {
-        const nextDecision = decisionSteps.find(d => d.sortOrder > decision.sortOrder);
-        return (
-          bs.sortOrder > decision.sortOrder &&
-          (!nextDecision || bs.sortOrder < nextDecision.sortOrder)
-        );
-      });
-
-      const decisionPos = layout.get(decision.id);
-      const startCol = decisionPos ? decisionPos.col + 1 : branchColCursor;
-
-      let branchOffset = 0;
-      for (const branch of myBranches) {
-        const li = lanes.indexOf(laneOf(branch));
-        const targetCol = startCol + branchOffset;
-        // Shift any main-flow steps already at this column to make room
-        const occupiedIds: number[] = [];
-        for (const [id, pos] of layout.entries()) {
-          if (pos.col >= targetCol) occupiedIds.push(id);
-        }
-        if (occupiedIds.length > 0) {
-          for (const id of occupiedIds) {
-            const pos = layout.get(id)!;
-            layout.set(id, { ...pos, col: pos.col + 1 });
+        for (const [, path] of myPaths) {
+          // Each step in the path continues rightward from branchStartCol
+          for (let pi = 0; pi < path.length; pi++) {
+            const bs = path[pi];
+            const bli = lanes.indexOf(laneOf(bs));
+            layout.set(bs.id, { col: branchStartCol + pi, row: bli < 0 ? (li < 0 ? 0 : li) : bli });
+          }
+          // Fan-out: decision → first step of each path
+          if (path.length > 0) {
+            conns.push({ from: step.id, to: path[0].id, label: path[0].pathLabel ?? undefined });
+          }
+          // Within path: sequential arrows
+          for (let pi = 0; pi < path.length - 1; pi++) {
+            conns.push({ from: path[pi].id, to: path[pi + 1].id });
+          }
+          // Fan-in: last step of each path → merge step (next main flow step)
+          const mergeStep = mainFlowSteps[i + 1];
+          if (mergeStep && path.length > 0) {
+            conns.push({ from: path[path.length - 1].id, to: mergeStep.id });
           }
         }
-        layout.set(branch.id, { col: targetCol, row: li < 0 ? 0 : li });
-        branchOffset++;
+        col = branchStartCol + maxLen; // merge step goes after the longest path
+      } else {
+        col++;
+        // Regular arrow to next main flow step
+        if (i < mainFlowSteps.length - 1) {
+          conns.push({ from: step.id, to: mainFlowSteps[i + 1].id });
+        }
       }
-      branchColCursor = Math.max(branchColCursor, startCol + branchOffset);
     }
 
-    // Parallel steps: dedicated extra row below all swimlane rows, at mid-column
+    // Parallel steps — extra row at mid-column; dotted arrow from first main step
     const mainCols = Array.from(layout.values()).map(v => v.col);
     const midCol = mainCols.length > 0
       ? Math.floor((Math.min(...mainCols) + Math.max(...mainCols)) / 2)
@@ -496,7 +522,7 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
       layout.set(parallelStepsArr[i].id, { col: midCol + i, row: lanes.length });
     }
 
-    return layout;
+    return { stepLayout: layout, flowConnections: conns };
   }, [sorted, lanes]);
 
   const totalCols = useMemo(() => {
@@ -646,52 +672,52 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
             stroke={C.laneBorder} strokeWidth="0.5" strokeDasharray="4 6" opacity="0.35" />
         ))}
 
-        {/* Sequence flow arrows (behind nodes) — positions from layout engine */}
-        {sorted.map((step, si) => {
-          if (si >= sorted.length - 1) return null;
-          const next = sorted[si + 1];
-          const vt = visualTypes[si];
-          const vtNext = visualTypes[si + 1];
-          const posA = stepLayout.get(step.id);
-          const posB = stepLayout.get(next.id);
+        {/* Sequence flow arrows — drawn from explicit connection graph */}
+        {flowConnections.map((conn, ci) => {
+          const fromStep = sorted.find(s => s.id === conn.from);
+          const toStep   = sorted.find(s => s.id === conn.to);
+          if (!fromStep || !toStep) return null;
+          const posA = stepLayout.get(conn.from);
+          const posB = stepLayout.get(conn.to);
           if (!posA || !posB) return null;
+          const fromSi = sorted.indexOf(fromStep);
+          const toSi   = sorted.indexOf(toStep);
+          const vt     = visualTypes[fromSi] ?? "task";
+          const vtNext = visualTypes[toSi]   ?? "task";
           const sx = xOf(posA.col);
           const sy = yOf(posA.row);
           const tx = xOf(posB.col);
           const ty = yOf(posB.row);
           const path = arrowPath(sx, sy, tx, ty, vt, vtNext);
           const isMsg = vt === "message";
-          const isRw  = step.isRework;
-          const isOBN = Boolean(step.ownershipBottleneck);
-          const markerId = step.isBottleneck
+          const isRw  = fromStep.isRework;
+          const isOBN = Boolean(fromStep.ownershipBottleneck);
+          const markerId = fromStep.isBottleneck
             ? "url(#arrow-bottleneck)"
             : isOBN ? "url(#arrow-ownership)"
             : isRw  ? "url(#arrow-rework)"
             : isMsg ? "url(#arrow-message)"
             : "url(#arrow-default)";
-          const strokeColor = step.isBottleneck ? C.bottleneck
+          const strokeColor = fromStep.isBottleneck ? C.bottleneck
             : isOBN ? C.ownershipBottleneck
             : isRw  ? C.rework
             : isMsg ? C.message.border
             : C.arrowDefault;
-          const pathLabelText = step.pathLabel
-            ? step.pathLabel
-            : (vt === "decision" && step.branchLabels?.primary) ? step.branchLabels.primary : null;
-          const midX = (sx + tx) / 2;
+          const midX  = (sx + tx) / 2;
           const midY2 = (sy + ty) / 2;
           return (
-            <g key={step.id}>
+            <g key={`conn-${ci}`}>
               <path d={path} fill="none" stroke={strokeColor}
-                strokeWidth={(step.isBottleneck || isOBN) ? 2 : 1.5}
-                strokeDasharray={step.isBottleneck ? "5 3" : isRw ? "4 2" : isMsg ? "6 3" : undefined}
+                strokeWidth={(fromStep.isBottleneck || isOBN) ? 2 : 1.5}
+                strokeDasharray={fromStep.isBottleneck ? "5 3" : isRw ? "4 2" : isMsg ? "6 3" : undefined}
                 markerEnd={markerId} />
-              {pathLabelText && (
+              {conn.label && (
                 <g>
                   <rect x={midX - 22} y={midY2 - 9} width={44} height={13} rx="3"
                     fill="#FEF9C3" stroke="#F59E0B" strokeWidth="0.8" opacity="0.95" />
                   <text x={midX} y={midY2 + 1} textAnchor="middle" fontSize="8"
                     fill="#78350F" fontFamily="Inter,system-ui,sans-serif" fontWeight="600">
-                    {pathLabelText.slice(0, 14)}
+                    {conn.label.slice(0, 14)}
                   </text>
                 </g>
               )}

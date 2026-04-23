@@ -3202,15 +3202,6 @@ export default function CapturePage({ params }: Props) {
                 <DndContext sensors={dndSensors} collisionDetection={closestCenter} onDragStart={e => setActiveDragId(Number(e.active.id))} onDragEnd={handleDragEnd}>
                   <SortableContext items={viewedAsiSteps.map(s => s.id)} strategy={verticalListSortingStrategy}>
                     {(() => {
-                      const swimlaneGroups = viewedAsiSteps.reduce((acc: Record<string, typeof viewedAsiSteps>, step) => {
-                        const lane = step.swimlane ?? step.ownerRole ?? "Unassigned";
-                        if (!acc[lane]) acc[lane] = [];
-                        acc[lane].push(step);
-                        return acc;
-                      }, {});
-                      const laneOrder = Object.keys(swimlaneGroups);
-                      const isGrouped = laneOrder.length > 1;
-
                       type StepItem = typeof viewedAsiSteps[0];
 
                       const stepRowProps = (step: StepItem) => ({
@@ -3228,39 +3219,77 @@ export default function CapturePage({ params }: Props) {
                         }),
                       });
 
-                      const renderSteps = (steps: StepItem[]) => steps.map(s => (
-                        <div key={s.id} className={cn(
-                          (s as any).pathLabel && "ml-6 border-l-2 border-blue-200 dark:border-blue-500/30 pl-3",
-                          (s as any).isParallelTrack && "border-2 border-dashed border-purple-200 dark:border-purple-500/30 rounded-lg"
-                        )}>
-                          {(s as any).pathLabel && (
-                            <div className="text-[10px] font-semibold text-blue-600 dark:text-blue-400 mb-1 flex items-center gap-1">
-                              <span className="inline-block w-3 h-px bg-blue-400" />
-                              Via: {(s as any).pathLabel}
-                            </div>
-                          )}
-                          {(s as any).isParallelTrack && (
-                            <div className="text-[10px] font-semibold text-purple-600 dark:text-purple-400 mb-1 px-2 pt-1 flex items-center gap-1">
-                              <span>⟳</span> Parallel track — runs independently
-                            </div>
-                          )}
-                          <SortableStepRow {...stepRowProps(s)} />
-                        </div>
-                      ));
+                      // Categorise steps
+                      const parallelItems = viewedAsiSteps.filter(s => (s as any).isParallelTrack);
+                      const branchItems   = viewedAsiSteps.filter(s => (s as any).pathLabel && !(s as any).isParallelTrack);
+                      const mainItems     = viewedAsiSteps.filter(s => !(s as any).isParallelTrack && !(s as any).pathLabel);
+
+                      // Build flow-aware groups: each main step, or a decision with its branch tree
+                      type FlowGroup =
+                        | { kind: "step"; step: StepItem }
+                        | { kind: "decision"; step: StepItem; paths: Map<string, StepItem[]> };
+
+                      const flowGroups: FlowGroup[] = mainItems.map(step => {
+                        if (step.stepType !== "decision") return { kind: "step", step };
+                        const nextDecision = mainItems.find(s => s.stepType === "decision" && s.sortOrder > step.sortOrder);
+                        const myBranches = branchItems
+                          .filter(bs =>
+                            bs.sortOrder > step.sortOrder &&
+                            (!nextDecision || bs.sortOrder < nextDecision.sortOrder)
+                          )
+                          .sort((a, b) => a.sortOrder - b.sortOrder);
+                        if (myBranches.length === 0) return { kind: "step", step };
+                        const paths = new Map<string, StepItem[]>();
+                        for (const branch of myBranches) {
+                          const label = (branch as any).pathLabel ?? "Branch";
+                          if (!paths.has(label)) paths.set(label, []);
+                          paths.get(label)!.push(branch);
+                        }
+                        return { kind: "decision", step, paths };
+                      });
 
                       return (
                         <div className="space-y-1">
-                          {isGrouped ? laneOrder.map(lane => (
-                            <div key={lane} className="space-y-1">
-                              <div className="flex items-center gap-2 px-1 pt-3 pb-1 first:pt-0">
-                                <div className="h-px flex-1 bg-border" />
-                                <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider px-2 shrink-0">{lane}</span>
-                                <div className="h-px flex-1 bg-border" />
+                          {flowGroups.map(group => {
+                            if (group.kind === "step") {
+                              return <SortableStepRow key={group.step.id} {...stepRowProps(group.step)} />;
+                            }
+                            // Decision step with branch tree
+                            return (
+                              <div key={group.step.id} className="space-y-1">
+                                <SortableStepRow {...stepRowProps(group.step)} />
+                                <div className="ml-4 pl-3 border-l-2 border-amber-200 dark:border-amber-500/30 space-y-3 py-1">
+                                  {Array.from(group.paths.entries()).map(([label, steps]) => (
+                                    <div key={label} className="space-y-1">
+                                      <div className="flex items-center gap-1.5 text-[10px] font-semibold text-amber-700 dark:text-amber-400">
+                                        <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
+                                          <path d="M1 5 L5 2 L9 5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/>
+                                        </svg>
+                                        {label}
+                                      </div>
+                                      <div className="ml-3 pl-2 border-l border-blue-200 dark:border-blue-500/20 space-y-1">
+                                        {steps.map(step => (
+                                          <SortableStepRow key={step.id} {...stepRowProps(step)} />
+                                        ))}
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
                               </div>
-                              {renderSteps(swimlaneGroups[lane])}
+                            );
+                          })}
+
+                          {/* Parallel track steps — shown as a separate section at the bottom */}
+                          {parallelItems.length > 0 && (
+                            <div className="mt-3 rounded-lg border-2 border-dashed border-purple-200 dark:border-purple-500/30 p-2 space-y-1">
+                              <div className="flex items-center gap-1.5 text-[10px] font-semibold text-purple-600 dark:text-purple-400 pb-1">
+                                <span>⟳</span> Parallel tracks — run independently
+                              </div>
+                              {parallelItems.map(step => (
+                                <SortableStepRow key={step.id} {...stepRowProps(step)} />
+                              ))}
                             </div>
-                          )) : renderSteps(viewedAsiSteps)
-                          }
+                          )}
                         </div>
                       );
                     })()}
