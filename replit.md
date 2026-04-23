@@ -560,3 +560,50 @@ Defence-in-depth gate between the extractor and the persistence layer. Runs auto
 - The six new normalised tables are not yet in the live DB — gateways/loops/endEvents are still stored as JSONB blobs in `captureExtractionMetaTable`. Normalised persistence can be enabled by running the generated migration.
 - The `ProcessMapDiagram` SVG overlay rendering (from T005) draws overlays from the JSONB-stored data via the `extraction-meta-summary` endpoint, which works without the normalised tables.
 - Re-importing the test CSVs is required to produce v2-quality output; existing DB data was extracted with v1 prompt.
+
+## Capture Phase — Upgrade A + B (April 2026)
+
+Two major Capture phase improvements:
+
+### Upgrade A: Batch-Atomic Extraction
+**Goal**: ONE AI extraction call across ALL uploaded CSVs together, not a separate call per file.
+
+**How it works** (Console data sources tab):
+1. User uploads CSV files → each goes to `POST /capture/:engId/data-sources/import`
+2. That endpoint now just **saves and queues** — stores encrypted content, attaches to an import session, returns `{ importSessionId, dataSource }` **immediately** (no AI call)
+3. A batch panel appears in the UI showing all queued files + row counts
+4. User clicks "Extract from N sources" → `POST /capture/:engId/import-sessions/:sessionId/complete`
+5. That endpoint decrypts all sources, builds a single combined prompt, makes ONE AI call, validates, merges with existing steps, stores preview
+6. Returns `previewId` + full preview — user reviews in the existing import dialog → "Apply" → `POST /capture/:engId/data-sources/import/apply`
+
+**Portal flow**: `POST /capture/:engId/import-event-log/batch` accepts `sources[]` array — runs one extraction across all sources in a single AI call. `runImportAll` was updated to call this endpoint.
+
+**Schema additions** (`lib/db/src/schema/capture.ts`):
+- `captureDataSourcesTable`: `reusableForRefinement`, `contentEncrypted`, `contentSha256`, `tokenCount`, `lastUsedInExtraction` columns added
+- `captureImportSessionsTable`: new table with `id`, `engagementId`, `createdBy`, `status`, `sourceIds`, `extractionMode`, `extractionResult`, `validationOutcome`, `tokensUsed`, `completedAt`
+
+### Upgrade B: Persistent Encrypted Source Memory
+**Goal**: When re-importing with new data, provide prior CSV content as context to the AI for better refinement.
+
+**How it works**:
+- `data-sources/import` now stores AES-encrypted source content (`contentEncrypted` column)
+- `import-sessions/:sessionId/complete` detects "refinement mode" (existing process steps in DB)
+- In refinement mode, loads prior sources flagged `reusableForRefinement=true` via `loadReusableSources()` helper
+- Previous source content (budget-sampled to fit token limits) is injected into the batch prompt as `PREVIOUS SOURCE` blocks with a `REFINEMENT_PREAMBLE`
+- GDPR toggle: per-source checkbox in the console batch panel → `PATCH /capture/:engId/data-sources/:sourceId/reusable`
+- Auto-cleanup: `setInterval` deletes import sessions older than 48 hours
+
+**Validator threshold tuning** (§38 update):
+- `checkEvidenceDiscipline` now has tiered thresholds: <50 rows → 85%, 50-200 rows → 70%, ≥200 rows → 60%
+- `SMALL_DATASET_ADJUSTMENT` warning added for files under 50 rows
+- `totalSourceRows` field added to `ValidatorContext` (passed from batch extraction)
+
+**New API routes**:
+- `GET /capture/:engId/import-sessions` — list active collecting sessions
+- `POST /capture/:engId/import-sessions` — create a session manually
+- `POST /capture/:engId/import-sessions/:sessionId/complete` — batch-atomic extraction
+- `PATCH /capture/:engId/data-sources/:sourceId/reusable` — toggle GDPR reusable flag
+- `POST /capture/:engId/import-event-log/batch` — portal batch extraction
+
+**New modules**:
+- `artifacts/api-server/src/lib/capture-source-memory.ts` — `loadReusableSources()` + `encryptSourceContent()` helpers

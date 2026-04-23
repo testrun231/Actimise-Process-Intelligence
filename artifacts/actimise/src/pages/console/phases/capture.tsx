@@ -233,6 +233,14 @@ export default function CapturePage({ params }: Props) {
   const [dataSources, setDataSources] = useState<DataSource[]>([]);
   const [dsImporting, setDsImporting] = useState<string[]>([]); // file names currently being processed
   const [dsDragOver, setDsDragOver] = useState(false);
+
+  // Upgrade A: import session for batch-atomic extraction
+  const [importSessionId, setImportSessionId] = useState<number | null>(null);
+  const [importSessionSources, setImportSessionSources] = useState<Array<{
+    dsId: number; fileName: string; rowCount: number; reusable: boolean;
+  }>>([]);
+  const [batchExtracting, setBatchExtracting] = useState(false);
+  const [refinementInfo, setRefinementInfo] = useState<{ sourceCount: number; sampleSummary: string } | null>(null);
   const [correlating, setCorrelating] = useState(false);
   const [correlationResult, setCorrelationResult] = useState<Record<string, string> | null>(null);
   const [filterDataSource, setFilterDataSource] = useState<number | null>(null);
@@ -884,23 +892,38 @@ export default function CapturePage({ params }: Props) {
             `/capture/${engId}/data-sources/import`, token,
             {
               method: "POST",
-              body: JSON.stringify({ csvText: text, fileName: file.name, sessionId: activeSessionId }),
+              body: JSON.stringify({
+                csvText: text,
+                fileName: file.name,
+                sessionId: activeSessionId,
+                importSessionId: importSessionId ?? undefined,
+              }),
             }
           );
-          // Show import confirmation dialog before applying
-          setImportPreview({
-            previewId: result.previewId,
-            fileName: file.name,
-            summary: result.dataSource?.description ?? result.summary ?? "",
-            processName: result.dataSource?.fileName ?? file.name,
-            newItemsCount: result.preview?.newItemsCount ?? 0,
-            matchesCount: result.preview?.matchesCount ?? 0,
-            newItems: result.preview?.newItems ?? [],
-            matches: result.preview?.matches ?? [],
-            pipeline: result.pipeline ?? {},
-            applyEndpoint: `/capture/${engId}/data-sources/import/apply`,
-            pendingDataSource: result.dataSource,
-          });
+          // Upgrade A: queue file into import session, don't extract yet
+          if (result.importSessionId) {
+            setImportSessionId(result.importSessionId);
+          }
+          if (result.dataSource) {
+            setImportSessionSources(prev => {
+              const already = prev.some(s => s.dsId === result.dataSource.id);
+              if (already) return prev;
+              return [...prev, {
+                dsId: result.dataSource.id,
+                fileName: file.name,
+                rowCount: result.dataSource.rowCount ?? 0,
+                reusable: result.dataSource.reusableForRefinement ?? true,
+              }];
+            });
+            setDataSources(prev => {
+              const already = prev.some(s => s.id === result.dataSource.id);
+              return already ? prev : [...prev, result.dataSource];
+            });
+          }
+          if (result.refinement) {
+            setRefinementInfo(result.refinement);
+          }
+          toast({ title: `${file.name} queued`, description: `Ready to extract. Upload more files or click Extract.` });
         } catch (err: any) {
           toast({ title: `Failed to process ${file.name}`, description: err.message, variant: "destructive" });
         } finally {
@@ -909,6 +932,51 @@ export default function CapturePage({ params }: Props) {
       };
       reader.readAsText(file);
     });
+  };
+
+  // Upgrade A: run ONE batch extraction across all queued sources
+  const runBatchExtraction = async () => {
+    if (!importSessionId || importSessionSources.length === 0) return;
+    setBatchExtracting(true);
+    try {
+      const result = await apiFetch<any>(
+        `/capture/${engId}/import-sessions/${importSessionId}/complete`, token,
+        { method: "POST", body: JSON.stringify({ sessionId: activeSessionId }) }
+      );
+      setImportPreview({
+        previewId: result.previewId,
+        fileName: `${importSessionSources.length} source${importSessionSources.length !== 1 ? "s" : ""}`,
+        summary: result.rowStats ?? result.meta?.rowStats ?? "",
+        processName: result.meta?.processName ?? "",
+        newItemsCount: result.preview?.newItemsCount ?? result.newItems?.length ?? 0,
+        matchesCount: result.preview?.matchesCount ?? result.matches?.length ?? 0,
+        newItems: result.preview?.newItems ?? result.newItems ?? [],
+        matches: result.preview?.matches ?? result.matches ?? [],
+        pipeline: result.pipeline ?? {},
+        applyEndpoint: `/capture/${engId}/data-sources/import/apply`,
+      });
+      setImportSessionId(null);
+      setImportSessionSources([]);
+      setRefinementInfo(null);
+    } catch (err: any) {
+      toast({ title: "Extraction failed", description: err.message, variant: "destructive" });
+    } finally {
+      setBatchExtracting(false);
+    }
+  };
+
+  // Upgrade B: toggle reusable-for-refinement on a source
+  const toggleSourceReusable = async (dsId: number, currentValue: boolean) => {
+    const newValue = !currentValue;
+    try {
+      await apiFetch(`/capture/${engId}/data-sources/${dsId}/reusable`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ reusableForRefinement: newValue }),
+      });
+      setImportSessionSources(prev => prev.map(s => s.dsId === dsId ? { ...s, reusable: newValue } : s));
+    } catch {
+      toast({ title: "Failed to update source preference", variant: "destructive" });
+    }
   };
 
   const applyImport = async () => {
@@ -1650,9 +1718,57 @@ export default function CapturePage({ params }: Props) {
                     {dsImporting.map(name => (
                       <div key={name} className="flex items-center gap-2 text-xs text-muted-foreground p-2 bg-muted/30 rounded border animate-pulse">
                         <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
-                        <span>Analysing <strong>{name}</strong> with AI...</span>
+                        <span>Saving <strong>{name}</strong>…</span>
                       </div>
                     ))}
+                  </div>
+                )}
+
+                {/* Upgrade A: batch extraction panel */}
+                {importSessionSources.length > 0 && (
+                  <div className="rounded-lg border border-primary/30 bg-primary/5 p-3 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-primary">
+                        {importSessionSources.length} source{importSessionSources.length !== 1 ? "s" : ""} queued for extraction
+                      </span>
+                      <Button
+                        size="sm"
+                        className="h-7 text-xs"
+                        disabled={batchExtracting || dsImporting.length > 0}
+                        onClick={runBatchExtraction}
+                      >
+                        {batchExtracting ? (
+                          <><Loader2 className="h-3 w-3 animate-spin mr-1" />Extracting…</>
+                        ) : (
+                          `Extract from ${importSessionSources.length} source${importSessionSources.length !== 1 ? "s" : ""}`
+                        )}
+                      </Button>
+                    </div>
+                    <div className="space-y-1">
+                      {importSessionSources.map(src => (
+                        <div key={src.dsId} className="flex items-center justify-between text-xs text-muted-foreground">
+                          <span className="flex items-center gap-1.5">
+                            <FileText className="h-3 w-3 shrink-0" />
+                            <span>{src.fileName}</span>
+                            {src.rowCount > 0 && <span className="text-[10px] text-muted-foreground/60">({src.rowCount.toLocaleString()} rows)</span>}
+                          </span>
+                          <label className="flex items-center gap-1 cursor-pointer select-none">
+                            <input
+                              type="checkbox"
+                              className="h-3 w-3 rounded"
+                              checked={src.reusable}
+                              onChange={() => toggleSourceReusable(src.dsId, src.reusable)}
+                            />
+                            <span className="text-[10px]">Reuse for future</span>
+                          </label>
+                        </div>
+                      ))}
+                    </div>
+                    {refinementInfo && (
+                      <p className="text-[10px] text-amber-600 mt-1">
+                        Refinement mode — {refinementInfo.sourceCount} prior source{refinementInfo.sourceCount !== 1 ? "s" : ""} will be included to enrich context
+                      </p>
+                    )}
                   </div>
                 )}
 

@@ -124,6 +124,28 @@ export const captureDataSourcesTable = pgTable("capture_data_sources", {
   stepsExtracted: integer("steps_extracted").notNull().default(0),
   sortOrder: integer("sort_order").notNull().default(0),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  // Upgrade B — persistent encrypted source memory
+  reusableForRefinement: boolean("reusable_for_refinement").notNull().default(true),
+  contentEncrypted: text("content_encrypted"),       // AES-256-GCM encrypted raw CSV/text
+  contentSha256: text("content_sha256"),             // SHA-256 of plaintext for dedup
+  tokenCount: integer("token_count"),                // estimated prompt tokens for budget cap
+  lastUsedInExtraction: timestamp("last_used_in_extraction", { withTimezone: true }),
+});
+
+// ── Capture Import Sessions ────────────────────────────────────────────────────
+// Tracks a batch upload session: multiple sources collected → single extraction + validation
+export const captureImportSessionsTable = pgTable("capture_import_sessions", {
+  id: serial("id").primaryKey(),
+  engagementId: integer("engagement_id").notNull().references(() => engagementsTable.id),
+  createdBy: integer("created_by"),                  // userId of consultant who opened the session
+  status: text("status").notNull().default("collecting"), // collecting | extracting | completed | failed
+  sourceIds: jsonb("source_ids").notNull().default([]), // integer[] of captureDataSourcesTable.id
+  extractionMode: text("extraction_mode"),           // initial | refinement
+  extractionResult: jsonb("extraction_result"),      // full AI extraction output (for audit)
+  validationOutcome: jsonb("validation_outcome"),    // ValidationOutcome from capture-validator
+  tokensUsed: integer("tokens_used"),                // total prompt tokens consumed
+  completedAt: timestamp("completed_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
 export const captureSessionsTable = pgTable("capture_sessions", {

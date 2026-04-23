@@ -134,6 +134,7 @@ export type ValidatorContext = {
   discoveryContext?: string;
   inputSourceRowIds?: Set<string>;
   skipReferentialChecks?: boolean;
+  totalSourceRows?: number;  // combined row count across all sources in the batch
 };
 
 // ─── Layer 1 helpers ──────────────────────────────────────────────────────────
@@ -274,7 +275,7 @@ function checkProcessAnchoring(p: CaptureExtractionPayload, ctx: ValidatorContex
 }
 
 // 1.4 Evidence discipline
-function checkEvidenceDiscipline(p: CaptureExtractionPayload): ValidationIssue[] {
+function checkEvidenceDiscipline(p: CaptureExtractionPayload, ctx?: ValidatorContext): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const steps = p.steps ?? [];
   if (steps.length === 0) return issues;
@@ -298,7 +299,31 @@ function checkEvidenceDiscipline(p: CaptureExtractionPayload): ValidationIssue[]
   }
 
   const inferredPct = inferredCount / steps.length;
-  if (inferredPct > 0.60) {
+
+  // Tiered block threshold based on combined source row count (Step 4.1)
+  const totalRows = ctx?.totalSourceRows
+    ?? (ctx ? Object.values(ctx.sourceFileRowCounts).reduce((a, b) => a + b, 0) : 0);
+  let blockThreshold: number;
+  let thresholdLabel: string;
+  if (totalRows < 50) {
+    blockThreshold = 0.85;
+    thresholdLabel = "85%";
+  } else if (totalRows < 200) {
+    blockThreshold = 0.70;
+    thresholdLabel = "70%";
+  } else {
+    blockThreshold = 0.60;
+    thresholdLabel = "60%";
+  }
+
+  const relaxed = blockThreshold > 0.60;
+  if (relaxed) {
+    issues.push(warn("SMALL_DATASET_ADJUSTMENT", "steps",
+      `Evidence thresholds relaxed due to small dataset (${totalRows} rows). PREDOMINANTLY_INFERRED block threshold raised to ${thresholdLabel}. Consider capturing additional sources before presenting to client.`,
+      "Upload additional data sources or record a session to strengthen evidence."));
+  }
+
+  if (inferredPct > blockThreshold) {
     issues.push(block("PREDOMINANTLY_INFERRED", "steps",
       `${Math.round(inferredPct * 100)}% of steps (${inferredCount}/${steps.length}) have inferred/hypothesis evidence. Extraction is too weak to persist.`,
       "Collect more source data before re-running the extraction."));
@@ -551,7 +576,7 @@ export async function validateCaptureExtraction(
     allIssues.push(...checkReferentialIntegrity(input));
   }
   allIssues.push(...checkProcessAnchoring(input, context));
-  allIssues.push(...checkEvidenceDiscipline(input));
+  allIssues.push(...checkEvidenceDiscipline(input, context));
   allIssues.push(...checkSwimlaneSanity(input, context));
   allIssues.push(...checkStepNaming(input));
   allIssues.push(...checkHallucinatedSources(input, context));

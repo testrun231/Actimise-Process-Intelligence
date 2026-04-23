@@ -769,50 +769,48 @@ export default function PortalCapturePage({ params }: Props) {
   const updateQueueItem = (id: string, updates: Partial<ImportQueueItem>) =>
     setImportQueue(prev => prev.map(i => i.id === id ? { ...i, ...updates } : i));
 
+  // Upgrade A: run ONE extraction across ALL pending sources (batch-atomic)
   const runImportAll = async () => {
     const pending = importQueue.filter(i => i.status === "pending");
     if (!pending.length) return;
     setCsvImporting(true);
+    pending.forEach(item => updateQueueItem(item.id, { status: "processing" }));
 
-    const filePreviews: Array<{
-      previewId: string; fileName: string; summary: string;
-      newItems: Array<{ stepName: string; objectType: string }>;
-      matches: Array<{ existingId: number; existingName: string; incomingName: string; matchMethod: string; confidence: number }>;
-      pipeline: Record<string, number>;
-    }> = [];
-
-    for (const item of pending) {
-      updateQueueItem(item.id, { status: "processing" });
-      try {
-        const result = await apiFetch<any>(`/capture/${engId}/import-event-log`, token, {
-          method: "POST",
-          body: JSON.stringify({
+    try {
+      const result = await apiFetch<any>(`/capture/${engId}/import-event-log/batch`, token, {
+        method: "POST",
+        body: JSON.stringify({
+          sources: pending.map(item => ({
             csvText: item.rawText,
-            sessionId: activeSessionId,
+            fileName: item.fileName,
             sourceSystem: item.sourceSystem || item.fileName,
-          }),
-        });
-        updateQueueItem(item.id, { status: "done", result });
-        filePreviews.push({
+          })),
+          sessionId: activeSessionId,
+        }),
+      });
+
+      // Mark all as done
+      pending.forEach(item => updateQueueItem(item.id, { status: "done", result }));
+
+      // Single combined preview
+      setBatchPreview({
+        files: [{
           previewId: result.previewId,
-          fileName: item.fileName,
-          summary: result.summary ?? "",
+          fileName: `${pending.length} source${pending.length !== 1 ? "s" : ""} (${pending.map(i => i.fileName).join(", ")})`,
+          summary: result.rowStats ?? "",
           newItems: result.preview?.newItems ?? [],
           matches: result.preview?.matches ?? [],
           pipeline: result.pipeline ?? {},
-        });
-      } catch (err: any) {
-        const validationOutcome = err?.data?.validationOutcome ?? null;
-        updateQueueItem(item.id, { status: "error", error: err.message, validationOutcome });
-      }
-    }
-
-    if (filePreviews.length > 0) {
-      setBatchPreview({ files: filePreviews });
+        }],
+      });
       setExcludedNewSteps(new Set());
       setDisputedMatchIds(new Set());
+    } catch (err: any) {
+      const validationOutcome = err?.data?.validationOutcome ?? null;
+      pending.forEach(item => updateQueueItem(item.id, { status: "error", error: err.message, validationOutcome }));
+    } finally {
+      setCsvImporting(false);
     }
-    setCsvImporting(false);
   };
 
   const retryQueueItem = async (item: ImportQueueItem) => {
@@ -820,12 +818,12 @@ export default function PortalCapturePage({ params }: Props) {
     updateQueueItem(item.id, { status: "processing", error: undefined, validationOutcome: null });
     setCsvImporting(true);
     try {
-      const result = await apiFetch<any>(`/capture/${engId}/import-event-log`, token, {
+      // Retry using the batch endpoint (even for a single source, for consistency)
+      const result = await apiFetch<any>(`/capture/${engId}/import-event-log/batch`, token, {
         method: "POST",
         body: JSON.stringify({
-          csvText: item.rawText,
+          sources: [{ csvText: item.rawText, fileName: item.fileName, sourceSystem: item.sourceSystem || item.fileName }],
           sessionId: activeSessionId,
-          sourceSystem: item.sourceSystem || item.fileName,
         }),
       });
       updateQueueItem(item.id, { status: "done", result });
@@ -833,7 +831,7 @@ export default function PortalCapturePage({ params }: Props) {
         const newFile = {
           previewId: result.previewId,
           fileName: item.fileName,
-          summary: result.summary ?? "",
+          summary: result.rowStats ?? "",
           newItems: result.preview?.newItems ?? [],
           matches: result.preview?.matches ?? [],
           pipeline: result.pipeline ?? {},
