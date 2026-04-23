@@ -168,7 +168,6 @@ export default function PrivacyPolicyPage() {
             <ul className="space-y-2 mt-1">
               {[
                 ["OpenAI (OpenAI Ireland Ltd / OpenAI LLC)", "AI-assisted content generation", "Ireland / USA"],
-                ["Replit Inc.", "Platform hosting and infrastructure", "USA"],
                 ["Sentry (Functional Software Inc.)", "Error monitoring and diagnostics", "USA"],
                 ["Zoho Corporation", "Transactional email delivery", "India / UK"],
               ].map(([name, purpose, location]) => (
