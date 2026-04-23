@@ -1,0 +1,288 @@
+CAPTURE BATCH EXTRACTION — DEFINITIVE FIX
+Stop patching. Replace the entire v2 extraction with a new function that we fully control.
+
+---
+
+WHY PREVIOUS FIXES HAVEN'T WORKED
+
+We have been sending prompt text to modify a v2 extraction prompt that was created by Replit and that we cannot read. The instructions may be landing in the wrong place, using the wrong output field names, or being overridden by other instructions in the prompt. After four failed attempts to patch it, the correct approach is to replace it entirely with a new extraction function whose full text is specified here.
+
+---
+
+STEP A — READ AND REPORT BEFORE CHANGING ANYTHING
+
+Run these and report the output:
+
+  grep -rn "No steps emitted" artifacts/api-server/src/ --include="*.ts"
+  grep -rn "target_process_name" artifacts/api-server/src/ --include="*.ts"
+  grep -rn "import-sessions\|importSession\|session.*complete" artifacts/api-server/src/routes/ --include="*.ts"
+
+For each file found, show:
+  1. The file path
+  2. The name of the function or route handler that calls generateText for batch CSV extraction
+  3. The first line of the prompt string passed to generateText in that function
+  4. The maxTokens value passed to generateText in that function
+  5. How the result is parsed (what field names are read from the JSON)
+  6. Where the validator is called and what field it checks for steps
+
+Report all of this before making any change.
+
+---
+
+STEP B — INCREASE TOKEN LIMIT ON THE BATCH EXTRACTION CALL
+
+Find the generateText call in the batch session extraction function.
+Change the maxTokens parameter from whatever it currently is to 16000.
+
+A batch of 4 CSV files with hundreds of rows total can easily require more than 8192 tokens
+to produce a complete extraction. If the AI hits the token limit it returns a truncated
+JSON response that parses to steps: [] because the steps array got cut off mid-generation.
+
+This single change may resolve the issue entirely. Make this change first and test before
+proceeding with the rest of this prompt.
+
+  await generateText(systemPrompt, userPrompt, 16000)
+
+---
+
+STEP C — IF STILL FAILING: REPLACE THE ENTIRE EXTRACTION FUNCTION
+
+If increasing the token limit does not fix it, replace the entire batch extraction
+function with the following. This is a complete, self-contained implementation.
+
+Find the function that:
+  - Is called from POST /capture/:engId/import-sessions/:sessionId/complete (or equivalent)
+  - Calls generateText with the batch CSV content
+  - Returns { steps, swimlanes, target_process_name } or similar
+
+Replace the generateText call and all surrounding logic with this:
+
+---REPLACEMENT EXTRACTION FUNCTION---
+
+// Load discovery context to anchor the extraction
+const rawCtx = await db.select().from(clientContextTable)
+  .where(eq(clientContextTable.engagementId, engId));
+const ctx = rawCtx[0] ? decryptFields(rawCtx[0], CTX_FIELDS) : null;
+const targetProcess = (ctx as any)?.targetProcess ?? null;
+const sector = (ctx as any)?.sector ?? null;
+const problem = (ctx as any)?.problemStatement ?? null;
+const systems = (ctx as any)?.systemsInUse ?? null;
+
+// Build source summaries for each loaded source
+// loadedSources = the array of decrypted source records loaded earlier
+const sourceSummaries = loadedSources.map((src: any, idx: number) => {
+  const csvContent = src.csvText ?? src.contentDecrypted ?? "";
+  const lines = csvContent.split("\n").filter((l: string) => l.trim());
+  const header = lines[0] ?? "";
+  const dataLines = lines.slice(1);
+  const MAX_ROWS = 300;
+  const sample = dataLines.length > MAX_ROWS
+    ? dataLines.filter((_: string, i: number) => i % Math.ceil(dataLines.length / MAX_ROWS) === 0).slice(0, MAX_ROWS)
+    : dataLines;
+  return `SOURCE ${idx + 1}: ${src.fileName} (${dataLines.length} rows)\nCOLUMNS: ${header}\nDATA SAMPLE (${sample.length} rows):\n${sample.join("\n")}`;
+}).join("\n\n---\n\n");
+
+const systemPrompt = `You are a senior process analyst and business consultant with 20 years of experience. Your job is to extract structured process steps from raw business data exports. You always find process evidence regardless of the data format. You never return an empty steps array if there is any business activity visible in the data.`;
+
+const userPrompt = `You have been given ${loadedSources.length} data file(s) from a real business. Extract the AS-IS process steps visible in this data.
+
+${targetProcess || sector || problem ? `ENGAGEMENT CONTEXT:
+Target process: ${targetProcess ?? "Infer from the data"}
+Sector: ${sector ?? "Infer from the data"}
+Problem being addressed: ${problem ?? "Not specified"}
+Systems in use: ${systems ?? "Infer from the data"}
+
+` : ""}SOURCE DATA:
+${sourceSummaries}
+
+EXTRACTION RULES:
+
+RULE 1 — IDENTIFY WHAT THE DATA IS A RECORD OF
+Before extracting, determine: Is this a log of communications? A log of cases/requests being processed? A log of calls or meetings? A log of platform activity? A spreadsheet tracker? Read the column names and a few rows to understand.
+
+RULE 2 — EXTRACT PATTERNS, NOT ROWS
+Do not create one step per row. Create one step per RECURRING ACTIVITY TYPE. If 45 rows all represent "student asks a question via WhatsApp", that is one step with frequencyCount=45, not 45 steps.
+
+RULE 3 — INFER STEPS FROM BEHAVIORAL PATTERNS
+The process is hidden in the data, not always in a single column. Look for:
+- Sequences: what happens first, then next, then after that?
+- Handoffs: data moving from one person/team/system to another
+- Decisions: branches based on a condition (complete vs incomplete, escalated vs resolved)
+- Delays: time gaps, "pending", "waiting", "chasing" language
+- Rework: repeated attempts, "second time this week", "same question again", "followed up"
+- Failures: "no response", "never got back", "dropped", blank outcome fields
+
+RULE 4 — HANDLE MESSY DATA WITHOUT FAILING
+- Missing values (blank, "?", "tbd", "unclear", "N/A"): treat as absent, do not skip the row
+- Mixed date formats: parse all of them, do not discard rows with unusual formats
+- Multiple languages: process content in any language, steps are the same type regardless
+- Name aliases (K., Karim, Karim S., karim = same person): merge into one role
+- Anonymous users ("Anon", "?", blank): group as "Unknown participant"
+- Quoted commas in CSV fields: these are single field values, not multiple columns
+
+RULE 5 — ALWAYS PRODUCE STEPS
+Every file that contains readable business data contains process evidence. You MUST return at least one step per source file. The only exception is a file that is completely empty or contains only corrupted binary data.
+
+If the data is ambiguous, create a step like "Process activity (inferred)" with evidenceStatus "inferred" and confidenceScore 0.4. A low-confidence step is always better than no step.
+
+RULE 6 — NAME STEPS AS IMPERATIVE VERB-NOUN PHRASES
+Good: "Submit deal assessment request", "Review application completeness", "Escalate to 1:1 call"
+Bad: "Student frustration", "Karim", "Deal assessment", "Question asked"
+Every step name must describe an ACTION that a PERSON or SYSTEM performs.
+
+RULE 7 — FLAG PROCESS INTELLIGENCE
+For each step, actively check:
+- isBottleneck: true if one person handles >60% of instances, or if there is evidence of queuing/delay
+- isAutomationCandidate: true if the step is high-volume, rule-based, and requires no judgment
+- isRework: true if the step is being done again because it wasn't resolved the first time
+- painPoints: specific evidence of problems at this step (slow responses, dropped cases, repeat questions)
+
+Return this exact JSON (no markdown, no code fences, just the JSON object):
+{
+  "target_process_name": "Name of the process being mapped (use engagement context if provided, otherwise infer)",
+  "processDescription": "2-3 sentence description of what this process is and the core problem visible in the data",
+  "steps": [
+    {
+      "stepName": "Imperative verb-noun phrase describing the action",
+      "description": "What specifically happens at this step, citing evidence from the data",
+      "ownerRole": "Role or person performing this step (resolve aliases to a canonical name)",
+      "teamName": "Team or department if identifiable",
+      "systemTool": "System or tool used at this step, or null",
+      "stepClass": "manual OR automated OR decision OR review",
+      "stepType": "task OR decision OR start OR end OR subprocess",
+      "bpmnElementType": "userTask OR serviceTask OR businessRuleTask OR gatewayExclusive OR startEvent OR endEvent",
+      "pathType": "normal OR exception OR rework OR decision OR wait OR handoff",
+      "evidenceStatus": "observed OR transcript_supported OR inferred",
+      "swimlane": "The lane this step belongs to (must match a swimlane name below)",
+      "isBottleneck": false,
+      "isRework": false,
+      "isValueAdd": true,
+      "isAutomationCandidate": false,
+      "confidenceScore": 0.75,
+      "frequencyCount": 1,
+      "painPoints": "Specific observed problems at this step, or null",
+      "inputs": "What is needed to start this step, or null",
+      "outputs": "What this step produces, or null",
+      "handleTimeMinutes": null,
+      "waitTimeMinutes": null,
+      "frequency": "always OR often OR sometimes OR rarely OR exceptional",
+      "sourceFileNames": ["which source file(s) this step was evidenced from"]
+    }
+  ],
+  "swimlanes": [
+    {
+      "id": "lane_1",
+      "name": "Swimlane name (role, team, or system)",
+      "description": "Who or what this lane represents"
+    }
+  ],
+  "gateways": [
+    {
+      "id": "gw_1",
+      "name": "Decision question e.g. Are inputs complete?",
+      "position": "After which step this gateway appears",
+      "paths": ["Path A description", "Path B description"]
+    }
+  ],
+  "alias_resolutions": [
+    {
+      "canonical": "The canonical name to use",
+      "aliases": ["All variant spellings found in the data"]
+    }
+  ],
+  "out_of_scope_events": [
+    {
+      "description": "What happened",
+      "source": "Which file",
+      "reason": "Why this is out of scope"
+    }
+  ],
+  "pain_signals": [
+    {
+      "type": "bottleneck OR rework OR dropped_case OR slow_response OR channel_fragmentation OR repeat_question OR missing_handoff",
+      "description": "What the evidence shows",
+      "affectedStep": "Which step name this relates to",
+      "frequency": "How often this occurs"
+    }
+  ],
+  "dataQualityNotes": "Notes on missing data, low-confidence extractions, or what additional sources would improve confidence",
+  "overallConfidence": "high OR medium OR low"
+}`;
+
+const rawExtraction = await generateText(systemPrompt, userPrompt, 16000);
+
+// Parse the extraction result
+let extractionResult: any = { target_process_name: "", steps: [], swimlanes: [], gateways: [], alias_resolutions: [], out_of_scope_events: [], pain_signals: [] };
+try {
+  const jsonStr = extractJsonObject(rawExtraction);
+  if (jsonStr) {
+    extractionResult = JSON.parse(jsonStr);
+  }
+} catch (err) {
+  req.log.warn({ err }, "Failed to parse batch extraction JSON");
+}
+
+// Validate we have at least something
+if (!Array.isArray(extractionResult.steps)) {
+  extractionResult.steps = [];
+}
+if (!Array.isArray(extractionResult.swimlanes)) {
+  extractionResult.swimlanes = [];
+}
+if (!extractionResult.target_process_name?.trim()) {
+  extractionResult.target_process_name = targetProcess ?? "Process (inferred)";
+}
+
+---END REPLACEMENT EXTRACTION FUNCTION---
+
+After the extraction, use the existing buildStepInsertValues function to insert each step:
+
+  for (const step of extractionResult.steps) {
+    await db.insert(processStepsTable).values(
+      buildStepInsertValues(step, engId, sessionId, sortOrder++, "asis")
+    ).returning();
+  }
+
+The step objects from the new prompt already use stepName (not step_name) which matches
+buildStepInsertValues exactly.
+
+---
+
+STEP D — UPDATE THE VALIDATOR TO CHECK THE CORRECT FIELD
+
+In the validator file (found in Step A), find the NO_STEPS check.
+Confirm it checks extractionResult.steps.length (not result.steps or result.step_count).
+
+If it checks a different field, update it to check extractionResult.steps.length.
+
+Also add this check immediately before the validator runs:
+  // Log what we received so failures are diagnosable
+  req.log.info({
+    stepCount: extractionResult?.steps?.length ?? 0,
+    swimlaneCount: extractionResult?.swimlanes?.length ?? 0,
+    targetProcess: extractionResult?.target_process_name,
+    rawLength: rawExtraction?.length ?? 0,
+  }, "Batch extraction result before validation");
+
+This log line will tell us immediately if the AI is returning steps that are being lost
+in parsing, or if the AI genuinely returned steps: [].
+
+---
+
+VERIFICATION
+
+1. pnpm run typecheck — must pass with zero errors
+
+2. Check server logs immediately after uploading the four CSVs.
+   The new log line will show:
+   - If stepCount > 0 but validator blocks → validator field name mismatch (fix Step D)
+   - If stepCount = 0 and rawLength < 500 → AI returned almost nothing → token/model issue
+   - If stepCount = 0 and rawLength > 2000 → JSON parse failure → check extractJsonObject
+
+3. Expected result with all four CSVs:
+   - whatsapp_11_log.csv: 5-8 steps covering the student support interaction pattern
+   - call_log.csv: 2-3 steps (weekly group call, ad-hoc 1:1 escalation call)
+   - skool_activity_log.csv: 3-5 steps (post question, watch module, bypass to WhatsApp)
+   - deal_assessment_requests.csv: 4-6 steps (submit request, check completeness, assess, respond, drop)
+   - Validator returns warn not block
+   - Steps visible in Steps tab

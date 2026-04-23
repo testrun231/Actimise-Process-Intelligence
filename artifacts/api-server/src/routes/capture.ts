@@ -2304,7 +2304,7 @@ router.post("/capture/:engId/import-sessions/:sessionId/complete", requireAuth, 
     const raw = await generateText(
       "You are a senior process analyst producing evidence-linked AS-IS process models for client deliverables. Follow extraction phases A–E exactly. Return only valid JSON.",
       prompt,
-      8192,
+      16000,
     );
 
     let extractedRaw: Record<string, unknown> = {};
@@ -2426,6 +2426,14 @@ Rules:
     // Run validator ONCE on combined output (Step 4.2)
     const sourceFileRowCounts: Record<string, number> = {};
     sourcesWithContent.forEach(s => { sourceFileRowCounts[s.fileName] = s.rowCount; });
+
+    // Step D diagnostic: log extraction result so failures are immediately diagnosable from server logs
+    req.log.info({
+      stepCount: (extractedRaw?.steps as any[])?.length ?? 0,
+      swimlaneCount: (extractedRaw?.swimlanes as any[])?.length ?? 0,
+      targetProcess: extractedRaw?.target_process_name,
+      rawLength: raw?.length ?? 0,
+    }, "Batch extraction result before validation");
 
     const valOutcome = await validateCaptureExtraction(
       extractedRaw as CaptureExtractionPayload,
@@ -2713,7 +2721,7 @@ router.post("/capture/:engId/import-event-log/batch", requireAuth, async (req, r
     const raw = await generateText(
       "You are a senior process analyst producing evidence-linked AS-IS process models for client deliverables. Follow extraction phases A–E exactly. Return only valid JSON.",
       prompt,
-      8192,
+      16000,
     );
 
     let extractedRaw: Record<string, unknown> = {};
