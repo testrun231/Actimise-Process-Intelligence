@@ -159,9 +159,7 @@ function checkSchemaPresence(p: CaptureExtractionPayload): ValidationIssue[] {
     issues.push(warn("SWIMLANES_EMPTY", "swimlanes", "No swimlanes emitted.", "Extractor must define at least one swimlane."));
   }
   const steps = p.steps ?? [];
-  if (steps.length === 0) {
-    issues.push(block("STEPS_EMPTY", "steps", "No steps emitted.", "Extractor must emit at least one step."));
-  }
+  // NOTE: zero-step check is handled in validateCaptureExtraction with small-batch awareness
   for (let i = 0; i < steps.length; i++) {
     const s = steps[i];
     for (const f of ["id", "lane_id", "type", "name", "evidence_status", "confidence"] as const) {
@@ -583,6 +581,28 @@ export async function validateCaptureExtraction(
   allIssues.push(...checkBranchingSanity(input, context));
   allIssues.push(...checkAliasResolutions(input));
   allIssues.push(...checkSelfCheck(input));
+
+  // Small-batch-aware zero-step check (replaces static STEPS_EMPTY block in checkSchemaPresence)
+  const stepCount = (input.steps ?? []).length;
+  if (stepCount === 0) {
+    const totalSourceRows = context.totalSourceRows
+      ?? Object.values(context.sourceFileRowCounts ?? {}).reduce((a, b) => a + b, 0);
+    const isSmallBatch = totalSourceRows > 0 && totalSourceRows < 50;
+    allIssues.push(isSmallBatch
+      ? warn(
+          "SMALL_SOURCE_NO_STEPS",
+          "steps",
+          `No steps extracted from this small source (${totalSourceRows} rows total). The source has been recorded for audit.`,
+          "Small sources sometimes need more context. Add a note in Session Notes describing what this file represents, then retry.",
+        )
+      : block(
+          "NO_STEPS",
+          "steps",
+          "No steps emitted.",
+          "Extractor must emit at least one step.",
+        )
+    );
+  }
 
   const blockingIssues = allIssues.filter(i => i.severity === "block");
   const warnings = allIssues.filter(i => i.severity === "warn");

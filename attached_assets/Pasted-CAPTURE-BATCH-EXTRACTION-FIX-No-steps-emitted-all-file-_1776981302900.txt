@@ -1,0 +1,223 @@
+CAPTURE BATCH EXTRACTION — FIX (No steps emitted — all file types)
+Surgical fixes only. Do not change the existing per-file import flow. Do not touch anything outside the batch extraction system.
+
+---
+
+THE ACTUAL PROBLEM
+
+The validator and wiring are correct. The v2 batch extraction prompt is producing steps: [] for all four CSV types because it is written expecting structured process event logs (with case_id, activity, timestamp, resource columns). The uploaded files are:
+
+- whatsapp_11_log.csv — communication log (timestamp, sender, message text)
+- call_log.csv — telephony log (date, duration, type, number)
+- skool_activity_log.csv — platform activity log (user, action, date)
+- deal_assessment_requests.csv — CRM/pipeline log (deal name, stage, date, owner)
+
+None of these have the clean activity column structure the v2 prompt expects. A WhatsApp log has no "activity" column — the process steps are INFERRED from patterns in the messages. The v2 prompt is not doing that inference, so it returns zero steps.
+
+---
+
+STEP A — FIND THE FILES (read-only, report before changing)
+
+Run:
+  grep -r "target_process_name" artifacts/api-server/src/ --include="*.ts" -l
+  grep -r "No steps emitted" artifacts/api-server/src/ --include="*.ts" -l
+  grep -r "REFINEMENT MODE\|batch.*extract\|extractionMode\|import-sessions" artifacts/api-server/src/routes/ --include="*.ts" -l
+
+Report the exact file paths. Then proceed.
+
+---
+
+FIX 1 — EXTEND THE V2 BATCH EXTRACTION PROMPT TO HANDLE UNSTRUCTURED SOURCE TYPES
+
+In the file that contains the v2 batch extraction prompt (the generateText call that produces { steps: [], swimlanes: [], target_process_name: "" }):
+
+Find the prompt string. Add the following section BEFORE the output JSON schema instruction, in the section that describes what counts as a "step":
+
+---INSERT---
+
+SOURCE TYPE HANDLING — identify the source format from column headers before extracting:
+
+STRUCTURED EVENT LOG (columns: activity/event_name/action, case_id, timestamp, resource/user):
+- Extract each distinct activity value as a step
+- frequencyCount = how many times this activity appears
+- ownerRole = most common resource for this activity
+- This is the standard extraction path
+
+COMMUNICATION LOG (WhatsApp, email, SMS, chat — columns: message/content/text, sender/from, timestamp):
+- DO NOT treat individual messages as steps
+- READ the message content to infer underlying process activities
+- Group messages into clusters that represent a single business action
+- Examples: messages about "sending documents" → step "Send supporting documents"
+- Examples: status chase messages → step "Chase case status"
+- Examples: confirmation messages → step "Confirm and close case"
+- hint: "action" for all steps, abstractionHint: "action-level"
+- frequencyCount = number of message clusters representing this activity
+- ownerRole = infer from sender patterns (repeated requester = "Client", repeated actioner = "Consultant")
+
+TELEPHONY/CALL LOG (columns: duration, direction/type, number/contact, date):
+- Extract call activity types as steps: "Inbound client call", "Outbound follow-up call", "Missed call"
+- Group by call type and direction
+- ownerRole = infer from direction (inbound = client-initiated, outbound = team-initiated)
+
+PLATFORM ACTIVITY LOG (columns: user, action/event_type, object, date — e.g. Skool, Slack, CRM):
+- Map platform actions to business steps:
+  "post_created" → "Post update to community"
+  "member_approved" → "Approve new member"
+  "course_completed" → "Complete onboarding module"
+- ownerRole = most common user performing this action
+
+CRM/PIPELINE LOG (columns: deal/lead name, stage, date, owner/assignee):
+- Extract each distinct stage transition as a step
+- frequencyCount = how many records went through this stage
+- ownerRole = most common assignee at this stage
+
+CRITICAL RULE: Every source file contains evidence of a real business process. Find it regardless of format. A WhatsApp log IS process evidence. A call log IS process evidence. Always return at least one step per source unless the file is genuinely empty or contains only system noise with no business content whatsoever.
+
+---END INSERT---
+
+---
+
+FIX 2 — ADD A RECOVERY EXTRACTION FALLBACK FOR ZERO-STEP RESULTS
+
+In the batch session complete endpoint, after the generateText call and JSON parsing, before the validator runs:
+
+  // If the primary extractor returned zero steps, run a simpler recovery pass
+  if (!extractionResult?.steps || extractionResult.steps.length === 0) {
+    // Build a minimal representation of each source for recovery
+    const recoverySourceSummaries = loadedSources.map((src: any) =>
+      `File: ${src.fileName} (${src.rowCount} rows)\nColumns: ${src.headerLine ?? "unknown"}\nSample (first 5 rows):\n${src.sampleRows ?? "(no sample)"}`
+    ).join("\n\n---\n\n");
+
+    const recoveryPrompt = `A process analyst uploaded the following data files. Extract every observable business activity from them as process steps, regardless of format.
+
+${recoverySourceSummaries}
+
+Return JSON:
+{
+  "steps": [
+    {
+      "step_name": "Business activity name",
+      "swimlane": "Role or team performing this",
+      "frequency_count": N,
+      "owner_role": "role or null",
+      "system_tool": "system name or null"
+    }
+  ],
+  "target_process_name": "inferred process name",
+  "swimlanes": [{ "id": "lane_1", "name": "Role name" }]
+}
+
+Rules:
+- Return at least one step if ANY business activity is visible
+- Infer process steps from patterns and message content, not just column values
+- A message log, call log, or activity log always implies process steps`;
+
+    const recoveryRaw = await generateText(
+      "You are a process analyst. Extract observable business activities as process steps. Return only valid JSON.",
+      recoveryPrompt,
+      2048
+    );
+
+    try {
+      const recoveryMatch = recoveryRaw.match(/\{[\s\S]*\}/);
+      if (recoveryMatch) {
+        const recovery = JSON.parse(recoveryMatch[0]);
+        if (Array.isArray(recovery.steps) && recovery.steps.length > 0) {
+          extractionResult.steps = recovery.steps.map((s: any, i: number) => ({
+            id: `recovered_${i}`,
+            step_name: s.step_name ?? "Unknown step",
+            swimlane: s.swimlane ?? "Process participant",
+            frequency_count: s.frequency_count ?? 1,
+            owner_role: s.owner_role ?? null,
+            system_tool: s.system_tool ?? null,
+            evidence_status: "inferred",
+            confidence_score: 0.45,
+            is_recovery_step: true,
+          }));
+          if (!extractionResult.swimlanes?.length) {
+            extractionResult.swimlanes = [{ id: "lane_default", name: "Process participant" }];
+          }
+          if (!extractionResult.target_process_name?.trim()) {
+            extractionResult.target_process_name = recovery.target_process_name ?? "Process (inferred)";
+          }
+        }
+      }
+    } catch {
+      // Recovery failed — validator will handle it with a clear message
+    }
+  }
+
+Note: `loadedSources` should be the array of source objects loaded earlier in the session complete endpoint. Each needs `fileName`, `rowCount`, `headerLine` (first line of the CSV), and `sampleRows` (first 5 data rows joined with newlines). Add these fields when loading sources from the database if they are not already present — they come from the stored source content or can be re-derived from the stored csvText/contentEncrypted.
+
+---
+
+FIX 3 — RELAX THE VALIDATOR BLOCK FOR SMALL SOURCES
+
+In the validator file:
+
+Find the NO_STEPS block check and change it to:
+
+  const stepCount = extractionResult?.steps?.length ?? 0;
+  const totalRowCount = sourceRowCounts?.reduce((a: number, b: number) => a + b, 0) ?? 0;
+  const isSmallBatch = totalRowCount > 0 && totalRowCount < 50;
+
+  if (stepCount === 0) {
+    issues.push({
+      code: isSmallBatch ? "SMALL_SOURCE_NO_STEPS" : "NO_STEPS",
+      message: isSmallBatch
+        ? `No steps extracted from this small source (${totalRowCount} rows total). The source has been recorded for audit.`
+        : "No steps emitted.",
+      suggestion: isSmallBatch
+        ? "Small sources sometimes need more context. Add a note in Session Notes describing what this file represents, then retry."
+        : "Extractor must emit at least one step.",
+      severity: isSmallBatch ? "warn" : "block",
+    });
+  }
+
+Pass `sourceRowCounts` (array of integers, one per source) into the validator. This is available from the source records already loaded in the session complete endpoint.
+
+---
+
+FIX 4 — ENSURE SOURCE CONTENT IS AVAILABLE AT RECOVERY TIME
+
+The recovery prompt needs the first line (headers) and first 5 rows of each source. When source content was persisted to the database (contentEncrypted column added by the batch extraction prompt), load and decrypt it.
+
+In the source-loading helper or at the top of the session complete endpoint, when loading sources:
+
+  // After decrypting source content, extract header and sample rows for recovery use
+  for (const source of loadedSources) {
+    if (source.csvText || source.contentDecrypted) {
+      const lines = (source.csvText ?? source.contentDecrypted ?? "").split("\n").filter((l: string) => l.trim());
+      source.headerLine = lines[0] ?? "";
+      source.sampleRows = lines.slice(1, 6).join("\n");
+    }
+  }
+
+If contentEncrypted does not exist on the dataSource record (because the batch prompt did not add it), add a note to the session complete response:
+
+  // Content not persisted — recovery extraction will have limited context
+  source.headerLine = source.fileName; // use filename as minimal hint
+  source.sampleRows = `(${source.rowCount} rows — content not stored)`;
+
+---
+
+VERIFICATION
+
+After all four fixes:
+
+1. pnpm run typecheck — must pass with zero errors
+
+2. Test whatsapp_11_log.csv (153 rows):
+   Should produce steps like "Send message", "Request documents", "Follow up with client" — inferred from message patterns, not raw message text
+
+3. Test call_log.csv (21 rows):
+   Small source — should warn not block. Should produce steps like "Inbound call", "Outbound follow-up call"
+
+4. Test deal_assessment_requests.csv (34 rows):
+   Should produce steps reflecting deal stages
+
+5. Test skool_activity_log.csv (55 rows):
+   Should produce steps reflecting community/onboarding activities
+
+6. Test all four in a batch:
+   All four should process. No red banners. Steps should be visible in the Steps tab after applying.

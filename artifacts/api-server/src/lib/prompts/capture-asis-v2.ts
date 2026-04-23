@@ -162,7 +162,47 @@ Apply Rule E (loops not duplicate steps).
 3. Thin/contradictory evidence → evidence_gaps[]
 4. Apply Rule G (check evidence discipline, set low_evidence_warning)
 5. Score capture_readiness 0–100
-6. Run Rule K self-check; write self_check_notes`;
+6. Run Rule K self-check; write self_check_notes
+
+━━━ SOURCE TYPE HANDLING ━━━
+Before extraction, identify the source format from column headers, then follow the appropriate path:
+
+STRUCTURED EVENT LOG (columns include: activity / event_name / action, case_id, timestamp, resource / user):
+- Extract each distinct activity value as a step
+- frequencyCount = how many times this activity appears across all rows
+- ownerRole = most common resource/user for this activity
+- This is the standard extraction path
+
+COMMUNICATION LOG (WhatsApp, email, SMS, chat — columns include: message / content / text, sender / from, timestamp):
+- DO NOT treat individual messages as steps — individual messages are NOT steps
+- READ the message content to infer the underlying business activity being conducted
+- Cluster messages into groups that represent a single business action; name the action, not the message
+- Examples: messages containing "sending documents" → step "Send supporting documents to client"
+- Examples: status chase messages → step "Chase case progression with team"
+- Examples: confirmation threads → step "Confirm and close engagement"
+- Set action_type = "manual" for all steps; evidence_status = "transcript_supported"
+- frequencyCount = number of distinct message clusters representing this activity
+- ownerRole = infer from sender patterns (repeated requester = "Client", repeated actioner = "Consultant" / "Case Handler")
+
+TELEPHONY / CALL LOG (columns include: duration, direction / type, number / contact, date):
+- Extract call activity types as steps: "Receive inbound client call", "Make outbound follow-up call", "Log missed call"
+- Group rows by call type and direction; each distinct call type = one step
+- ownerRole = infer from direction (inbound → client-initiated; outbound → internal team)
+
+PLATFORM ACTIVITY LOG (columns include: user, action / event_type, object, date — e.g. Skool, Slack, CRM):
+- Map platform actions to named business steps:
+  post_created → "Post update to client community"
+  member_approved → "Approve new member to programme"
+  course_completed → "Complete onboarding module"
+  comment_added → "Respond to client question"
+- ownerRole = most common user performing this action
+
+CRM / PIPELINE LOG (columns include: deal / lead name, stage, date, owner / assignee):
+- Extract each distinct pipeline stage as a step
+- frequencyCount = number of deals / leads that passed through this stage
+- ownerRole = most common assignee at this stage
+
+CRITICAL RULE: Every source file contains evidence of a real business process. You MUST find and extract it regardless of format. A WhatsApp log IS process evidence. A call log IS process evidence. A platform activity log IS process evidence. Return at least one step per source file unless the file is genuinely empty or contains only system noise with zero business content whatsoever. If you cannot find steps in a source, record it in unused_inputs[] with a specific explanation — never silently return zero steps for a non-empty file.`;
 
 export const CAPTURE_ASIS_OUTPUT_SHAPE_V2 = `{
   "target_process_name": "string",

@@ -2225,12 +2225,15 @@ router.post("/capture/:engId/import-sessions/:sessionId/complete", requireAuth, 
     const rawSources = await db.select().from(captureDataSourcesTable)
       .where(inArray(captureDataSourcesTable.id, sourceIds));
 
-    const sourcesWithContent: Array<{ id: number; fileName: string; csvText: string; rowCount: number }> = [];
+    const sourcesWithContent: Array<{ id: number; fileName: string; csvText: string; rowCount: number; headerLine: string; sampleRows: string }> = [];
     for (const s of rawSources) {
       if (!s.contentEncrypted) continue; // source stored without content (legacy)
       const csvText = decrypt(s.contentEncrypted);
       if (!csvText) continue;
-      sourcesWithContent.push({ id: s.id, fileName: s.fileName, csvText, rowCount: s.rowCount ?? 0 });
+      const csvLines = csvText.split("\n").filter((l: string) => l.trim());
+      const headerLine = csvLines[0] ?? s.fileName;
+      const sampleRows = csvLines.slice(1, 6).join("\n") || `(${s.rowCount ?? 0} rows — no sample extracted)`;
+      sourcesWithContent.push({ id: s.id, fileName: s.fileName, csvText, rowCount: s.rowCount ?? 0, headerLine, sampleRows });
     }
 
     if (sourcesWithContent.length === 0) {
@@ -2328,7 +2331,85 @@ router.post("/capture/:engId/import-sessions/:sessionId/complete", requireAuth, 
       rawItems = ((extractedRaw.items ?? []) as RawExtractedItem[]).map(item => ({ ...item, importBatchId: batchId }));
     }
 
-    // Fix 3: Guard — if extraction returned no steps, short-circuit with a helpful 422
+    // Fix 2: Recovery extraction — if primary returned no steps, try a simpler format-agnostic pass
+    if (!Array.isArray(extractedRaw.steps) || (extractedRaw.steps as any[]).length === 0) {
+      const recoverySourceSummaries = sourcesWithContent.map(src =>
+        `File: ${src.fileName} (${src.rowCount} rows)\nColumns: ${src.headerLine}\nSample (first 5 rows):\n${src.sampleRows}`
+      ).join("\n\n---\n\n");
+
+      const recoveryPrompt = `A process analyst uploaded the following data files. Extract every observable business activity from them as process steps, regardless of file format.
+
+${recoverySourceSummaries}
+
+Return JSON:
+{
+  "steps": [
+    {
+      "step_name": "Business activity name (imperative verb-object phrase)",
+      "swimlane": "Role or team performing this activity",
+      "frequency_count": 1,
+      "owner_role": "role name or null",
+      "system_tool": "system name or null"
+    }
+  ],
+  "target_process_name": "inferred process name",
+  "swimlanes": [{ "id": "lane_1", "name": "Role name" }]
+}
+
+Rules:
+- Return at least one step if ANY business activity is visible in the data
+- For communication logs (WhatsApp, email, SMS): infer process activities from message content clusters — do NOT use individual messages as steps
+- For call logs: extract call types (inbound, outbound, missed) as steps
+- For platform activity logs: map actions to business steps
+- For CRM/pipeline logs: extract each pipeline stage as a step
+- A message log, call log, or activity log ALWAYS implies process steps`;
+
+      try {
+        const recoveryRaw = await generateText(
+          "You are a process analyst. Extract observable business activities as process steps from any file format. Return only valid JSON.",
+          recoveryPrompt,
+          2048,
+        );
+        const recoveryMatch = recoveryRaw.match(/\{[\s\S]*\}/);
+        if (recoveryMatch) {
+          const recovery = JSON.parse(recoveryMatch[0]);
+          if (Array.isArray(recovery.steps) && recovery.steps.length > 0) {
+            const recoveredSteps = recovery.steps.map((s: any, i: number) => ({
+              id: `recovered_${i}`,
+              lane_id: recovery.swimlanes?.[0]?.id ?? "lane_default",
+              type: "task",
+              name: s.step_name ?? "Unknown step",
+              description: null,
+              action_type: "manual",
+              systems_used: s.system_tool ? [s.system_tool] : [],
+              evidence_status: "inferred",
+              confidence: 0.45,
+              flags: { volume_bottleneck: false, ownership_bottleneck: false, automation_candidate: false, evidence_gap: true, manual: true },
+              metrics: { event_count: s.frequency_count ?? 1, median_time_to_complete_mins: null, rework_rate: 0.0 },
+              owner_concentration: { top_actor: s.owner_role ?? "", top_actor_share: 0.0 },
+              is_recovery_step: true,
+            }));
+            extractedRaw.steps = recoveredSteps;
+            if (!Array.isArray(extractedRaw.swimlanes) || (extractedRaw.swimlanes as any[]).length === 0) {
+              extractedRaw.swimlanes = recovery.swimlanes?.length
+                ? recovery.swimlanes
+                : [{ id: "lane_default", name: "Process participant" }];
+            }
+            if (!extractedRaw.target_process_name || (extractedRaw.target_process_name as string).trim() === "") {
+              extractedRaw.target_process_name = recovery.target_process_name ?? "Process (inferred)";
+            }
+            // Re-parse items from recovered data
+            const reparsed = parseExtractionOutputToItems(extractedRaw, batchId);
+            rawItems = reparsed.rawItems;
+            extractionMeta = reparsed.extractionMeta;
+          }
+        }
+      } catch {
+        // Recovery failed — fall through to the hard guard below
+      }
+    }
+
+    // Hard guard: if still no steps after recovery, return a clear 422
     if (!Array.isArray(extractedRaw.steps) || (extractedRaw.steps as any[]).length === 0) {
       await db.update(captureImportSessionsTable)
         .set({ status: "failed", extractionResult: extractedRaw as any, completedAt: new Date() })
