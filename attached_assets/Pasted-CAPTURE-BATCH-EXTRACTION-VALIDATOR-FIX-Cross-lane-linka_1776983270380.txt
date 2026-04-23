@@ -1,0 +1,104 @@
+CAPTURE BATCH EXTRACTION — VALIDATOR FIX (Cross-lane linkage check)
+One surgical change. Steps are now being extracted correctly. The only remaining
+problem is a single validator check that is both wrong in its logic and too strict
+in its severity.
+
+---
+
+THE ERROR
+
+"Cross-lane linkage from 's_6' to 's_7' are in the same swimlane"
+"Cross-lane linkage from 's_8' to 's_11' are in the same swimlane"
+
+This fires on all four files with the same step IDs, which means it is a
+batch-level check running on the combined extraction, not a per-file check.
+
+The check is wrong in two ways:
+
+1. The name "cross-lane linkage" implies steps in DIFFERENT lanes. But the error
+   message says they are in the SAME swimlane. The check is detecting intra-lane
+   connections and calling them a cross-lane problem — the logic is inverted.
+
+2. Even if the check were correctly named, intra-lane sequence flows are completely
+   valid in BPMN. Steps within the same swimlane connect to each other constantly.
+   This should never be a block under any circumstances.
+
+---
+
+STEP A — FIND THE CHECK
+
+Run:
+  grep -rn "cross-lane\|Cross-lane\|same swimlane\|same_swimlane\|intra.lane\|CROSS_LANE" \
+    artifacts/api-server/src/ --include="*.ts"
+
+Report the file path and line number. Then proceed.
+
+---
+
+FIX — TWO CHANGES TO THE VALIDATOR
+
+In the file found in Step A:
+
+CHANGE 1: Find the cross-lane check. It will look something like:
+
+  if (sourceStep.swimlane === targetStep.swimlane) {
+    issues.push({
+      code: "CROSS_LANE_LINKAGE",
+      message: `Cross-lane linkage from '${sourceId}' to '${targetId}' are in the same swimlane.`,
+      severity: "block",
+    });
+  }
+
+  OR it may be inverted:
+
+  if (sourceStep.swimlane !== targetStep.swimlane) {
+    issues.push({
+      code: "CROSS_LANE_LINKAGE",
+      message: `Cross-lane linkage from '${sourceId}' to '${targetId}' are in the same swimlane.`,
+      severity: "block",
+    });
+  }
+
+In either case, change severity from "block" to "warn".
+
+CHANGE 2: While you are in this file, do a full audit of ALL validator checks
+and their severity. Change any check to "warn" that is not one of these
+genuinely blocking conditions:
+
+  Legitimate blocks (keep as "block"):
+  - steps array is empty AND no matches exist (truly nothing was extracted)
+  - target_process_name is empty AND no discovery context exists to infer it from
+  - A step references a swimlane ID that does not exist in the swimlanes array
+    (this would cause a crash downstream)
+
+  Everything else should be "warn", including:
+  - BPMN structural issues (wrong element types, missing connections)
+  - Missing optional fields (handleTimeMinutes, waitTimeMinutes, inputs, outputs)
+  - Low confidence scores
+  - Intra-lane connections
+  - Missing gateways
+  - Swimlane naming conventions
+  - Step naming conventions (non-imperative names)
+  - Small dataset size
+  - High inferred ratio
+
+The principle: the validator should only block when applying the extraction would
+CORRUPT the process model or produce zero value. Everything else is a warning
+the consultant can see and decide whether to proceed past.
+
+---
+
+VERIFICATION
+
+1. pnpm run typecheck — must pass with zero errors
+
+2. Re-upload all four CSVs in a batch session:
+   - No red "Extraction failed" banners
+   - Possible amber warning banners for any warn-severity issues — acceptable
+   - Steps visible in Steps tab (green banner already confirmed this works)
+   - Consultant can apply the extraction and proceed
+
+3. The only remaining hard block scenario should be:
+   - A file that is genuinely empty (0 rows of data)
+   - A file where the AI returned steps:[] even after extraction ran
+     (meaning the content has no recognisable business activity)

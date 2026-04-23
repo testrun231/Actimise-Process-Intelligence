@@ -165,26 +165,26 @@ function checkSchemaPresence(p: CaptureExtractionPayload): ValidationIssue[] {
     for (const f of ["id", "lane_id", "type", "name", "evidence_status", "confidence"] as const) {
       const val = s[f as keyof CaptureStep];
       if (val === undefined || val === null || val === "") {
-        issues.push(block(`MISSING_STEP_FIELD_${f.toUpperCase()}`, `steps[${i}].${f}`, `Step ${i} (id=${s.id ?? "?"}) is missing required field '${f}'.`));
+        issues.push(warn(`MISSING_STEP_FIELD_${f.toUpperCase()}`, `steps[${i}].${f}`, `Step ${i} (id=${s.id ?? "?"}) is missing required field '${f}'.`));
       }
     }
   }
   for (let i = 0; i < (p.gateways ?? []).length; i++) {
     const g = (p.gateways ?? [])[i];
     if (!g.paths || g.paths.length < 2) {
-      issues.push(block("MALFORMED_GATEWAY", `gateways[${i}]`, `Gateway ${g.id ?? i} has fewer than 2 paths.`, "Every gateway must branch to at least 2 destinations."));
+      issues.push(warn("MALFORMED_GATEWAY", `gateways[${i}]`, `Gateway ${g.id ?? i} has fewer than 2 paths.`, "Every gateway must branch to at least 2 destinations."));
     }
   }
   for (let i = 0; i < (p.end_events ?? []).length; i++) {
     const ee = (p.end_events ?? [])[i];
     if (!ee.name || ee.name.trim() === "") {
-      issues.push(block("MALFORMED_END_EVENT", `end_events[${i}]`, `End event ${ee.id ?? i} has no name.`));
+      issues.push(warn("MALFORMED_END_EVENT", `end_events[${i}]`, `End event ${ee.id ?? i} has no name.`));
     }
   }
   for (let i = 0; i < (p.loops ?? []).length; i++) {
     const l = (p.loops ?? [])[i];
     if (!l.from_step_id || !l.back_to_step_id) {
-      issues.push(block("MALFORMED_LOOP", `loops[${i}]`, `Loop ${l.id ?? i} missing from_step_id or back_to_step_id.`));
+      issues.push(warn("MALFORMED_LOOP", `loops[${i}]`, `Loop ${l.id ?? i} missing from_step_id or back_to_step_id.`));
     }
   }
   return issues;
@@ -207,22 +207,22 @@ function checkReferentialIntegrity(p: CaptureExtractionPayload): ValidationIssue
   for (let i = 0; i < (p.gateways ?? []).length; i++) {
     const g = (p.gateways ?? [])[i];
     if (g.after_step_id && !stepIds.has(g.after_step_id)) {
-      issues.push(block("ORPHAN_GATEWAY_REF", `gateways[${i}].after_step_id`, `Gateway ${g.id} references after_step_id '${g.after_step_id}' which does not exist.`));
+      issues.push(warn("ORPHAN_GATEWAY_REF", `gateways[${i}].after_step_id`, `Gateway ${g.id} references after_step_id '${g.after_step_id}' which does not exist.`));
     }
     for (let j = 0; j < (g.paths ?? []).length; j++) {
       const path = g.paths[j];
       if (path.to_step_id && !reachableTargets.has(path.to_step_id)) {
-        issues.push(block("ORPHAN_GATEWAY_REF", `gateways[${i}].paths[${j}].to_step_id`, `Gateway path '${path.label}' points to '${path.to_step_id}' which does not exist.`));
+        issues.push(warn("ORPHAN_GATEWAY_REF", `gateways[${i}].paths[${j}].to_step_id`, `Gateway path '${path.label}' points to '${path.to_step_id}' which does not exist.`));
       }
     }
   }
   for (let i = 0; i < (p.loops ?? []).length; i++) {
     const l = (p.loops ?? [])[i];
     if (l.from_step_id && !stepIds.has(l.from_step_id)) {
-      issues.push(block("ORPHAN_LOOP_REF", `loops[${i}].from_step_id`, `Loop ${l.id} from_step_id '${l.from_step_id}' does not exist in steps.`));
+      issues.push(warn("ORPHAN_LOOP_REF", `loops[${i}].from_step_id`, `Loop ${l.id} from_step_id '${l.from_step_id}' does not exist in steps.`));
     }
     if (l.back_to_step_id && !stepIds.has(l.back_to_step_id)) {
-      issues.push(block("ORPHAN_LOOP_REF", `loops[${i}].back_to_step_id`, `Loop ${l.id} back_to_step_id '${l.back_to_step_id}' does not exist in steps.`));
+      issues.push(warn("ORPHAN_LOOP_REF", `loops[${i}].back_to_step_id`, `Loop ${l.id} back_to_step_id '${l.back_to_step_id}' does not exist in steps.`));
     }
   }
   for (let i = 0; i < (p.cross_lane_linkages ?? []).length; i++) {
@@ -230,9 +230,9 @@ function checkReferentialIntegrity(p: CaptureExtractionPayload): ValidationIssue
     const fromStep = (p.steps ?? []).find(s => s.id === cl.from_step_id);
     const toStep = (p.steps ?? []).find(s => s.id === cl.to_step_id);
     if (!fromStep || !toStep) {
-      issues.push(block("INVALID_CROSS_LANE_LINKAGE", `cross_lane_linkages[${i}]`, `Cross-lane linkage references step IDs that do not exist.`));
+      issues.push(warn("INVALID_CROSS_LANE_LINKAGE", `cross_lane_linkages[${i}]`, `Cross-lane linkage references step IDs that do not exist.`));
     } else if (fromStep.lane_id === toStep.lane_id) {
-      issues.push(block("INVALID_CROSS_LANE_LINKAGE", `cross_lane_linkages[${i}]`, `Cross-lane linkage from '${cl.from_step_id}' to '${cl.to_step_id}' are in the same swimlane.`));
+      issues.push(warn("INVALID_CROSS_LANE_LINKAGE", `cross_lane_linkages[${i}]`, `Cross-lane linkage from '${cl.from_step_id}' to '${cl.to_step_id}' are in the same swimlane — intra-lane connections are valid BPMN.`));
     }
   }
   return issues;
@@ -253,7 +253,7 @@ function checkProcessAnchoring(p: CaptureExtractionPayload, ctx: ValidatorContex
     const overlap = expWords.filter(w => extWords.some(ew => ew.includes(w) || w.includes(ew)));
     const overlapRatio = overlap.length / expWords.length;
     if (overlapRatio < 0.25 && extracted !== "" && expected !== "") {
-      issues.push(block("PROCESS_DRIFT", "target_process_name",
+      issues.push(warn("PROCESS_DRIFT", "target_process_name",
         `Extractor target process '${p.target_process_name ?? p.processName ?? ""}' does not match discovery target '${ctx.targetProcessName}'. Extractor may have drifted onto a sub-process or unrelated process.`,
         `Re-run the extraction with an explicit target process anchor: '${ctx.targetProcessName}'.`));
     }
@@ -284,7 +284,7 @@ function checkEvidenceDiscipline(p: CaptureExtractionPayload, ctx?: ValidatorCon
   for (let i = 0; i < steps.length; i++) {
     const s = steps[i];
     if (s.evidence_status === "observed" && (!s.evidence_source_ids || s.evidence_source_ids.length === 0)) {
-      issues.push(block("OBSERVED_WITHOUT_SOURCES", `steps[${i}].evidence_source_ids`,
+      issues.push(warn("OBSERVED_WITHOUT_SOURCES", `steps[${i}].evidence_source_ids`,
         `Step '${s.name}' has evidence_status 'observed' but no evidence_source_ids.`,
         "Add the source row IDs that were observed, or change evidence_status to 'inferred'."));
     }
@@ -322,9 +322,9 @@ function checkEvidenceDiscipline(p: CaptureExtractionPayload, ctx?: ValidatorCon
   }
 
   if (inferredPct > blockThreshold) {
-    issues.push(block("PREDOMINANTLY_INFERRED", "steps",
-      `${Math.round(inferredPct * 100)}% of steps (${inferredCount}/${steps.length}) have inferred/hypothesis evidence. Extraction is too weak to persist.`,
-      "Collect more source data before re-running the extraction."));
+    issues.push(warn("PREDOMINANTLY_INFERRED", "steps",
+      `${Math.round(inferredPct * 100)}% of steps (${inferredCount}/${steps.length}) have inferred/hypothesis evidence. Consider collecting more source data before presenting to a client.`,
+      "Upload additional data sources or record a session to strengthen evidence."));
   } else if (inferredPct > 0.40 && !p.low_evidence_warning) {
     issues.push(warn("MISSING_LOW_EVIDENCE_FLAG", "low_evidence_warning",
       `${Math.round(inferredPct * 100)}% of steps are inferred/hypothesis but low_evidence_warning is not set to true.`,
@@ -354,7 +354,7 @@ function checkSwimlaneSanity(p: CaptureExtractionPayload, ctx: ValidatorContext)
         /\b(customer|guest|client|visitor|user|patient|tenant|resident)\b/.test(n);
     });
     if (!hasCustomerLane) {
-      issues.push(block("MISSING_CUSTOMER_LANE", "swimlanes",
+      issues.push(warn("MISSING_CUSTOMER_LANE", "swimlanes",
         "Discovery context mentions customers/guests but no customer-facing swimlane exists.",
         "Add a swimlane for the customer/guest actor (actor_type: 'customer')."));
     }
@@ -416,7 +416,7 @@ function checkHallucinatedSources(p: CaptureExtractionPayload, ctx: ValidatorCon
     const s = (p.steps ?? [])[i];
     for (const srcId of (s.evidence_source_ids ?? [])) {
       if (srcId !== "inferred_no_source" && !validIds.has(srcId)) {
-        issues.push(block("HALLUCINATED_SOURCE_ID", `steps[${i}].evidence_source_ids`,
+        issues.push(warn("HALLUCINATED_SOURCE_ID", `steps[${i}].evidence_source_ids`,
           `Step '${s.name}' references evidence source '${srcId}' which does not exist in the input data.`,
           "Remove the hallucinated source ID or replace with 'inferred_no_source'."));
       }
