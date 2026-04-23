@@ -1111,13 +1111,39 @@ router.post("/capture/:engId/asis-map/generate", requireAuth, async (req, res): 
     const branchSteps = mainFlow.filter((s: any) => s.pathLabel);
     const nonBranchMainFlow = mainFlow.filter((s: any) => !s.pathLabel);
 
+    // Precompute which decision steps have explicit branch steps coming from them
+    // so we know NOT to add a spurious linear connection from those decisions
+    const decisionsWithBranches = new Set<number>();
+    for (const branchStep of branchSteps) {
+      const parentDecision = mainFlow
+        .filter((s: any) =>
+          s.sortOrder < branchStep.sortOrder &&
+          (s.stepType === "decision" || s.bpmnElementType === "gatewayExclusive")
+        )
+        .sort((a: any, b: any) => b.sortOrder - a.sortOrder)[0];
+      if (parentDecision) decisionsWithBranches.add(parentDecision.id);
+    }
+
+    // Connect main sequential flow — skip linear arrow FROM decisions that already
+    // have explicit branch arrows (they don't also need an unlabelled linear exit)
     for (let i = 0; i < nonBranchMainFlow.length - 1; i++) {
       const curr = nonBranchMainFlow[i];
       const next = nonBranchMainFlow[i + 1];
       if (curr.terminatesPath) continue;
-      lines.push(`  ${nodeId(curr)} --> ${nodeId(next)}`);
+      const isDecisionNode = curr.stepType === "decision" || curr.bpmnElementType === "gatewayExclusive";
+      if (isDecisionNode && decisionsWithBranches.has(curr.id)) continue; // branches handle this
+      if (isDecisionNode && !decisionsWithBranches.has(curr.id)) {
+        // No explicit branches — label the linear exit with the primary branch label
+        const labels = curr.branchLabels as { primary?: string; alternate?: string } | null;
+        const primaryLabel = (labels?.primary ?? "").replace(/[(){}%#<>"]/g, " ").trim() || "Yes";
+        lines.push(`  ${nodeId(curr)} -->|"${primaryLabel}"| ${nodeId(next)}`);
+      } else {
+        lines.push(`  ${nodeId(curr)} --> ${nodeId(next)}`);
+      }
     }
 
+    // Connect branch steps from their parent decision, then reconnect terminated branches
+    // back to the nearest following merge step in the main flow
     for (const branchStep of branchSteps) {
       const precedingDecisions = mainFlow
         .filter((s: any) =>
@@ -1138,6 +1164,15 @@ router.post("/capture/:engId/asis-map/generate", requireAuth, async (req, res): 
           .sort((a: any, b: any) => b.sortOrder - a.sortOrder)[0];
         if (prevStep) {
           lines.push(`  ${nodeId(prevStep)} --> ${nodeId(branchStep)}`);
+        }
+      }
+
+      // If this branch terminates, wire it back to the next non-branch step
+      // (the merge / convergence point in the main flow)
+      if (branchStep.terminatesPath) {
+        const mergeStep = nonBranchMainFlow.find((s: any) => s.sortOrder > branchStep.sortOrder);
+        if (mergeStep) {
+          lines.push(`  ${nodeId(branchStep)} --> ${nodeId(mergeStep)}`);
         }
       }
     }

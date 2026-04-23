@@ -3210,6 +3210,66 @@ export default function CapturePage({ params }: Props) {
                       }, {});
                       const laneOrder = Object.keys(swimlaneGroups);
                       const isGrouped = laneOrder.length > 1;
+
+                      // Build render segments for a lane: group consecutive branch steps
+                      // (those with pathLabel) into "alternatives clusters" so they appear
+                      // as parallel alternatives rather than a sequential list.
+                      type StepItem = typeof viewedAsiSteps[0];
+                      type Segment =
+                        | { kind: 'step'; step: StepItem }
+                        | { kind: 'cluster'; steps: StepItem[] };
+                      const buildSegments = (laneSteps: StepItem[]): Segment[] => {
+                        const segs: Segment[] = [];
+                        let i = 0;
+                        while (i < laneSteps.length) {
+                          if ((laneSteps[i] as any).pathLabel) {
+                            const cluster: StepItem[] = [];
+                            while (i < laneSteps.length && (laneSteps[i] as any).pathLabel) {
+                              cluster.push(laneSteps[i]);
+                              i++;
+                            }
+                            segs.push({ kind: 'cluster', steps: cluster });
+                          } else {
+                            segs.push({ kind: 'step', step: laneSteps[i] });
+                            i++;
+                          }
+                        }
+                        return segs;
+                      };
+
+                      const stepRowProps = (step: StepItem) => ({
+                        step,
+                        sessions,
+                        onUpdate: updateStep,
+                        onDelete: deleteStep,
+                        onRefine: (s: StepItem) => { setRefineStep(s); setRefineSuggestion(""); },
+                        onSplit: (s: StepItem) => { setSplitStep(s); setSplitLines(""); },
+                        isExpanded: expandedSteps.has(step.id),
+                        onToggleExpand: (id: number) => setExpandedSteps(prev => {
+                          const next = new Set(prev);
+                          next.has(id) ? next.delete(id) : next.add(id);
+                          return next;
+                        }),
+                      });
+
+                      const renderSegments = (segs: Segment[]) => segs.map((seg, si) => {
+                        if (seg.kind === 'step') {
+                          return <SortableStepRow key={seg.step.id} {...stepRowProps(seg.step)} />;
+                        }
+                        // Branch alternatives cluster
+                        return (
+                          <div key={`cluster-${si}`} className="relative ml-3 pl-3 border-l-2 border-blue-300 dark:border-blue-500/50 space-y-1 py-1">
+                            <div className="absolute -left-px top-0 bottom-0 w-0.5 bg-blue-300 dark:bg-blue-500/50" />
+                            <div className="text-[10px] font-semibold text-blue-600 dark:text-blue-400 uppercase tracking-wider pb-0.5">
+                              ↳ Branch alternatives ({seg.steps.length})
+                            </div>
+                            {seg.steps.map(step => (
+                              <SortableStepRow key={step.id} {...stepRowProps(step)} />
+                            ))}
+                          </div>
+                        );
+                      });
+
                       return (
                         <div className="space-y-1">
                           {isGrouped ? laneOrder.map(lane => (
@@ -3219,41 +3279,10 @@ export default function CapturePage({ params }: Props) {
                                 <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider px-2 shrink-0">{lane}</span>
                                 <div className="h-px flex-1 bg-border" />
                               </div>
-                              {swimlaneGroups[lane].map(step => (
-                                <SortableStepRow
-                                  key={step.id}
-                                  step={step}
-                                  sessions={sessions}
-                                  onUpdate={updateStep}
-                                  onDelete={deleteStep}
-                                  onRefine={s => { setRefineStep(s); setRefineSuggestion(""); }}
-                                  onSplit={s => { setSplitStep(s); setSplitLines(""); }}
-                                  isExpanded={expandedSteps.has(step.id)}
-                                  onToggleExpand={id => setExpandedSteps(prev => {
-                                    const next = new Set(prev);
-                                    next.has(id) ? next.delete(id) : next.add(id);
-                                    return next;
-                                  })}
-                                />
-                              ))}
+                              {renderSegments(buildSegments(swimlaneGroups[lane]))}
                             </div>
-                          )) : viewedAsiSteps.map(step => (
-                            <SortableStepRow
-                              key={step.id}
-                              step={step}
-                              sessions={sessions}
-                              onUpdate={updateStep}
-                              onDelete={deleteStep}
-                              onRefine={s => { setRefineStep(s); setRefineSuggestion(""); }}
-                              onSplit={s => { setSplitStep(s); setSplitLines(""); }}
-                              isExpanded={expandedSteps.has(step.id)}
-                              onToggleExpand={id => setExpandedSteps(prev => {
-                                const next = new Set(prev);
-                                next.has(id) ? next.delete(id) : next.add(id);
-                                return next;
-                              })}
-                            />
-                          ))}
+                          )) : renderSegments(buildSegments(viewedAsiSteps))
+                          }
                         </div>
                       );
                     })()}
