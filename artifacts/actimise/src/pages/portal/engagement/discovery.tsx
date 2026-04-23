@@ -371,7 +371,11 @@ export default function PortalDiscoveryPage({ params }: Props) {
     try {
       const res = await fetch(apiUrl(`/discovery/${engId}/session/${session.id}/message`), {
         method: "POST",
-        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { "Authorization": `Bearer ${token}` } : {}),
+        },
+        credentials: "include",
         body: JSON.stringify({ content: text, images: images?.map(i => i.dataUrl) ?? [] }),
       });
       if (!res.ok) throw new Error("Failed to send");

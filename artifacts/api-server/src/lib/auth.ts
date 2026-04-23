@@ -84,7 +84,10 @@ export const requireAuth: RequestHandler = async (req, res, next) => {
   // Both may be present when the same browser has an active portal session while a consultant
   // also uses the console — the cookie must NOT silently override the console's Bearer token.
   const authHeader = req.headers.authorization;
-  const bearerToken = authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : undefined;
+  const rawBearer = authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : undefined;
+  // Reject literal "null"/"undefined" strings — some portal fetch calls send `Bearer null`
+  // when the client has no localStorage token (they rely on the httpOnly cookie instead).
+  const bearerToken = rawBearer && rawBearer !== "null" && rawBearer !== "undefined" ? rawBearer : undefined;
   const cookieToken: string | undefined = (req as any).cookies?.actimise_token;
   const token = bearerToken ?? cookieToken;
   if (!token) {
