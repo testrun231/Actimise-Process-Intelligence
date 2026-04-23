@@ -3,7 +3,7 @@ import { ArrowLeft, Cookie } from "lucide-react";
 import { LegalFooter } from "@/components/LegalFooter";
 
 const LAST_UPDATED = "23 April 2025";
-const PRIVACY_EMAIL = "data@actimise.co.uk";
+const PRIVACY_EMAIL = "info@actimise.co.uk";
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -216,7 +216,7 @@ export default function CookiePolicyPage() {
             If you have questions about our use of cookies or this policy, please contact:
           </p>
           <div className="mt-3 p-4 rounded-lg bg-muted border border-border text-sm space-y-1">
-            <p className="font-semibold text-foreground">Data Protection Lead — Actimise Ltd</p>
+            <p className="font-semibold text-foreground">Actimise Team</p>
             <p>England, United Kingdom</p>
             <p>
               Email:{" "}

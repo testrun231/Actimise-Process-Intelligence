@@ -4,7 +4,7 @@ import { LegalFooter } from "@/components/LegalFooter";
 
 const LAST_UPDATED = "23 April 2025";
 const COMPANY = "Actimise Ltd";
-const DPO_EMAIL = "data@actimise.co.uk";
+const DPO_EMAIL = "info@actimise.co.uk";
 const ICO_REG = "ZB[XXXXXX]";
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -331,7 +331,7 @@ export default function PrivacyPolicyPage() {
             UK GDPR, please contact:
           </p>
           <div className="mt-3 p-4 rounded-lg bg-muted border border-border text-sm space-y-1">
-            <p className="font-semibold text-foreground">Data Protection Lead</p>
+            <p className="font-semibold text-foreground">Actimise Team</p>
             <p>{COMPANY}</p>
             <p>England, United Kingdom</p>
             <p>
