@@ -31,6 +31,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { LegalFooter } from "@/components/LegalFooter";
 
 interface ConsoleLayoutProps {
   children: React.ReactNode;
@@ -216,6 +217,8 @@ export function ConsoleLayout({ children, title }: ConsoleLayoutProps) {
       <main className="flex-1 container mx-auto max-w-7xl p-4 md:p-6">
         {children}
       </main>
+
+      <LegalFooter />
     </div>
   );
 }

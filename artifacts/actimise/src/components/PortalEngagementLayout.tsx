@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { LegalFooter } from "@/components/LegalFooter";
 import { useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
@@ -1262,6 +1263,8 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <LegalFooter />
     </div>
   );
 }

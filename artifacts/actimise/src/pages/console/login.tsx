@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { useLocation } from "wouter";
+import { LegalFooter } from "@/components/LegalFooter";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
 import { Button } from "@/components/ui/button";
@@ -254,6 +255,14 @@ export default function ConsoleLogin() {
               Sign in here
             </button>
           </p>
+
+          <div className="mt-6 flex items-center justify-center gap-3 text-[11px]">
+            <button type="button" onClick={() => setLocation("/legal/privacy")} className="text-slate-300 hover:text-slate-500 transition-colors">Privacy Policy</button>
+            <span className="text-slate-200">&middot;</span>
+            <button type="button" onClick={() => setLocation("/legal/terms")} className="text-slate-300 hover:text-slate-500 transition-colors">Terms of Service</button>
+            <span className="text-slate-200">&middot;</span>
+            <button type="button" onClick={() => setLocation("/legal/cookies")} className="text-slate-300 hover:text-slate-500 transition-colors">Cookie Policy</button>
+          </div>
         </div>
       </div>
     </div>

@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { useLocation } from "wouter";
+import { LegalFooter } from "@/components/LegalFooter";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
 import { Button } from "@/components/ui/button";
@@ -512,6 +513,8 @@ export default function PortalSettings() {
           </div>
         </div>
       </main>
+
+      <LegalFooter />
     </div>
   );
 }

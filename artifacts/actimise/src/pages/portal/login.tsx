@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { useLocation } from "wouter";
+import { LegalFooter } from "@/components/LegalFooter";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
 import { Button } from "@/components/ui/button";
@@ -415,6 +416,15 @@ export default function PortalLogin() {
               </div>
             </>
           )}
+        </div>
+
+        {/* Legal footer links */}
+        <div className="mt-8 flex items-center gap-3 text-[11px]">
+          <button onClick={() => setLocation("/legal/privacy")} className="text-white/25 hover:text-white/50 transition-colors">Privacy Policy</button>
+          <span className="text-white/15">&middot;</span>
+          <button onClick={() => setLocation("/legal/terms")} className="text-white/25 hover:text-white/50 transition-colors">Terms of Service</button>
+          <span className="text-white/15">&middot;</span>
+          <button onClick={() => setLocation("/legal/cookies")} className="text-white/25 hover:text-white/50 transition-colors">Cookie Policy</button>
         </div>
       </div>
     </div>

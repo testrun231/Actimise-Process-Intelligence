@@ -67,6 +67,11 @@ const PortalAssistPage = lazy(() => import("@/pages/portal/engagement/assist"));
 const PortalAutomatePage = lazy(() => import("@/pages/portal/engagement/automate"));
 const PortalCIPage = lazy(() => import("@/pages/portal/engagement/ci"));
 
+// Legal pages (public — no auth required)
+const PrivacyPolicyPage = lazy(() => import("@/pages/legal/privacy"));
+const TermsOfServicePage = lazy(() => import("@/pages/legal/terms"));
+const CookiePolicyPage = lazy(() => import("@/pages/legal/cookies"));
+
 // Other pages
 const BlueprintViewPage = lazy(() => import("@/pages/BlueprintView"));
 const GuidePage = lazy(() => import("@/pages/guide"));
@@ -113,6 +118,11 @@ function Router() {
         <Route path="/start">{() => <StartPage />}</Route>
         <Route path="/start-free">{() => <StartFreePage />}</Route>
         <Route path="/showcase">{() => <ShowcasePage />}</Route>
+
+        {/* Legal pages — public, no auth */}
+        <Route path="/legal/privacy">{() => <PrivacyPolicyPage />}</Route>
+        <Route path="/legal/terms">{() => <TermsOfServicePage />}</Route>
+        <Route path="/legal/cookies">{() => <CookiePolicyPage />}</Route>
 
         {/* Console */}
         <ProtectedRoute path="/console" component={ConsoleDashboard} allowedRoles={CONSULTANT_ROLES} />
