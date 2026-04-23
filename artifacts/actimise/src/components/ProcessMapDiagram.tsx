@@ -24,6 +24,10 @@ export interface ProcessStep {
   ownershipBottleneck?: boolean;
   evidenceGapFlag?: boolean;
   reworkRate?: number | null;
+  isParallelTrack?: boolean | null;
+  pathLabel?: string | null;
+  terminatesPath?: boolean | null;
+  parentGatewayStepId?: number | null;
 }
 
 // ── Extraction-meta overlay types ─────────────────────────────────────────────
@@ -424,13 +428,93 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
   const xOf = (col: number) => HEADER_W + col * COL_W + COL_W / 2;
   const yOf = (li: number) => TOP_BAR + li * LANE_H + LANE_H / 2;
 
-  const totalW = HEADER_W + sorted.length * COL_W + 40;
+  // ── Layout engine ──────────────────────────────────────────────────────────
+  // Assigns a column slot to each step based on process flow structure.
+  // Main flow steps advance the column counter sequentially.
+  // Branch steps from a gateway share the column range after the decision but
+  // each gets its own row (swimlane). Parallel steps go into an extra row below.
+  const stepLayout = useMemo(() => {
+    const layout = new Map<number, { col: number; row: number }>();
+    let col = 0;
+
+    const parallelStepsArr = sorted.filter(s => s.isParallelTrack);
+    const branchStepsArr = sorted.filter(s => s.pathLabel && !s.isParallelTrack);
+    const mainFlowSteps = sorted.filter(s => !s.isParallelTrack && !s.pathLabel);
+
+    // Assign columns to main flow steps sequentially
+    for (const step of mainFlowSteps) {
+      const li = lanes.indexOf(laneOf(step));
+      layout.set(step.id, { col, row: li < 0 ? 0 : li });
+      col++;
+    }
+
+    // Branch steps: find parent decision by sortOrder, place after it
+    const decisionSteps = mainFlowSteps.filter(
+      s => s.stepType === "decision" || (s as any).bpmnElementType === "gatewayExclusive"
+    );
+
+    let branchColCursor = col;
+    for (const decision of decisionSteps) {
+      const myBranches = branchStepsArr.filter(bs => {
+        const nextDecision = decisionSteps.find(d => d.sortOrder > decision.sortOrder);
+        return (
+          bs.sortOrder > decision.sortOrder &&
+          (!nextDecision || bs.sortOrder < nextDecision.sortOrder)
+        );
+      });
+
+      const decisionPos = layout.get(decision.id);
+      const startCol = decisionPos ? decisionPos.col + 1 : branchColCursor;
+
+      let branchOffset = 0;
+      for (const branch of myBranches) {
+        const li = lanes.indexOf(laneOf(branch));
+        const targetCol = startCol + branchOffset;
+        // Shift any main-flow steps already at this column to make room
+        const occupiedIds: number[] = [];
+        for (const [id, pos] of layout.entries()) {
+          if (pos.col >= targetCol) occupiedIds.push(id);
+        }
+        if (occupiedIds.length > 0) {
+          for (const id of occupiedIds) {
+            const pos = layout.get(id)!;
+            layout.set(id, { ...pos, col: pos.col + 1 });
+          }
+        }
+        layout.set(branch.id, { col: targetCol, row: li < 0 ? 0 : li });
+        branchOffset++;
+      }
+      branchColCursor = Math.max(branchColCursor, startCol + branchOffset);
+    }
+
+    // Parallel steps: dedicated extra row below all swimlane rows, at mid-column
+    const mainCols = Array.from(layout.values()).map(v => v.col);
+    const midCol = mainCols.length > 0
+      ? Math.floor((Math.min(...mainCols) + Math.max(...mainCols)) / 2)
+      : 0;
+    for (let i = 0; i < parallelStepsArr.length; i++) {
+      layout.set(parallelStepsArr[i].id, { col: midCol + i, row: lanes.length });
+    }
+
+    return layout;
+  }, [sorted, lanes]);
+
+  const totalCols = useMemo(() => {
+    const cols = Array.from(stepLayout.values()).map(v => v.col);
+    return cols.length > 0 ? Math.max(...cols) + 1 : sorted.length;
+  }, [stepLayout, sorted]);
+
+  const parallelSteps = sorted.filter(s => s.isParallelTrack);
+  const allLanes = parallelSteps.length > 0 ? [...lanes, "Parallel Track"] : lanes;
+
+  const totalW = HEADER_W + totalCols * COL_W + 40;
   const hasLoopOverlays = loops.length > 0;
-  const totalH = TOP_BAR + lanes.length * LANE_H + LEGEND_H + 12 + (hasLoopOverlays ? LOOP_AREA_H : 0);
-  const lanesBottom = TOP_BAR + lanes.length * LANE_H;
+  const totalH = TOP_BAR + allLanes.length * LANE_H + LEGEND_H + 12 + (hasLoopOverlays ? LOOP_AREA_H : 0);
+  const lanesBottom = TOP_BAR + allLanes.length * LANE_H;
 
   // Lookup helpers for overlay rendering
-  const colOf = (dbId: number | null) => dbId == null ? -1 : sorted.findIndex(s => s.id === dbId);
+  // colOf now returns the layout column for a step id (used by loop overlays)
+  const colOf = (dbId: number | null) => dbId == null ? -1 : (stepLayout.get(dbId)?.col ?? -1);
 
   const laneColors = ["#EEF4FC", "#F6F9FE", "#EEF4FC", "#F6F9FE", "#EEF4FC", "#EEF4FC"];
 
@@ -527,17 +611,20 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
         </text>
 
         {/* Pool outline (BPMN pool = the whole diagram area) */}
-        <rect x="0" y={TOP_BAR} width={totalW} height={lanes.length * LANE_H}
+        <rect x="0" y={TOP_BAR} width={totalW} height={allLanes.length * LANE_H}
           fill="none" stroke={C.laneBorder} strokeWidth="1.5" />
 
         {/* Swim lanes */}
-        {lanes.map((lane, li) => {
+        {allLanes.map((lane, li) => {
           const laneY = TOP_BAR + li * LANE_H;
+          const isParallelLane = lane === "Parallel Track";
           return (
             <g key={lane}>
-              <rect x={0} y={laneY} width={totalW} height={LANE_H} fill={laneColors[li % laneColors.length]} />
+              <rect x={0} y={laneY} width={totalW} height={LANE_H}
+                fill={isParallelLane ? "#EEF2FF" : laneColors[li % laneColors.length]} />
               {/* Lane header column */}
-              <rect x={0} y={laneY} width={HEADER_W} height={LANE_H} fill={C.laneHeader} />
+              <rect x={0} y={laneY} width={HEADER_W} height={LANE_H}
+                fill={isParallelLane ? "#6366F1" : C.laneHeader} />
               <text x={HEADER_W / 2} y={laneY + LANE_H / 2}
                 textAnchor="middle" dominantBaseline="middle"
                 fontSize="11.5" fontWeight="700" fill="white"
@@ -553,24 +640,25 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
         })}
 
         {/* Column grid lines */}
-        {sorted.map((_, ci) => (
+        {Array.from({ length: totalCols }, (_, ci) => (
           <line key={ci} x1={HEADER_W + ci * COL_W} y1={TOP_BAR}
-            x2={HEADER_W + ci * COL_W} y2={TOP_BAR + lanes.length * LANE_H}
+            x2={HEADER_W + ci * COL_W} y2={TOP_BAR + allLanes.length * LANE_H}
             stroke={C.laneBorder} strokeWidth="0.5" strokeDasharray="4 6" opacity="0.35" />
         ))}
 
-        {/* Sequence flow arrows (behind nodes) */}
+        {/* Sequence flow arrows (behind nodes) — positions from layout engine */}
         {sorted.map((step, si) => {
           if (si >= sorted.length - 1) return null;
           const next = sorted[si + 1];
           const vt = visualTypes[si];
           const vtNext = visualTypes[si + 1];
-          const srcLi = lanes.indexOf(laneOf(step));
-          const tgtLi = lanes.indexOf(laneOf(next));
-          const sx = xOf(si);
-          const sy = yOf(srcLi);
-          const tx = xOf(si + 1);
-          const ty = yOf(tgtLi);
+          const posA = stepLayout.get(step.id);
+          const posB = stepLayout.get(next.id);
+          if (!posA || !posB) return null;
+          const sx = xOf(posA.col);
+          const sy = yOf(posA.row);
+          const tx = xOf(posB.col);
+          const ty = yOf(posB.row);
           const path = arrowPath(sx, sy, tx, ty, vt, vtNext);
           const isMsg = vt === "message";
           const isRw  = step.isRework;
@@ -586,7 +674,9 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
             : isRw  ? C.rework
             : isMsg ? C.message.border
             : C.arrowDefault;
-          const branchLabel = (vt === "decision" && step.branchLabels?.primary) ? step.branchLabels.primary : null;
+          const pathLabelText = step.pathLabel
+            ? step.pathLabel
+            : (vt === "decision" && step.branchLabels?.primary) ? step.branchLabels.primary : null;
           const midX = (sx + tx) / 2;
           const midY2 = (sy + ty) / 2;
           return (
@@ -595,13 +685,13 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
                 strokeWidth={(step.isBottleneck || isOBN) ? 2 : 1.5}
                 strokeDasharray={step.isBottleneck ? "5 3" : isRw ? "4 2" : isMsg ? "6 3" : undefined}
                 markerEnd={markerId} />
-              {branchLabel && (
+              {pathLabelText && (
                 <g>
-                  <rect x={midX - 18} y={midY2 - 9} width={36} height={13} rx="3"
+                  <rect x={midX - 22} y={midY2 - 9} width={44} height={13} rx="3"
                     fill="#FEF9C3" stroke="#F59E0B" strokeWidth="0.8" opacity="0.95" />
-                  <text x={midX} y={midY2 + 1} textAnchor="middle" fontSize="8.5"
+                  <text x={midX} y={midY2 + 1} textAnchor="middle" fontSize="8"
                     fill="#78350F" fontFamily="Inter,system-ui,sans-serif" fontWeight="600">
-                    {branchLabel}
+                    {pathLabelText.slice(0, 14)}
                   </text>
                 </g>
               )}
@@ -609,17 +699,38 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
           );
         })}
 
+        {/* Dotted arrows from first main-flow step to parallel track steps */}
+        {parallelSteps.map(ps => {
+          const firstMainStep = sorted.find(s => !s.isParallelTrack);
+          if (!firstMainStep) return null;
+          const srcPos = stepLayout.get(firstMainStep.id);
+          const tgtPos = stepLayout.get(ps.id);
+          if (!srcPos || !tgtPos) return null;
+          const sx = xOf(srcPos.col);
+          const sy = yOf(srcPos.row) + STEP_H / 2 + 4;
+          const tx = xOf(tgtPos.col);
+          const ty = yOf(tgtPos.row) - STEP_H / 2 - 4;
+          const midY = (sy + ty) / 2;
+          return (
+            <path key={`parallel-${ps.id}`}
+              d={`M ${sx} ${sy} C ${sx} ${midY} ${tx} ${midY} ${tx} ${ty}`}
+              fill="none" stroke="#6366F1" strokeWidth="1.5" strokeDasharray="6 4"
+              markerEnd="url(#arrow-parallel)" opacity="0.7" />
+          );
+        })}
+
         {/* Cross-area link arrows (dashed blue – alternate decision branches) */}
         {sorted.map((step, si) => {
           if (!step.linkedStepId) return null;
-          const ti = sorted.findIndex(s => s.id === step.linkedStepId);
-          if (ti === -1) return null;
+          const linkedStep = sorted.find(s => s.id === step.linkedStepId);
+          if (!linkedStep) return null;
           const isDecision = visualTypes[si] === "decision";
           const altLabel = (isDecision && step.branchLabels?.alternate) ? step.branchLabels.alternate : null;
-          const srcLi = lanes.indexOf(laneOf(step));
-          const tgtLi = lanes.indexOf(laneOf(sorted[ti]));
-          const sx = xOf(si); const sy = yOf(srcLi);
-          const tx = xOf(ti); const ty = yOf(tgtLi);
+          const posA = stepLayout.get(step.id);
+          const posB = stepLayout.get(linkedStep.id);
+          if (!posA || !posB) return null;
+          const sx = xOf(posA.col); const sy = yOf(posA.row);
+          const tx = xOf(posB.col); const ty = yOf(posB.row);
           const srcExit = sy + STEP_H / 2 + 4;
           const tgtEntry = ty - STEP_H / 2 - 4;
           const midY = (srcExit + tgtEntry) / 2;
@@ -644,11 +755,12 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
           );
         })}
 
-        {/* Step nodes */}
+        {/* Step nodes — positions from layout engine */}
         {sorted.map((step, si) => {
-          const li = lanes.indexOf(laneOf(step));
-          const x = xOf(si);
-          const y = yOf(li);
+          const pos = stepLayout.get(step.id);
+          if (!pos) return null;
+          const x = xOf(pos.col);
+          const y = yOf(pos.row);
           const vt = visualTypes[si];
 
           if (vt === "start") return <StartEventNode key={step.id} x={x} y={y} />;
@@ -663,15 +775,18 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
 
         {/* ── Gateway overlays (from extraction meta) ── */}
         {gateways.map((gw) => {
-          const si = colOf(gw.afterStepDbId);
-          if (si < 0 || si >= sorted.length - 1) return null;
-          const afterStep = sorted[si];
-          const li = lanes.indexOf(laneOf(afterStep));
-          const cx = xOf(si) + COL_W / 2;
-          const cy = yOf(li) - LANE_H * 0.28;
+          const afterStep = gw.afterStepDbId != null ? sorted.find(s => s.id === gw.afterStepDbId) : null;
+          if (!afterStep) return null;
+          const afterPos = stepLayout.get(afterStep.id);
+          if (!afterPos) return null;
+          const cx = xOf(afterPos.col) + COL_W / 2;
+          const cy = yOf(afterPos.row) - LANE_H * 0.28;
           const r = 9;
-          const altPath = gw.paths.find(p => p.toStepDbId !== null && p.toStepDbId !== sorted[si + 1]?.id);
-          const altCol = altPath ? colOf(altPath.toStepDbId) : -1;
+          const afterSortIdx = sorted.indexOf(afterStep);
+          const nextMainStep = sorted[afterSortIdx + 1];
+          const altPath = gw.paths.find(p => p.toStepDbId != null && p.toStepDbId !== nextMainStep?.id);
+          const altStep = altPath?.toStepDbId != null ? sorted.find(s => s.id === altPath.toStepDbId) : null;
+          const altPos = altStep ? stepLayout.get(altStep.id) : null;
           return (
             <g key={`gw-overlay-${gw.id}`}>
               {/* Diamond shape */}
@@ -692,14 +807,14 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
                 </text>
               )}
               {/* Alternate path arrow + label */}
-              {altPath && altCol >= 0 && altCol !== si + 1 && (() => {
-                const tx = xOf(altCol);
-                const ty = yOf(lanes.indexOf(laneOf(sorted[altCol])));
-                const midX = (cx + tx) / 2;
-                const midY = Math.max(cy, ty) + 28;
+              {altPath && altPos && (() => {
+                const atx = xOf(altPos.col);
+                const aty = yOf(altPos.row);
+                const midX = (cx + atx) / 2;
+                const midY = Math.max(cy, aty) + 28;
                 return (
                   <g>
-                    <path d={`M ${cx} ${cy + r} C ${cx} ${midY} ${tx} ${midY} ${tx} ${ty - STEP_H * 0.4}`}
+                    <path d={`M ${cx} ${cy + r} C ${cx} ${midY} ${atx} ${midY} ${atx} ${aty - STEP_H * 0.4}`}
                       fill="none" stroke="#F59E0B" strokeWidth="1.2" strokeDasharray="4 3"
                       markerEnd="url(#arrow-bottleneck)" opacity="0.75" />
                     {altPath.label && (
@@ -755,12 +870,12 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
 
         {/* ── End-event overlays (from extraction meta) ── */}
         {endEvents.map((ee) => {
-          const si = colOf(ee.afterStepDbId);
-          if (si < 0) return null;
-          const afterStep = sorted[si];
-          const li = lanes.indexOf(laneOf(afterStep));
-          const ex = xOf(si) + STEP_W * 0.52 + 18;
-          const ey = yOf(li);
+          const afterStep = ee.afterStepDbId != null ? sorted.find(s => s.id === ee.afterStepDbId) : null;
+          if (!afterStep) return null;
+          const afterPos = stepLayout.get(afterStep.id);
+          if (!afterPos) return null;
+          const ex = xOf(afterPos.col) + STEP_W * 0.52 + 18;
+          const ey = yOf(afterPos.row);
           const er = 9;
           return (
             <g key={`ee-overlay-${ee.id}`} title={ee.description ?? ee.name}>
@@ -776,11 +891,11 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
         })}
 
         {/* Legend */}
-        <rect x="0" y={TOP_BAR + lanes.length * LANE_H} width={totalW} height={LEGEND_H + 12}
+        <rect x="0" y={TOP_BAR + allLanes.length * LANE_H} width={totalW} height={LEGEND_H + 12}
           fill="#F8FAFC" />
-        <line x1="0" y1={TOP_BAR + lanes.length * LANE_H} x2={totalW} y2={TOP_BAR + lanes.length * LANE_H}
+        <line x1="0" y1={TOP_BAR + allLanes.length * LANE_H} x2={totalW} y2={TOP_BAR + allLanes.length * LANE_H}
           stroke={C.laneBorder} strokeWidth="1" />
-        <g transform={`translate(${HEADER_W + 8}, ${TOP_BAR + lanes.length * LANE_H + 6})`}>
+        <g transform={`translate(${HEADER_W + 8}, ${TOP_BAR + allLanes.length * LANE_H + 6})`}>
           {legendItems.map(({ color, label }, i) => (
             <g key={label} transform={`translate(${i * 118}, 0)`}>
               <rect width="10" height="10" rx="2" fill={color} opacity="0.85" />
@@ -791,7 +906,7 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
 
         {/* BPMN note for special events on TO-BE */}
         {hasSpecialEvents && (
-          <text x={totalW - 8} y={TOP_BAR + lanes.length * LANE_H + 12}
+          <text x={totalW - 8} y={TOP_BAR + allLanes.length * LANE_H + 12}
             textAnchor="end" fontSize="8.5" fill="#9CA3AF" fontFamily="Inter,system-ui,sans-serif">
             BPMN 2.0 notation
           </text>

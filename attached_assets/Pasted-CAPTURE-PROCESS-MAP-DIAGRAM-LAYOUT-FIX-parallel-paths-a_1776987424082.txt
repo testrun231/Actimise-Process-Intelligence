@@ -1,0 +1,352 @@
+CAPTURE — PROCESS MAP DIAGRAM LAYOUT FIX (parallel paths and branching)
+
+One file to change: artifacts/actimise/src/components/ProcessMapDiagram.tsx
+One function to rewrite: the layout position calculation.
+
+---
+
+THE ACTUAL PROBLEM
+
+The ProcessMapDiagram component builds its own SVG — it does NOT use Mermaid.
+Every step is positioned by:
+  x = xOf(col)  where col = sequential index 0, 1, 2, 3...
+  y = yOf(li)   where li = swimlane row index
+
+So col is always sortOrder. Steps in different swimlanes get different y
+positions, but ALL steps share the same left-to-right column sequence.
+This forces everything into one horizontal line regardless of whether
+steps are parallel or branching.
+
+To get parallel paths, steps that branch from a gateway need to share
+the same COLUMN as other branch steps, with different ROW positions.
+The weekly group call needs to sit in a column by itself, vertically
+separated from the escalation path.
+
+---
+
+CHANGE 1 — ADD isParallelTrack AND pathLabel TO ProcessStep INTERFACE
+
+In ProcessMapDiagram.tsx, find the ProcessStep interface and add:
+
+  isParallelTrack?: boolean | null;
+  pathLabel?: string | null;
+  terminatesPath?: boolean | null;
+  parentGatewayStepId?: number | null;
+
+---
+
+CHANGE 2 — REPLACE THE LAYOUT CALCULATION
+
+Currently the component uses:
+  const xOf = (col: number) => HEADER_W + col * COL_W + COL_W / 2;
+  const yOf = (li: number) => TOP_BAR + li * LANE_H + LANE_H / 2;
+
+And steps are positioned with:
+  const x = xOf(si);  // si = sequential index
+  const y = yOf(li);  // li = lane index
+
+Replace with a proper layout engine that assigns column slots.
+
+STEP 1: Add this layout computation inside the ProcessMapDiagram component,
+after the `lanes` useMemo and before the SVG rendering:
+
+  // ── Layout engine ──────────────────────────────────────────────────────────
+  // Assigns a column slot to each step based on process flow structure.
+  // Main flow steps advance the column counter sequentially.
+  // Branch steps from a gateway share columns vertically (same col, diff lane).
+  // Parallel track steps get their own column separate from the main flow.
+  //
+  // The result: `stepLayout` maps step.id → { col, row, isParallel }
+
+  const stepLayout = useMemo(() => {
+    const layout = new Map<number, { col: number; row: number }>();
+    let col = 0;
+
+    // Identify parallel steps and branch steps
+    const parallelSteps = sorted.filter(s => (s as any).isParallelTrack);
+    const branchSteps = sorted.filter(s => (s as any).pathLabel && !(s as any).isParallelTrack);
+    const mainFlowSteps = sorted.filter(s =>
+      !(s as any).isParallelTrack && !(s as any).pathLabel
+    );
+
+    // Assign columns to main flow steps sequentially
+    for (const step of mainFlowSteps) {
+      const li = lanes.indexOf(step.swimlane || step.ownerRole || "General");
+      layout.set(step.id, { col, row: li });
+      col++;
+    }
+
+    // Branch steps: find their parent gateway by sortOrder, place them in
+    // the same column as the step AFTER the gateway (vertically offset)
+    // Group branch steps by their preceding decision step
+    const decisionSteps = mainFlowSteps.filter(
+      s => s.stepType === "decision" || s.bpmnElementType === "gatewayExclusive"
+    );
+
+    let branchCol = col; // branch columns start after the main flow
+    for (const decision of decisionSteps) {
+      const myBranches = branchSteps.filter(bs => {
+        // A branch belongs to a decision if it comes after the decision
+        // and before the next decision (by sortOrder)
+        const nextDecision = decisionSteps.find(
+          d => d.sortOrder > decision.sortOrder
+        );
+        return (
+          bs.sortOrder > decision.sortOrder &&
+          (!nextDecision || bs.sortOrder < nextDecision.sortOrder)
+        );
+      });
+
+      // Place each branch at its own column starting from the decision's column + 1
+      const decisionLayout = Array.from(layout.entries()).find(([id]) =>
+        id === decision.id
+      );
+      const startCol = decisionLayout ? decisionLayout[1].col + 1 : branchCol;
+
+      let branchOffset = 0;
+      for (const branch of myBranches) {
+        const li = lanes.indexOf(
+          branch.swimlane || branch.ownerRole || "General"
+        );
+        // Check if this column slot is already taken
+        const existingAtCol = Array.from(layout.values()).find(
+          v => v.col === startCol + branchOffset
+        );
+        if (existingAtCol) {
+          // Shift existing main flow steps to make room
+          for (const [id, pos] of layout.entries()) {
+            if (pos.col >= startCol + branchOffset) {
+              layout.set(id, { ...pos, col: pos.col + 1 });
+            }
+          }
+        }
+        layout.set(branch.id, { col: startCol + branchOffset, row: li });
+        branchOffset++;
+      }
+      branchCol = Math.max(branchCol, startCol + branchOffset);
+    }
+
+    // Parallel track steps: place them BELOW the main flow in a separate row
+    // at the column that corresponds to roughly the middle of the main flow
+    // (they run concurrently with the whole process, not at a specific point)
+    const mainFlowCols = Array.from(layout.values()).map(v => v.col);
+    const midCol = mainFlowCols.length > 0
+      ? Math.floor((Math.min(...mainFlowCols) + Math.max(...mainFlowCols)) / 2)
+      : 0;
+
+    // Parallel steps get a dedicated lane row BELOW all swimlane rows
+    for (let i = 0; i < parallelSteps.length; i++) {
+      layout.set(parallelSteps[i].id, {
+        col: midCol + i,
+        row: lanes.length, // below all existing lanes
+      });
+    }
+
+    return layout;
+  }, [sorted, lanes]);
+
+  // Total columns needed
+  const totalCols = useMemo(() => {
+    const cols = Array.from(stepLayout.values()).map(v => v.col);
+    return cols.length > 0 ? Math.max(...cols) + 1 : sorted.length;
+  }, [stepLayout, sorted]);
+
+  // Add a "Parallel" pseudo-lane if there are parallel steps
+  const parallelSteps = sorted.filter(s => (s as any).isParallelTrack);
+  const allLanes = parallelSteps.length > 0 ? [...lanes, "Parallel Track"] : lanes;
+
+STEP 2: Replace the existing totalW and totalH calculations:
+
+  FIND:
+    const totalW = HEADER_W + sorted.length * COL_W + 40;
+    const totalH = TOP_BAR + lanes.length * LANE_H + LEGEND_H + 12;
+
+  REPLACE WITH:
+    const totalW = HEADER_W + totalCols * COL_W + 40;
+    const totalH = TOP_BAR + allLanes.length * LANE_H + LEGEND_H + 12;
+
+STEP 3: Replace the swimlane rendering to use allLanes instead of lanes:
+
+  Find every reference to `lanes.map(` in the SVG rendering section and
+  change it to `allLanes.map(`.
+
+  Find every reference to `lanes.indexOf(laneOf(step))` in the SVG rendering
+  section and change it to `allLanes.indexOf(laneOf(step))`.
+
+  The parallel pseudo-lane "Parallel Track" needs a distinct visual style.
+  In the swimlane rendering, add a check:
+
+    const isParallelLane = lane === "Parallel Track";
+    fill={isParallelLane ? "#EEF2FF" : laneColors[li % laneColors.length]}
+
+  And for the lane header:
+    fill={isParallelLane ? "#6366F1" : C.laneHeader}
+
+STEP 4: Replace the step node position lookup:
+
+  Find in the "Step nodes" section:
+    const li = lanes.indexOf(laneOf(step));
+    const x = xOf(si);
+    const y = yOf(li);
+
+  Replace with:
+    const pos = stepLayout.get(step.id);
+    if (!pos) return null;
+    const x = xOf(pos.col);
+    const y = yOf(pos.row);
+
+STEP 5: Replace the arrow drawing to use layout positions:
+
+  Find in the "Sequence flow arrows" section:
+    {sorted.map((step, si) => {
+      if (si >= sorted.length - 1) return null;
+      const next = sorted[si + 1];
+      const vt = visualTypes[si];
+      const vtNext = visualTypes[si + 1];
+      const srcLi = lanes.indexOf(laneOf(step));
+      const tgtLi = lanes.indexOf(laneOf(next));
+      const sx = xOf(si);
+      const sy = yOf(srcLi);
+      const tx = xOf(si + 1);
+      const ty = yOf(tgtLi);
+
+  Replace with:
+    {sorted.map((step, si) => {
+      if (si >= sorted.length - 1) return null;
+      const next = sorted[si + 1];
+      const vt = visualTypes[si];
+      const vtNext = visualTypes[si + 1];
+      const posA = stepLayout.get(step.id);
+      const posB = stepLayout.get(next.id);
+      if (!posA || !posB) return null;
+      const sx = xOf(posA.col);
+      const sy = yOf(posA.row);
+      const tx = xOf(posB.col);
+      const ty = yOf(posB.row);
+
+  Also update the cross-link arrow section similarly — replace `xOf(si)`,
+  `yOf(srcLi)`, `xOf(ti)`, `yOf(tgtLi)` with layout map lookups.
+
+STEP 6: Add dotted connection arrows from gateway to parallel steps.
+
+  After the main sequence flow arrows section, add:
+
+    {/* Connections from main flow to parallel track steps */}
+    {sorted.filter(s => (s as any).isParallelTrack).map(ps => {
+      const mainFlowCols = sorted
+        .filter(s => !(s as any).isParallelTrack)
+        .map(s => stepLayout.get(s.id)?.col ?? 0);
+      const firstMainStep = sorted.find(s => !(s as any).isParallelTrack);
+      if (!firstMainStep) return null;
+      const srcPos = stepLayout.get(firstMainStep.id);
+      const tgtPos = stepLayout.get(ps.id);
+      if (!srcPos || !tgtPos) return null;
+      const sx = xOf(srcPos.col);
+      const sy = yOf(srcPos.row) + STEP_H / 2 + 4;
+      const tx = xOf(tgtPos.col);
+      const ty = yOf(tgtPos.row) - STEP_H / 2 - 4;
+      const midY = (sy + ty) / 2;
+      return (
+        <path key={`parallel-${ps.id}`}
+          d={`M ${sx} ${sy} C ${sx} ${midY} ${tx} ${midY} ${tx} ${ty}`}
+          fill="none" stroke="#6366F1" strokeWidth="1.5" strokeDasharray="6 4"
+          markerEnd="url(#arrow-parallel)" opacity="0.7" />
+      );
+    })}
+
+---
+
+CHANGE 3 — UPDATE THE STEPS LIST VIEW IN capture.tsx
+
+The steps list is a flat list. Make it visually show non-linear structure.
+
+In artifacts/actimise/src/pages/console/phases/capture.tsx, find where
+viewedAsiSteps is rendered inside the SortableContext.
+
+Before the existing rendering, group and annotate steps:
+
+  // Annotate each step with its structural role for visual rendering
+  const annotatedSteps = viewedAsiSteps.map(s => ({
+    ...s,
+    _isParallel: !!(s as any).isParallelTrack,
+    _isBranch: !!(s as any).pathLabel,
+    _isDecision: s.stepType === "decision",
+    _branchLabel: (s as any).pathLabel ?? null,
+  }));
+
+Then in the rendering, show swimlane groups with visual structure hints.
+Group steps by swimlane first. Within each swimlane, indent branch steps
+and add a small connector line before them:
+
+  {laneOrder.map(lane => (
+    <div key={lane} className="space-y-1">
+      <div className="flex items-center gap-2 px-1 pt-3 pb-1 first:pt-0">
+        <div className="h-px flex-1 bg-border" />
+        <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider px-2 shrink-0">
+          {lane}
+        </span>
+        <div className="h-px flex-1 bg-border" />
+      </div>
+      {swimlaneGroups[lane].map(s => (
+        <div key={s.id} className={cn(
+          (s as any).pathLabel && "ml-6 border-l-2 border-blue-200 dark:border-blue-500/30 pl-3",
+          (s as any).isParallelTrack && "border-2 border-dashed border-purple-200 dark:border-purple-500/30 rounded-lg"
+        )}>
+          {(s as any).pathLabel && (
+            <div className="text-[10px] font-semibold text-blue-600 dark:text-blue-400 mb-1 flex items-center gap-1">
+              <span className="inline-block w-3 h-px bg-blue-400" />
+              Via: {(s as any).pathLabel}
+            </div>
+          )}
+          {(s as any).isParallelTrack && (
+            <div className="text-[10px] font-semibold text-purple-600 dark:text-purple-400 mb-1 px-2 pt-1 flex items-center gap-1">
+              <span>⟳</span> Parallel track — runs independently
+            </div>
+          )}
+          <SortableStepRow
+            step={s}
+            sessions={sessions}
+            onUpdate={handleStepUpdate}
+            onDelete={handleStepDelete}
+            onRefine={setRefineTarget}
+            onSplit={setSplitTarget}
+            isExpanded={expandedStepIds.has(s.id)}
+            onToggleExpand={id => setExpandedStepIds(prev => {
+              const next = new Set(prev);
+              next.has(id) ? next.delete(id) : next.add(id);
+              return next;
+            })}
+          />
+        </div>
+      ))}
+    </div>
+  ))}
+
+---
+
+VERIFICATION
+
+1. pnpm run typecheck — must pass with zero errors
+
+2. Set the parallel track flag on step 13 (weekly group call) via the step
+   edit dialog toggle added in the previous prompt.
+
+3. Set path labels on the branches from the triage decision:
+   - Step 7 "Send written guidance": pathLabel = "Written response"
+   - Step 10 "Escalate to call": pathLabel = "Escalate to call"
+
+4. The steps list should show:
+   - Steps grouped under swimlane headers
+   - Branch steps indented with a blue left border and "Via: [label]" text
+   - Parallel step with dashed purple border and "⟳ Parallel track" label
+
+5. The AS-IS map should show:
+   - Parallel step in a separate "Parallel Track" row below the swimlanes
+   - Branch steps positioned in their own columns from the gateway
+   - NOT everything in a single horizontal line
+   - Dotted purple arrow from start of process to the parallel step
+
+6. The layout should visually communicate:
+   - Main flow: steps 1 → 2 → 3 → ... → triage decision
+   - From triage: one branch goes to written guidance, one to call escalation
+   - Separately: weekly group call in parallel lane below

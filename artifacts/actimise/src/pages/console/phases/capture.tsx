@@ -3211,31 +3211,7 @@ export default function CapturePage({ params }: Props) {
                       const laneOrder = Object.keys(swimlaneGroups);
                       const isGrouped = laneOrder.length > 1;
 
-                      // Build render segments for a lane: group consecutive branch steps
-                      // (those with pathLabel) into "alternatives clusters" so they appear
-                      // as parallel alternatives rather than a sequential list.
                       type StepItem = typeof viewedAsiSteps[0];
-                      type Segment =
-                        | { kind: 'step'; step: StepItem }
-                        | { kind: 'cluster'; steps: StepItem[] };
-                      const buildSegments = (laneSteps: StepItem[]): Segment[] => {
-                        const segs: Segment[] = [];
-                        let i = 0;
-                        while (i < laneSteps.length) {
-                          if ((laneSteps[i] as any).pathLabel) {
-                            const cluster: StepItem[] = [];
-                            while (i < laneSteps.length && (laneSteps[i] as any).pathLabel) {
-                              cluster.push(laneSteps[i]);
-                              i++;
-                            }
-                            segs.push({ kind: 'cluster', steps: cluster });
-                          } else {
-                            segs.push({ kind: 'step', step: laneSteps[i] });
-                            i++;
-                          }
-                        }
-                        return segs;
-                      };
 
                       const stepRowProps = (step: StepItem) => ({
                         step,
@@ -3252,23 +3228,25 @@ export default function CapturePage({ params }: Props) {
                         }),
                       });
 
-                      const renderSegments = (segs: Segment[]) => segs.map((seg, si) => {
-                        if (seg.kind === 'step') {
-                          return <SortableStepRow key={seg.step.id} {...stepRowProps(seg.step)} />;
-                        }
-                        // Branch alternatives cluster
-                        return (
-                          <div key={`cluster-${si}`} className="relative ml-3 pl-3 border-l-2 border-blue-300 dark:border-blue-500/50 space-y-1 py-1">
-                            <div className="absolute -left-px top-0 bottom-0 w-0.5 bg-blue-300 dark:bg-blue-500/50" />
-                            <div className="text-[10px] font-semibold text-blue-600 dark:text-blue-400 uppercase tracking-wider pb-0.5">
-                              ↳ Branch alternatives ({seg.steps.length})
+                      const renderSteps = (steps: StepItem[]) => steps.map(s => (
+                        <div key={s.id} className={cn(
+                          (s as any).pathLabel && "ml-6 border-l-2 border-blue-200 dark:border-blue-500/30 pl-3",
+                          (s as any).isParallelTrack && "border-2 border-dashed border-purple-200 dark:border-purple-500/30 rounded-lg"
+                        )}>
+                          {(s as any).pathLabel && (
+                            <div className="text-[10px] font-semibold text-blue-600 dark:text-blue-400 mb-1 flex items-center gap-1">
+                              <span className="inline-block w-3 h-px bg-blue-400" />
+                              Via: {(s as any).pathLabel}
                             </div>
-                            {seg.steps.map(step => (
-                              <SortableStepRow key={step.id} {...stepRowProps(step)} />
-                            ))}
-                          </div>
-                        );
-                      });
+                          )}
+                          {(s as any).isParallelTrack && (
+                            <div className="text-[10px] font-semibold text-purple-600 dark:text-purple-400 mb-1 px-2 pt-1 flex items-center gap-1">
+                              <span>⟳</span> Parallel track — runs independently
+                            </div>
+                          )}
+                          <SortableStepRow {...stepRowProps(s)} />
+                        </div>
+                      ));
 
                       return (
                         <div className="space-y-1">
@@ -3279,9 +3257,9 @@ export default function CapturePage({ params }: Props) {
                                 <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider px-2 shrink-0">{lane}</span>
                                 <div className="h-px flex-1 bg-border" />
                               </div>
-                              {renderSegments(buildSegments(swimlaneGroups[lane]))}
+                              {renderSteps(swimlaneGroups[lane])}
                             </div>
-                          )) : renderSegments(buildSegments(viewedAsiSteps))
+                          )) : renderSteps(viewedAsiSteps)
                           }
                         </div>
                       );
