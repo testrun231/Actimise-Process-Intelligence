@@ -80,10 +80,13 @@ declare global {
 }
 
 export const requireAuth: RequestHandler = async (req, res, next) => {
-  // Prefer httpOnly cookie (XSS-safe); fall back to Authorization header for API clients.
-  const cookieToken: string | undefined = (req as any).cookies?.actimise_token;
+  // Prefer an explicit Authorization: Bearer header (console) over the httpOnly cookie (portal).
+  // Both may be present when the same browser has an active portal session while a consultant
+  // also uses the console — the cookie must NOT silently override the console's Bearer token.
   const authHeader = req.headers.authorization;
-  const token = cookieToken ?? (authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : undefined);
+  const bearerToken = authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : undefined;
+  const cookieToken: string | undefined = (req as any).cookies?.actimise_token;
+  const token = bearerToken ?? cookieToken;
   if (!token) {
     res.status(401).json({ error: "Unauthorized" });
     return;
