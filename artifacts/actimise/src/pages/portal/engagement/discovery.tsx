@@ -37,20 +37,25 @@ interface Props { params: { engId: string } }
 const TOPICS = [
   { key: "business", label: "Business Overview",  keywords: ["we are a", "we're a", "our company", "our firm", "our business", "we do", "we provide", "we offer", "financial services", "insurance", "wealth", "mortgage", "banking", "i manage", "i run", "i own", "i'm the founder", "i founded", "we operate", "i have a", "our team", "the business is", "we specialise", "we specialize", "short-term rental", "property management", "airbnb", "letting", "estate agent", "recruitment", "logistics", "manufacturing", "retail", "hospitality", "healthcare", "legal", "accounting", "tech company", "startup", "agency", "consultancy", "practice", "we're based", "i've been running", "our service"] },
   { key: "process",  label: "Target Process",     keywords: ["the process", "our process", "this process", "client onboarding", "onboarding process", "complaint handling", "kyc", "the workflow", "how we", "currently we", "at the moment we", "guest", "booking", "check-in", "check-out", "complaint", "property", "tenant", "claim", "ticket", "application", "case", "when someone", "when a client", "when a customer", "when a guest", "the first step", "it starts", "begins with", "we receive", "they come in", "comes through", "it goes to", "the steps", "what happens", "the journey", "end to end"] },
-  { key: "problem",  label: "Problem Statement",  keywords: ["the problem is", "the issue is", "the challenge", "it's slow", "it takes too long", "we struggle", "we have a problem", "doesn't work", "pain point", "frustrating", "broken", "it drains", "costs cash", "costs us", "wastes time", "takes up", "eats up", "time-consuming", "falling through", "dropping the ball", "no visibility", "inconsistent", "not scalable", "still doing this manually", "it's a mess", "error prone", "too many errors", "we drop", "we miss", "we lose", "leaves a mark", "hurts", "bottleneck", "a lot of back and forth", "chasing", "nobody knows", "unclear", "ad hoc"] },
+  { key: "problem",  label: "Problem Statement",  keywords: ["the problem is", "the issue is", "the challenge", "it's slow", "it takes too long", "we struggle", "we have a problem", "doesn't work", "pain point", "frustrating", "broken", "it drains", "costs cash", "costs us", "wastes time", "takes up", "eats up", "time-consuming", "falling through", "dropping the ball", "no visibility", "inconsistent", "not scalable", "still doing this manually", "it's a mess", "error prone", "too many errors", "we drop", "we miss", "we lose", "leaves a mark", "hurts", "bottleneck", "a lot of back and forth", "chasing", "nobody knows", "unclear", "ad hoc", "slow replies", "slow response", "slow to respond", "slow to reply", "takes up our time", "taking up our time", "taking up all", "hand holding", "handholding", "similar questions", "same questions", "repeated questions", "keeps asking", "keep asking", "too many messages", "drowning in", "overwhelmed", "can't keep up", "too much time", "spending too much time", "draining", "it's eating", "communication problem", "hard to keep track", "hard to manage", "hard to scale", "getting out of hand", "out of control"] },
   { key: "volume",   label: "Volume & Scale",     keywords: ["per month", "per week", "per year", "cases a month", "applications a", "about ", "roughly ", "around ", "approximately ", "hundred", "thousand", "a month", "a week", "a day", "per day", "in a month", "in a week", "i'd say", "roughly speaking", "on average", "usually around", "maybe ", "cases per", "requests per", "times a", "once a", "twice a", "daily", "weekly", "monthly", "annually", "volume", "scale", "how many", "number of"] },
   { key: "systems",  label: "Systems & Tools",    keywords: ["we use", "our system", "intelliflo", "salesforce", "xplan", "excel", "sharepoint", "crm", "email", "manually", "spreadsheet", "acturis", "smartsearch", "the platform", "whatsapp", "airtable", "notion", "monday", "asana", "trello", "hubspot", "pipedrive", "zendesk", "freshdesk", "google sheets", "google docs", "slack", "teams", "zoom", "booking.com", "the app", "our software", "our tool", "our portal", "our inbox", "messaging", "phone", "text message", "sms", "in app", "through the app", "on the platform", "the system", "no system", "nothing in place", "pen and paper", "post-it"] },
-  { key: "people",   label: "Process Owner",      keywords: ["responsible for", "owns the process", "accountable", "it's managed by", "the manager", "our head of", "our director", "the team is", "who deals with", "it's me", "that's me", "i handle", "i deal with", "i do it", "i'm responsible", "we all", "the team handles", "my team", "no one owns", "falls on me", "usually me", "i'm the one", "i take care", "my property manager", "my staff", "my colleague", "between us", "shared", "it bounces", "whoever is available", "anyone who"] },
+  { key: "people",   label: "Process Owner",      keywords: ["responsible for", "owns the process", "accountable", "it's managed by", "the manager", "our head of", "our director", "the team is", "who deals with", "it's me", "that's me", "i handle", "i deal with", "i do it", "i'm responsible", "we all", "the team handles", "my team", "no one owns", "falls on me", "usually me", "i'm the one", "i take care", "my property manager", "my staff", "my colleague", "between us", "shared", "it bounces", "whoever is available", "anyone who", "the two of us", "both of us", "me and my", "just the two", "we both", "the founders", "founders handle", "myself and", "my partner", "co-founder", "co founder", "split between", "spread between", "we manage", "i manage", "we run it", "i run it", "we sort it", "i sort it", "we cover it", "just us two", "the pair of us", "the two founders"] },
   { key: "constraints", label: "Constraints",     keywords: ["budget", "timeline", "we can't", "we're not able to", "restriction", "fca", "compliance", "regulated", "consumer duty", "smcr", "must not", "not allowed", "we don't have", "limited", "not much budget", "tight budget", "we're small", "small team", "just me", "can't afford", "time constraint", "resource", "limited capacity", "regulation", "gdpr", "data protection", "insurance requirement", "contractual", "platform rules", "we have to", "required by", "legally", "terms of service", "must keep"] },
   { key: "success",  label: "Success Criteria",   keywords: ["ideally", "success would", "we'd like to", "the goal is", "we want to", "reduce from", "down to", "improve", "faster", "what good looks like", "that would be great", "what i want", "what we want", "i want to", "i'd love to", "we need to", "more efficient", "automate", "less manual", "save time", "cut down", "reduce the", "not have to", "wouldn't have to", "wouldn't need to", "scale", "grow", "handle more", "better experience", "happier", "satisfaction", "target", "aim", "looking to", "hoping to", "expectation"] },
 ];
 
 /**
  * Only scan user messages — Alex's questions contain these same phrases and
- * would cause false positives if scanned. Requires a meaningful phrase match,
- * not a single generic keyword.
+ * would cause false positives if scanned.
+ * Also accepts extracted clientContext as a secondary authoritative signal:
+ * if the AI has already extracted a field, the topic is definitively covered
+ * regardless of whether a keyword was matched in the raw transcript.
  */
-function detectCoveredTopics(messages: { role: string; content: string }[]): Set<string> {
+function detectCoveredTopics(
+  messages: { role: string; content: string }[],
+  context?: Record<string, any> | null,
+): Set<string> {
   const userTranscript = messages
     .filter(m => m.role === "user")
     .map(m => m.content.toLowerCase())
@@ -60,6 +65,18 @@ function detectCoveredTopics(messages: { role: string; content: string }[]): Set
     if (topic.keywords.some(kw => userTranscript.includes(kw.toLowerCase()))) {
       covered.add(topic.key);
     }
+  }
+  // Supplement with extracted context — the AI extraction is the authoritative
+  // signal that a topic was properly covered, even if no keyword matched.
+  if (context) {
+    if (context.businessDescription || context.sector) covered.add("business");
+    if (context.targetProcess) covered.add("process");
+    if (context.problemStatement) covered.add("problem");
+    if (context.processVolume || context.estimatedCycleTime) covered.add("volume");
+    if (context.systemsInUse) covered.add("systems");
+    if (context.accountableOwner) covered.add("people");
+    if (context.constraints) covered.add("constraints");
+    if (context.successCriteria) covered.add("success");
   }
   return covered;
 }
@@ -262,7 +279,7 @@ export default function PortalDiscoveryPage({ params }: Props) {
   const session = data?.session;
   const context = data?.clientContext;
   const stakeholders = data?.stakeholders ?? [];
-  const covered = detectCoveredTopics(chatMessages);
+  const covered = detectCoveredTopics(chatMessages, context);
   const progressPct = Math.round((covered.size / TOPICS.length) * 100);
   // True when messages have been added/changed since the summary was last saved
   const summaryStale = context != null && msgCountAtLastSave != null && chatMessages.length > msgCountAtLastSave;
