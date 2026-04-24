@@ -1,0 +1,283 @@
+CAPTURE PHASE — FULL ROLLBACK TO CLEAN STATE
+
+The batch extraction prompt chain has broken the capture phase. Steps are
+showing garbled labels from raw CSV column values (e.g. "ee_member_paus",
+"ee_case_closed"). The map is broken. Unknown UI additions have been made
+across multiple overlapping prompts.
+
+This prompt restores the capture phase to the last known clean state.
+
+---
+
+WHAT WENT WRONG
+
+The batch extraction prompts created a new extraction path that bypasses
+the existing classifyItems() + crossBatchMerge() pipeline and dumps raw
+CSV event log values directly as step names. These raw values (like
+"ee_member_paus", "ee_case_closed") are internal system codes from the
+event log columns, not process step names.
+
+Additionally, multiple overlapping prompts have added:
+- A new captureImportSessionsTable (possibly pushed to DB)
+- A new capture-validator.ts with overly strict checks
+- A new capture-source-memory.ts helper
+- Modifications to ProcessMapDiagram.tsx
+- Modifications to SortableStepRow.tsx  
+- Modifications to capture.tsx
+- Possibly new processAreasTable and processAreaConnectionsTable
+- Possibly new processStepConnectionsTable
+
+All of these need to be removed or reverted.
+
+---
+
+STEP A — REPORT FIRST (read-only)
+
+Before changing anything, run these and report the results:
+
+1. List all new tables created since the batch extraction prompts:
+   grep -r "captureImportSession\|capture_import_session\|processAreas\|process_areas\|processAreaConnection\|processStepConnection\|capture_validator\|source_memory" \
+     lib/db/src/schema/ --include="*.ts" -l
+
+2. List all new files created by the batch extraction prompts:
+   ls artifacts/api-server/src/lib/ | grep -i "capture\|validator\|memory"
+   ls artifacts/api-server/src/routes/ | grep -i "import-session\|batch"
+
+3. Check current line counts of the core files:
+   wc -l artifacts/api-server/src/routes/capture.ts
+   wc -l artifacts/actimise/src/components/ProcessMapDiagram.tsx
+   wc -l artifacts/actimise/src/components/capture/SortableStepRow.tsx
+   wc -l artifacts/actimise/src/pages/console/phases/capture.tsx
+   wc -l lib/db/src/schema/capture.ts
+
+   Expected clean state line counts:
+   capture.ts (routes): 3510 lines
+   ProcessMapDiagram.tsx: 671 lines
+   SortableStepRow.tsx: 541 lines
+   capture.tsx (console page): 4751 lines
+   capture.ts (schema): 308 lines
+
+   Any file significantly over these numbers has been modified.
+
+Report what you find before proceeding.
+
+---
+
+STEP B — DELETE NEW FILES CREATED BY BATCH PROMPTS
+
+Delete these files if they exist:
+
+  rm -f artifacts/api-server/src/lib/capture-validator.ts
+  rm -f artifacts/api-server/src/lib/capture-source-memory.ts
+  rm -f artifacts/api-server/src/lib/capture-batch-extractor.ts
+
+Check for any other new files in the batch extraction chain:
+  ls artifacts/api-server/src/lib/ | grep capture
+
+Delete any capture-related lib files that did not exist in v17.
+The only legitimate capture lib files from v17 are:
+  pipeline.ts, pipeline.test.ts, capture-helpers.ts (if it exists)
+Nothing else.
+
+---
+
+STEP C — REVERT SCHEMA TO CLEAN STATE
+
+In lib/db/src/schema/capture.ts:
+
+Remove any tables added by the batch extraction prompts:
+- captureImportSessionsTable (entire table definition)
+- processAreasTable (entire table definition)
+- processAreaConnectionsTable (entire table definition)
+- processStepConnectionsTable (entire table definition)
+
+Remove any columns added to processStepsTable by the batch prompts:
+- processAreaId
+- isParallelTrack
+- pathLabel
+- terminatesPath
+- parentGatewayStepId
+- gatewayType
+
+Remove any columns added to captureDataSourcesTable by the batch prompts:
+- reusableForRefinement
+- contentEncrypted
+- contentSha256
+- tokenCount
+- lastUsedInExtraction
+
+The schema file should be back to its original 308 lines or close to it.
+
+After reverting the schema:
+  pnpm --filter @workspace/db run generate
+
+STOP. Show me the generated migration SQL before pushing.
+The migration should only show DROP TABLE or DROP COLUMN statements
+for the tables/columns being removed. If it shows anything unexpected, stop.
+
+After confirming the SQL is correct:
+  pnpm --filter @workspace/db run push
+
+---
+
+STEP D — REVERT capture.ts (routes) TO CLEAN STATE
+
+In artifacts/api-server/src/routes/capture.ts:
+
+Remove all new endpoints added by the batch extraction prompts:
+- POST /capture/:engId/import-sessions (create session)
+- POST /capture/:engId/import-sessions/:sessionId/complete
+- GET /capture/:engId/import-sessions
+- DELETE /capture/:engId/import-sessions/:id
+- POST /capture/:engId/process-areas
+- GET /capture/:engId/process-areas
+- PATCH /capture/:engId/process-areas/:areaId
+- DELETE /capture/:engId/process-areas/:areaId
+- POST /capture/:engId/process-areas/:areaId/assign-steps
+- POST /capture/:engId/process-areas/auto-generate
+- GET /capture/:engId/area-connections
+- POST /capture/:engId/area-connections
+- DELETE /capture/:engId/area-connections/:id
+- POST /capture/:engId/area-connections/auto-generate
+- GET /capture/:engId/step-connections
+- POST /capture/:engId/step-connections
+- DELETE /capture/:engId/step-connections/:id
+- POST /capture/:engId/step-connections/auto-generate
+
+Remove any new imports added at the top of capture.ts for:
+- captureImportSessionsTable
+- processAreasTable
+- processAreaConnectionsTable
+- processStepConnectionsTable
+- capture-validator
+- capture-source-memory
+
+The four original import endpoints must remain unchanged:
+  POST /capture/:engId/import-event-log (line ~960 in clean v17)
+  POST /capture/:engId/import-event-log/apply (line ~1194)
+  POST /capture/:engId/data-sources/import (line ~1297)
+  POST /capture/:engId/data-sources/import/apply (line ~1549)
+
+Do NOT touch these endpoints. They are the working per-file import flow.
+
+After reverting, the file should be close to 3510 lines.
+
+---
+
+STEP E — REVERT ProcessMapDiagram.tsx TO CLEAN STATE
+
+In artifacts/actimise/src/components/ProcessMapDiagram.tsx:
+
+Remove all additions from the batch prompts:
+- The stepLayout useMemo with the complex column assignment logic
+- The parallelSteps / branchSteps / mainFlowSteps splitting
+- The buildMermaidDeterministic function
+- Any new props: areas, areaConnections, connections
+- Any changes to the arrow drawing that use connections data instead
+  of sequential index
+- The "Parallel Track" pseudo-lane addition
+- Any dotted arrow rendering for parallel steps
+
+The file should revert to its clean 671-line state.
+The component should render steps in sequential columns as before,
+using xOf(sortOrder index) and yOf(laneIndex) for positioning.
+
+---
+
+STEP F — REVERT SortableStepRow.tsx TO CLEAN STATE
+
+In artifacts/actimise/src/components/capture/SortableStepRow.tsx:
+
+Remove all additions from the batch prompts:
+- pathLabel display badge (the small blue "↳ label" above the step number)
+- isParallelTrack badge and dashed border styling
+- terminatesPath border bottom
+- The new pathLabel text input field in the editor
+- The isParallelTrack switch in the editor
+- The terminatesPath switch in the editor
+- Any cn() class additions referencing isParallelTrack or terminatesPath
+
+The file should revert to its clean 541-line state.
+
+---
+
+STEP G — REVERT capture.tsx (console page) TO CLEAN STATE
+
+In artifacts/actimise/src/pages/console/phases/capture.tsx:
+
+Remove all additions from the batch prompts:
+- processAreas state and loading
+- areaConnections state and loading
+- selectedAreaId state
+- swimlaneGroups grouping computation
+- laneOrder computation
+- The swimlane header dividers in the step list
+- The viewedAsiStepsFiltered computation
+- connections state and loading
+- Any "Auto-generate connections" button
+- The connections list rendering above the map
+- Any newAreaDialog state and dialog component
+- Any "Add process area" button in the sidebar
+- The "4 files queued" batch import UI (if it was added here)
+- Any per-session validation banner replacing per-file banners
+
+The Process Areas sidebar should show its previous state.
+The step list should render as a flat SortableContext list as before.
+The ProcessMapDiagram should be called without connections or areas props.
+
+The file should be close to 4751 lines after reversion.
+
+---
+
+STEP H — DELETE EXTRACTED STEPS FROM THE BROKEN IMPORT
+
+The 28-29 garbled steps from the batch extraction need to be deleted
+from the database. These are the steps with names like "ee_member_paus",
+"ee_case_closed", or any other raw event log values.
+
+Add a temporary cleanup endpoint (remove it after use):
+
+  router.delete("/capture/:engId/steps/bulk-clear-asis", requireConsultant, async (req, res) => {
+    const engId = parseInt(req.params.engId, 10);
+    await db.delete(processStepsTable)
+      .where(and(
+        eq(processStepsTable.engagementId, engId),
+        eq(processStepsTable.layer, "asis")
+      ));
+    res.json({ message: "All AS-IS steps cleared for this engagement" });
+  });
+
+Call it manually:
+  POST /capture/:engId/steps/bulk-clear-asis
+
+Then remove the endpoint.
+
+Alternatively, if you can access the database directly:
+  DELETE FROM process_steps WHERE engagement_id = [your_eng_id] AND layer = 'asis';
+
+---
+
+VERIFICATION
+
+After completing all steps:
+
+1. pnpm run typecheck — must pass with zero errors
+2. pnpm run test — must pass
+3. Open the Capture phase for a clean engagement
+4. Upload a single CSV — the per-file preview dialog should appear as before
+5. Apply the import — steps should appear with proper names from the
+   AI classification pipeline, not raw CSV column values
+6. The AS-IS map should render with the existing clean ProcessMapDiagram
+7. The step list should be a clean flat list, no swimlane grouping dividers
+
+The capture phase should behave exactly as it did in v17 before the
+batch extraction prompt chain was run.
+
+---
+
+AFTER ROLLBACK IS CONFIRMED WORKING
+
+The batch extraction and process areas features are valid improvements
+but need to be rebuilt cleanly from scratch in a single well-scoped prompt
+rather than iteratively patched. Do not re-introduce them until the
+rollback is confirmed clean and the platform is deployed to Railway.
