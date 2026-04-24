@@ -25,7 +25,7 @@ import {
   HelpCircle, Target, Layers, ArrowRight, Info, Eye, EyeOff, AlertCircle,
   Link2, Unlink, Database, FileText, User, Search, ChevronDown, ChevronUp,
   Loader2, Tag, GitMerge, LayoutList, Clock, Activity, Route, ArrowUpDown,
-  Repeat, Settings, ShieldCheck, XCircle, BarChart3, Users, Copy, Send, BookOpen, Pencil, X, Plus, Minus, RotateCcw
+  Repeat, Settings, ShieldCheck, XCircle, BarChart3, Users, Copy, Send, BookOpen, Pencil, X, Plus, Minus, RotateCcw, ExternalLink
 } from "lucide-react";
 import { TraceabilityChainPanel } from "@/components/TraceabilityChainPanel";
 import { AnnotationButton } from "@/components/AnnotationButton";
@@ -501,6 +501,26 @@ export default function AnalysisPage({ params }: Props) {
 
   const result = (data as any)?.result;
   const rawRootCauses: any[] = (data as any)?.rootCauses ?? [];
+  const hiddenSections: string[] = result?.hiddenSections ?? [];
+  const [togglingSection, setTogglingSection] = useState<string | null>(null);
+  const toggleSection = async (sectionId: string) => {
+    if (!result || togglingSection) return;
+    setTogglingSection(sectionId);
+    try {
+      const next = hiddenSections.includes(sectionId)
+        ? hiddenSections.filter((s: string) => s !== sectionId)
+        : [...hiddenSections, sectionId];
+      await apiFetch(`/analysis/${engId}/result`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ hiddenSections: next }),
+      });
+      await refetch();
+    } catch (err: any) {
+      toast({ title: "Failed to update visibility", description: err.message, variant: "destructive" });
+    } finally {
+      setTogglingSection(null);
+    }
+  };
   const rootCauses = [...rawRootCauses].sort((a, b) => {
     const ao = typeof a.sortOrder === "number" ? a.sortOrder : 999;
     const bo = typeof b.sortOrder === "number" ? b.sortOrder : 999;
@@ -1866,7 +1886,68 @@ export default function AnalysisPage({ params }: Props) {
           </Card>
         )}
 
-        <PhaseClientVisibilityPanel phase="analysis" engId={engId} />
+        {/* Interactive section visibility — controls what client sees in report */}
+        {result && (
+          <div className="rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50/60 dark:bg-blue-950/20 p-4 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Eye className="h-4 w-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                <span className="text-sm font-medium text-blue-900 dark:text-blue-200">Client visibility — Report sections</span>
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 text-xs gap-1.5 border-blue-300 dark:border-blue-700 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/40 shrink-0"
+                onClick={() => window.open(`/portal/engagement/${engId}/analysis?preview=1`, "_blank")}
+              >
+                <ExternalLink className="h-3 w-3" />
+                Preview as client
+              </Button>
+            </div>
+            <p className="text-xs text-blue-700/70 dark:text-blue-400/70">Toggle the eye icon to hide or show each section for the client. Hidden sections are marked grey.</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              {([
+                { id: "assessment", label: "Overall Assessment", desc: "Inefficiency score & explanation" },
+                { id: "findings", label: "Key Findings", desc: "Summary & key observations" },
+                { id: "root_causes", label: "Root Causes", desc: "All root cause findings" },
+                { id: "automation", label: "Automation Opportunities", desc: "Process automation ops" },
+                { id: "bizcase", label: "Business Case", desc: "ROI estimates & impact" },
+                { id: "context", label: "Industry Context", desc: "Benchmark comparisons" },
+              ] as const).map(({ id, label, desc }) => {
+                const isHidden = hiddenSections.includes(id);
+                const isToggling = togglingSection === id;
+                return (
+                  <div
+                    key={id}
+                    className={`flex items-center justify-between gap-2 rounded-md px-3 py-2 border transition-colors ${isHidden ? "border-slate-200 dark:border-slate-700 bg-white/40 dark:bg-slate-800/30" : "border-green-200 dark:border-green-800/50 bg-green-50/60 dark:bg-green-900/10"}`}
+                  >
+                    <div className="min-w-0">
+                      <p className={`text-xs font-medium truncate ${isHidden ? "text-slate-400 dark:text-slate-500 line-through" : "text-slate-700 dark:text-slate-300"}`}>{label}</p>
+                      <p className="text-[11px] text-slate-400 dark:text-slate-500 truncate">{desc}</p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className={`h-6 w-6 p-0 shrink-0 rounded-full ${isHidden ? "text-slate-400 hover:text-green-600 hover:bg-green-100 dark:hover:bg-green-900/30" : "text-green-600 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20"}`}
+                      onClick={() => toggleSection(id)}
+                      disabled={!!togglingSection}
+                      title={isHidden ? "Show to client" : "Hide from client"}
+                    >
+                      {isToggling ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : isHidden ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                    </Button>
+                  </div>
+                );
+              })}
+            </div>
+            {hiddenSections.length > 0 && (
+              <p className="text-[11px] text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
+                <EyeOff className="h-3 w-3 shrink-0" />
+                {hiddenSections.length} section{hiddenSections.length > 1 ? "s" : ""} hidden from client
+              </p>
+            )}
+          </div>
+        )}
+        {!result && <PhaseClientVisibilityPanel phase="analysis" engId={engId} />}
 
         <div className="flex items-center justify-between pt-4 border-t gap-3">
           <div className="flex items-center gap-2 flex-wrap">

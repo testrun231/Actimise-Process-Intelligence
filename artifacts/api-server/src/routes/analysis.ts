@@ -84,6 +84,19 @@ router.get("/analysis/:engId", requireAuth, async (req, res): Promise<void> => {
       // No dedicated release record — inherit analysis visibility
       return visibleResult !== null;
     });
+    // Hidden sections: null out fields for sections the consultant has hidden
+    if (visibleResult) {
+      const hidden: string[] = (visibleResult.hiddenSections as string[]) ?? [];
+      if (hidden.includes("root_causes")) visibleRootCauses = [];
+      if (hidden.length > 0) {
+        const masked: Record<string, null> = {};
+        if (hidden.includes("assessment")) Object.assign(masked, { inefficiencyScore: null, inefficiencyExplanation: null, whatWeFoundSummary: null, keyObservations: null });
+        if (hidden.includes("automation")) masked.automationOpportunities = null;
+        if (hidden.includes("bizcase")) masked.businessCaseEstimate = null;
+        if (hidden.includes("context")) masked.benchmarkComparison = null;
+        if (Object.keys(masked).length > 0) visibleResult = { ...visibleResult, ...masked };
+      }
+    }
   }
 
   res.json({
@@ -1042,9 +1055,12 @@ router.post("/analysis/:engId/release", requireConsultant, async (req, res): Pro
 router.patch("/analysis/:engId/result", requireConsultant, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
   const allowed = ["keyObservations", "automationOpportunities", "benchmarkComparison", "whatWeFoundSummary", "inefficiencyExplanation"] as const;
-  const updates: Record<string, string> = {};
+  const updates: Record<string, any> = {};
   for (const k of allowed) {
     if (req.body[k] !== undefined) updates[k] = req.body[k];
+  }
+  if (req.body.hiddenSections !== undefined && Array.isArray(req.body.hiddenSections)) {
+    updates.hiddenSections = req.body.hiddenSections;
   }
   if (Object.keys(updates).length === 0) { res.status(400).json({ error: "No valid fields provided" }); return; }
 

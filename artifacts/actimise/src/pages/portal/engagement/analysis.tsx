@@ -273,6 +273,7 @@ function OverviewView({ result, rootCauses, clientSummary, engId, token, isClien
       toast({ title: "Failed", description: err.message, variant: "destructive" });
     }
   };
+  const hiddenSections: string[] = (result as any)?.hiddenSections ?? [];
   const observations: string[] | null = parseList<string>(result.keyObservations);
   const autoOps: Array<{ step: string; opportunity: string }> | null =
     parseList<{ step: string; opportunity: string }>(result.automationOpportunities);
@@ -310,10 +311,13 @@ function OverviewView({ result, rootCauses, clientSummary, engId, token, isClien
         { id: "analysis-automation", label: "Automation" },
         { id: "analysis-bizcase", label: "Business Case" },
         { id: "analysis-context", label: "Industry" },
-      ]} />
+      ].filter(s => {
+        const key = s.id === "analysis-causes" ? "root_causes" : s.id.replace("analysis-", "");
+        return !hiddenSections.includes(key);
+      })} />
 
       {/* What We Found — AI plain-English summary */}
-      {clientSummary && (
+      {!hiddenSections.includes("findings") && clientSummary && (
         <div className="rounded-2xl border border-blue-200 dark:border-blue-500/30 bg-blue-50 dark:bg-blue-500/10 p-6 space-y-3">
           <div className="flex items-center gap-2.5">
             <div className="w-2 h-2 rounded-full bg-blue-500 shrink-0" />
@@ -324,6 +328,7 @@ function OverviewView({ result, rootCauses, clientSummary, engId, token, isClien
       )}
 
       {/* Score */}
+      {!hiddenSections.includes("assessment") && (
       <ReportSection id="analysis-assessment" number={n()} icon={<BarChart className="h-4 w-4 text-slate-500 dark:text-slate-400" />} title="Overall Assessment">
         <Card>
           <CardContent className="pt-6 space-y-4">
@@ -346,9 +351,10 @@ function OverviewView({ result, rootCauses, clientSummary, engId, token, isClien
           </CardContent>
         </Card>
       </ReportSection>
+      )}
 
       {/* Key findings */}
-      {(observations || result.keyObservations) && (
+      {!hiddenSections.includes("findings") && (observations || result.keyObservations) && (
         <ReportSection id="analysis-findings" number={n()} icon={<CheckCircle2 className="h-4 w-4 text-slate-500 dark:text-slate-400" />} title="Key Findings">
           <Card>
             <CardContent className="pt-5">
@@ -372,7 +378,7 @@ function OverviewView({ result, rootCauses, clientSummary, engId, token, isClien
       )}
 
       {/* Root causes */}
-      {rootCauses.length > 0 && (
+      {!hiddenSections.includes("root_causes") && rootCauses.length > 0 && (
         <ReportSection id="analysis-causes" number={n()} icon={<TrendingDown className="h-4 w-4 text-slate-500 dark:text-slate-400" />} title="Root Causes">
           <div className="space-y-3">
             <div className="rounded-xl border bg-amber-50 dark:bg-amber-500/10 border-amber-100 dark:border-amber-500/20 px-4 py-3">

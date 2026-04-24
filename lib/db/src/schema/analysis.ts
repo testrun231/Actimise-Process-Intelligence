@@ -23,6 +23,7 @@ export const analysisResultsTable = pgTable("analysis_results", {
   dataQualityWarning: text("data_quality_warning"),
   technicalDetail: text("technical_detail"),
   whatWeFoundSummary: text("what_we_found_summary"),
+  hiddenSections: jsonb("hidden_sections").default([]),
   isDraft: boolean("is_draft").notNull().default(true),
   dataQualityGaps: text("data_quality_gaps"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
