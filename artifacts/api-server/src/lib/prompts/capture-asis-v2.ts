@@ -130,6 +130,7 @@ Before emitting your JSON, verify:
   (e) Every event type that was excluded from steps[] is listed in out_of_scope_events[] or unplaced_events[]
   (f) alias_resolutions[] is non-empty if any actor or entity appears under multiple names
   (g) at least one step per source file is present (or the source is listed in unused_inputs[])
+  (h) For every entry in gateways[], every path's to_step_id maps to a step in steps[] that has path_label set to that path's label — if not, add it now before emitting.
 
 Record your self-check findings in self_check_notes.
 
@@ -163,6 +164,44 @@ BANK / LOAN APPLICATION EXAMPLE — apply this pattern when you see similar data
        s_3a: "Verify customer identity" → s_3b: "Activate account" → s_3c: "Send welcome pack to customer" (terminates_path=true)
   → Branch "Rejected" (path_label="Rejected"):
        s_4a: "Notify customer of rejection" (terminates_path=true)
+
+CALL LOG EXAMPLE — when you see a call_type or meeting_type column with two or more distinct values:
+  Data has column "call_type" with values: "weekly_group", "adhoc_11"
+  → Step s_1: "Receive student support request" (main path)
+  → Step s_2: "Determine appropriate call format" — type=gateway, gateway_type=XOR
+  → Branch "Weekly group" (path_label="Weekly group" on each step in that path):
+       s_3a: "Add topic to weekly call agenda" → s_3b: "Run weekly group coaching call" (terminates_path=true)
+  → Branch "1:1 Adhoc" (path_label="1:1 Adhoc"):
+       s_4a: "Schedule urgent 1:1 call" → s_4b: "Run 1:1 coaching session" → s_4c: "Follow up or escalate" (terminates_path=true)
+  Note: if both path types terminate independently (no re-join), set terminates_path=true on the LAST step of each branch.
+
+RESPONSE-TRACKING EXAMPLE — when you see a responded or replied boolean column (yes/no):
+  Data has column "responded" with values: "yes", "no"
+  → Step s_2: "Review incoming deal assessment request" (main path)
+  → Step s_3: "Check assignment and capacity" — type=gateway, gateway_type=XOR
+  → Branch "Responded" (path_label="Responded"):
+       s_4a: "Send written deal assessment" or "Escalate to 1:1 call" (based on response_depth column if present)
+  → Branch "No response" (path_label="No response"):
+       s_5a: "Case dropped — no follow-up sent" (terminates_path=true, evidence_status="observed")
+  Use the response_delay, response_depth, or outcome column to determine WHAT happens on the "Responded" path.
+
+ESCALATION EXAMPLE — when you see an escalated_to_call or escalated boolean column:
+  Data has column "escalated_to_call" with values: "yes", "" (blank = no)
+  → Decision step: "Determine response channel" — type=gateway, gateway_type=XOR
+  → Branch "Message only" (path_label="Message only"): steps for written reply
+  → Branch "Escalated to call" (path_label="Escalated to call"): steps for scheduling and running the call
+
+OUTCOME-DEPTH EXAMPLE — when you see an outcome column with multiple text values like:
+  "full written analysis", "short reply + 'let's call'", "escalated to 1:1 call", "asked for more info - never followed up", "one-line verdict"
+  → Model as a decision gateway "Determine response type" with one branch per distinct outcome category
+  → Group semantically similar values: "full written analysis" + "full analysis" → path "Full analysis"
+  → Group: "escalated to 1:1 call" + "escalated to weekly call" → path "Escalated to call"
+  → "never followed up", "no response" → path "No follow-up" (terminates_path=true)
+
+CRITICAL ENFORCEMENT: path_label MUST be set directly on each step in steps[] — not only in gateways[].
+When you create a gateway entry in gateways[], you MUST ALSO set path_label="<path label>" on EVERY target step that is reached via that gateway path. A gateway entry in gateways[] with no corresponding path_label on its target steps is INCOMPLETE.
+
+Example: if gateways[] has { "paths": [{"label": "Weekly group", "to_step_id": "s_3a"}, {"label": "1:1 Adhoc", "to_step_id": "s_4a"}] }, then s_3a MUST have path_label="Weekly group" and s_4a MUST have path_label="1:1 Adhoc" in steps[].
 
 MIXED-STATUS SIGNALS — when there is no explicit status column but the data contains:
   - Conditional language in notes ("if approved...", "only if complete", "when accepted proceed to...")

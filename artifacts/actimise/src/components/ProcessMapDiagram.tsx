@@ -430,22 +430,30 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
 
   // ── Layout engine + explicit flow graph ────────────────────────────────────
   // Produces:
-  //   stepLayout  — Map<id, {col, row}>  node positions
-  //   flowConnections — Array<{from, to, label?}>  explicit arrows
+  //   stepLayout      — Map<id, {col, row}>         node positions
+  //   flowConnections — Array<{from, to, label?}>   explicit arrows
+  //   extraLanes      — string[]  virtual lane labels for branch rows that
+  //                     exceed the swimlane count (e.g. "Via: Accepted")
   //
-  // Key insight: ALL branches from one gateway land at the SAME column,
-  // different rows (like the image). Each path continues rightward from there.
-  // The merge step (first main-flow step after the decision) comes after
-  // max(branch-path-length) columns. Fan-out and fan-in arrows are explicit.
-  const { stepLayout, flowConnections } = useMemo(() => {
+  // Design:
+  //  • All branches from a gateway land at the SAME column, different rows.
+  //  • Rows are allocated sequentially per branch — if two paths share the same
+  //    swimlane they get adjacent rows to avoid overlap.
+  //  • Fan-in arrows to the merge step are only drawn when the last step of a
+  //    branch does NOT have terminatesPath=true (diverging-only branches are
+  //    left without a merge arrow).
+  //  • Extra rows beyond the swimlane count are given the branch's path label
+  //    as a virtual lane header.
+  const { stepLayout, flowConnections, extraLanes } = useMemo(() => {
     const layout = new Map<number, { col: number; row: number }>();
     const conns: Array<{ from: number; to: number; label?: string }> = [];
+    const extraLaneMap = new Map<number, string>(); // row index → label
 
     const parallelStepsArr = sorted.filter(s => s.isParallelTrack);
     const branchStepsArr   = sorted.filter(s => s.pathLabel && !s.isParallelTrack);
     const mainFlowSteps    = sorted.filter(s => !s.isParallelTrack && !s.pathLabel);
 
-    // Build decision → paths map (each decision maps to {pathLabel → steps[]})
+    // Build decision → paths map
     const decisionPaths = new Map<number, Map<string, ProcessStep[]>>();
     for (const mStep of mainFlowSteps) {
       if (mStep.stepType !== "decision") continue;
@@ -467,7 +475,7 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
       decisionPaths.set(mStep.id, pathMap);
     }
 
-    // Walk main flow steps, expanding column for branches inline
+    // Walk main flow steps, expanding columns for branches inline
     let col = 0;
     for (let i = 0; i < mainFlowSteps.length; i++) {
       const step = mainFlowSteps[i];
@@ -476,19 +484,44 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
 
       const myPaths = decisionPaths.get(step.id);
       if (myPaths) {
-        // All branch paths start at the SAME column (col+1), different rows.
-        // If a path has N steps they occupy cols col+1 … col+N.
         const branchStartCol = col + 1;
         const pathsArr = Array.from(myPaths.values());
         const maxLen = pathsArr.reduce((m, p) => Math.max(m, p.length), 0);
 
-        for (const [, path] of myPaths) {
-          // Each step in the path continues rightward from branchStartCol
-          for (let pi = 0; pi < path.length; pi++) {
-            const bs = path[pi];
-            const bli = lanes.indexOf(laneOf(bs));
-            layout.set(bs.id, { col: branchStartCol + pi, row: bli < 0 ? (li < 0 ? 0 : li) : bli });
+        // Allocate a unique row per branch path.
+        // Start from the decision step's row; if a path's swimlane matches a
+        // previous allocation, bump it down to the next free row.
+        const usedRows = new Set<number>();
+        const pathRowMap = new Map<string, number>();
+        const decisionRow = li < 0 ? 0 : li;
+        let nextFreeRow = decisionRow;
+
+        for (const [label, path] of myPaths) {
+          const firstStepLane = laneOf(path[0]);
+          const preferredRow = Math.max(
+            lanes.indexOf(firstStepLane) < 0 ? decisionRow : lanes.indexOf(firstStepLane),
+            nextFreeRow,
+          );
+          let assignedRow = preferredRow;
+          while (usedRows.has(assignedRow)) assignedRow++;
+          usedRows.add(assignedRow);
+          pathRowMap.set(label, assignedRow);
+          nextFreeRow = assignedRow + 1;
+
+          // Register an extra lane label if this row exceeds the swimlane array
+          if (assignedRow >= lanes.length) {
+            extraLaneMap.set(assignedRow, label);
           }
+        }
+
+        for (const [, path] of myPaths) {
+          const label = path[0]?.pathLabel ?? "Branch";
+          const branchRow = pathRowMap.get(label) ?? decisionRow;
+
+          for (let pi = 0; pi < path.length; pi++) {
+            layout.set(path[pi].id, { col: branchStartCol + pi, row: branchRow });
+          }
+
           // Fan-out: decision → first step of each path
           if (path.length > 0) {
             conns.push({ from: step.id, to: path[0].id, label: path[0].pathLabel ?? undefined });
@@ -497,32 +530,41 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
           for (let pi = 0; pi < path.length - 1; pi++) {
             conns.push({ from: path[pi].id, to: path[pi + 1].id });
           }
-          // Fan-in: last step of each path → merge step (next main flow step)
+          // Fan-in arrow only when the branch re-joins (last step doesn't terminate)
+          const lastStep = path[path.length - 1];
           const mergeStep = mainFlowSteps[i + 1];
-          if (mergeStep && path.length > 0) {
-            conns.push({ from: path[path.length - 1].id, to: mergeStep.id });
+          if (mergeStep && path.length > 0 && !lastStep?.terminatesPath) {
+            conns.push({ from: lastStep.id, to: mergeStep.id });
           }
         }
-        col = branchStartCol + maxLen; // merge step goes after the longest path
+        col = branchStartCol + maxLen;
       } else {
         col++;
-        // Regular arrow to next main flow step
         if (i < mainFlowSteps.length - 1) {
           conns.push({ from: step.id, to: mainFlowSteps[i + 1].id });
         }
       }
     }
 
-    // Parallel steps — extra row at mid-column; dotted arrow from first main step
-    const mainCols = Array.from(layout.values()).map(v => v.col);
+    // Parallel steps — dedicated extra row after all swimlanes
+    const maxRow = Math.max(lanes.length - 1, ...Array.from(layout.values()).map(v => v.row));
+    const parallelRow = maxRow + 1;
+    const mainCols = mainFlowSteps.map(s => layout.get(s.id)?.col ?? 0);
     const midCol = mainCols.length > 0
       ? Math.floor((Math.min(...mainCols) + Math.max(...mainCols)) / 2)
       : 0;
     for (let i = 0; i < parallelStepsArr.length; i++) {
-      layout.set(parallelStepsArr[i].id, { col: midCol + i, row: lanes.length });
+      layout.set(parallelStepsArr[i].id, { col: midCol + i, row: parallelRow });
     }
 
-    return { stepLayout: layout, flowConnections: conns };
+    // Collect extra lane labels in row order
+    const extraLanesArr: string[] = [];
+    const extraRowsSorted = Array.from(extraLaneMap.keys()).sort((a, b) => a - b);
+    for (const row of extraRowsSorted) {
+      extraLanesArr.push(extraLaneMap.get(row)!);
+    }
+
+    return { stepLayout: layout, flowConnections: conns, extraLanes: extraLanesArr };
   }, [sorted, lanes]);
 
   const totalCols = useMemo(() => {
@@ -531,7 +573,12 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
   }, [stepLayout, sorted]);
 
   const parallelSteps = sorted.filter(s => s.isParallelTrack);
-  const allLanes = parallelSteps.length > 0 ? [...lanes, "Parallel Track"] : lanes;
+  // allLanes = base swimlanes + any virtual branch-overflow lanes + optional parallel track
+  const allLanes = [
+    ...lanes,
+    ...extraLanes,
+    ...(parallelSteps.length > 0 ? ["Parallel Track"] : []),
+  ];
 
   const totalW = HEADER_W + totalCols * COL_W + 40;
   const hasLoopOverlays = loops.length > 0;
@@ -644,14 +691,30 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
         {allLanes.map((lane, li) => {
           const laneY = TOP_BAR + li * LANE_H;
           const isParallelLane = lane === "Parallel Track";
+          // Extra branch-overflow lanes sit beyond the base swimlanes
+          const isExtraLane = !isParallelLane && li >= lanes.length;
+          const bgFill = isParallelLane ? "#EEF2FF"
+            : isExtraLane ? "#FFFBEB"
+            : laneColors[li % laneColors.length];
+          const headerFill = isParallelLane ? "#6366F1"
+            : isExtraLane ? "#D97706"
+            : C.laneHeader;
           return (
-            <g key={lane}>
-              <rect x={0} y={laneY} width={totalW} height={LANE_H}
-                fill={isParallelLane ? "#EEF2FF" : laneColors[li % laneColors.length]} />
+            <g key={`lane-${li}`}>
+              <rect x={0} y={laneY} width={totalW} height={LANE_H} fill={bgFill} />
+              {isExtraLane && (
+                <rect x={0} y={laneY} width={totalW} height={LANE_H}
+                  fill="none" stroke="#F59E0B" strokeWidth="1" strokeDasharray="6 4" opacity="0.5" />
+              )}
               {/* Lane header column */}
-              <rect x={0} y={laneY} width={HEADER_W} height={LANE_H}
-                fill={isParallelLane ? "#6366F1" : C.laneHeader} />
-              <text x={HEADER_W / 2} y={laneY + LANE_H / 2}
+              <rect x={0} y={laneY} width={HEADER_W} height={LANE_H} fill={headerFill} />
+              {isExtraLane && (
+                <text x={HEADER_W / 2} y={laneY + 13} textAnchor="middle"
+                  fontSize="8" fill="rgba(255,255,255,0.7)" fontStyle="italic">
+                  via
+                </text>
+              )}
+              <text x={HEADER_W / 2} y={laneY + (isExtraLane ? LANE_H / 2 + 5 : LANE_H / 2)}
                 textAnchor="middle" dominantBaseline="middle"
                 fontSize="11.5" fontWeight="700" fill="white"
                 transform={lane.length > 14 ? `rotate(-30, ${HEADER_W / 2}, ${laneY + LANE_H / 2})` : undefined}>

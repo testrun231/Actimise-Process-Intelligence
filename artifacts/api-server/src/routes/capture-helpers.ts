@@ -129,9 +129,10 @@ export function parseExtractionOutputToItems(
   }
 
   // Map steps[] to RawExtractedItem[]
-  const rawItems: RawExtractedItem[] = steps
-    .filter((s: any) => s.type !== "loop_marker")
-    .map((s: any) => {
+  // Keep a parallel array of the raw AI step objects so we can cross-reference
+  // their string IDs when resolving gateway paths below.
+  const filteredSteps = steps.filter((s: any) => s.type !== "loop_marker");
+  const rawItems: RawExtractedItem[] = filteredSteps.map((s: any) => {
       const stepType = (s.type === "gateway") ? "decision" : (s.type ?? "task");
       const gw = gwEnrich[s.id];
       const loop = loopEnrich[s.id];
@@ -166,6 +167,47 @@ export function parseExtractionOutputToItems(
         terminatesPath: s.terminates_path === true,
       } as RawExtractedItem;
     });
+
+  // ── Gateway → branch-step resolver ───────────────────────────────────────
+  // The AI often puts branching information correctly in gateways[] but omits
+  // path_label / gateway_type on the individual steps in steps[].  This
+  // post-pass resolves the gap by matching gateway path target IDs to rawItems.
+  //
+  // Also handles the reverse case: the AI sometimes puts gateway info ONLY on
+  // the step (type="gateway") and leaves gateways[] empty — already handled by
+  // gwEnrich above.
+  const aiStepIdToItem = new Map<string, RawExtractedItem>();
+  for (let i = 0; i < filteredSteps.length; i++) {
+    const sid = filteredSteps[i].id;
+    if (sid) aiStepIdToItem.set(String(sid), rawItems[i]);
+  }
+
+  for (const gw of gateways) {
+    const paths = (gw.paths as any[]) ?? [];
+    if (paths.length === 0) continue;
+
+    // Locate the decision step — prefer gw.id (the step IS the gateway),
+    // fall back to the step immediately after gw.after_step_id.
+    const gwStepItem = gw.id ? aiStepIdToItem.get(String(gw.id)) : null;
+    if (gwStepItem) {
+      if (gwStepItem.stepType !== "decision") gwStepItem.stepType = "decision";
+      if (!gwStepItem.gatewayType && gw.type) gwStepItem.gatewayType = gw.type;
+    }
+
+    // Assign path labels to every branch target step that doesn't already have one
+    for (const path of paths) {
+      const targetId = path.to_step_id ? String(path.to_step_id) : null;
+      if (!targetId) continue;
+      const targetItem = aiStepIdToItem.get(targetId);
+      if (targetItem && !targetItem.pathLabel && path.label) {
+        targetItem.pathLabel = String(path.label);
+        // Inherit gateway confidence if the branch step has none
+        if (targetItem.aiConfidence == null && gw.confidence != null) {
+          targetItem.aiConfidence = Number(gw.confidence);
+        }
+      }
+    }
+  }
 
   const extractionMeta: ExtractionMeta = {
     targetProcessName: parsed.target_process_name as string ?? null,
