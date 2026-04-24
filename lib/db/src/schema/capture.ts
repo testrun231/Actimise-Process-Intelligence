@@ -171,10 +171,51 @@ export const captureSessionsTable = pgTable("capture_sessions", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });
 
+// ── Process Areas ──────────────────────────────────────────────────────────────
+// Named groups of steps representing distinct paths, sub-processes, or parallel
+// tracks within a single engagement's AS-IS map.
+export const processAreasTable = pgTable("process_areas", {
+  id: serial("id").primaryKey(),
+  engagementId: integer("engagement_id").notNull().references(() => engagementsTable.id),
+  name: text("name").notNull(),
+  description: text("description"),
+  areaType: text("area_type").notNull().default("main"),
+  // main = normal sequential path
+  // branch = conditional path from a gateway
+  // parallel = runs concurrently (dotted connection)
+  // exception = error/exception handling path
+  // subprocess = nested detail (expand to see steps)
+  branchLabel: text("branch_label"),
+  // The condition label on the arrow entering this area
+  sortOrder: integer("sort_order").notNull().default(0),
+  colour: text("colour"),
+  isParallel: boolean("is_parallel").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export type ProcessArea = typeof processAreasTable.$inferSelect;
+
+// ── Process Area Connections ───────────────────────────────────────────────────
+export const processAreaConnectionsTable = pgTable("process_area_connections", {
+  id: serial("id").primaryKey(),
+  engagementId: integer("engagement_id").notNull(),
+  fromAreaId: integer("from_area_id").notNull(),
+  toAreaId: integer("to_area_id").notNull(),
+  connectionType: text("connection_type").notNull().default("sequence"),
+  // sequence | branch | parallel | exception
+  label: text("label"),
+  sortOrder: integer("sort_order").notNull().default(0),
+});
+
+export type AreaConnection = typeof processAreaConnectionsTable.$inferSelect;
+
 export const processStepsTable = pgTable("process_steps", {
   id: serial("id").primaryKey(),
   engagementId: integer("engagement_id").notNull().references(() => engagementsTable.id),
   captureSessionId: integer("capture_session_id").references(() => captureSessionsTable.id),
+  processAreaId: integer("process_area_id"),
+  // FK to processAreasTable.id — which area this step belongs to
+  // null = unassigned (shown as "Imported / Unassigned")
   layer: text("layer").notNull().default("asis"),
   stepName: text("step_name").notNull(),
   description: text("description"),

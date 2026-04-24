@@ -26,6 +26,8 @@ import {
   captureImportPreviewsTable,
   captureImportSessionsTable,
   artefactReleasesTable,
+  processAreasTable,
+  processAreaConnectionsTable,
 } from "@workspace/db";
 import { eq, and, asc, desc, inArray, lt } from "drizzle-orm";
 import { requireAuth, requireEngagementAccess, requireConsultant } from "../lib/auth";
@@ -5755,6 +5757,178 @@ router.patch("/capture/:engId/variants/:variantId", requireAuth, async (req, res
     .returning();
   if (!variant) { res.status(404).json({ error: "Not found" }); return; }
   res.json(variant);
+});
+
+// ── Process Areas ─────────────────────────────────────────────────────────────
+
+// A) GET /capture/:engId/process-areas
+router.get("/capture/:engId/process-areas", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  if (isNaN(engId)) { res.status(400).json({ error: "Invalid engagement id" }); return; }
+  const areas = await db
+    .select({
+      id: processAreasTable.id,
+      name: processAreasTable.name,
+      description: processAreasTable.description,
+      areaType: processAreasTable.areaType,
+      branchLabel: processAreasTable.branchLabel,
+      sortOrder: processAreasTable.sortOrder,
+      colour: processAreasTable.colour,
+      isParallel: processAreasTable.isParallel,
+    })
+    .from(processAreasTable)
+    .where(eq(processAreasTable.engagementId, engId))
+    .orderBy(processAreasTable.sortOrder);
+  res.json(areas);
+});
+
+// B) POST /capture/:engId/process-areas
+router.post("/capture/:engId/process-areas", requireConsultant, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  if (isNaN(engId)) { res.status(400).json({ error: "Invalid engagement id" }); return; }
+  const { name, description, areaType, branchLabel, colour, isParallel } = req.body as Record<string, any>;
+  if (!name?.trim()) { res.status(400).json({ error: "name is required" }); return; }
+  // Place at end
+  const existing = await db.select({ sortOrder: processAreasTable.sortOrder }).from(processAreasTable).where(eq(processAreasTable.engagementId, engId));
+  const maxSort = existing.length > 0 ? Math.max(...existing.map(e => e.sortOrder)) + 1 : 0;
+  const [area] = await db.insert(processAreasTable).values({
+    engagementId: engId,
+    name: name.trim(),
+    description: description ?? null,
+    areaType: areaType ?? "main",
+    branchLabel: branchLabel ?? null,
+    colour: colour ?? null,
+    isParallel: isParallel ?? false,
+    sortOrder: maxSort,
+  }).returning();
+  res.status(201).json(area);
+});
+
+// C) PATCH /capture/:engId/process-areas/:areaId
+router.patch("/capture/:engId/process-areas/:areaId", requireConsultant, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const areaId = parseInt(Array.isArray(req.params.areaId) ? req.params.areaId[0] : req.params.areaId, 10);
+  if (isNaN(engId) || isNaN(areaId)) { res.status(400).json({ error: "Invalid ids" }); return; }
+  const [existing] = await db.select().from(processAreasTable).where(and(eq(processAreasTable.id, areaId), eq(processAreasTable.engagementId, engId)));
+  if (!existing) { res.status(404).json({ error: "Area not found" }); return; }
+  const { name, description, areaType, branchLabel, colour, isParallel, sortOrder } = req.body as Record<string, any>;
+  const patch: Record<string, any> = {};
+  if (name !== undefined) patch.name = String(name).trim().slice(0, 200);
+  if (description !== undefined) patch.description = description ?? null;
+  if (areaType !== undefined) patch.areaType = String(areaType);
+  if (branchLabel !== undefined) patch.branchLabel = branchLabel ?? null;
+  if (colour !== undefined) patch.colour = colour ?? null;
+  if (isParallel !== undefined) patch.isParallel = Boolean(isParallel);
+  if (sortOrder !== undefined && !isNaN(Number(sortOrder))) patch.sortOrder = Number(sortOrder);
+  if (Object.keys(patch).length === 0) { res.status(400).json({ error: "No valid fields" }); return; }
+  const [updated] = await db.update(processAreasTable).set(patch).where(eq(processAreasTable.id, areaId)).returning();
+  res.json(updated);
+});
+
+// D) DELETE /capture/:engId/process-areas/:areaId
+router.delete("/capture/:engId/process-areas/:areaId", requireConsultant, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const areaId = parseInt(Array.isArray(req.params.areaId) ? req.params.areaId[0] : req.params.areaId, 10);
+  if (isNaN(engId) || isNaN(areaId)) { res.status(400).json({ error: "Invalid ids" }); return; }
+  // Unassign all steps in this area
+  await db.update(processStepsTable).set({ processAreaId: null }).where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.processAreaId, areaId)));
+  await db.delete(processAreasTable).where(and(eq(processAreasTable.id, areaId), eq(processAreasTable.engagementId, engId)));
+  // Clean up connections involving this area
+  await db.delete(processAreaConnectionsTable).where(and(eq(processAreaConnectionsTable.engagementId, engId), eq(processAreaConnectionsTable.fromAreaId, areaId)));
+  await db.delete(processAreaConnectionsTable).where(and(eq(processAreaConnectionsTable.engagementId, engId), eq(processAreaConnectionsTable.toAreaId, areaId)));
+  res.json({ deleted: true });
+});
+
+// E) POST /capture/:engId/process-areas/:areaId/assign-steps
+router.post("/capture/:engId/process-areas/:areaId/assign-steps", requireConsultant, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const areaId = parseInt(Array.isArray(req.params.areaId) ? req.params.areaId[0] : req.params.areaId, 10);
+  if (isNaN(engId) || isNaN(areaId)) { res.status(400).json({ error: "Invalid ids" }); return; }
+  const { stepIds } = req.body as { stepIds: number[] };
+  if (!Array.isArray(stepIds) || stepIds.length === 0) { res.status(400).json({ error: "stepIds required" }); return; }
+  await db.update(processStepsTable)
+    .set({ processAreaId: areaId })
+    .where(and(eq(processStepsTable.engagementId, engId), inArray(processStepsTable.id, stepIds)));
+  res.json({ assigned: stepIds.length });
+});
+
+// ── Area Connections ──────────────────────────────────────────────────────────
+
+// F) GET /capture/:engId/area-connections
+router.get("/capture/:engId/area-connections", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  if (isNaN(engId)) { res.status(400).json({ error: "Invalid engagement id" }); return; }
+  const conns = await db.select().from(processAreaConnectionsTable).where(eq(processAreaConnectionsTable.engagementId, engId)).orderBy(processAreaConnectionsTable.sortOrder);
+  res.json(conns);
+});
+
+// F) POST /capture/:engId/area-connections
+router.post("/capture/:engId/area-connections", requireConsultant, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  if (isNaN(engId)) { res.status(400).json({ error: "Invalid engagement id" }); return; }
+  const { fromAreaId, toAreaId, connectionType, label, sortOrder } = req.body as Record<string, any>;
+  if (!fromAreaId || !toAreaId) { res.status(400).json({ error: "fromAreaId and toAreaId required" }); return; }
+  const [conn] = await db.insert(processAreaConnectionsTable).values({
+    engagementId: engId,
+    fromAreaId: Number(fromAreaId),
+    toAreaId: Number(toAreaId),
+    connectionType: connectionType ?? "sequence",
+    label: label ?? null,
+    sortOrder: sortOrder ?? 0,
+  }).returning();
+  res.status(201).json(conn);
+});
+
+// F) DELETE /capture/:engId/area-connections/:id
+router.delete("/capture/:engId/area-connections/:id", requireConsultant, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  if (isNaN(engId) || isNaN(id)) { res.status(400).json({ error: "Invalid ids" }); return; }
+  await db.delete(processAreaConnectionsTable).where(and(eq(processAreaConnectionsTable.id, id), eq(processAreaConnectionsTable.engagementId, engId)));
+  res.json({ deleted: true });
+});
+
+// G) POST /capture/:engId/area-connections/auto-generate
+router.post("/capture/:engId/area-connections/auto-generate", requireConsultant, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  if (isNaN(engId)) { res.status(400).json({ error: "Invalid engagement id" }); return; }
+  const areas = await db.select().from(processAreasTable).where(eq(processAreasTable.engagementId, engId)).orderBy(processAreasTable.sortOrder);
+  // Clear existing auto-generated connections
+  await db.delete(processAreaConnectionsTable).where(eq(processAreaConnectionsTable.engagementId, engId));
+  const connections: Array<{
+    engagementId: number; fromAreaId: number; toAreaId: number;
+    connectionType: string; label: string | null; sortOrder: number;
+  }> = [];
+  const mainAreas = areas.filter(a => !a.isParallel);
+  const parallelAreas = areas.filter(a => a.isParallel);
+  // Sequential connections between main areas
+  for (let i = 0; i < mainAreas.length - 1; i++) {
+    connections.push({
+      engagementId: engId,
+      fromAreaId: mainAreas[i].id,
+      toAreaId: mainAreas[i + 1].id,
+      connectionType: mainAreas[i + 1].areaType === "branch" ? "branch" : "sequence",
+      label: mainAreas[i + 1].branchLabel ?? null,
+      sortOrder: i,
+    });
+  }
+  // Parallel connections from first main area
+  if (mainAreas[0]) {
+    for (const pa of parallelAreas) {
+      connections.push({
+        engagementId: engId,
+        fromAreaId: mainAreas[0].id,
+        toAreaId: pa.id,
+        connectionType: "parallel",
+        label: "Runs concurrently",
+        sortOrder: 99,
+      });
+    }
+  }
+  if (connections.length > 0) {
+    await db.insert(processAreaConnectionsTable).values(connections);
+  }
+  res.json({ created: connections.length });
 });
 
 export default router;

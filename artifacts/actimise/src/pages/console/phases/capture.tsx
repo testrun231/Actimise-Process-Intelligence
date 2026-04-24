@@ -48,7 +48,7 @@ import { SortableStepRow } from "@/components/capture/SortableStepRow";
 import { SessionCard } from "@/components/capture/SessionCard";
 import type {
   Step, Session, EvidenceSource, EvidenceConflict, NormalisedEvent,
-  ProcessContext, DataSource,
+  ProcessContext, DataSource, ProcessArea, AreaConnection,
 } from "@/types/capture";
 
 interface Props { params: { engId: string } }
@@ -353,6 +353,33 @@ export default function CapturePage({ params }: Props) {
   const [addressingGapId, setAddressingGapId] = useState<number | null>(null);
   const [addressingGapNote, setAddressingGapNote] = useState("");
 
+  // Process Areas
+  const [processAreas, setProcessAreas] = useState<ProcessArea[]>([]);
+  const [areaConnections, setAreaConnections] = useState<AreaConnection[]>([]);
+  const [selectedAreaId, setSelectedAreaId] = useState<number | null>(null);
+  const [newAreaDialogOpen, setNewAreaDialogOpen] = useState(false);
+  const [newAreaName, setNewAreaName] = useState("");
+  const [newAreaType, setNewAreaType] = useState("main");
+  const [newAreaBranchLabel, setNewAreaBranchLabel] = useState("");
+  const [newAreaIsParallel, setNewAreaIsParallel] = useState(false);
+  const [newAreaColour, setNewAreaColour] = useState("");
+  const [creatingArea, setCreatingArea] = useState(false);
+  const [areaAssigning, setAreaAssigning] = useState(false);
+  const [editingAreaId, setEditingAreaId] = useState<number | null>(null);
+  const [editAreaName, setEditAreaName] = useState("");
+  const [deletingAreaId, setDeletingAreaId] = useState<number | null>(null);
+  const [autoGeneratingConnections, setAutoGeneratingConnections] = useState(false);
+
+  const loadAreas = async () => {
+    if (!token || !engId) return;
+    const [areas, conns] = await Promise.all([
+      apiFetch<ProcessArea[]>(`/capture/${engId}/process-areas`, token).catch(() => []),
+      apiFetch<AreaConnection[]>(`/capture/${engId}/area-connections`, token).catch(() => []),
+    ]);
+    setProcessAreas(areas ?? []);
+    setAreaConnections(conns ?? []);
+  };
+
   // Agenda generation state (per session id)
   const [generatingAgendaFor, setGeneratingAgendaFor] = useState<number | null>(null);
 
@@ -429,9 +456,18 @@ export default function CapturePage({ params }: Props) {
       .then(r => setPersistentGaps(r?.gaps ?? [])).catch(() => {});
     apiFetch<any>(`/capture/${engId}/extraction-meta-summary`, token)
       .then(r => { if (r) setMetaSummary(r); }).catch(() => {});
+    apiFetch<ProcessArea[]>(`/capture/${engId}/process-areas`, token)
+      .then(r => setProcessAreas(r ?? [])).catch(() => {});
+    apiFetch<AreaConnection[]>(`/capture/${engId}/area-connections`, token)
+      .then(r => setAreaConnections(r ?? [])).catch(() => {});
   }, [engId, token]);
 
-  const asiSteps = steps.filter(s => filterSession === null || s.captureSessionId === filterSession);
+  const asiSteps = steps.filter(s => {
+    if (filterSession !== null && s.captureSessionId !== filterSession) return false;
+    if (selectedAreaId === -1) return !s.processAreaId;
+    if (selectedAreaId !== null && selectedAreaId > 0) return s.processAreaId === selectedAreaId;
+    return true;
+  });
   const totalSteps = steps.length;
 
   // ── Object-type breakdown for the view tabs ───────────────────────────────
@@ -3076,6 +3112,7 @@ export default function CapturePage({ params }: Props) {
 
           {/* ── STEPS ──────────────────────────────────────────────────────── */}
           <TabsContent value="steps" className="mt-4 space-y-4">
+            {/* Top action bar */}
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <p className="text-sm text-muted-foreground">{totalSteps} AS-IS steps</p>
@@ -3101,6 +3138,153 @@ export default function CapturePage({ params }: Props) {
                 </Button>
               </div>
             </div>
+
+            {/* Two-column layout: Areas sidebar + Step list */}
+            <div className="flex gap-4 items-start">
+              {/* ── Process Areas Sidebar ── */}
+              <div className="w-52 shrink-0 rounded-xl border bg-slate-50 dark:bg-muted/30 p-3 space-y-2 sticky top-4">
+                <div className="flex items-center justify-between mb-1">
+                  <p className="text-xs font-semibold text-slate-700 dark:text-slate-300 tracking-wide uppercase">Process Areas</p>
+                  <button
+                    className="text-xs text-primary hover:underline"
+                    onClick={() => setNewAreaDialogOpen(true)}
+                  >+ New</button>
+                </div>
+                {/* All steps filter */}
+                <button
+                  onClick={() => setSelectedAreaId(null)}
+                  className={`w-full text-left text-xs px-2.5 py-1.5 rounded-lg font-medium transition-colors ${selectedAreaId === null ? "bg-primary text-white" : "text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700"}`}
+                >
+                  All steps <span className="ml-1 opacity-70">({steps.length})</span>
+                </button>
+                {/* Unassigned */}
+                <button
+                  onClick={() => setSelectedAreaId(-1)}
+                  className={`w-full text-left text-xs px-2.5 py-1.5 rounded-lg font-medium transition-colors ${selectedAreaId === -1 ? "bg-slate-600 text-white" : "text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700"}`}
+                >
+                  Unassigned <span className="ml-1 opacity-70">({steps.filter(s => !s.processAreaId).length})</span>
+                </button>
+                {/* Area rows */}
+                {processAreas.map(area => {
+                  const areaStepCount = steps.filter(s => s.processAreaId === area.id).length;
+                  const isSelected = selectedAreaId === area.id;
+                  const typeColour: Record<string, string> = {
+                    main: "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300",
+                    branch: "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300",
+                    parallel: "bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300",
+                    exception: "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300",
+                    subprocess: "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300",
+                  };
+                  return (
+                    <div key={area.id} className={`rounded-lg border transition-all ${isSelected ? "border-primary shadow-sm" : "border-transparent"}`}>
+                      <button
+                        onClick={() => setSelectedAreaId(isSelected ? null : area.id)}
+                        className="w-full text-left px-2.5 py-2 space-y-0.5"
+                      >
+                        {editingAreaId === area.id ? (
+                          <form
+                            onSubmit={async e => {
+                              e.preventDefault();
+                              if (!editAreaName.trim()) return;
+                              await apiFetch(`/capture/${engId}/process-areas/${area.id}`, token, {
+                                method: "PATCH",
+                                body: JSON.stringify({ name: editAreaName }),
+                              }).catch(() => {});
+                              setEditingAreaId(null);
+                              loadAreas();
+                            }}
+                            onClick={e => e.stopPropagation()}
+                          >
+                            <Input autoFocus value={editAreaName} onChange={e => setEditAreaName(e.target.value)} className="h-6 text-xs" />
+                            <div className="flex gap-1 mt-1">
+                              <Button type="submit" size="sm" className="h-5 text-xs px-2">Save</Button>
+                              <Button type="button" size="sm" variant="ghost" className="h-5 text-xs px-2" onClick={() => setEditingAreaId(null)}>✕</Button>
+                            </div>
+                          </form>
+                        ) : (
+                          <>
+                            <p className="text-xs font-medium text-slate-800 dark:text-slate-200 leading-snug truncate">{area.name}</p>
+                            <div className="flex items-center justify-between">
+                              <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${typeColour[area.areaType] ?? "bg-slate-100 text-slate-600"}`}>{area.areaType}</span>
+                              <span className="text-[10px] text-muted-foreground">{areaStepCount} steps</span>
+                            </div>
+                            {area.branchLabel && <p className="text-[10px] text-amber-600 italic truncate">"{area.branchLabel}"</p>}
+                          </>
+                        )}
+                      </button>
+                      {isSelected && editingAreaId !== area.id && (
+                        <div className="flex gap-1 px-2.5 pb-2">
+                          <button
+                            className="text-[10px] text-slate-500 hover:text-slate-700"
+                            onClick={e => { e.stopPropagation(); setEditingAreaId(area.id); setEditAreaName(area.name); }}
+                          >Edit</button>
+                          <span className="text-[10px] text-slate-300">·</span>
+                          <button
+                            className="text-[10px] text-red-500 hover:text-red-700"
+                            disabled={deletingAreaId === area.id}
+                            onClick={async e => {
+                              e.stopPropagation();
+                              if (!confirm(`Delete "${area.name}" and unassign its steps?`)) return;
+                              setDeletingAreaId(area.id);
+                              await apiFetch(`/capture/${engId}/process-areas/${area.id}`, token, { method: "DELETE" }).catch(() => {});
+                              setSelectedAreaId(null);
+                              setDeletingAreaId(null);
+                              loadAreas();
+                            }}
+                          >{deletingAreaId === area.id ? "..." : "Delete"}</button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+                {processAreas.length === 0 && (
+                  <p className="text-[10px] text-muted-foreground italic px-1 text-center py-2">No areas yet — click + New to create one</p>
+                )}
+                {processAreas.length > 1 && (
+                  <div className="pt-1 border-t">
+                    <button
+                      className="w-full text-[10px] text-muted-foreground hover:text-slate-700 dark:hover:text-slate-300 text-center py-1"
+                      disabled={autoGeneratingConnections}
+                      onClick={async () => {
+                        setAutoGeneratingConnections(true);
+                        await apiFetch(`/capture/${engId}/area-connections/auto-generate`, token, { method: "POST" }).catch(() => {});
+                        setAutoGeneratingConnections(false);
+                        loadAreas();
+                      }}
+                    >
+                      {autoGeneratingConnections ? "Generating..." : "↻ Auto-link areas"}
+                    </button>
+                  </div>
+                )}
+                {/* Assign selected steps to area button shown when selectedAreaId is a real area */}
+                {selectedAreaId && selectedAreaId > 0 && (
+                  <div className="pt-1 border-t">
+                    <button
+                      className="w-full text-[10px] text-primary hover:text-primary/80 text-center py-1 font-medium"
+                      disabled={areaAssigning}
+                      onClick={async () => {
+                        const unassigned = steps.filter(s => !s.processAreaId).map(s => s.id);
+                        if (unassigned.length === 0) { toast({ title: "No unassigned steps to assign" }); return; }
+                        setAreaAssigning(true);
+                        await apiFetch(`/capture/${engId}/process-areas/${selectedAreaId}/assign-steps`, token, {
+                          method: "POST",
+                          body: JSON.stringify({ stepIds: unassigned }),
+                        }).catch(() => {});
+                        setAreaAssigning(false);
+                        // Refresh steps
+                        const r = await apiFetch<any>(`/capture/${engId}/steps`, token).catch(() => null);
+                        if (r?.steps) setSteps(r.steps.filter((s: Step) => s.layer === "asis"));
+                        toast({ title: `Assigned ${unassigned.length} step(s) to area` });
+                      }}
+                    >
+                      {areaAssigning ? "Assigning..." : `Assign all unassigned → here`}
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* ── Main steps column ── */}
+              <div className="flex-1 min-w-0">
 
             {totalSteps === 0 ? (
               <div className="text-center py-16 border-2 border-dashed rounded-xl text-muted-foreground">
@@ -3460,6 +3644,105 @@ export default function CapturePage({ params }: Props) {
                 )}
               </div>
             )}
+            </div>{/* end flex-1 main steps column */}
+            </div>{/* end flex gap-4 two-column layout */}
+
+            {/* ── New Process Area Dialog ── */}
+            <Dialog open={newAreaDialogOpen} onOpenChange={setNewAreaDialogOpen}>
+              <DialogContent className="max-w-md">
+                <DialogHeader>
+                  <DialogTitle>New Process Area</DialogTitle>
+                  <DialogDescription>Define a named group of steps — a main path, branch, parallel track, exception, or sub-process.</DialogDescription>
+                </DialogHeader>
+                <div className="space-y-3 py-2">
+                  <div className="space-y-1">
+                    <Label className="text-xs">Area name *</Label>
+                    <Input
+                      value={newAreaName}
+                      onChange={e => setNewAreaName(e.target.value)}
+                      placeholder="e.g. Standard Approval, Exception Handling"
+                      autoFocus
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Type</Label>
+                    <Select value={newAreaType} onValueChange={setNewAreaType}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="main">Main — primary sequential path</SelectItem>
+                        <SelectItem value="branch">Branch — conditional path from gateway</SelectItem>
+                        <SelectItem value="parallel">Parallel — runs concurrently</SelectItem>
+                        <SelectItem value="exception">Exception — error / exception handling</SelectItem>
+                        <SelectItem value="subprocess">Sub-process — nested detail</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  {(newAreaType === "branch") && (
+                    <div className="space-y-1">
+                      <Label className="text-xs">Branch label (condition text on gateway arrow)</Label>
+                      <Input
+                        value={newAreaBranchLabel}
+                        onChange={e => setNewAreaBranchLabel(e.target.value)}
+                        placeholder="e.g. If approved, If value > £10k"
+                      />
+                    </div>
+                  )}
+                  {newAreaType === "parallel" && (
+                    <div className="flex items-center gap-2">
+                      <Switch checked={newAreaIsParallel} onCheckedChange={setNewAreaIsParallel} id="area-parallel" />
+                      <Label htmlFor="area-parallel" className="text-xs">Mark as parallel (dotted connection on map)</Label>
+                    </div>
+                  )}
+                  <div className="space-y-1">
+                    <Label className="text-xs">Colour (optional hex)</Label>
+                    <Input
+                      value={newAreaColour}
+                      onChange={e => setNewAreaColour(e.target.value)}
+                      placeholder="#e0f2fe"
+                      className="font-mono text-xs"
+                    />
+                  </div>
+                </div>
+                <DialogFooter>
+                  <Button variant="outline" onClick={() => setNewAreaDialogOpen(false)}>Cancel</Button>
+                  <Button
+                    disabled={creatingArea || !newAreaName.trim()}
+                    onClick={async () => {
+                      setCreatingArea(true);
+                      try {
+                        const result = await apiFetch<ProcessArea>(`/capture/${engId}/process-areas`, token, {
+                          method: "POST",
+                          body: JSON.stringify({
+                            name: newAreaName.trim(),
+                            areaType: newAreaType,
+                            branchLabel: newAreaBranchLabel || null,
+                            isParallel: newAreaIsParallel,
+                            colour: newAreaColour || null,
+                          }),
+                        });
+                        if (result) {
+                          setProcessAreas(prev => [...prev, result]);
+                          setSelectedAreaId(result.id);
+                          setNewAreaDialogOpen(false);
+                          setNewAreaName("");
+                          setNewAreaType("main");
+                          setNewAreaBranchLabel("");
+                          setNewAreaIsParallel(false);
+                          setNewAreaColour("");
+                          toast({ title: `Area "${result.name}" created` });
+                        }
+                      } catch {
+                        toast({ title: "Failed to create area", variant: "destructive" });
+                      }
+                      setCreatingArea(false);
+                    }}
+                  >
+                    {creatingArea ? <><Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />Creating...</> : "Create Area"}
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
+
           </TabsContent>
 
           {/* ── MAP ──────────────────────────────────────────────────────────── */}
@@ -3809,6 +4092,8 @@ export default function CapturePage({ params }: Props) {
                     endEvents={metaSummary?.endEvents ?? []}
                     onStepClick={mapEditMode ? openStepForEdit : undefined}
                     selectedStepId={editingStep?.id ?? null}
+                    areas={processAreas.length > 0 ? processAreas : undefined}
+                    areaConnections={areaConnections.length > 0 ? areaConnections : undefined}
                   />
 
                   {/* Step edit panel */}

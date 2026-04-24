@@ -43,6 +43,13 @@
       "when": 1776984541764,
       "tag": "0005_worried_vision",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1777000992643,
+      "tag": "0006_skinny_shooting_star",
+      "breakpoints": true
     }
   ]
 }

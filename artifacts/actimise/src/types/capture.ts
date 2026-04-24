@@ -82,6 +82,29 @@ export interface Step {
   parentGatewayStepId?: number | null;
   isParallelTrack?: boolean;
   terminatesPath?: boolean;
+  processAreaId?: number | null;
+  clientNotes?: string | null;
+}
+
+export interface ProcessArea {
+  id: number;
+  name: string;
+  description?: string | null;
+  areaType: string;
+  branchLabel?: string | null;
+  sortOrder: number;
+  colour?: string | null;
+  isParallel: boolean;
+}
+
+export interface AreaConnection {
+  id: number;
+  engagementId: number;
+  fromAreaId: number;
+  toAreaId: number;
+  connectionType: string;
+  label?: string | null;
+  sortOrder: number;
 }
 
 export interface CaptureGap {

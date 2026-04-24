@@ -59,6 +59,27 @@ export interface ProcessEndEvent {
   afterStepName?: string | null;
 }
 
+// ── Process Area types (for area-level map) ────────────────────────────────────
+export interface ProcessAreaNode {
+  id: number;
+  name: string;
+  description?: string | null;
+  areaType: string;
+  branchLabel?: string | null;
+  sortOrder: number;
+  colour?: string | null;
+  isParallel: boolean;
+}
+
+export interface AreaConnectionEdge {
+  id: number;
+  fromAreaId: number;
+  toAreaId: number;
+  connectionType: string;
+  label?: string | null;
+  sortOrder: number;
+}
+
 interface ProcessMapDiagramProps {
   steps: ProcessStep[];
   title?: string;
@@ -68,6 +89,9 @@ interface ProcessMapDiagramProps {
   endEvents?: ProcessEndEvent[];
   onStepClick?: (step: ProcessStep) => void;
   selectedStepId?: number | null;
+  areas?: ProcessAreaNode[];
+  areaConnections?: AreaConnectionEdge[];
+  stepCountPerArea?: Record<number, number>;
 }
 
 // ── Layout constants ──────────────────────────────────────────────────────────
@@ -411,7 +435,153 @@ function arrowPath(sx: number, sy: number, tx: number, ty: number, srcType: stri
 
 // ── Main ──────────────────────────────────────────────────────────────────────
 
-export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis", gateways = [], loops = [], endEvents = [], onStepClick, selectedStepId }: ProcessMapDiagramProps) {
+// ── Area-level map component ──────────────────────────────────────────────────
+const AREA_BOX_W = 200;
+const AREA_BOX_H = 80;
+const AREA_GAP_X = 60;
+const AREA_GAP_Y = 60;
+const AREA_COLS  = 3; // columns in grid layout
+
+const AREA_TYPE_COLOURS: Record<string, { bg: string; border: string; text: string; badge: string }> = {
+  main:       { bg: "#EFF6FF", border: "#3B82F6", text: "#1E3A8A", badge: "#3B82F6" },
+  branch:     { bg: "#FFFBEB", border: "#F59E0B", text: "#78350F", badge: "#F59E0B" },
+  parallel:   { bg: "#EEF2FF", border: "#6366F1", text: "#312E81", badge: "#6366F1" },
+  exception:  { bg: "#FEF2F2", border: "#EF4444", text: "#7F1D1D", badge: "#EF4444" },
+  subprocess: { bg: "#F5F3FF", border: "#8B5CF6", text: "#4C1D95", badge: "#8B5CF6" },
+};
+
+function AreaLevelMap({ areas, connections, stepCountPerArea, title }: {
+  areas: ProcessAreaNode[];
+  connections: AreaConnectionEdge[];
+  stepCountPerArea: Record<number, number>;
+  title: string;
+}) {
+  const sorted = useMemo(() => [...areas].sort((a, b) => a.sortOrder - b.sortOrder), [areas]);
+
+  // Position each area in a flowing grid
+  const positions = useMemo(() => {
+    const pos: Record<number, { x: number; y: number }> = {};
+    sorted.forEach((area, i) => {
+      const col = i % AREA_COLS;
+      const row = Math.floor(i / AREA_COLS);
+      pos[area.id] = {
+        x: 20 + col * (AREA_BOX_W + AREA_GAP_X),
+        y: 60 + row * (AREA_BOX_H + AREA_GAP_Y),
+      };
+    });
+    return pos;
+  }, [sorted]);
+
+  const rows = Math.ceil(sorted.length / AREA_COLS);
+  const svgW = 20 + AREA_COLS * (AREA_BOX_W + AREA_GAP_X) + 20;
+  const svgH = 60 + rows * (AREA_BOX_H + AREA_GAP_Y) + 20;
+
+  if (sorted.length === 0) {
+    return (
+      <div className="text-center py-12 text-muted-foreground text-sm">
+        No process areas defined yet. Create areas from the Steps tab sidebar.
+      </div>
+    );
+  }
+
+  return (
+    <div className="rounded-xl border bg-white dark:bg-card overflow-x-auto">
+      <div className="px-4 py-3 border-b flex items-center gap-2">
+        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-primary"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+        <span className="text-sm font-semibold">{title} — Area Architecture</span>
+        <span className="text-xs text-muted-foreground ml-1">({sorted.length} areas, {connections.length} connections)</span>
+      </div>
+      <svg width={svgW} height={svgH} viewBox={`0 0 ${svgW} ${svgH}`} className="block" style={{ minWidth: svgW }}>
+        <defs>
+          <marker id="area-arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+            <path d="M0,0 L0,6 L8,3 z" fill="#6B7280" />
+          </marker>
+          <marker id="area-arrow-branch" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+            <path d="M0,0 L0,6 L8,3 z" fill="#F59E0B" />
+          </marker>
+          <marker id="area-arrow-parallel" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+            <path d="M0,0 L0,6 L8,3 z" fill="#6366F1" />
+          </marker>
+        </defs>
+
+        {/* Connections */}
+        {connections.map(conn => {
+          const fromPos = positions[conn.fromAreaId];
+          const toPos = positions[conn.toAreaId];
+          if (!fromPos || !toPos) return null;
+          const fx = fromPos.x + AREA_BOX_W / 2;
+          const fy = fromPos.y + AREA_BOX_H / 2;
+          const tx = toPos.x + AREA_BOX_W / 2;
+          const ty = toPos.y + AREA_BOX_H / 2;
+          const midX = (fx + tx) / 2;
+          const midY = (fy + ty) / 2;
+          const isDotted = conn.connectionType === "parallel";
+          const arrowColour = conn.connectionType === "branch" ? "#F59E0B" : conn.connectionType === "parallel" ? "#6366F1" : "#6B7280";
+          const markerId = conn.connectionType === "branch" ? "area-arrow-branch" : conn.connectionType === "parallel" ? "area-arrow-parallel" : "area-arrow";
+          return (
+            <g key={conn.id}>
+              <line
+                x1={fx} y1={fy} x2={tx} y2={ty}
+                stroke={arrowColour}
+                strokeWidth={1.8}
+                strokeDasharray={isDotted ? "5,3" : undefined}
+                markerEnd={`url(#${markerId})`}
+              />
+              {conn.label && (
+                <text x={midX} y={midY - 5} textAnchor="middle" fontSize={9} fill={arrowColour} fontWeight="600">
+                  {conn.label.length > 20 ? conn.label.slice(0, 20) + "…" : conn.label}
+                </text>
+              )}
+            </g>
+          );
+        })}
+
+        {/* Area boxes */}
+        {sorted.map(area => {
+          const pos = positions[area.id];
+          if (!pos) return null;
+          const colour = AREA_TYPE_COLOURS[area.areaType] ?? AREA_TYPE_COLOURS.main;
+          const fillBg = area.colour ?? colour.bg;
+          const stepCount = stepCountPerArea[area.id] ?? 0;
+          return (
+            <g key={area.id}>
+              <rect
+                x={pos.x} y={pos.y}
+                width={AREA_BOX_W} height={AREA_BOX_H}
+                rx={8}
+                fill={fillBg}
+                stroke={colour.border}
+                strokeWidth={2}
+              />
+              {/* Type badge */}
+              <rect x={pos.x + 8} y={pos.y + 8} width={50} height={14} rx={4} fill={colour.badge} />
+              <text x={pos.x + 33} y={pos.y + 19} textAnchor="middle" fontSize={8} fill="#fff" fontWeight="700" textDecoration="uppercase">
+                {area.areaType}
+              </text>
+              {/* Name */}
+              <text x={pos.x + AREA_BOX_W / 2} y={pos.y + 36} textAnchor="middle" fontSize={11} fill={colour.text} fontWeight="700">
+                {area.name.length > 22 ? area.name.slice(0, 22) + "…" : area.name}
+              </text>
+              {/* Branch label */}
+              {area.branchLabel && (
+                <text x={pos.x + AREA_BOX_W / 2} y={pos.y + 50} textAnchor="middle" fontSize={8.5} fill="#78350F" fontStyle="italic">
+                  {`"${area.branchLabel.slice(0, 24)}"`}
+                </text>
+              )}
+              {/* Step count */}
+              <text x={pos.x + AREA_BOX_W / 2} y={pos.y + AREA_BOX_H - 10} textAnchor="middle" fontSize={9} fill={colour.text} opacity={0.7}>
+                {stepCount} step{stepCount !== 1 ? "s" : ""}
+                {area.isParallel ? " · parallel" : ""}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+}
+
+export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis", gateways = [], loops = [], endEvents = [], onStepClick, selectedStepId, areas, areaConnections, stepCountPerArea }: ProcessMapDiagramProps) {
   const sorted = useMemo(() => [...steps].sort((a, b) => a.sortOrder - b.sortOrder), [steps]);
 
   const visualTypes = useMemo(() =>
@@ -643,7 +813,31 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
     { color: C.evidenceGap,         symbol: "?",  label: "Evidence gap",         desc: "Thin or contradictory evidence — confidence capped" },
   ];
 
+  // Compute step count per area for the area-level map
+  const computedStepCountPerArea = useMemo(() => {
+    const counts: Record<number, number> = {};
+    if (areas && areas.length > 0) {
+      for (const step of steps) {
+        if ((step as any).processAreaId) {
+          const aId = (step as any).processAreaId as number;
+          counts[aId] = (counts[aId] ?? 0) + 1;
+        }
+      }
+    }
+    return counts;
+  }, [areas, steps]);
+
   return (
+    <div className="space-y-4">
+    {/* Area architecture map */}
+    {areas && areas.length > 0 && (
+      <AreaLevelMap
+        areas={areas}
+        connections={areaConnections ?? []}
+        stepCountPerArea={stepCountPerArea ?? computedStepCountPerArea}
+        title={title}
+      />
+    )}
     <div className="space-y-2">
     {/* Map key toggle */}
     <div className="flex items-center justify-end">
@@ -1089,6 +1283,7 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
         </p>
       )}
     </div>}
+    </div>
     </div>
     </div>
   );
