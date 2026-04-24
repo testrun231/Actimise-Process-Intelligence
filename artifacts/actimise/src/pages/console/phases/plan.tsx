@@ -24,7 +24,7 @@ import { apiFetch } from "@/lib/api";
 import {
   Play, ChevronRight, Map, ShieldAlert, Sliders, Wand2, AlertTriangle,
   CheckCircle2, Zap, Clock, User, GitBranch, ChevronDown, Plus, MessageSquare,
-  XCircle, Users
+  XCircle, Users, Pencil, Trash2
 } from "lucide-react";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
@@ -162,6 +162,16 @@ export default function PlanPage({ params }: Props) {
   const [decisionForm, setDecisionForm] = useState({ decision: "", rationale: "", decisionMaker: "" });
   const [savingDecision, setSavingDecision] = useState(false);
 
+  // Roadmap CRUD
+  const BLANK_ROADMAP = { description: "", phase: "medium_term", owner: "", timeline: "", impactLevel: "medium", effortLevel: "medium", dependencies: "" };
+  const [showAddRoadmapDialog, setShowAddRoadmapDialog] = useState(false);
+  const [addRoadmapForm, setAddRoadmapForm] = useState({ ...BLANK_ROADMAP });
+  const [savingAddRoadmap, setSavingAddRoadmap] = useState(false);
+  const [editRoadmapItem, setEditRoadmapItem] = useState<any>(null);
+  const [editRoadmapForm, setEditRoadmapForm] = useState({ ...BLANK_ROADMAP });
+  const [savingEditRoadmap, setSavingEditRoadmap] = useState(false);
+  const [deletingRoadmapId, setDeletingRoadmapId] = useState<number | null>(null);
+
   const roadmap = (data as any)?.roadmap ?? [];
   const risks = (data as any)?.risks ?? [];
   const decisions = (data as any)?.decisions ?? [];
@@ -250,6 +260,44 @@ export default function PlanPage({ params }: Props) {
     } finally { setAdvancing(false); }
   };
 
+  const addRoadmapItem = async () => {
+    if (!addRoadmapForm.description.trim()) return;
+    setSavingAddRoadmap(true);
+    try {
+      await apiFetch(`/plan/${engId}/roadmap`, token, { method: "POST", body: JSON.stringify(addRoadmapForm) });
+      setShowAddRoadmapDialog(false);
+      setAddRoadmapForm({ ...BLANK_ROADMAP });
+      await refetch();
+      toast({ title: "Roadmap item added" });
+    } catch (err: any) {
+      toast({ title: "Failed to add item", description: err.message, variant: "destructive" });
+    } finally { setSavingAddRoadmap(false); }
+  };
+
+  const saveEditRoadmap = async () => {
+    if (!editRoadmapItem || !editRoadmapForm.description.trim()) return;
+    setSavingEditRoadmap(true);
+    try {
+      await apiFetch(`/plan/${engId}/roadmap/${editRoadmapItem.id}`, token, { method: "PATCH", body: JSON.stringify(editRoadmapForm) });
+      setEditRoadmapItem(null);
+      await refetch();
+      toast({ title: "Roadmap item updated" });
+    } catch (err: any) {
+      toast({ title: "Failed to save", description: err.message, variant: "destructive" });
+    } finally { setSavingEditRoadmap(false); }
+  };
+
+  const deleteRoadmapItem = async (id: number) => {
+    setDeletingRoadmapId(id);
+    try {
+      await apiFetch(`/plan/${engId}/roadmap/${id}`, token, { method: "DELETE" });
+      await refetch();
+      toast({ title: "Roadmap item deleted" });
+    } catch (err: any) {
+      toast({ title: "Failed to delete", description: err.message, variant: "destructive" });
+    } finally { setDeletingRoadmapId(null); }
+  };
+
   const releaseToClient = async () => {
     setReleasing(true);
     try {
@@ -317,6 +365,30 @@ export default function PlanPage({ params }: Props) {
           <ProgrammeApproach phase="plan" selectedApproach={selectedApproach} onSelect={selectApproach} clientPreference={clientPreference} saving={savingApproach || generating || generatingRisks} />
         </div>
         <PhaseClientVisibilityPanel phase="plan" engId={engId} compact />
+
+        {/* Release to Client — top-of-page shortcut */}
+        <div className="flex items-center gap-2 flex-wrap">
+          <Button
+            size="sm"
+            onClick={releaseToClient}
+            disabled={releasing || (engagement as any)?.clientVisiblePhase >= 5}
+            className="gap-1.5"
+          >
+            <Users className="h-4 w-4" />
+            {releasing ? "Releasing…" : (engagement as any)?.clientVisiblePhase >= 5 ? "Released to client" : "Release to Client"}
+          </Button>
+          {(engagement as any)?.clientVisiblePhase >= 5 && (
+            <>
+              <span className="text-xs text-muted-foreground flex items-center gap-1">
+                <CheckCircle2 className="h-3.5 w-3.5 text-green-500" />Client can see this phase
+              </span>
+              <Button variant="outline" size="sm" onClick={revokeFromClient} disabled={revoking} className="gap-1.5 text-destructive border-destructive/30 hover:bg-destructive/10">
+                {revoking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <EyeOff className="h-3.5 w-3.5" />}
+                Pull back
+              </Button>
+            </>
+          )}
+        </div>
 
         <SmartNextStep
           phaseKey="plan"
@@ -394,6 +466,9 @@ export default function PlanPage({ params }: Props) {
                     )}
                   </>
                 )}
+                <Button size="sm" variant="outline" onClick={() => { setAddRoadmapForm({ ...BLANK_ROADMAP }); setShowAddRoadmapDialog(true); }} className="gap-1.5">
+                  <Plus className="h-4 w-4" />Add Item
+                </Button>
                 <Button size="sm" onClick={generateRoadmap} disabled={generating}>
                   <Play className={cn("h-4 w-4 mr-2", generating && "animate-pulse")} />
                   {generating ? "Generating…" : roadmap.length ? "Regenerate" : "Generate Roadmap"}
@@ -626,8 +701,39 @@ export default function PlanPage({ params }: Props) {
                                   <div><p className="text-muted-foreground">Expected impact</p><p className="font-medium capitalize">{item.impactLevel}</p></div>
                                   <div><p className="text-muted-foreground">Delivery effort</p><p className="font-medium capitalize">{item.effortLevel}</p></div>
                                 </div>
-                                <div className="flex justify-end pt-1">
+                                <div className="flex justify-end items-center gap-2 pt-1">
                                   <AnnotationButton engId={engId} targetType="roadmap_item" targetId={item.id} />
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    className="h-7 gap-1.5 text-xs px-2"
+                                    onClick={() => {
+                                      setEditRoadmapItem(item);
+                                      setEditRoadmapForm({
+                                        description: item.description ?? "",
+                                        phase: item.phase ?? "medium_term",
+                                        owner: item.owner ?? "",
+                                        timeline: item.timeline ?? "",
+                                        impactLevel: item.impactLevel ?? "medium",
+                                        effortLevel: item.effortLevel ?? "medium",
+                                        dependencies: item.dependencies ?? "",
+                                      });
+                                    }}
+                                  >
+                                    <Pencil className="h-3.5 w-3.5" />Edit
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    className="h-7 gap-1.5 text-xs px-2 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                    onClick={() => deleteRoadmapItem(item.id)}
+                                    disabled={deletingRoadmapId === item.id}
+                                  >
+                                    {deletingRoadmapId === item.id
+                                      ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                      : <Trash2 className="h-3.5 w-3.5" />}
+                                    Delete
+                                  </Button>
                                 </div>
                               </div>
                             </details>
@@ -1060,6 +1166,148 @@ export default function PlanPage({ params }: Props) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {/* Add Roadmap Item Dialog */}
+      <Dialog open={showAddRoadmapDialog} onOpenChange={setShowAddRoadmapDialog}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Add Roadmap Item</DialogTitle>
+            <DialogDescription>Manually add a task to the implementation roadmap</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 pt-1">
+            <div className="space-y-1.5">
+              <Label>Description *</Label>
+              <Textarea placeholder="Describe the task or change to be made…" value={addRoadmapForm.description} onChange={e => setAddRoadmapForm(f => ({ ...f, description: e.target.value }))} rows={2} />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>Phase</Label>
+                <Select value={addRoadmapForm.phase} onValueChange={v => setAddRoadmapForm(f => ({ ...f, phase: v }))}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="quick_wins">Quick Wins</SelectItem>
+                    <SelectItem value="medium_term">Medium Term</SelectItem>
+                    <SelectItem value="long_term">Long Term</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Timeline</Label>
+                <Input placeholder="e.g. Week 1–2" value={addRoadmapForm.timeline} onChange={e => setAddRoadmapForm(f => ({ ...f, timeline: e.target.value }))} />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>Impact</Label>
+                <Select value={addRoadmapForm.impactLevel} onValueChange={v => setAddRoadmapForm(f => ({ ...f, impactLevel: v }))}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="high">High</SelectItem>
+                    <SelectItem value="medium">Medium</SelectItem>
+                    <SelectItem value="low">Low</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Effort</Label>
+                <Select value={addRoadmapForm.effortLevel} onValueChange={v => setAddRoadmapForm(f => ({ ...f, effortLevel: v }))}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="high">High</SelectItem>
+                    <SelectItem value="medium">Medium</SelectItem>
+                    <SelectItem value="low">Low</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Owner</Label>
+              <Input placeholder="e.g. Head of Operations" value={addRoadmapForm.owner} onChange={e => setAddRoadmapForm(f => ({ ...f, owner: e.target.value }))} />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Dependencies / Preconditions</Label>
+              <Input placeholder="e.g. Requires CRM migration to be complete" value={addRoadmapForm.dependencies} onChange={e => setAddRoadmapForm(f => ({ ...f, dependencies: e.target.value }))} />
+            </div>
+          </div>
+          <DialogFooter className="pt-2">
+            <Button variant="outline" onClick={() => setShowAddRoadmapDialog(false)}>Cancel</Button>
+            <Button onClick={addRoadmapItem} disabled={savingAddRoadmap || !addRoadmapForm.description.trim()}>
+              {savingAddRoadmap ? "Adding…" : "Add Item"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Edit Roadmap Item Dialog */}
+      <Dialog open={!!editRoadmapItem} onOpenChange={v => { if (!v) setEditRoadmapItem(null); }}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Edit Roadmap Item</DialogTitle>
+            <DialogDescription>Update this roadmap task</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 pt-1">
+            <div className="space-y-1.5">
+              <Label>Description *</Label>
+              <Textarea value={editRoadmapForm.description} onChange={e => setEditRoadmapForm(f => ({ ...f, description: e.target.value }))} rows={2} />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>Phase</Label>
+                <Select value={editRoadmapForm.phase} onValueChange={v => setEditRoadmapForm(f => ({ ...f, phase: v }))}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="quick_wins">Quick Wins</SelectItem>
+                    <SelectItem value="medium_term">Medium Term</SelectItem>
+                    <SelectItem value="long_term">Long Term</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Timeline</Label>
+                <Input value={editRoadmapForm.timeline} onChange={e => setEditRoadmapForm(f => ({ ...f, timeline: e.target.value }))} />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>Impact</Label>
+                <Select value={editRoadmapForm.impactLevel} onValueChange={v => setEditRoadmapForm(f => ({ ...f, impactLevel: v }))}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="high">High</SelectItem>
+                    <SelectItem value="medium">Medium</SelectItem>
+                    <SelectItem value="low">Low</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Effort</Label>
+                <Select value={editRoadmapForm.effortLevel} onValueChange={v => setEditRoadmapForm(f => ({ ...f, effortLevel: v }))}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="high">High</SelectItem>
+                    <SelectItem value="medium">Medium</SelectItem>
+                    <SelectItem value="low">Low</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Owner</Label>
+              <Input value={editRoadmapForm.owner} onChange={e => setEditRoadmapForm(f => ({ ...f, owner: e.target.value }))} />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Dependencies / Preconditions</Label>
+              <Input value={editRoadmapForm.dependencies} onChange={e => setEditRoadmapForm(f => ({ ...f, dependencies: e.target.value }))} />
+            </div>
+          </div>
+          <DialogFooter className="pt-2">
+            <Button variant="outline" onClick={() => setEditRoadmapItem(null)}>Cancel</Button>
+            <Button onClick={saveEditRoadmap} disabled={savingEditRoadmap || !editRoadmapForm.description.trim()}>
+              {savingEditRoadmap ? "Saving…" : "Save Changes"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <ConsultantAssistPanel engId={engId} token={token} engagementName={(engagement as any)?.title} currentPhase="plan" />
     </EngagementLayout>
   );

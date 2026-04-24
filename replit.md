@@ -631,3 +631,23 @@ Two major Capture phase improvements:
 - **UI**: "Override / Upload Map" button in the AS-IS map toolbar; also shown in empty state
 - Dialog: file upload (.txt/.csv/.xml/.bpmn/.md/.mmd) or paste textarea; "Replace existing" checkbox
 - All downstream tools (gap analysis, to-be design) use these steps normally — no special handling needed
+
+---
+
+## Recent Additions (Session 5)
+
+### Plan Phase (Phase 5) — Console Controls & Client Visibility
+
+#### 1. `clientVisiblePhase >= 5` bypass in plan GET route
+- `artifacts/api-server/src/routes/plan.ts` GET `/plan/:engId`: when `clientVisiblePhase >= 5`, all roadmap and risk items are returned to portal clients without per-artefact release-record filtering (same pattern as analysis phase 3 and design phase 4)
+
+#### 2. Manual roadmap item creation
+- `POST /plan/:engId/roadmap` — creates a roadmap item with `source: "manual"` (preserved across AI regenerations); fields: `description`, `phase`, `impactLevel`, `effortLevel`, `owner`, `timeline`, `dependencies`
+
+#### 3. Console Plan page — Release to Client button (top)
+- Added a "Release to Client" / "Pull back" button row directly below the compact `PhaseClientVisibilityPanel` at the top of the page (previously only available at the very bottom after scrolling past all tabs)
+
+#### 4. Console Plan page — Roadmap CRUD
+- **Add Item** button in the Roadmap tab toolbar → opens a dialog with all fields (description, phase, impact, effort, owner, timeline, dependencies)
+- **Edit** button on each expanded roadmap item → pre-populated dialog, calls `PATCH /plan/:engId/roadmap/:id`
+- **Delete** button on each expanded roadmap item → calls `DELETE /plan/:engId/roadmap/:id` with inline spinner

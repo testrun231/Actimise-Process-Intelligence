@@ -62,16 +62,21 @@ router.get("/plan/:engId", requireAuth, async (req, res): Promise<void> => {
   let filteredRoadmap = roadmap;
   let filteredRisks = risks;
   if (!isConsultant) {
-    const [eng, releases] = await Promise.all([
-      db.select({ deliveryMode: engagementsTable.deliveryMode }).from(engagementsTable).where(eq(engagementsTable.id, engId)),
+    const [[eng], releases] = await Promise.all([
+      db.select({ deliveryMode: engagementsTable.deliveryMode, clientVisiblePhase: engagementsTable.clientVisiblePhase })
+        .from(engagementsTable).where(eq(engagementsTable.id, engId)),
       db.select().from(artefactReleasesTable).where(eq(artefactReleasesTable.engagementId, engId)),
     ]);
-    const isReviewedMode = eng[0]?.deliveryMode === "reviewed";
-    if (isReviewedMode) {
-      const releaseMap = new Map(releases.map(r => [`${r.artefactType}:${r.artefactId}`, r]));
-      filteredRoadmap = roadmap.filter(item => isClientVisible(false, releaseMap.get(`roadmap:${item.id}`) ?? null));
-      filteredRisks = risks.filter(item => isClientVisible(false, releaseMap.get(`risk:${item.id}`) ?? null));
+    const planPhaseReleased = (eng?.clientVisiblePhase ?? 0) >= 5;
+    if (!planPhaseReleased) {
+      const isReviewedMode = eng?.deliveryMode === "reviewed";
+      if (isReviewedMode) {
+        const releaseMap = new Map(releases.map(r => [`${r.artefactType}:${r.artefactId}`, r]));
+        filteredRoadmap = roadmap.filter(item => isClientVisible(false, releaseMap.get(`roadmap:${item.id}`) ?? null));
+        filteredRisks = risks.filter(item => isClientVisible(false, releaseMap.get(`risk:${item.id}`) ?? null));
+      }
     }
+    // if planPhaseReleased, show all items — no per-artefact filtering needed
   }
 
   res.json({
@@ -364,6 +369,28 @@ Generate 12-18 specific items. Each must:
   }
   await markPhaseGeneratedApproach(engId, "plan", selectedApproach);
   res.json({ items: inserted, preservedManualCount: manualItems.length });
+});
+
+router.post("/plan/:engId/roadmap", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const { description, phase, owner, timeline, impactLevel, effortLevel, dependencies } = req.body;
+  if (!description?.trim()) { res.status(400).json({ error: "description is required" }); return; }
+  const existing = await db.select({ id: roadmapItemsTable.id }).from(roadmapItemsTable).where(eq(roadmapItemsTable.engagementId, engId));
+  const plainItem = {
+    engagementId: engId,
+    description: description.trim(),
+    phase: phase ?? "medium_term",
+    impactLevel: impactLevel ?? "medium",
+    effortLevel: effortLevel ?? "medium",
+    owner: owner ?? null,
+    timeline: timeline ?? null,
+    dependencies: dependencies ?? null,
+    source: "manual",
+    sortOrder: existing.length,
+    status: "not_started",
+  };
+  const [entry] = await db.insert(roadmapItemsTable).values(encryptFields(plainItem as any, ROADMAP_FIELDS)).returning();
+  res.status(201).json(decryptFields(entry, ROADMAP_FIELDS));
 });
 
 router.patch("/plan/:engId/roadmap/:id", requireAuth, async (req, res): Promise<void> => {
