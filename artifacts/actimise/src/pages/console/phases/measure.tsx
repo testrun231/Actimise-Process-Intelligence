@@ -65,6 +65,10 @@ export default function MeasurePage({ params }: Props) {
   const [reportDelivered, setReportDelivered] = useState(false);
   const [deliveringReport, setDeliveringReport] = useState(false);
   const [revoking, setRevoking] = useState(false);
+  // Report inline editing
+  const [editingReport, setEditingReport] = useState(false);
+  const [editReportContent, setEditReportContent] = useState("");
+  const [savingReportEdit, setSavingReportEdit] = useState(false);
   // Report override
   const [overrideFileName, setOverrideFileName] = useState<string | null>(null);
   const [overrideMimeType, setOverrideMimeType] = useState<string | null>(null);
@@ -173,6 +177,37 @@ export default function MeasurePage({ params }: Props) {
     } finally {
       setDeliveringReport(false);
     }
+  };
+
+  const startEditReport = () => {
+    const report = ((data as any)?.reports ?? [])[0];
+    if (!report) return;
+    setEditReportContent(report.content ?? "");
+    setEditingReport(true);
+  };
+
+  const cancelEditReport = () => {
+    setEditingReport(false);
+    setEditReportContent("");
+  };
+
+  const saveReportEdit = async () => {
+    const report = ((data as any)?.reports ?? [])[0];
+    if (!report || !editReportContent.trim()) return;
+    setSavingReportEdit(true);
+    try {
+      await apiFetch(`/measure/${engId}/report/${report.id}`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ content: editReportContent }),
+      });
+      await refetch();
+      setEditingReport(false);
+      setEditReportContent("");
+      toast({ title: "Report updated", description: "Your changes have been saved." });
+    } catch (err: any) {
+      toast({ title: "Failed to save changes", description: err.message, variant: "destructive" });
+    } finally {
+      setSavingReportEdit(false); }
   };
 
   const openCertDialog = () => {
@@ -965,21 +1000,55 @@ export default function MeasurePage({ params }: Props) {
                 </Card>
 
                 <Card>
-                  <CardContent className="pt-6 pb-6">
-                    <div className="prose prose-sm dark:prose-invert max-w-none
-                      prose-headings:font-semibold prose-headings:tracking-tight
-                      prose-h1:text-xl prose-h2:text-lg prose-h2:border-b prose-h2:pb-2 prose-h3:text-base
-                      prose-p:leading-relaxed prose-p:text-foreground
-                      prose-strong:text-foreground prose-strong:font-semibold
-                      prose-li:text-foreground prose-li:leading-relaxed
-                      prose-table:text-sm prose-thead:bg-muted/50 prose-th:font-semibold
-                      prose-td:align-top prose-tr:border-b
-                      prose-hr:border-border
-                      prose-a:text-primary">
-                      <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                        {reports[0].content}
-                      </ReactMarkdown>
+                  <CardHeader className="pb-2 pt-4 flex flex-row items-center justify-between gap-3">
+                    <div>
+                      <CardTitle className="text-sm font-semibold">Report Content</CardTitle>
+                      <CardDescription className="text-xs mt-0.5">
+                        {editingReport ? "Edit the report below — supports Markdown formatting." : "Review the AI-generated content. Click Edit to make changes before releasing to the client."}
+                      </CardDescription>
                     </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {editingReport ? (
+                        <>
+                          <Button size="sm" variant="outline" onClick={cancelEditReport} disabled={savingReportEdit} className="h-7 text-xs">
+                            Cancel
+                          </Button>
+                          <Button size="sm" onClick={saveReportEdit} disabled={savingReportEdit || !editReportContent.trim()} className="h-7 text-xs gap-1.5">
+                            {savingReportEdit ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+                            {savingReportEdit ? "Saving…" : "Save Changes"}
+                          </Button>
+                        </>
+                      ) : (
+                        <Button size="sm" variant="outline" onClick={startEditReport} className="h-7 text-xs gap-1.5">
+                          <Pencil className="h-3.5 w-3.5" />Edit Report
+                        </Button>
+                      )}
+                    </div>
+                  </CardHeader>
+                  <CardContent className="pt-2 pb-6">
+                    {editingReport ? (
+                      <Textarea
+                        value={editReportContent}
+                        onChange={e => setEditReportContent(e.target.value)}
+                        className="min-h-[600px] font-mono text-xs leading-relaxed resize-y"
+                        placeholder="Report content in Markdown format…"
+                      />
+                    ) : (
+                      <div className="prose prose-sm dark:prose-invert max-w-none
+                        prose-headings:font-semibold prose-headings:tracking-tight
+                        prose-h1:text-xl prose-h2:text-lg prose-h2:border-b prose-h2:pb-2 prose-h3:text-base
+                        prose-p:leading-relaxed prose-p:text-foreground
+                        prose-strong:text-foreground prose-strong:font-semibold
+                        prose-li:text-foreground prose-li:leading-relaxed
+                        prose-table:text-sm prose-thead:bg-muted/50 prose-th:font-semibold
+                        prose-td:align-top prose-tr:border-b
+                        prose-hr:border-border
+                        prose-a:text-primary">
+                        <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                          {reports[0].content}
+                        </ReactMarkdown>
+                      </div>
+                    )}
                   </CardContent>
                 </Card>
               </div>
