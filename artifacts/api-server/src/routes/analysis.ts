@@ -78,6 +78,7 @@ router.get("/analysis/:engId", requireAuth, async (req, res): Promise<void> => {
     }
     // Root causes: fall back to analysis isDraft if no dedicated release record
     visibleRootCauses = rootCauses.filter(rc => {
+      if (rc.excludedFromReport) return false;
       const rcRelease = releaseMap.get(`root_cause:${rc.id}`) ?? null;
       if (rcRelease) return isClientVisible(null, rcRelease);
       // No dedicated release record — inherit analysis visibility

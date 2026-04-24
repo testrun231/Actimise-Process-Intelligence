@@ -1078,6 +1078,7 @@ export const UpdateRootCauseBody = zod.object({
   symptomDescription: zod.string().optional(),
   rootCauseCategory: zod.string().optional(),
   linkedEvidenceIds: zod.array(zod.number()).optional(),
+  excludedFromReport: zod.boolean().optional(),
 });
 
 export const UpdateRootCauseResponse = zod.object({

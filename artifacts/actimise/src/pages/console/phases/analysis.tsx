@@ -465,6 +465,20 @@ export default function AnalysisPage({ params }: Props) {
     } catch { toast({ title: "Failed", variant: "destructive" }); }
   };
 
+  const toggleExcludeRc = async (rc: any, e: React.MouseEvent) => {
+    e.stopPropagation();
+    try {
+      await apiFetch(`/analysis/${engId}/root-causes/${rc.id}`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ excludedFromReport: !rc.excludedFromReport }),
+      });
+      toast({ title: rc.excludedFromReport ? "Root cause included in report" : "Root cause excluded from report" });
+      await refetch();
+    } catch (err: any) {
+      toast({ title: "Failed", description: err.message, variant: "destructive" });
+    }
+  };
+
   const saveNewRc = async () => {
     if (!addRcForm.title.trim()) return;
     setSavingNewRc(true);
@@ -1452,7 +1466,7 @@ export default function AnalysisPage({ params }: Props) {
                       const isExpanded = expandedIds.has(rc.id);
 
                       return (
-                        <div key={rc.id} className={cn("border rounded-lg overflow-hidden", style.bg)}>
+                        <div key={rc.id} className={cn("border rounded-lg overflow-hidden", style.bg, rc.excludedFromReport && "opacity-60 border-dashed")}>
                           <div className="flex items-start">
                             <button
                               className="flex-1 flex items-start gap-3 p-3 text-left min-w-0"
@@ -1463,6 +1477,11 @@ export default function AnalysisPage({ params }: Props) {
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   <SeverityBadge severity={rc.severity} />
                                   <span className="text-sm font-medium">{i + 1}. {rc.title}</span>
+                                  {rc.excludedFromReport && (
+                                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-full border bg-slate-100 dark:bg-slate-700 border-slate-300 dark:border-slate-500 text-slate-500 dark:text-slate-400">
+                                      <EyeOff className="h-2.5 w-2.5" />Excluded from report
+                                    </span>
+                                  )}
                                 </div>
                                 <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
                                   {rc.category && (
@@ -1499,6 +1518,13 @@ export default function AnalysisPage({ params }: Props) {
                             <div className="flex items-center gap-0.5 p-2 shrink-0 mt-1">
                               <button onClick={(e) => openEditRc(rc, e)} className="h-6 w-6 flex items-center justify-center rounded hover:bg-black/10 text-muted-foreground hover:text-foreground" title="Edit root cause">
                                 <Pencil className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                onClick={(e) => toggleExcludeRc(rc, e)}
+                                className={cn("h-6 w-6 flex items-center justify-center rounded hover:bg-black/10", rc.excludedFromReport ? "text-amber-500 hover:text-amber-600" : "text-muted-foreground hover:text-foreground")}
+                                title={rc.excludedFromReport ? "Include in report" : "Exclude from report"}
+                              >
+                                {rc.excludedFromReport ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
                               </button>
                               <button onClick={(e) => deleteRc(rc.id, e)} className="h-6 w-6 flex items-center justify-center rounded hover:bg-red-50 dark:hover:bg-red-500/10 text-muted-foreground hover:text-red-600" title="Delete root cause">
                                 <X className="h-3.5 w-3.5" />

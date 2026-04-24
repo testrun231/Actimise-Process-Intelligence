@@ -59,6 +59,7 @@ export const rootCausesTable = pgTable("root_causes", {
   regulatoryImplication: text("regulatory_implication"),     // encrypted
   // Hypothesis validation questions (2C)
   hypothesisQuestions: text("hypothesis_questions"),         // encrypted, JSON array of strings
+  excludedFromReport: boolean("excluded_from_report").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });
