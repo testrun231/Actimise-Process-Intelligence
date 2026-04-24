@@ -607,3 +607,27 @@ Two major Capture phase improvements:
 
 **New modules**:
 - `artifacts/api-server/src/lib/capture-source-memory.ts` — `loadReusableSources()` + `encryptSourceContent()` helpers
+
+---
+
+## Recent Additions (Session 4)
+
+### 1. Gateway Clutter Removal
+- Removed BPMN diamond shapes, "×" symbols, and XOR badge overlays from `ProcessMapDiagram.tsx`
+- Branch arrows to alternate paths are preserved; all gateway nodes now render as clean rectangles
+
+### 2. Data Source Extraction Roles (`processRole`)
+- New `process_role` column on `captureDataSourcesTable` (default `"primary"`)
+- `PATCH /capture/:engId/data-sources/:sourceId/process-role` — set role via API
+- UI: pill buttons on each data source card — **✓ Primary** (green) / **✕ Excluded** (red)
+- Excluded sources are skipped entirely in batch extraction with a console log
+- Sources with a custom role string are passed to the AI with their label
+
+### 3. AS-IS Map Override / Upload
+- `POST /capture/:engId/asis-map/override` — accepts any text content (plain text, CSV, BPMN XML, Mermaid, numbered list)
+- AI parses the content into platform step schema using gpt-4o with `response_format: json_object`
+- Option to replace all existing steps or append to them
+- Mermaid diagram regenerated from all steps after insertion
+- **UI**: "Override / Upload Map" button in the AS-IS map toolbar; also shown in empty state
+- Dialog: file upload (.txt/.csv/.xml/.bpmn/.md/.mmd) or paste textarea; "Replace existing" checkbox
+- All downstream tools (gap analysis, to-be design) use these steps normally — no special handling needed

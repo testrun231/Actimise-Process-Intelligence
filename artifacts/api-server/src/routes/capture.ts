@@ -1429,6 +1429,179 @@ router.patch("/capture/:engId/asis-map/mermaid", requireConsultant, async (req, 
   res.json({ mermaidSyntax: (record as any).mermaidSyntax });
 });
 
+// ── AS-IS map override: parse a user-supplied process map into platform steps ──
+// Accepts plain text, CSV, BPMN XML, Mermaid, or any structured description.
+// Calls AI to convert it to the platform's step schema, optionally replaces existing steps.
+router.post("/capture/:engId/asis-map/override", requireConsultant, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const { content, fileName, clearExisting } = req.body as {
+    content: string;
+    fileName?: string;
+    clearExisting?: boolean;
+  };
+
+  if (!content || typeof content !== "string" || !content.trim()) {
+    res.status(400).json({ error: "content is required" });
+    return;
+  }
+
+  // Read engagement context for prompt grounding
+  const rawCtx = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const engCtx = rawCtx[0] ? decryptFields(rawCtx[0], CTX_FIELDS) : null;
+  const ctxStr = engCtx ? [
+    engCtx.targetProcess ? `Target process: ${engCtx.targetProcess}` : null,
+    engCtx.sector ? `Sector: ${engCtx.sector}` : null,
+    engCtx.problemStatement ? `Problem: ${engCtx.problemStatement}` : null,
+  ].filter(Boolean).join("\n") : "";
+
+  const systemPrompt = `You are a business process analyst. The user will supply a process map or description in any format (plain text, numbered list, CSV table, BPMN XML, Mermaid flowchart, or a freeform description). Your task is to extract a clean, ordered list of process steps and return them as a JSON object.
+
+${ctxStr ? `Engagement context:\n${ctxStr}\n` : ""}
+
+Output ONLY valid JSON in this exact structure — no explanation, no markdown fences:
+{
+  "steps": [
+    {
+      "stepName": "Short, clear step name (max 60 chars)",
+      "description": "What happens in this step",
+      "ownerRole": "Job role or team responsible",
+      "swimlane": "Lane / department grouping (same as ownerRole if not specified)",
+      "stepClass": "manual | automated | semi-automated | review | decision",
+      "stepType": "task | decision | start | end",
+      "systemTool": "System or tool used, or null",
+      "isBottleneck": false,
+      "isRework": false,
+      "isValueAdd": true,
+      "isAutomationCandidate": false,
+      "painPoints": "Any pain point or issue noted, or null"
+    }
+  ]
+}
+
+Rules:
+- Preserve the order of steps as they appear in the input.
+- Use stepType "start" for the first step if it is an initiation event, "end" for terminal steps.
+- Use stepType "decision" for conditional branches (if/when/check/approve/reject steps).
+- Infer swimlane from context — group steps that clearly belong to the same role/team.
+- If the input is BPMN XML, extract tasks, gateways (as decision), start/end events.
+- If the input is a Mermaid diagram, extract nodes in order, preserving labels.
+- Never invent steps not present in the input.
+- Minimum 2 steps, maximum 80 steps.`;
+
+  const userPrompt = `Process map input${fileName ? ` (file: ${fileName})` : ""}:\n\n${content.slice(0, 40000)}`;
+
+  let parsedSteps: any[];
+  try {
+    const response = await openai.chat.completions.create({
+      model: "gpt-4o",
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt },
+      ],
+      temperature: 0.1,
+      response_format: { type: "json_object" },
+    });
+    const raw = JSON.parse(response.choices[0]?.message?.content ?? "{}");
+    if (!Array.isArray(raw.steps) || raw.steps.length === 0) {
+      res.status(422).json({ error: "AI could not extract any steps from the provided content. Please check the format and try again." });
+      return;
+    }
+    parsedSteps = raw.steps;
+  } catch (err: any) {
+    console.error("[asis-override] AI parse error:", err?.message);
+    res.status(500).json({ error: "Failed to parse process map with AI", detail: err?.message });
+    return;
+  }
+
+  // Optionally clear existing AS-IS steps and map
+  if (clearExisting) {
+    await db.delete(processStepsTable)
+      .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis")));
+    await db.delete(processMapsTable)
+      .where(and(eq(processMapsTable.engagementId, engId), eq(processMapsTable.layer, "asis")));
+  }
+
+  // Determine next sortOrder
+  const existingOrders = await db.select({ sortOrder: processStepsTable.sortOrder })
+    .from(processStepsTable)
+    .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis")));
+  let sortOrder = existingOrders.length > 0 ? Math.max(...existingOrders.map(r => r.sortOrder ?? 0)) + 1 : 0;
+
+  const overrideBatchId = `override_${Date.now()}`;
+  const insertedIds: number[] = [];
+  for (const step of parsedSteps) {
+    const [inserted] = await db.insert(processStepsTable)
+      .values({
+        ...buildStepInsertValues(step, engId, null, sortOrder++, "asis"),
+        importBatchId: overrideBatchId,
+      })
+      .returning({ id: processStepsTable.id });
+    if (inserted?.id) insertedIds.push(inserted.id);
+  }
+
+  // Now regenerate the Mermaid diagram from all current steps
+  const allStepsRaw = await db.select().from(processStepsTable)
+    .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis")))
+    .orderBy(asc(processStepsTable.sortOrder));
+  const allSteps = decryptMany(allStepsRaw, STEP_FIELDS);
+
+  // Use the deterministic builder that's defined inside the generate handler.
+  // Replicate it inline here so we can call it without HTTP round-trip.
+  function buildMermaidInline(stepsData: any[]): string {
+    const lines: string[] = ["flowchart LR"];
+    const nodeId = (s: any) => `s${s.id}`;
+    const sanitise = (t: string) => (t ?? "Step").replace(/[(){}%#<>]/g, " ").replace(/"/g, "'").replace(/\s+/g, " ").trim().slice(0, 45);
+    const lanes = [...new Set(stepsData.map((s: any) => s.swimlane ?? s.ownerRole ?? "Process"))] as string[];
+    for (const lane of lanes) {
+      const laneSteps = stepsData.filter((s: any) => (s.swimlane ?? s.ownerRole ?? "Process") === lane);
+      if (!laneSteps.length) continue;
+      const sid = lane.replace(/[^a-zA-Z0-9_]/g, "_");
+      lines.push(`  subgraph ${sid}["${lane}"]`);
+      for (const s of laneSteps) {
+        const id = nodeId(s); const label = sanitise(s.stepName ?? "Step");
+        const isDecision = s.stepType === "decision" || s.bpmnElementType === "gatewayExclusive";
+        const isTerminal = s.stepType === "start" || s.stepType === "end" || s.bpmnElementType === "startEvent" || s.bpmnElementType === "endEvent";
+        if (isDecision) lines.push(`    ${id}{"${label}"}`);
+        else if (isTerminal) lines.push(`    ${id}(["${label}"])`);
+        else lines.push(`    ${id}["${label}"]`);
+      }
+      lines.push("  end\n");
+    }
+    for (let i = 0; i < stepsData.length - 1; i++) {
+      lines.push(`  ${nodeId(stepsData[i])} --> ${nodeId(stepsData[i + 1])}`);
+    }
+    return lines.join("\n");
+  }
+
+  const mermaidSyntax = buildMermaidInline(allSteps as any[]);
+
+  // Upsert the map record
+  const [existingMap] = await db.select({ id: processMapsTable.id })
+    .from(processMapsTable)
+    .where(and(eq(processMapsTable.engagementId, engId), eq(processMapsTable.layer, "asis")));
+
+  let mapRecord: any;
+  if (existingMap) {
+    const [updated] = await db.update(processMapsTable)
+      .set(encryptFields({ mermaidSyntax, updatedAt: new Date() } as any, MAP_FIELDS))
+      .where(eq(processMapsTable.id, existingMap.id))
+      .returning();
+    mapRecord = decryptFields(updated, MAP_FIELDS);
+  } else {
+    const [inserted] = await db.insert(processMapsTable)
+      .values(encryptFields({ engagementId: engId, layer: "asis", mermaidSyntax } as any, MAP_FIELDS))
+      .returning();
+    mapRecord = decryptFields(inserted, MAP_FIELDS);
+  }
+
+  res.json({
+    stepsCreated: parsedSteps.length,
+    batchId: overrideBatchId,
+    mermaidSyntax: (mapRecord as any).mermaidSyntax,
+    message: `${parsedSteps.length} steps extracted and added to AS-IS map`,
+  });
+});
+
 // ── Extraction meta summary: enriched gateways/loops/end_events with DB step IDs ──
 
 router.get("/capture/:engId/extraction-meta-summary", requireAuth, async (req, res): Promise<void> => {

@@ -285,6 +285,13 @@ export default function CapturePage({ params }: Props) {
   const [savingMermaid, setSavingMermaid] = useState(false);
   const [asIsMapClientVisible, setAsIsMapClientVisible] = useState<boolean | null>(null);
   const [togglingRelease, setTogglingRelease] = useState(false);
+  // AS-IS map override dialog
+  const [overrideDialogOpen, setOverrideDialogOpen] = useState(false);
+  const [overrideContent, setOverrideContent] = useState("");
+  const [overrideFileName, setOverrideFileName] = useState<string | null>(null);
+  const [overrideClearExisting, setOverrideClearExisting] = useState(true);
+  const [overrideLoading, setOverrideLoading] = useState(false);
+  const [overrideError, setOverrideError] = useState<string | null>(null);
   const [metaSummary, setMetaSummary] = useState<{
     gateways: ProcessGateway[];
     loops: ProcessLoop[];
@@ -1001,6 +1008,38 @@ export default function CapturePage({ params }: Props) {
       setImportSessionSources(prev => prev.map(s => s.dsId === dsId ? { ...s, reusable: newValue } : s));
     } catch {
       toast({ title: "Failed to update source preference", variant: "destructive" });
+    }
+  };
+
+  // AS-IS map override: parse uploaded/pasted content and populate steps
+  const applyMapOverride = async () => {
+    if (!overrideContent.trim()) return;
+    setOverrideLoading(true);
+    setOverrideError(null);
+    try {
+      const result = await apiFetch<{ stepsCreated: number; mermaidSyntax: string; message: string }>(
+        `/capture/${engId}/asis-map/override`, token,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            content: overrideContent,
+            fileName: overrideFileName ?? undefined,
+            clearExisting: overrideClearExisting,
+          }),
+        }
+      );
+      setAsIsMap(m => ({ ...m!, mermaidSyntax: result!.mermaidSyntax }));
+      // Reload steps from server
+      const stepsResult = await apiFetch<any>(`/capture/${engId}`, token);
+      if (stepsResult?.steps) setSteps(stepsResult.steps);
+      setOverrideDialogOpen(false);
+      setOverrideContent("");
+      setOverrideFileName(null);
+      toast({ title: "Map override applied", description: result?.message ?? `${result?.stepsCreated} steps imported` });
+    } catch (e: any) {
+      setOverrideError(e?.message ?? "Failed to parse and apply the map override");
+    } finally {
+      setOverrideLoading(false);
     }
   };
 
@@ -3535,23 +3574,42 @@ export default function CapturePage({ params }: Props) {
             {/* Map layer */}
             {asIsLayer === "map" && (
               steps.filter((s: any) => s.layer === "asis").length === 0 ? (
-                <div className="text-center py-16 border-2 border-dashed rounded-xl text-muted-foreground">
+                <div className="text-center py-16 border-2 border-dashed rounded-xl text-muted-foreground space-y-3">
                   <GitMerge className="h-10 w-10 mx-auto mb-3 opacity-30" />
                   <p className="font-medium">No steps captured yet</p>
                   <p className="text-sm">Add AS-IS process steps and the map will appear here automatically</p>
+                  <p className="text-xs text-muted-foreground">or</p>
+                  <Button
+                    size="sm" variant="outline"
+                    className="gap-1.5 text-xs mx-auto"
+                    onClick={() => { setOverrideContent(""); setOverrideFileName(null); setOverrideError(null); setOverrideDialogOpen(true); }}
+                  >
+                    <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                    Upload / paste your own AS-IS map
+                  </Button>
                 </div>
               ) : (
                 <div className="space-y-3">
-                  <div className="flex items-center gap-3 text-xs text-muted-foreground">
-                    <span>{steps.filter((s: any) => s.layer === "asis").length} steps — map updates as you add more</span>
-                    {steps.filter((s: any) => s.layer === "asis" && s.isBottleneck).length > 0 && (
-                      <span className="text-red-500 font-medium">⚠ {steps.filter((s: any) => s.layer === "asis" && s.isBottleneck).length} bottleneck(s)</span>
-                    )}
-                    {metaSummary?.sourceContribution && metaSummary.sourceContribution.length > 0 && (
-                      <span className="text-blue-600 font-medium" title={metaSummary.sourceContribution.map(s => `${s.targetProcessName ?? s.batchId}: ${s.stepCount} steps`).join(" | ")}>
-                        {metaSummary.sourceContribution.length} source{metaSummary.sourceContribution.length !== 1 ? "s" : ""} — {metaSummary.sourceContribution.map(s => `${s.stepCount} steps`).join(" + ")}
-                      </span>
-                    )}
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                      <span>{steps.filter((s: any) => s.layer === "asis").length} steps — map updates as you add more</span>
+                      {steps.filter((s: any) => s.layer === "asis" && s.isBottleneck).length > 0 && (
+                        <span className="text-red-500 font-medium">⚠ {steps.filter((s: any) => s.layer === "asis" && s.isBottleneck).length} bottleneck(s)</span>
+                      )}
+                      {metaSummary?.sourceContribution && metaSummary.sourceContribution.length > 0 && (
+                        <span className="text-blue-600 font-medium" title={metaSummary.sourceContribution.map(s => `${s.targetProcessName ?? s.batchId}: ${s.stepCount} steps`).join(" | ")}>
+                          {metaSummary.sourceContribution.length} source{metaSummary.sourceContribution.length !== 1 ? "s" : ""} — {metaSummary.sourceContribution.map(s => `${s.stepCount} steps`).join(" + ")}
+                        </span>
+                      )}
+                    </div>
+                    <Button
+                      size="sm" variant="outline"
+                      className="gap-1.5 text-xs h-7 shrink-0"
+                      onClick={() => { setOverrideContent(""); setOverrideFileName(null); setOverrideError(null); setOverrideDialogOpen(true); }}
+                    >
+                      <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                      Override / Upload Map
+                    </Button>
                   </div>
                   {/* Validation banner */}
                   {asIsMap?.validationOutcome?.status === "block" && (
@@ -5354,6 +5412,81 @@ export default function CapturePage({ params }: Props) {
         </Tabs>
 
         {/* ── Advance Phase Confirmation Dialog ──────────────────────────── */}
+        {/* ── AS-IS map override / upload dialog ── */}
+        <Dialog open={overrideDialogOpen} onOpenChange={open => { setOverrideDialogOpen(open); if (!open) { setOverrideContent(""); setOverrideFileName(null); setOverrideError(null); } }}>
+          <DialogContent className="max-w-2xl">
+            <DialogHeader>
+              <DialogTitle>Override AS-IS Map</DialogTitle>
+              <DialogDescription>
+                Paste or upload your own process map. The AI will parse it into the platform step format so the rest of the analysis (gap analysis, to-be design, etc.) can use it.
+                Supports plain text, numbered lists, CSV, BPMN XML, Mermaid diagrams, or any structured description.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4 py-2">
+              {/* File upload */}
+              <div>
+                <label className="text-xs font-medium text-muted-foreground mb-1 block">Upload a file (optional)</label>
+                <input
+                  type="file"
+                  accept=".txt,.csv,.xml,.bpmn,.md,.mmd"
+                  className="text-xs w-full border rounded-md px-3 py-2 bg-background cursor-pointer file:mr-3 file:text-xs file:border-0 file:bg-muted file:rounded file:px-2 file:py-1"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    setOverrideFileName(file.name);
+                    const text = await file.text();
+                    setOverrideContent(text);
+                  }}
+                />
+                {overrideFileName && <p className="text-[10px] text-muted-foreground mt-1">Loaded: {overrideFileName}</p>}
+              </div>
+              {/* Text area */}
+              <div>
+                <label className="text-xs font-medium text-muted-foreground mb-1 block">Or paste your process map directly</label>
+                <textarea
+                  className="w-full border rounded-md px-3 py-2 text-xs font-mono bg-background resize-y min-h-[180px] focus:outline-none focus:ring-1 focus:ring-primary"
+                  placeholder={`Examples:\n• Step 1: Customer submits application...\n• BPMN XML <process>...</process>\n• Mermaid: flowchart LR\n  A[Receive] --> B[Review]...`}
+                  value={overrideContent}
+                  onChange={e => setOverrideContent(e.target.value)}
+                />
+                <p className="text-[10px] text-muted-foreground mt-1">{overrideContent.length.toLocaleString()} characters</p>
+              </div>
+              {/* Options */}
+              <label className="flex items-center gap-2 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  className="h-3.5 w-3.5 rounded"
+                  checked={overrideClearExisting}
+                  onChange={e => setOverrideClearExisting(e.target.checked)}
+                />
+                <span className="text-xs">Replace all existing AS-IS steps with this map</span>
+                {!overrideClearExisting && <span className="text-[10px] text-amber-600">(steps will be appended)</span>}
+              </label>
+              {/* Error */}
+              {overrideError && (
+                <div className="rounded-md bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700">
+                  <strong>Error:</strong> {overrideError}
+                </div>
+              )}
+              {/* Info */}
+              <div className="rounded-md bg-blue-50 border border-blue-100 px-3 py-2 text-xs text-blue-700">
+                The AI will extract all steps and populate the process map. You can edit individual steps afterwards.
+                This map will be used by gap analysis, to-be design, and all downstream AI tools.
+              </div>
+            </div>
+            <DialogFooter className="gap-2">
+              <Button variant="outline" onClick={() => setOverrideDialogOpen(false)}>Cancel</Button>
+              <Button
+                onClick={applyMapOverride}
+                disabled={!overrideContent.trim() || overrideLoading}
+                className="gap-1.5"
+              >
+                {overrideLoading ? <><Loader2 className="h-3.5 w-3.5 animate-spin" />Parsing...</> : "Parse & Apply Map"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
         <Dialog open={confirmAdvance} onOpenChange={open => { setConfirmAdvance(open); if (!open) setGateCheck(null); }}>
           <DialogContent className="max-w-md">
             <DialogHeader>
