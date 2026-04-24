@@ -480,8 +480,15 @@ ${recommendations.map(r => `${r.title}: ${r.description} (category: ${r.category
 AUTOMATION CANDIDATE STEPS:
 ${automationCandidates.map(s => `${s.stepName}: ${s.description}`).join("\n") || "None identified"}
 
+CRITICAL — SIZE YOUR RECOMMENDATIONS TO THE CLIENT:
+Before selecting any tool, assess the client's actual scale from the CLIENT CONTEXT above (staff count, existing systems, sector, IT capability). Then apply this rule strictly:
+- Small business (under ~50 staff, no IT team, limited budget): recommend lightweight SaaS tools only — Zapier, Typeform, Jira, HubSpot Starter, Monday.com, Notion, Airtable, Calendly, Xero, or sector-specific apps. These are the RIGHT recommendation even if they feel simple. Do NOT recommend enterprise platforms.
+- Mid-sized business (50–500 staff, some IT support): tools like HubSpot Professional, Zendesk, Salesforce Essentials/SMB, Power Automate (if M365 in use), Dynamics 365, or lightweight RPA. Only recommend enterprise tools if the existing stack is already enterprise-grade.
+- Large/enterprise (500+ staff, IT/procurement team, enterprise licences already in place): ServiceNow, Celonis, UiPath, MuleSoft, Pega, etc. may be appropriate — but only if the process complexity and volume genuinely justify the overhead.
+Recommending enterprise platforms to an SME destroys consultant credibility. A good consultant recommends what the client will actually use and can realistically adopt.
+
 Generate 4-7 precise technology recommendations. Each must:
-- Name a REAL, commercially available product with vendor (e.g. "Microsoft Power Automate", "UiPath", "Salesforce Service Cloud", "ServiceNow", "Zapier", "Celonis", "ABBYY FlexiCapture")
+- Name a REAL, commercially available product with vendor that is appropriate for this client's actual size (e.g. for an SME: "Zapier", "HubSpot", "Jira", "Typeform", "Monday.com"; for enterprise: "Salesforce Service Cloud", "ServiceNow", "Celonis")
 - Address a specific root cause or automation opportunity from the data above
 - Include implementation complexity reflecting realistic IT effort
 - Note whether existing Microsoft 365 / Google Workspace licences already cover some functionality
