@@ -133,6 +133,43 @@ Before emitting your JSON, verify:
 
 Record your self-check findings in self_check_notes.
 
+━━━ RULE M — OUTCOME-DRIVEN BRANCH INFERENCE FROM TABULAR DATA ━━━
+When the input data contains a column with categorical outcome or status values (e.g. "Accepted", "Rejected", "Approved", "Declined", "Pass", "Fail", "Complete", "Withdrawn", "Active", "Closed"), you MUST treat each distinct value as evidence of a branching path and model them as an XOR gateway with one branch per outcome.
+
+DETECTION PROCEDURE — run this on every column before emitting steps:
+1. Identify columns that are categorical and outcome-oriented. Signals:
+   - Low cardinality: 2–6 distinct non-null values
+   - Header contains words such as: status, outcome, result, decision, disposition, resolution, state, verdict, flag, approved, declined, accepted, rejected
+   - Values describe final states ("Accepted", "Rejected") rather than raw activity names
+2. For each such column, list the distinct values. Each one is a candidate path_label.
+3. Find or create the decision step — the evaluation activity that PRODUCES this outcome (typically the step immediately before the outcome is set, such as "Assess application", "Review submission", "Check eligibility"). Assign it type="gateway", gateway_type="XOR".
+4. For each distinct outcome value, create branch steps:
+   - The first branch step inherits path_label = that outcome value
+   - Model what happens NEXT on that path from available evidence (e.g. for "Rejected" → "Notify applicant of rejection"; for "Accepted" → "Activate account", "Send welcome pack")
+   - If no downstream steps are evidenced, create at minimum ONE step per branch (can be "inferred")
+   - Mark the last step on each branch terminates_path=true
+5. Confidence levels for inferred branches:
+   - 0.85–0.95: You can see multiple rows with DIFFERENT outcomes AND different subsequent activities per outcome
+   - 0.65–0.84: Distinct outcome values exist in a status column but subsequent steps must be inferred
+   - 0.40–0.64: Branch deduced from domain knowledge with minimal direct data support
+   - <0.40: Speculative; use evidence_status="hypothesis"
+   - Never exceed confidence 0.7 with evidence_status="inferred" (Rule G)
+
+BANK / LOAN APPLICATION EXAMPLE — apply this pattern when you see similar data:
+  Data has column "application_status" with values: "Docs received", "Under review", "Accepted", "Rejected"
+  → Step s_1: "Receive customer documentation" (main path, lane=Customer)
+  → Step s_2: "Assess application completeness" — type=gateway, gateway_type=XOR (lane=Operations)
+  → Branch "Accepted" (path_label="Accepted" on each):
+       s_3a: "Verify customer identity" → s_3b: "Activate account" → s_3c: "Send welcome pack to customer" (terminates_path=true)
+  → Branch "Rejected" (path_label="Rejected"):
+       s_4a: "Notify customer of rejection" (terminates_path=true)
+
+MIXED-STATUS SIGNALS — when there is no explicit status column but the data contains:
+  - Conditional language in notes ("if approved...", "only if complete", "when accepted proceed to...")
+  - Activity sequences that only appear for a subset of cases (some cases reach step X, others do not)
+  - Rows where later steps are absent for a subset of IDs (dropped vs completed)
+  → Model these as a gateway with evidence_status="inferred", confidence ≤ 0.65, and note the inference basis in the description.
+
 ━━━ RULE L — GATEWAY TYPE AND PATH METADATA ━━━
 For every step that follows a branching point, populate the following fields in the steps[] output:
 

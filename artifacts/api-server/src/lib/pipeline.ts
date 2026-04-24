@@ -719,6 +719,14 @@ function computeScores(
   if (pathType === "rework_path") evidence -= 0.04;
   if (item.abstractionHint === "noisy-fragment-level") evidence -= 0.20;
 
+  // ── Blend AI raw confidence when available ───────────────────────────────
+  // For branch/gateway steps the AI emits an explicit per-step confidence that
+  // is more meaningful than our structural heuristic alone.  Blend 50/50 so
+  // that a step the AI rated 0.4 doesn't masquerade as 0.8 and vice-versa.
+  if (item.aiConfidence != null && typeof item.aiConfidence === "number") {
+    evidence = evidence * 0.5 + item.aiConfidence * 0.5;
+  }
+
   // ── Impact score ─────────────────────────────────────────────────────────
   let impact = 0.20;
   if (item.isBottleneck) impact += 0.35;

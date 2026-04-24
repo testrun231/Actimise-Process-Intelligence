@@ -95,6 +95,25 @@ export function SortableStepRow({
                   const label = es === "transcript_supported" ? "Transcript" : es === "mentioned_not_shown" ? "Mentioned" : es.charAt(0).toUpperCase() + es.slice(1);
                   return <span className={cn("text-xs px-1.5 py-0.5 rounded font-medium", ES_COLORS[es] ?? ES_COLORS.inferred)}>{label}</span>;
                 })()}
+                {/* AI branch confidence badge — shown on decision/gateway steps and branch path steps */}
+                {(step.stepType === "decision" || (step as any).pathLabel) && step.confidenceScore != null && (() => {
+                  const pct = Math.round(step.confidenceScore * 100);
+                  const colorCls = pct >= 80
+                    ? "bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30"
+                    : pct >= 55
+                    ? "bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30"
+                    : "bg-rose-50 dark:bg-rose-900/20 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30";
+                  const icon = pct >= 80 ? "✓" : pct >= 55 ? "~" : "?";
+                  const tooltip = step.stepType === "decision"
+                    ? `AI branch inference confidence: ${pct}%`
+                    : `AI confidence this step is on the "${(step as any).pathLabel}" branch: ${pct}%`;
+                  return (
+                    <span className={cn("text-xs px-1.5 py-0.5 rounded font-medium flex items-center gap-0.5", colorCls)} title={tooltip}>
+                      <Brain className="h-2.5 w-2.5" />
+                      {icon} {pct}%
+                    </span>
+                  );
+                })()}
                 {/* Path type */}
                 {step.pathType && step.pathType !== "normal" && (() => {
                   const PT_COLORS: Record<string, string> = {
