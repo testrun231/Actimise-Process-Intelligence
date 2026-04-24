@@ -131,6 +131,7 @@ const C = {
   rework:              "#F97316",
   automation:          "#8B5CF6",
   arrowDefault:        "#6B7280",
+  fanIn:               "#0EA5E9",
   bg:                  "#F1F5F9",
 };
 
@@ -147,7 +148,7 @@ function truncateTool(tool: string, maxChars = 22): string {
   return tool.slice(0, maxChars - 1) + "…";
 }
 
-function wrapText(text: string, maxChars = 18): string[] {
+function wrapText(text: string, maxChars = 22): string[] {
   const t = toTitleCase(text);
   if (t.length <= maxChars) return [t];
   const words = t.split(" ");
@@ -866,6 +867,7 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
           <ArrowMarker id="arrow-crosslink" color="#3B82F6" />
           <ArrowMarker id="arrow-message" color={C.message.border} />
           <ArrowMarker id="arrow-parallel" color={C.parallel.border} />
+          <ArrowMarker id="arrow-fanin" color={C.fanIn} />
         </defs>
 
         {/* Title bar */}
@@ -949,19 +951,23 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
           const tx = xOf(posB.col);
           const ty = yOf(posB.row);
           const path = arrowPath(sx, sy, tx, ty, vt, vtNext);
-          const isMsg = vt === "message";
-          const isRw  = fromStep.isRework;
-          const isOBN = Boolean(fromStep.ownershipBottleneck);
+          const isMsg   = vt === "message";
+          const isRw    = fromStep.isRework;
+          const isOBN   = Boolean(fromStep.ownershipBottleneck);
+          // Fan-in: a branch step rejoining the main flow (it has a pathLabel, the target does not)
+          const isFanIn = !!(fromStep.pathLabel && !toStep.pathLabel);
           const markerId = fromStep.isBottleneck
             ? "url(#arrow-bottleneck)"
-            : isOBN ? "url(#arrow-ownership)"
-            : isRw  ? "url(#arrow-rework)"
-            : isMsg ? "url(#arrow-message)"
+            : isOBN    ? "url(#arrow-ownership)"
+            : isRw     ? "url(#arrow-rework)"
+            : isMsg    ? "url(#arrow-message)"
+            : isFanIn  ? "url(#arrow-fanin)"
             : "url(#arrow-default)";
           const strokeColor = fromStep.isBottleneck ? C.bottleneck
-            : isOBN ? C.ownershipBottleneck
-            : isRw  ? C.rework
-            : isMsg ? C.message.border
+            : isOBN   ? C.ownershipBottleneck
+            : isRw    ? C.rework
+            : isMsg   ? C.message.border
+            : isFanIn ? C.fanIn
             : C.arrowDefault;
           const midX  = (sx + tx) / 2;
           const midY2 = (sy + ty) / 2;
@@ -969,7 +975,7 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
             <g key={`conn-${ci}`}>
               <path d={path} fill="none" stroke={strokeColor}
                 strokeWidth={(fromStep.isBottleneck || isOBN) ? 2 : 1.5}
-                strokeDasharray={fromStep.isBottleneck ? "5 3" : isRw ? "4 2" : isMsg ? "6 3" : undefined}
+                strokeDasharray={fromStep.isBottleneck ? "5 3" : isRw ? "4 2" : isMsg ? "6 3" : isFanIn ? "5 3" : undefined}
                 markerEnd={markerId} />
               {conn.label && (
                 <g>
@@ -978,6 +984,16 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
                   <text x={midX} y={midY2 + 1} textAnchor="middle" fontSize="8"
                     fill="#78350F" fontFamily="Inter,system-ui,sans-serif" fontWeight="600">
                     {conn.label.slice(0, 14)}
+                  </text>
+                </g>
+              )}
+              {isFanIn && (
+                <g>
+                  <rect x={midX - 16} y={midY2 - 8} width={32} height={12} rx="3"
+                    fill="#E0F2FE" stroke={C.fanIn} strokeWidth="0.8" opacity="0.9" />
+                  <text x={midX} y={midY2 + 1} textAnchor="middle" fontSize="7.5"
+                    fill="#0369A1" fontFamily="Inter,system-ui,sans-serif" fontWeight="600">
+                    rejoins
                   </text>
                 </g>
               )}

@@ -91,21 +91,33 @@ Steps carry two independent boolean flags:
 These flags are INDEPENDENT. A step may have both (e.g. a founder-handled FAQ response that is also the most frequent activity). Do not conflate them. Do not use "is_bottleneck" as a single flag.
 
 ━━━ RULE I — STEP NAMING ━━━
-Every step name is an imperative verb-object phrase of 3–6 words describing what a NAMED actor does.
+Every step name is an imperative verb-object phrase of 5–8 words describing WHAT a specific actor does, TO WHAT, and HOW or VIA WHICH CHANNEL/SYSTEM.
 
-WRONG (reject these patterns):
-  - Outcome labels: "Flag Guest Dissatisfaction", "Service Failure"
-  - Noun phrases: "Guest Check-in", "Supplier Dispatch"
-  - Status descriptions: "Pending Supplier Response", "Awaiting Confirmation"
-  - Raw data values: "Hi, early check-in?", "Omar"
+Three-part naming formula: [Verb] + [specific object] + [via/using/to + context/channel]
+  - "Receive" alone is not enough. "Receive and log student deal submission via Notion form" IS enough.
+  - Always include the METHOD or CHANNEL if one exists in the data (WhatsApp, email, CRM, phone, form).
+  - Always include the SPECIFIC OBJECT (not just "request" but "student deal assessment" or "missing KYC document").
 
-CORRECT patterns:
-  - "Receive guest enquiry via channel" (actor: guest agent, verb: receive, object: enquiry)
-  - "Triage enquiry and assign urgency" (actor: operations coordinator, verb: triage)
-  - "Dispatch maintenance request to supplier" (actor: property manager, verb: dispatch)
-  - "Log complaint to retrospective tracker" (actor: ops team, verb: log)
+WRONG — TOO GENERIC (reject these, they are failures):
+  - "Pause programme after" — missing WHAT is paused, WHY, and HOW
+  - "Chase missing details" — missing WHO is chased, WHAT details, and via which channel
+  - "Determine resolution" — missing of WHAT, with WHAT outcome options
+  - "Review submission" — missing WHAT TYPE of submission and BY WHOM
+  - "Flag guest dissatisfaction" — outcome label, not an actor action
+  - "Guest check-in" — noun phrase
+  - "Pending supplier response" — status description
 
-British English, sentence case.
+CORRECT — SPECIFIC (these are the standard to meet):
+  - "Pause student programme after stalled deal response" (5 words + context)
+  - "Chase missing deal details from student via WhatsApp" (channel specified)
+  - "Evaluate deal submission completeness against intake criteria" (specific object)
+  - "Triage inbound guest request by urgency and channel" (method + outcome)
+  - "Dispatch maintenance request to supplier via operations CRM" (system specified)
+  - "Log complaint outcome to retrospective tracker in Notion" (system + specific action)
+
+British English, sentence case. Minimum 5 words — a name under 4 words is automatically a failure.
+
+SELF-CHECK: Before accepting any step name, ask: "Does this name tell me WHO, WHAT (specific), and HOW/WHERE?" If any of the three is missing, extend the name until it does.
 
 ━━━ RULE J — SWIMLANE MINIMUM ━━━
 If the target process involves any external parties:
