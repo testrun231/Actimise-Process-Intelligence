@@ -16,7 +16,7 @@ import {
   Zap, TrendingDown, DollarSign, BarChart, FlaskConical,
   FileText, Search, Layers, ChevronDown, ChevronUp,
   HelpCircle, AlertTriangle, Target, Info, Download,
-  ThumbsUp, ThumbsDown, Minus, Loader2,
+  ThumbsUp, ThumbsDown, Minus, Loader2, Eye, EyeOff,
 } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import { PageSectionNav } from "@/components/PageSectionNav";
@@ -256,10 +256,23 @@ function IndustryContextCard({ text }: { text: string }) {
 
 // ─── Overview view ────────────────────────────────────────────────────────────
 
-function OverviewView({ result, rootCauses, clientSummary, engId, token }: {
-  result: any; rootCauses: any[]; clientSummary?: string | null; engId: number; token: string | null;
+function OverviewView({ result, rootCauses, clientSummary, engId, token, isClient, onRefresh }: {
+  result: any; rootCauses: any[]; clientSummary?: string | null; engId: number; token: string | null; isClient: boolean; onRefresh: () => void;
 }) {
   const { toast } = useToast();
+
+  const toggleExcludeRc = async (rc: any) => {
+    try {
+      await apiFetch(`/analysis/${engId}/root-causes/${rc.id}`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ excludedFromReport: !rc.excludedFromReport }),
+      });
+      toast({ title: rc.excludedFromReport ? "Root cause included in report" : "Root cause excluded from report" });
+      onRefresh();
+    } catch (err: any) {
+      toast({ title: "Failed", description: err.message, variant: "destructive" });
+    }
+  };
   const observations: string[] | null = parseList<string>(result.keyObservations);
   const autoOps: Array<{ step: string; opportunity: string }> | null =
     parseList<{ step: string; opportunity: string }>(result.automationOpportunities);
@@ -377,17 +390,33 @@ function OverviewView({ result, rootCauses, clientSummary, engId, token }: {
               };
               const oppType = rc.opportunityEstimateType ? (oppTypeConfig[rc.opportunityEstimateType] ?? null) : null;
               return (
-                <Card key={rc.id ?? i}>
+                <Card key={rc.id ?? i} className={rc.excludedFromReport ? "opacity-60 border-dashed" : ""}>
                   <CardContent className="pt-5 space-y-2">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h3 className="font-semibold text-sm">{rc.title}</h3>
-                      {cat && (
-                        <Badge className={cn("text-xs border", cat.colour)} variant="outline">{cat.label}</Badge>
-                      )}
-                      {oppType && (
-                        <span className={cn("inline-flex items-center text-[10px] font-semibold px-2 py-0.5 rounded-full border uppercase tracking-wide", oppType.colour)}>
-                          {oppType.label}
-                        </span>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2 flex-wrap flex-1 min-w-0">
+                        <h3 className="font-semibold text-sm">{rc.title}</h3>
+                        {cat && (
+                          <Badge className={cn("text-xs border", cat.colour)} variant="outline">{cat.label}</Badge>
+                        )}
+                        {oppType && (
+                          <span className={cn("inline-flex items-center text-[10px] font-semibold px-2 py-0.5 rounded-full border uppercase tracking-wide", oppType.colour)}>
+                            {oppType.label}
+                          </span>
+                        )}
+                        {!isClient && rc.excludedFromReport && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-full border bg-slate-100 dark:bg-slate-700 border-slate-300 dark:border-slate-500 text-slate-500 dark:text-slate-400">
+                            <EyeOff className="h-2.5 w-2.5" />Excluded from report
+                          </span>
+                        )}
+                      </div>
+                      {!isClient && (
+                        <button
+                          onClick={() => toggleExcludeRc(rc)}
+                          className={cn("shrink-0 h-6 w-6 flex items-center justify-center rounded hover:bg-black/10 transition-colors", rc.excludedFromReport ? "text-amber-500 hover:text-amber-600" : "text-muted-foreground hover:text-foreground")}
+                          title={rc.excludedFromReport ? "Include in report" : "Exclude from report"}
+                        >
+                          {rc.excludedFromReport ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                        </button>
                       )}
                     </div>
                     {rc.description && <p className="text-sm text-muted-foreground leading-relaxed">{rc.description}</p>}
@@ -1037,7 +1066,7 @@ export default function PortalAnalysisPage({ params }: Props) {
             </p>
 
             {view === "overview"
-              ? <OverviewView result={result} rootCauses={rootCauses} clientSummary={clientSummary} engId={engId} token={token} />
+              ? <OverviewView result={result} rootCauses={rootCauses} clientSummary={clientSummary} engId={engId} token={token} isClient={isClient} onRefresh={load} />
               : <TechnicalView result={result} rootCauses={rootCauses} />
             }
 
