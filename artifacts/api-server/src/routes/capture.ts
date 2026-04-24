@@ -2597,19 +2597,32 @@ router.post("/capture/:engId/import-sessions/:sessionId/complete", requireAuth, 
       context.constraints ? `Constraints: ${context.constraints}` : null,
     ].filter(Boolean).join("\n") : "";
 
-    // Load source records and decrypt content
+    // Load source records and decrypt content — skip sources marked as excluded
     const rawSources = await db.select().from(captureDataSourcesTable)
       .where(inArray(captureDataSourcesTable.id, sourceIds));
 
-    const sourcesWithContent: Array<{ id: number; fileName: string; csvText: string; rowCount: number; headerLine: string; sampleRows: string }> = [];
-    for (const s of rawSources) {
+    // Partition by processRole
+    const excludedSources = rawSources.filter(s => s.processRole === "excluded");
+    const primarySources = rawSources.filter(s => s.processRole !== "excluded");
+    if (excludedSources.length > 0) {
+      console.log(`[batch-import] Skipping ${excludedSources.length} excluded source(s): ${excludedSources.map(s => s.fileName).join(", ")}`);
+    }
+    // Sources with a custom processRole (not "primary" and not "excluded") are included in the
+    // primary extraction with a note so the AI can contextualise their scope.
+    const alternateSources = primarySources.filter(s => s.processRole !== "primary");
+    if (alternateSources.length > 0) {
+      console.log(`[batch-import] Sources with custom roles (included in extraction with label): ${alternateSources.map(s => `${s.fileName}→${s.processRole}`).join(", ")}`);
+    }
+
+    const sourcesWithContent: Array<{ id: number; fileName: string; csvText: string; rowCount: number; headerLine: string; sampleRows: string; processRole: string }> = [];
+    for (const s of primarySources) {
       if (!s.contentEncrypted) continue; // source stored without content (legacy)
       const csvText = decrypt(s.contentEncrypted);
       if (!csvText) continue;
       const csvLines = csvText.split("\n").filter((l: string) => l.trim());
       const headerLine = csvLines[0] ?? s.fileName;
       const sampleRows = csvLines.slice(1, 6).join("\n") || `(${s.rowCount ?? 0} rows — no sample extracted)`;
-      sourcesWithContent.push({ id: s.id, fileName: s.fileName, csvText, rowCount: s.rowCount ?? 0, headerLine, sampleRows });
+      sourcesWithContent.push({ id: s.id, fileName: s.fileName, csvText, rowCount: s.rowCount ?? 0, headerLine, sampleRows, processRole: s.processRole ?? "primary" });
     }
 
     if (sourcesWithContent.length === 0) {
@@ -2977,6 +2990,27 @@ router.patch("/capture/:engId/data-sources/:sourceId/reusable", requireAuth, asy
 
   if (!updated) { res.status(404).json({ error: "Source not found" }); return; }
   res.json({ id: updated.id, reusableForRefinement: updated.reusableForRefinement });
+});
+
+// PATCH /capture/:engId/data-sources/:sourceId/process-role — set inclusion role
+// processRole values: "primary" | "excluded" | any custom string (separate process name)
+router.patch("/capture/:engId/data-sources/:sourceId/process-role", requireConsultant, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const sourceId = parseInt(Array.isArray(req.params.sourceId) ? req.params.sourceId[0] : req.params.sourceId, 10);
+  const { processRole } = req.body as { processRole: string };
+
+  if (typeof processRole !== "string" || !processRole.trim()) {
+    res.status(400).json({ error: "processRole must be a non-empty string" });
+    return;
+  }
+
+  const [updated] = await db.update(captureDataSourcesTable)
+    .set({ processRole: processRole.trim() })
+    .where(and(eq(captureDataSourcesTable.id, sourceId), eq(captureDataSourcesTable.engagementId, engId)))
+    .returning();
+
+  if (!updated) { res.status(404).json({ error: "Source not found" }); return; }
+  res.json({ id: updated.id, processRole: updated.processRole });
 });
 
 // ── Batch event-log import (portal Upgrade A) ─────────────────────────────────

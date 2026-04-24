@@ -167,6 +167,8 @@ export interface DataSource {
   stats?: Record<string, unknown> | null;
   status: string; stepsExtracted: number; sortOrder: number;
   createdAt: string;
+  /** "primary" = included in main AS-IS map, "excluded" = skipped, any other string = grouped into that named secondary map */
+  processRole?: string | null;
 }
 
 // ── Shared UI constants (no JSX — plain string maps) ─────────────────────────

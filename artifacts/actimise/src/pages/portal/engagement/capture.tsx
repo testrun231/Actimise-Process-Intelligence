@@ -420,7 +420,29 @@ export default function PortalCapturePage({ params }: Props) {
     } catch { } finally { setLoading(false); }
   };
 
+  const refreshVisibility = useCallback(async () => {
+    try {
+      const vis = await apiFetch<{ clientVisible: boolean }>(`/capture/${engId}/asis-map/visibility`, token);
+      setAsIsMapClientVisible(vis.clientVisible);
+    } catch { }
+  }, [engId, token]);
+
   useEffect(() => { load(); }, [engId, token]);
+
+  // Re-check visibility whenever the browser tab comes back into focus, and
+  // poll every 30 s so the client sees a release without needing a full refresh.
+  useEffect(() => {
+    const onFocus = () => refreshVisibility();
+    const onVisChange = () => { if (document.visibilityState === "visible") refreshVisibility(); };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisChange);
+    const interval = setInterval(refreshVisibility, 30_000);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisChange);
+      clearInterval(interval);
+    };
+  }, [refreshVisibility]);
 
   // ── Recordings ─────────────────────────────────────────────────────────────
 

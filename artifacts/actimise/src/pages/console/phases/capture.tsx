@@ -1004,6 +1004,19 @@ export default function CapturePage({ params }: Props) {
     }
   };
 
+  // Set the extraction role (primary / excluded / custom process name) for a data source
+  const setSourceProcessRole = async (dsId: number, processRole: string) => {
+    try {
+      await apiFetch(`/capture/${engId}/data-sources/${dsId}/process-role`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ processRole }),
+      });
+      setDataSources(prev => prev.map(d => d.id === dsId ? { ...d, processRole } : d));
+    } catch {
+      toast({ title: "Failed to update source role", variant: "destructive" });
+    }
+  };
+
   const applyImport = async () => {
     if (!importPreview) return;
     setApplyingImport(true);
@@ -1945,6 +1958,39 @@ export default function CapturePage({ params }: Props) {
                             {ds.description && (
                               <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{ds.description}</p>
                             )}
+                            {/* Process role selector */}
+                            <div className="flex items-center gap-2 mt-1.5">
+                              <span className="text-[10px] text-muted-foreground shrink-0">Extraction role:</span>
+                              {(() => {
+                                const role = ds.processRole ?? "primary";
+                                const isCustom = role !== "primary" && role !== "excluded";
+                                return (
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    {(["primary", "excluded"] as const).map(r => (
+                                      <button
+                                        key={r}
+                                        onClick={() => setSourceProcessRole(ds.id, r)}
+                                        className={cn(
+                                          "text-[10px] px-2 py-0.5 rounded-full border font-medium transition-colors",
+                                          role === r
+                                            ? r === "excluded"
+                                              ? "bg-red-100 border-red-300 text-red-700 dark:bg-red-900/30 dark:border-red-700 dark:text-red-400"
+                                              : "bg-emerald-100 border-emerald-300 text-emerald-700 dark:bg-emerald-900/30 dark:border-emerald-700 dark:text-emerald-400"
+                                            : "bg-muted border-border text-muted-foreground hover:bg-accent"
+                                        )}
+                                      >
+                                        {r === "primary" ? "✓ Primary" : "✕ Excluded"}
+                                      </button>
+                                    ))}
+                                    {isCustom && (
+                                      <span className="text-[10px] px-2 py-0.5 rounded-full border bg-violet-100 border-violet-300 text-violet-700 dark:bg-violet-900/30 dark:border-violet-700 dark:text-violet-400 font-medium">
+                                        {role}
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              })()}
+                            </div>
                           </div>
                           <div className="shrink-0 flex items-center gap-1">
                             <Button
@@ -3436,9 +3482,9 @@ export default function CapturePage({ params }: Props) {
                         body: JSON.stringify({ release: doRelease }),
                         headers: { "Content-Type": "application/json" },
                       });
-                      setAsIsMapClientVisible(r.clientVisible);
-                      toast({ title: r.clientVisible ? "AS-IS map released to client" : "AS-IS map hidden from client" });
-                    } catch { toast({ title: "Failed to update release status", variant: "destructive" }); }
+                      setAsIsMapClientVisible(r?.clientVisible ?? doRelease);
+                      toast({ title: (r?.clientVisible ?? doRelease) ? "Map released to client" : "Map hidden from client", description: (r?.clientVisible ?? doRelease) ? "The client can now see this in their portal." : "Map is hidden. Click Release to share it." });
+                    } catch (e: any) { toast({ title: "Could not update release status", description: e?.message ?? "Network error — please try again.", variant: "destructive" }); }
                     finally { setTogglingRelease(false); }
                   }}
                 >

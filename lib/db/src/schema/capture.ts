@@ -130,6 +130,9 @@ export const captureDataSourcesTable = pgTable("capture_data_sources", {
   contentSha256: text("content_sha256"),             // SHA-256 of plaintext for dedup
   tokenCount: integer("token_count"),                // estimated prompt tokens for budget cap
   lastUsedInExtraction: timestamp("last_used_in_extraction", { withTimezone: true }),
+  // Role in the AS-IS extraction: "primary" (included in main map), "excluded" (skipped),
+  // or a custom process name string to group into a separate map (e.g. "Onboarding Process")
+  processRole: text("process_role").notNull().default("primary"),
 });
 
 // ── Capture Import Sessions ────────────────────────────────────────────────────

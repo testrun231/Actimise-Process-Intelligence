@@ -173,34 +173,30 @@ function ArrowMarker({ id, color }: { id: string; color: string }) {
 }
 
 // ── BPMN: Start Event ─────────────────────────────────────────────────────────
-// Plain thin circle — BPMN 2.0 none-start event
+// Simplified start — small pill badge, no BPMN circle
 
 function StartEventNode({ x, y }: { x: number; y: number }) {
-  const r = EVT_R;
+  const w = 42; const h = 20;
   return (
     <g>
-      <circle cx={x + 1} cy={y + 2} r={r} fill="rgba(0,0,0,0.07)" />
-      <circle cx={x} cy={y} r={r} fill={C.start.bg} stroke={C.start.border} strokeWidth="2" />
-      {/* BPMN start: empty circle with thin border — optionally a small filled circle inside */}
-      <circle cx={x} cy={y} r="5" fill={C.start.border} />
-      <text x={x} y={y + r + 13} textAnchor="middle" fontSize="9" fill={C.laneHeader}
-        fontFamily="Inter,system-ui,sans-serif" fontWeight="600">Start</text>
+      <rect x={x - w / 2 + 1} y={y - h / 2 + 2} width={w} height={h} rx="10" fill="rgba(0,0,0,0.07)" />
+      <rect x={x - w / 2} y={y - h / 2} width={w} height={h} rx="10" fill={C.start.bg} stroke={C.start.border} strokeWidth="1.5" />
+      <text x={x} y={y + 4} textAnchor="middle" fontSize="9" fill={C.start.border}
+        fontFamily="Inter,system-ui,sans-serif" fontWeight="700">Start</text>
     </g>
   );
 }
 
-// ── BPMN: End Event ───────────────────────────────────────────────────────────
-// Thick-bordered circle with inner filled circle — BPMN 2.0 none-end event
+// Simplified end — small pill badge, no BPMN circle
 
 function EndEventNode({ x, y }: { x: number; y: number }) {
-  const r = EVT_R;
+  const w = 42; const h = 20;
   return (
     <g>
-      <circle cx={x + 1} cy={y + 2} r={r} fill="rgba(0,0,0,0.07)" />
-      <circle cx={x} cy={y} r={r} fill={C.end.bg} stroke={C.end.border} strokeWidth="3.5" />
-      <circle cx={x} cy={y} r={r - 7} fill={C.end.border} />
-      <text x={x} y={y + r + 13} textAnchor="middle" fontSize="9" fill={C.laneHeader}
-        fontFamily="Inter,system-ui,sans-serif" fontWeight="600">End</text>
+      <rect x={x - w / 2 + 1} y={y - h / 2 + 2} width={w} height={h} rx="10" fill="rgba(0,0,0,0.07)" />
+      <rect x={x - w / 2} y={y - h / 2} width={w} height={h} rx="10" fill={C.end.bg} stroke={C.end.border} strokeWidth="2" />
+      <text x={x} y={y + 4} textAnchor="middle" fontSize="9" fill={C.end.border}
+        fontFamily="Inter,system-ui,sans-serif" fontWeight="700">End</text>
     </g>
   );
 }
@@ -262,45 +258,50 @@ function TimerEventNode({ x, y, step, idx }: { x: number; y: number; step: Proce
   );
 }
 
-// ── BPMN: Exclusive Gateway (XOR) ─────────────────────────────────────────────
-// Diamond with × inside
+// ── Decision step — rendered as a rounded rectangle (no BPMN diamond) ─────────
 
 function ExclusiveGatewayNode({ x, y, step, idx }: { x: number; y: number; step: ProcessStep; idx: number }) {
   const col = C.decision;
-  const r = DEC_R;
-  const pts = `${x},${y - r} ${x + r * 1.3},${y} ${x},${y + r} ${x - r * 1.3},${y}`;
-  const ofs = 9;
+  const w = STEP_W; const h = STEP_H;
+  const lines = wrapText(step.stepName);
+  const strokeColor = step.isBottleneck ? C.bottleneck : col.border;
+  const strokeW = step.isBottleneck ? 2.5 : 1.5;
   return (
-    <g>
-      <polygon points={pts.replace(/(\d+\.?\d*),(\d+\.?\d*)/g, (_, px, py) => `${+px + 1},${+py + 2}`)} fill="rgba(0,0,0,0.07)" />
-      <polygon points={pts} fill={col.bg} stroke={step.isBottleneck ? C.bottleneck : col.border}
-        strokeWidth={step.isBottleneck ? 2.5 : 1.5} />
-      {/* X marker */}
-      <line x1={x - ofs} y1={y - ofs} x2={x + ofs} y2={y + ofs} stroke={col.border} strokeWidth="2.2" />
-      <line x1={x + ofs} y1={y - ofs} x2={x - ofs} y2={y + ofs} stroke={col.border} strokeWidth="2.2" />
-      <text x={x} y={y + r + 14} textAnchor="middle" fontSize="9" fill={col.header}
-        fontFamily="Inter,system-ui,sans-serif" fontWeight="600">{idx + 1}</text>
+    <g transform={`translate(${x - w / 2}, ${y - h / 2})`}>
+      <rect x="2" y="3" width={w} height={h} rx="7" fill="rgba(0,0,0,0.07)" />
+      <rect width={w} height={h} rx="7" fill={col.bg} stroke={strokeColor} strokeWidth={strokeW} />
+      <rect width={w} height="5" rx="5" fill={col.header} />
+      <rect y="3" width={w} height="2" fill={col.header} />
+      <text x="9" y="22" fontSize="9" fill={col.header} fontWeight="700" fontFamily="Inter,system-ui,sans-serif">{idx + 1}</text>
+      {/* Small branch icon */}
+      <text x={w - 12} y="22" fontSize="10" fill={col.header} fontWeight="700" fontFamily="Inter,system-ui,sans-serif">⟁</text>
+      {lines.map((ln, i) => (
+        <text key={i} x={w / 2} y={lines.length === 1 ? h / 2 + 5 : 29 + i * 14}
+          textAnchor="middle" fontSize={FONT_MD} fontWeight="600"
+          fill={col.text} fontFamily="Inter,system-ui,sans-serif">{ln}</text>
+      ))}
     </g>
   );
 }
 
-// ── BPMN: Parallel Gateway (AND) ──────────────────────────────────────────────
-// Diamond with + inside
+// ── Parallel step — styled rectangle with different colour ─────────────────────
 
 function ParallelGatewayNode({ x, y, step, idx }: { x: number; y: number; step: ProcessStep; idx: number }) {
   const col = C.parallel;
-  const r = DEC_R;
-  const pts = `${x},${y - r} ${x + r * 1.3},${y} ${x},${y + r} ${x - r * 1.3},${y}`;
-  const arm = 10;
+  const w = STEP_W; const h = STEP_H;
+  const lines = wrapText(step.stepName);
   return (
-    <g>
-      <polygon points={pts.replace(/(\d+\.?\d*),(\d+\.?\d*)/g, (_, px, py) => `${+px + 1},${+py + 2}`)} fill="rgba(0,0,0,0.07)" />
-      <polygon points={pts} fill={col.bg} stroke={col.border} strokeWidth="1.5" />
-      {/* + marker */}
-      <line x1={x - arm} y1={y} x2={x + arm} y2={y} stroke={col.border} strokeWidth="2.5" />
-      <line x1={x} y1={y - arm} x2={x} y2={y + arm} stroke={col.border} strokeWidth="2.5" />
-      <text x={x} y={y + r + 14} textAnchor="middle" fontSize="9" fill={col.header}
-        fontFamily="Inter,system-ui,sans-serif" fontWeight="600">{idx + 1}</text>
+    <g transform={`translate(${x - w / 2}, ${y - h / 2})`}>
+      <rect x="2" y="3" width={w} height={h} rx="7" fill="rgba(0,0,0,0.07)" />
+      <rect width={w} height={h} rx="7" fill={col.bg} stroke={col.border} strokeWidth="1.5" />
+      <rect width={w} height="5" rx="5" fill={col.header} />
+      <rect y="3" width={w} height="2" fill={col.header} />
+      <text x="9" y="22" fontSize="9" fill={col.header} fontWeight="700" fontFamily="Inter,system-ui,sans-serif">{idx + 1}</text>
+      {lines.map((ln, i) => (
+        <text key={i} x={w / 2} y={lines.length === 1 ? h / 2 + 5 : 29 + i * 14}
+          textAnchor="middle" fontSize={FONT_MD} fontWeight="600"
+          fill={col.text} fontFamily="Inter,system-ui,sans-serif">{ln}</text>
+      ))}
     </g>
   );
 }
@@ -907,23 +908,6 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
           const altPos = altStep ? stepLayout.get(altStep.id) : null;
           return (
             <g key={`gw-overlay-${gw.id}`}>
-              {/* Diamond shape */}
-              <polygon
-                points={`${cx},${cy - r} ${cx + r * 1.3},${cy} ${cx},${cy + r} ${cx - r * 1.3},${cy}`}
-                fill="#FEF9C3" stroke="#F59E0B" strokeWidth="1.5"
-              />
-              <text x={cx} y={cy + 3.5} textAnchor="middle" fontSize="7.5" fill="#78350F" fontWeight="700">×</text>
-              {/* Gateway type badge */}
-              <rect x={cx - 12} y={cy - r - 13} width={24} height={11} rx="3" fill="#F59E0B" />
-              <text x={cx} y={cy - r - 4.5} textAnchor="middle" fontSize="7" fill="white" fontWeight="700">
-                {(gw.type ?? "XOR").slice(0, 3).toUpperCase()}
-              </text>
-              {/* Primary path label */}
-              {gw.paths[0]?.label && (
-                <text x={cx + r * 1.3 + 4} y={cy + 3} fontSize="8" fill="#92400E" fontWeight="600">
-                  {gw.paths[0].label.slice(0, 10)}
-                </text>
-              )}
               {/* Alternate path arrow + label */}
               {altPath && altPos && (() => {
                 const atx = xOf(altPos.col);
