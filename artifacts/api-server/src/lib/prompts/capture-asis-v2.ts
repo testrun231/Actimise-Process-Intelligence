@@ -431,23 +431,16 @@ CRITICAL RULE: Every source file contains evidence of a real business process. Y
 
 export const CAPTURE_ASIS_OUTPUT_SHAPE_V2 = `{
   "target_process_name": "string",
-  "dataType": "named_activity_log|communications_log|metrics|reference|mixed",
-  "processName": "string",
-  "summary": "2-3 sentences on what this data reveals about the process",
-  "keyInsights": ["string"],
-  "warnings": ["string"],
-  "columnsDetected": { "caseId": null, "activity": null, "timestamp": null, "resource": null, "channel": null, "status": null },
-  "stats": { "totalCases": 0, "totalEvents": 0, "uniqueActivities": 0, "multiChannelCases": 0, "dateRange": null, "channels": [], "statusValues": [] },
-  "scope_summary": { "in_scope": ["string"], "out_of_scope": ["string"], "scope_confidence": "high|medium|low" },
-  "column_semantics": [{ "column": "string", "role": "case_id|activity|timestamp|resource|channel|status|data|unknown", "notes": null }],
-  "alias_resolutions": [{ "canonical": "string", "surface_forms": ["string"], "merge_rule": "string", "confidence": 0.0 }],
   "swimlanes": [{ "id": "sl_1", "name": "string", "description": null }],
+
+  "STEP_PLANNING_NOTE": "PLAN ALL STEPS NOW — including EVERY step on EVERY branch path — before writing gateways[]. You must write every branch step into steps[] first. gateways[].paths[].to_step_id values MUST match an id that already exists in steps[] above. Do NOT reference step IDs in gateways that you have not yet written into steps[].",
+
   "steps": [
     {
       "id": "s_1",
       "number": 1,
       "lane_id": "sl_1",
-      "type": "start|task|gateway|end|loop_marker",
+      "type": "start|task|gateway|end",
       "name": "Imperative verb-object phrase",
       "description": "string or null",
       "action_type": "manual|system|mixed|wait",
@@ -470,6 +463,9 @@ export const CAPTURE_ASIS_OUTPUT_SHAPE_V2 = `{
       "terminates_path": false
     }
   ],
+
+  "GATEWAY_WARNING": "Every to_step_id below MUST already exist as an id in the steps[] array above. If you want to reference s_5 here, s_5 must exist in steps[]. Check before writing.",
+
   "gateways": [
     {
       "id": "gw_1",
@@ -479,8 +475,8 @@ export const CAPTURE_ASIS_OUTPUT_SHAPE_V2 = `{
       "evidence_status": "observed|transcript_supported|inferred|hypothesis",
       "confidence": 0.0,
       "paths": [
-        { "label": "In scope", "to_step_id": "s_2", "evidence_source_ids": [] },
-        { "label": "Out of scope", "to_step_id": "ee_1", "evidence_source_ids": [] }
+        { "label": "Branch A label", "to_step_id": "s_2", "evidence_source_ids": [] },
+        { "label": "Branch B label", "to_step_id": "s_3", "evidence_source_ids": [] }
       ]
     }
   ],
@@ -504,18 +500,12 @@ export const CAPTURE_ASIS_OUTPUT_SHAPE_V2 = `{
       "evidence_source_ids": []
     }
   ],
-  "cross_lane_linkages": [
-    { "from_step_id": "s_3", "to_step_id": "s_4", "linkage_quality": 0.35, "notes": "string" }
-  ],
-  "alias_resolutions": [
-    { "canonical": "string", "surface_forms": ["string"], "merge_rule": "string", "confidence": 0.0 }
-  ],
-  "column_semantics": [
-    { "source_file": "string", "column": "string", "inferred_meaning": "string", "content_type": "string", "used_in_extraction": true }
-  ],
-  "out_of_scope_events": [
-    { "source_ids": ["string"], "apparent_process": "string", "exclusion_rule": "string" }
-  ],
+  "dataType": "named_activity_log|communications_log|metrics|reference|mixed",
+  "summary": "2-3 sentences on what this data reveals about the process",
+  "scope_summary": { "in_scope": ["string"], "out_of_scope": ["string"], "scope_confidence": "high|medium|low" },
+  "alias_resolutions": [{ "canonical": "string", "surface_forms": ["string"], "merge_rule": "string", "confidence": 0.0 }],
+  "column_semantics": [{ "source_file": "string", "column": "string", "inferred_meaning": "string", "content_type": "string", "used_in_extraction": true }],
+  "out_of_scope_events": [{ "source_ids": ["string"], "apparent_process": "string", "exclusion_rule": "string" }],
   "unplaced_events": [{ "source_ids": ["string"], "reason": "string" }],
   "unused_inputs": [{ "source": "string", "reason": "string" }],
   "evidence_gaps": [{ "where": "string", "gap_description": "string", "remediation": "string" }],

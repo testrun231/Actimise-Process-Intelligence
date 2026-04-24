@@ -194,14 +194,57 @@ export function parseExtractionOutputToItems(
       if (!gwStepItem.gatewayType && gw.type) gwStepItem.gatewayType = gw.type;
     }
 
-    // Assign path labels to every branch target step that doesn't already have one
+    // Assign path labels to every branch target step that doesn't already have one.
+    // If the AI referenced a step ID that doesn't exist in steps[] (a "phantom ref"),
+    // manufacture a stub step so the branch is not silently lost.
     for (const path of paths) {
       const targetId = path.to_step_id ? String(path.to_step_id) : null;
       if (!targetId) continue;
-      const targetItem = aiStepIdToItem.get(targetId);
+      let targetItem = aiStepIdToItem.get(targetId);
+
+      if (!targetItem) {
+        // Phantom reference — the AI wrote a gateway pointing to a step it never added.
+        // Create a stub branch step derived from the path label.
+        const stubLabel = path.label
+          ? `${String(path.label)} path`
+          : `Branch: ${targetId}`;
+        const stub: RawExtractedItem = {
+          rawLabel: stubLabel,
+          hint: "action",
+          abstractionHint: "action-level",
+          stepType: "task",
+          ownerRole: null,
+          swimlane: null,
+          systemTool: null,
+          frequencyCount: null,
+          avgDurationMinutes: null,
+          description: `Auto-generated stub — AI referenced this step in a gateway path but did not emit it in steps[]. Label: "${path.label}"`,
+          painPoints: null,
+          isBottleneck: false,
+          ownershipBottleneck: false,
+          evidenceGapFlag: true,
+          isAutomationCandidate: false,
+          reworkRate: null,
+          ownerConcentration: null,
+          actionType: null,
+          evidenceStatus: "hypothesis",
+          aiConfidence: gw.confidence != null ? Number(gw.confidence) : 0.4,
+          branchLabelPrimary: null,
+          branchLabelAlternate: null,
+          altBranchTargetLabel: null,
+          importBatchId: batchId,
+          gatewayType: null,
+          pathLabel: path.label ? String(path.label) : null,
+          isParallelTrack: false,
+          terminatesPath: true,
+        } as RawExtractedItem;
+        rawItems.push(stub);
+        aiStepIdToItem.set(targetId, stub);
+        targetItem = stub;
+      }
+
       if (targetItem && !targetItem.pathLabel && path.label) {
         targetItem.pathLabel = String(path.label);
-        // Inherit gateway confidence if the branch step has none
         if (targetItem.aiConfidence == null && gw.confidence != null) {
           targetItem.aiConfidence = Number(gw.confidence);
         }
