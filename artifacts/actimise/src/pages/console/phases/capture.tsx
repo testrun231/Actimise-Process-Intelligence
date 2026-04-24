@@ -280,6 +280,11 @@ export default function CapturePage({ params }: Props) {
   type ValidationOutcome = { status: "pass" | "warn" | "block"; blockingIssues: ValidationIssue[]; warnings: ValidationIssue[]; summary: string; checkedAt: string };
   const [asIsMap, setAsIsMap] = useState<{ mermaidSyntax: string; validationOutcome?: ValidationOutcome | null; reviewedValidationIssueCodes?: string[] } | null>(null);
   const [validationExpanded, setValidationExpanded] = useState(false);
+  const [mermaidEditMode, setMermaidEditMode] = useState(false);
+  const [mermaidEditText, setMermaidEditText] = useState("");
+  const [savingMermaid, setSavingMermaid] = useState(false);
+  const [asIsMapClientVisible, setAsIsMapClientVisible] = useState<boolean | null>(null);
+  const [togglingRelease, setTogglingRelease] = useState(false);
   const [metaSummary, setMetaSummary] = useState<{
     gateways: ProcessGateway[];
     loops: ProcessLoop[];
@@ -390,6 +395,7 @@ export default function CapturePage({ params }: Props) {
 
   useEffect(() => {
     apiFetch<any>(`/capture/${engId}/asis-map`, token).then(m => { if (m) setAsIsMap(m); }).catch(() => {});
+    apiFetch<{ clientVisible: boolean }>(`/capture/${engId}/asis-map/visibility`, token).then(v => setAsIsMapClientVisible(v.clientVisible)).catch(() => {});
     apiFetch<any[]>(`/capture/${engId}/procedures`, token).then(p => setProcedures(p ?? [])).catch(() => {});
     apiFetch<{ dataSources: DataSource[] }>(`/capture/${engId}/data-sources`, token)
       .then(r => setDataSources(r?.dataSources ?? [])).catch(() => {});
@@ -3551,22 +3557,103 @@ export default function CapturePage({ params }: Props) {
                     </div>
                   )}
                   {/* Diagram edit toolbar */}
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between flex-wrap gap-2">
                     <div className="text-xs text-muted-foreground">
-                      {mapEditMode ? "Click a step to edit it" : ""}
+                      {mapEditMode ? "Click a step to edit it" : mermaidEditMode ? "Edit Mermaid syntax, then save" : ""}
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {/* Release to client toggle */}
+                      {asIsMap && (
+                        <Button
+                          size="sm"
+                          variant={asIsMapClientVisible ? "default" : "outline"}
+                          className={`h-7 text-xs gap-1 ${asIsMapClientVisible ? "bg-green-600 hover:bg-green-700 border-green-600" : ""}`}
+                          disabled={togglingRelease}
+                          onClick={async () => {
+                            if (!token || !engId) return;
+                            setTogglingRelease(true);
+                            try {
+                              const doRelease = !asIsMapClientVisible;
+                              const r = await apiFetch<{ clientVisible: boolean }>(`/capture/${engId}/asis-map/release`, token, {
+                                method: "POST",
+                                body: JSON.stringify({ release: doRelease }),
+                                headers: { "Content-Type": "application/json" },
+                              });
+                              setAsIsMapClientVisible(r.clientVisible);
+                              toast({ title: r.clientVisible ? "AS-IS map released to client" : "AS-IS map hidden from client" });
+                            } catch { toast({ title: "Failed to update release status", variant: "destructive" }); }
+                            finally { setTogglingRelease(false); }
+                          }}
+                        >
+                          {togglingRelease ? <Loader2 className="h-3 w-3 animate-spin" /> : (asIsMapClientVisible ? "✓ Released to client" : "Release to client")}
+                        </Button>
+                      )}
+                      {/* Mermaid text editor toggle */}
+                      {asIsMap && (
+                        <Button size="sm" variant={mermaidEditMode ? "default" : "outline"} className="h-7 text-xs gap-1"
+                          onClick={() => {
+                            if (!mermaidEditMode) setMermaidEditText(asIsMap.mermaidSyntax ?? "");
+                            setMermaidEditMode(v => !v);
+                            setMapEditMode(false);
+                            setEditingStep(null);
+                          }}>
+                          {mermaidEditMode ? "✕ Close editor" : "{ } Edit Mermaid"}
+                        </Button>
+                      )}
                       {mapEditMode && (
                         <Button size="sm" variant="outline" className="h-7 text-xs gap-1" disabled={addingStep} onClick={() => addNewStep()}>
                           <span>+</span> Add step
                         </Button>
                       )}
                       <Button size="sm" variant={mapEditMode ? "default" : "outline"} className="h-7 text-xs gap-1"
-                        onClick={() => { setMapEditMode(v => !v); setEditingStep(null); }}>
+                        onClick={() => { setMapEditMode(v => !v); setEditingStep(null); setMermaidEditMode(false); }}>
                         {mapEditMode ? "✓ Done editing" : "✏ Edit diagram"}
                       </Button>
                     </div>
                   </div>
+
+                  {/* Mermaid text editor panel */}
+                  {mermaidEditMode && (
+                    <div className="rounded-lg border border-violet-200 bg-violet-50 p-4 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <h4 className="text-sm font-semibold text-violet-900">Edit Mermaid syntax</h4>
+                        <span className="text-xs text-violet-600">Edits override the generated diagram</span>
+                      </div>
+                      <textarea
+                        className="w-full font-mono text-xs rounded border border-violet-200 bg-white p-2.5 resize-y focus:outline-none focus:ring-1 focus:ring-violet-400"
+                        rows={16}
+                        spellCheck={false}
+                        value={mermaidEditText}
+                        onChange={e => setMermaidEditText(e.target.value)}
+                      />
+                      <div className="flex gap-2 justify-end">
+                        <Button size="sm" variant="outline" className="h-7 text-xs"
+                          onClick={() => { setMermaidEditMode(false); }}>
+                          Cancel
+                        </Button>
+                        <Button size="sm" className="h-7 text-xs bg-violet-600 hover:bg-violet-700"
+                          disabled={savingMermaid}
+                          onClick={async () => {
+                            if (!token || !engId) return;
+                            setSavingMermaid(true);
+                            try {
+                              const r = await apiFetch<{ mermaidSyntax: string }>(`/capture/${engId}/asis-map/mermaid`, token, {
+                                method: "PATCH",
+                                body: JSON.stringify({ mermaidSyntax: mermaidEditText }),
+                                headers: { "Content-Type": "application/json" },
+                              });
+                              setAsIsMap(m => m ? { ...m, mermaidSyntax: r.mermaidSyntax } : m);
+                              setMermaidEditMode(false);
+                              toast({ title: "Mermaid syntax saved" });
+                            } catch { toast({ title: "Failed to save", variant: "destructive" }); }
+                            finally { setSavingMermaid(false); }
+                          }}
+                        >
+                          {savingMermaid ? <><Loader2 className="h-3 w-3 animate-spin mr-1" />Saving...</> : "Save changes"}
+                        </Button>
+                      </div>
+                    </div>
+                  )}
 
                   <ProcessMapDiagram
                     steps={steps.filter((s: any) => s.layer === "asis")}

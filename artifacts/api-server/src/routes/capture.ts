@@ -25,9 +25,10 @@ import {
   captureExtractionMetaTable,
   captureImportPreviewsTable,
   captureImportSessionsTable,
+  artefactReleasesTable,
 } from "@workspace/db";
 import { eq, and, asc, desc, inArray, lt } from "drizzle-orm";
-import { requireAuth, requireEngagementAccess } from "../lib/auth";
+import { requireAuth, requireEngagementAccess, requireConsultant } from "../lib/auth";
 import { sql } from "drizzle-orm";
 import { generateText, openai } from "../lib/ai";
 import { fetchSelectedApproach, buildApproachBlock, buildTobeMapApproachBlock } from "../lib/approach";
@@ -452,6 +453,10 @@ function parseExtractionOutputToItems(
         altBranchTargetLabel: gw?.altTarget ?? null,
         importBatchId: batchId,
         sourceStepId: s.id ?? null,
+        pathLabel: s.path_label ?? null,
+        isParallelTrack: s.is_parallel_track === true,
+        terminatesPath: s.terminates_path === true,
+        gatewayType: s.gateway_type ?? null,
       } as RawExtractedItem;
     });
 
@@ -1341,6 +1346,87 @@ router.patch("/capture/:engId/asis-map/reviewed-issues", requireAuth, async (req
     .returning();
   if (!updated) { res.status(404).json({ error: "Process map not found" }); return; }
   res.json({ ok: true, reviewedValidationIssueCodes: updated.reviewedValidationIssueCodes ?? [] });
+});
+
+// ── AS-IS map: client visibility check ────────────────────────────────────────
+// Any authenticated engagement member (including portal clients) can call this.
+// Uses artefact_type = "asis_map", artefact_id = engId as a synthetic release key.
+
+router.get("/capture/:engId/asis-map/visibility", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const [release] = await db.select().from(artefactReleasesTable)
+    .where(and(
+      eq(artefactReleasesTable.engagementId, engId),
+      eq(artefactReleasesTable.artefactType, "asis_map"),
+      eq(artefactReleasesTable.artefactId, engId),
+    ));
+  const clientVisible = release?.visibility === "client" || release?.status === "released";
+  res.json({ clientVisible, release: release ?? null });
+});
+
+// ── AS-IS map: toggle client release (consultant/admin only) ──────────────────
+
+router.post("/capture/:engId/asis-map/release", requireConsultant, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const { release: doRelease } = req.body as { release: boolean };
+  const [existing] = await db.select().from(artefactReleasesTable)
+    .where(and(
+      eq(artefactReleasesTable.engagementId, engId),
+      eq(artefactReleasesTable.artefactType, "asis_map"),
+      eq(artefactReleasesTable.artefactId, engId),
+    ));
+  const newStatus = doRelease ? "released" : "reviewed";
+  const newVisibility = doRelease ? "client" : "internal";
+  let record;
+  if (existing) {
+    const [updated] = await db.update(artefactReleasesTable)
+      .set({ status: newStatus, visibility: newVisibility, updatedAt: new Date() })
+      .where(eq(artefactReleasesTable.id, existing.id))
+      .returning();
+    record = updated;
+  } else {
+    const [inserted] = await db.insert(artefactReleasesTable)
+      .values({
+        engagementId: engId,
+        artefactType: "asis_map",
+        artefactId: engId,
+        status: newStatus,
+        visibility: newVisibility,
+        requiresReview: false,
+        autoReleaseEligible: false,
+      })
+      .returning();
+    record = inserted;
+  }
+  res.json({ clientVisible: doRelease, release: record });
+});
+
+// ── AS-IS map: update mermaid syntax directly (consultant/admin only) ─────────
+
+router.patch("/capture/:engId/asis-map/mermaid", requireConsultant, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const { mermaidSyntax } = req.body as { mermaidSyntax: string };
+  if (typeof mermaidSyntax !== "string" || !mermaidSyntax.trim()) {
+    res.status(400).json({ error: "mermaidSyntax is required" }); return;
+  }
+  const sanitized = mermaidSyntax.replace(/^```(?:mermaid)?\n?/gm, "").replace(/```$/gm, "").trim();
+  const [existing] = await db.select({ id: processMapsTable.id })
+    .from(processMapsTable)
+    .where(and(eq(processMapsTable.engagementId, engId), eq(processMapsTable.layer, "asis")));
+  let record;
+  if (existing) {
+    const [updated] = await db.update(processMapsTable)
+      .set({ ...encryptFields({ mermaidSyntax: sanitized, updatedAt: new Date() } as any, MAP_FIELDS) })
+      .where(eq(processMapsTable.id, existing.id))
+      .returning();
+    record = decryptFields(updated, MAP_FIELDS);
+  } else {
+    const [inserted] = await db.insert(processMapsTable)
+      .values(encryptFields({ engagementId: engId, layer: "asis", mermaidSyntax: sanitized } as any, MAP_FIELDS))
+      .returning();
+    record = decryptFields(inserted, MAP_FIELDS);
+  }
+  res.json({ mermaidSyntax: (record as any).mermaidSyntax });
 });
 
 // ── Extraction meta summary: enriched gateways/loops/end_events with DB step IDs ──

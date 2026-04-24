@@ -1,0 +1,154 @@
+msg_id,timestamp,thread_id,direction,student_name,founder_assigned,message_preview,response_sent_by,response_time_mins,escalated_to_call,language,notes
+7132,2026-04-02 16:00,T2377,in,yassin tazi,,Quels sont les impôts pour un non-résident qui loue via Airbnb?,,,,FR,
+7133,2026-04-02 16:05,T2377,out,yassin tazi,K.,"Not my area, ask your lawyer directly",K.,,,EN,same q as last week
+7134,2026-04-03 06:00,T2378,in,yassin tazi,,Combien pour refaire une cuisine complète à Fès?,,,,FR,
+7135,2026-04-03 08:00,T2378,out,yassin tazi,K.,This should really be in the FAQ,Karim S.,,,EN,
+7136,2026-04-03 18:00,T2378,in,Charlotte Hughes,,"Just viewed a place in Essaouira, 850k MAD, needs some work but in the medina. Good deal or no?",,,,EN,
+7137,2026-04-04 04:00,T2379,in,Charlotte Hughes,,Can you look at this listing for me please? https://mubawab.ma/en/a/xxx,,,,,
+7114,2026-03-29 00:00,T2371,out,yassin tazi,Karim S.,Let's hop on a 10min call,karim,360,,EN,already covered in module 3
+7115,29/03/2026 06:00,T2371,in,yassin tazi,,titre foncier vs melkia - my lawyer is confused can you clarify,,,,EN,
+7116,2026-03-29 12:00,T2371,out,yassin tazi,karim,"Better on a call for this one, DM me a time",K.,,,EN,Karim was going to answer this
+7117,29 Mar 16:00,T2372,in,yassin tazi,,what time is the call in GMT?,,,,EN,
+7118,2026-03-30 16:00,T2372,out,yassin tazi,Karim S.,Pinned post in the group has everything,karim,1440,,EN,
+7119,30 Mar 00:00,T2373,in,yassin tazi,,when is the next call?,,,,,
+7138,2026-04-04 04:45,T2379,out,Charlotte Hughes,Karim S.,"Rough look: yield is ok but you're paying tourist price, negotiate 20% off",Karim S.,,,EN,
+7139,04 Apr 19:00,T2379,in,Hassan Farouk,,when's the next weekly call??,,,,,
+7140,2026-04-05 19:00,T2379,out,Hassan Farouk,Karim,Welcome! Start with module 1,Karim S.,,,EN,no time today
+7141,,T2380,in,Hassan Farouk,,how did you scale from 1 to 5 properties? what's the shortcut,,,,,
+7142,2026-04-05 11:45,T2380,out,Hassan Farouk,K.,Let's schedule a 30min call this week,K.,45,yes,EN,
+7143,2026-04-06 00:00,T2381,in,Hassan Farouk,,skool keeps logging me out,,,,EN,
+7090,2026-03-24 05:00,T2363,out,Rajesh Kumar,Nadia,"Not my area, ask your lawyer directly",nadia,,,EN,this should be in FAQ
+7091,2026-03-24 13:00,T2363,in,Rajesh Kumar,,"Starting to doubt this is going to work for me, can we hop on a call?",,,,EN,
+7092,2026-03-24 13:15,T2363,out,Rajesh Kumar,karim,"I've been there, book a 1:1 slot",Karim,,,EN,student seems frustrated
+7093,2026-03-24 18:00,T2364,in,Rajesh Kumar,,"Just viewed a place in Essaouira, 850k MAD, needs some work but in the medina. Good deal or no?",,,,EN,
+7094,2026-03-25 00:00,T2364,out,Rajesh Kumar,N.,"Rough look: yield is ok but you're paying tourist price, negotiate 20% off",N.,360,,EN,
+7095,2026-03-24 22:00,T2365,in,Rajesh Kumar,,Can you look at this listing for me please? https://mubawab.ma/en/a/xxx,,,,EN,
+7150,2026-04-07 09:00,T2383,out,Hassan Farouk,Karim S.,"Prices vary a lot, send me the quote I'll compare",karim,120,,EN,
+7151,2026-04-07 18:00,T2383,in,Hassan Farouk,,did you see morocco won the football?,,,,EN,
+7152,2026-04-07 18:45,T2383,out,Hassan Farouk,K.,😂 yes what a game,Karim S.,45,,EN,
+7030,2026-03-09 21:05,T2343,out,David Chen,K.,"Not my area, ask your lawyer directly",Karim S.,,,EN,Karim was going to answer this
+7031,2026-03-10 02:00,T2343,in,David Chen,,"Builder wants 80k MAD for the whole ground floor, rough price check please",,,,,
+7032,,T2343,out,David Chen,,,,,,,
+7033,2026-03-10 13:00,T2344,in,David Chen,,"Just viewed a place in Essaouira, 850k MAD, needs some work but in the medina. Good deal or no?",,,,EN,
+7034,2026-03-10 19:00,T2344,out,David Chen,Karim S.,"Too busy today, can you ask tomorrow?",karim,360,,EN,student seems frustrated
+7035,2026-03-11 05:00,T2345,in,isabella romano,,"Builder wants 80k MAD for the whole ground floor, rough price check please",,,,EN,
+7144,2026-04-06 00:05,T2381,out,Hassan Farouk,K.,DM me your email again I'll re-add you,karim,5,,EN,missed this one sorry
+7145,2026-04-06 14:00,T2381,in,Hassan Farouk,,notaire fees - is 1% standard or is this guy ripping me off at 2.5%?,,,,EN,
+7146,2026-04-06 14:15,T2381,out,Hassan Farouk,Karim S.,"Not my area, ask your lawyer directly",K.,15,,EN,student seems frustrated
+7147,2026-04-06 18:00,T2382,in,Hassan Farouk,,"Urgent - notaire asking for docs I don't have, what do they actually need?",,,,EN,
+7148,2026-04-07 18:00,T2382,out,Hassan Farouk,Nadia M,We covered this in week 2 video,Nadia M,1440,,EN,student seems frustrated
+7149,2026-04-07 07:00,T2383,in,Hassan Farouk,,How much should a full bathroom reno cost in Marrakech in 2026? Getting quoted 45k MAD,,,,,
+7066,2026-03-18 11:00,T2355,in,Fatima Benali,,"I've looked at 15 properties no deals, am I being too picky?",,,,EN,
+7067,2026-03-18 11:45,T2355,out,Fatima Benali,N.,That's a great question - can we discuss in the weekly call Thursday?,Nadia M,45,,EN,offered call to speed things up
+7068,2026-03-18 14:00,T2356,in,Fatima Benali,,skool keeps logging me out,,,,EN,
+7069,,T2356,out,Fatima Benali,,,,,,,forgot to respond
+7070,2026-03-19 08:00,T2356,in,Fatima Benali,,"Can't access the google drive, says permission denied",,,,,
+7071,2026-03-19 14:00,T2356,out,Fatima Benali,Karim S.,DM me your email again I'll re-add you,Karim S.,,,EN,Nadia picked this up
+7060,2026-03-17 08:00,T2353,in,tom whitfield,,"Bonjour, j'ai trouvé un bien à 2M dirhams à Marrakech, quartier Gueliz. Qu'en pensez-vous?",,,,FR,
+7061,2026-03-17 10:00,T2353,out,tom whitfield,Karim S.,Already answered in the group yesterday - see pinned,Karim S.,,,EN,no time today
+7062,2026-03-17 20:00,T2354,in,tom whitfield,,can't find the onboarding videos on Skool?,,,,EN,
+7063,2026-03-17 20:05,T2354,out,tom whitfield,N.,Check your spam folder for the invite,Nadia M,,,EN,student seems frustrated
+7064,2026-03-17 23:00,T2354,in,Fatima Benali,,skool keeps logging me out,,,,EN,
+7065,2026-03-18 23:00,T2354,out,Fatima Benali,karim,"Weird, I'll check my end",Karim,1440,,EN,same q as last week
+7036,2026-03-11 17:00,T2345,out,isabella romano,Karim,This should really be in the FAQ,K.,,,EN,Karim was going to answer this
+7037,2026-03-11 20:00,T2345,in,isabella romano,,how long does titre foncier take these days? it's been 4 months,,,,EN,
+7038,2026-03-11 20:45,T2345,out,isabella romano,karim,Let me message my notaire and come back to you,karim,,,EN,same q as last week
+7039,,T2346,in,isabella romano,,did you see morocco won the football?,,,,,
+7040,2026-03-12 08:45,T2346,out,isabella romano,karim,😂 yes what a game,Karim S.,45,,EN,this should be in FAQ
+7041,2026-03-12 18:00,T2347,in,tom whitfield,,"nervous about the politics in morocco, is now a good time to buy?",,,,EN,
+7024,2026-03-08 13:00,T2341,in,Sarah,,should I buy in my name or set up an LLC / SARL?,,,,EN,
+7025,2026-03-08 19:00,T2341,out,Sarah,K.,"I've been there, book a 1:1 slot",karim,,,EN,offered call to speed things up
+7026,2026-03-09 04:00,T2342,in,Sarah,,what do you think about buying in Tangier vs Marrakech? yields vs tourism,,,,,
+7027,2026-03-09 04:05,T2342,out,Sarah,Karim,"Rough look: yield is ok but you're paying tourist price, negotiate 20% off",karim,,yes,EN,student seems frustrated
+7028,2026-03-09 11:00,T2342,in,Sarah,,"Just viewed a place in Essaouira, 850k MAD, needs some work but in the medina. Good deal or no?",,,,EN,
+7029,2026-03-09 21:00,T2343,in,David Chen,,titre foncier vs melkia - my lawyer is confused can you clarify,,,,,
+7018,,T2339,in,Mohammed Al-Rashid,,is there a whatsapp group link? I think I got removed,,,,,
+7019,2026-03-07 07:45,T2339,out,Mohammed Al-Rashid,K.,DM me your email again I'll re-add you,Karim S.,,,EN,3rd time answering this
+7020,2026-03-07 16:00,T2340,in,Sarah,,can't find the onboarding videos on Skool?,,,,,
+7021,2026-03-08 16:00,T2340,out,Sarah,karim,"Weird, I'll check my end",karim,1440,,EN,
+7022,2026-03-08 02:00,T2340,in,Sarah,,how did you scale from 1 to 5 properties? what's the shortcut,,,,EN,
+7023,2026-03-08 02:05,T2340,out,Sarah,Nadia M,That's a great question - can we discuss in the weekly call Thursday?,Nadia M,,yes,EN,Karim was going to answer this
+7006,2026-03-04 09:00,T2335,in,Mohammed Al-Rashid,,what time is the call in GMT?,,,,EN,
+7007,2026-03-04 09:15,T2335,out,Mohammed Al-Rashid,nadia,Next call is Thursday 6pm GMT,Nadia,15,,EN,same q as last week
+7008,2026-03-04 23:00,T2336,in,Mohammed Al-Rashid,,module 3 won't play for me,,,,EN,
+7009,2026-03-05 01:00,T2336,out,Mohammed Al-Rashid,Nadia M,"Weird, I'll check my end",N.,,,EN,no time today
+7010,2026-03-05 10:00,T2336,in,Mohammed Al-Rashid,,what do you think about buying in Tangier vs Marrakech? yields vs tourism,,,,,
+7011,2026-03-05 10:45,T2336,out,Mohammed Al-Rashid,Karim S.,Will take a look this evening,Karim S.,,,EN,student seems frustrated
+7102,2026-03-26 03:45,T2367,out,emma walsh,K.,Yeah uber is fine,Karim S.,45,,EN,
+7103,2026-03-26 12:00,T2367,in,emma walsh,,"Hey Karim, found a riad in the medina, 1.2M MAD asking price, 4 rooms, wants to know if it's worth it?",,,,EN,
+7104,2026-03-26 14:00,T2367,out,emma walsh,Karim,Let's jump on a call to discuss - free 3pm?,K.,,yes,EN,3rd time answering this
+7105,2026-03-27 00:00,T2368,in,emma walsh,,"Builder wants 80k MAD for the whole ground floor, rough price check please",,,,EN,
+7106,2026-03-27 02:00,T2368,out,emma walsh,Karim S.,"That's too high, 30k max for that work",Karim,,,EN,Nadia picked this up
+7107,2026-03-27 07:00,T2369,in,emma walsh,,skool keeps logging me out,,,,EN,
+7048,2026-03-14 14:00,T2349,out,tom whitfield,karim,Let me message my notaire and come back to you,Karim,360,yes,EN,Karim was going to answer this
+7049,2026-03-14 19:00,T2349,in,tom whitfield,,traditional zellige vs modern tiles - cost difference?,,,,EN,
+7050,2026-03-15 06:00,T2350,in,tom whitfield,,did you upload this week's call recording yet? missed it,,,,,
+7051,2026-03-15 08:00,T2350,out,tom whitfield,K.,"Weird, I'll check my end",Karim S.,120,,EN,3rd time answering this
+7052,2026-03-15 12:00,T2350,in,tom whitfield,,Combien pour refaire une cuisine complète à Fès?,,,,FR,
+7053,2026-03-15 14:00,T2350,out,tom whitfield,K.,Let's hop on a 10min call,karim,120,yes,EN,
+7078,2026-03-21 10:00,T2359,out,Sophie Laurent,Nadia,"Better on a call for this one, DM me a time",nadia,120,yes,EN,
+7079,,T2359,in,Sophie Laurent,,Roof terrace waterproofing - what's fair price per sqm?,,,,EN,
+7080,2026-03-22 11:00,T2359,out,Sophie Laurent,Nadia M,This should really be in the FAQ,Nadia M,720,,EN,same q as last week
+7081,2026-03-22 12:00,T2360,in,Sophie Laurent,,module 3 won't play for me,,,,EN,
+7082,2026-03-23 12:00,T2360,out,Sophie Laurent,nadia,"Weird, I'll check my end",Nadia M,,,EN,
+7083,2026-03-23 03:00,T2361,in,Sophie Laurent,,"Can't access the google drive, says permission denied",,,,EN,
+7126,2026-04-01 03:00,T2375,out,yassin tazi,Karim,Let's schedule a 30min call this week,Karim S.,720,,EN,
+7127,2026-04-01 04:00,T2375,in,yassin tazi,,how long does titre foncier take these days? it's been 4 months,,,,EN,
+7128,2026-04-01 15:00,T2376,in,yassin tazi,,is uber safe in casablanca?,,,,EN,
+7129,2026-04-01 15:45,T2376,out,yassin tazi,K.,ha! try Nomad restaurant,Karim,45,,EN,already covered in module 3
+7130,2026-04-02 08:00,T2376,in,yassin tazi,,hey off topic but any restaurant recommendations in Marrakech?,,,,EN,
+7131,2026-04-02 08:45,T2376,out,yassin tazi,karim,Yeah uber is fine,Karim S.,45,,EN,student seems frustrated
+7042,2026-03-13 00:00,T2347,out,tom whitfield,Karim,"I've been there, book a 1:1 slot",Karim S.,360,,EN,this should be in FAQ
+7043,2026-03-13 12:00,T2347,in,tom whitfield,,"Bonjour, j'ai trouvé un bien à 2M dirhams à Marrakech, quartier Gueliz. Qu'en pensez-vous?",,,,FR,
+7044,2026-03-13 12:45,T2347,out,tom whitfield,Karim S.,Will take a look this evening,Karim,45,,EN,
+7045,14 Mar 01:00,T2348,in,tom whitfield,,"Builder wants 80k MAD for the whole ground floor, rough price check please",,,,,
+7046,2026-03-14 03:00,T2348,out,tom whitfield,karim,"That's too high, 30k max for that work",Karim S.,,,EN,
+7047,2026-03-14 08:00,T2349,in,tom whitfield,,titre foncier vs melkia - my lawyer is confused can you clarify,,,,,
+7120,2026-03-31 00:00,T2373,out,yassin tazi,K.,Welcome! Start with module 1,K.,,,EN,
+7121,30/03/2026 13:00,T2373,in,yassin tazi,,when's the next weekly call??,,,,,
+7122,2026-04-01 13:00,T2373,out,yassin tazi,K.,Welcome! Start with module 1,Karim S.,2880,,EN,
+7123,31/03/2026 02:00,T2374,in,yassin tazi,,"URGENT - vendor wants an answer by tomorrow, is 950k too much for a 3-bed in Marrakech?",,,,EN,
+7124,2026-03-31 02:45,T2374,out,yassin tazi,K.,Send me the full listing and any photos,Karim S.,,,EN,same q as last week
+7125,2026-03-31 15:00,T2375,in,yassin tazi,,"I've looked at 15 properties no deals, am I being too picky?",,,,EN,
+7096,2026-03-25 10:00,T2365,out,Rajesh Kumar,Karim,Will take a look this evening,Karim,720,,EN,
+7097,2026-03-25 11:00,T2365,in,Rajesh Kumar,,is there a whatsapp group link? I think I got removed,,,,EN,
+7098,2026-03-25 11:45,T2365,out,Rajesh Kumar,Karim S.,Skool support handles that - support@skool.com,Karim,,,EN,no time today
+7099,2026-03-25 15:00,T2366,in,emma walsh,,second deal assessment this week sorry 🙏 but this one is a steal I think,,,,,
+7100,2026-03-25 17:00,T2366,out,emma walsh,K.,"Rough look: yield is ok but you're paying tourist price, negotiate 20% off",Karim S.,,,EN,3rd time answering this
+7101,2026-03-26 03:00,T2367,in,emma walsh,,hey off topic but any restaurant recommendations in Marrakech?,,,,EN,
+7012,2026-03-05 16:00,T2337,in,Mohammed Al-Rashid,,Nadia I sent Karim a deal last week did he forget?,,,,EN,
+7013,2026-03-05 22:00,T2337,out,Mohammed Al-Rashid,karim,"Too busy today, can you ask tomorrow?",karim,360,,EN,already covered in module 3
+7014,2026-03-06 01:00,T2338,in,Mohammed Al-Rashid,,Quels sont les impôts pour un non-résident qui loue via Airbnb?,,,,,
+7015,2026-03-06 03:00,T2338,out,Mohammed Al-Rashid,K.,"Not my area, ask your lawyer directly",K.,120,,EN,same q as last week
+7016,2026-03-06 16:00,T2338,in,Mohammed Al-Rashid,,when is the next call?,,,,,
+7017,,T2338,out,Mohammed Al-Rashid,,,,,,,missed
+7108,2026-03-27 09:00,T2369,out,emma walsh,Karim S.,DM me your email again I'll re-add you,karim,,,EN,missed this one sorry
+7109,,T2369,in,emma walsh,,is uber safe in casablanca?,,,,EN,
+7110,2026-03-27 20:00,T2369,out,emma walsh,N.,ha! try Nomad restaurant,N.,,yes,EN,already covered in module 3
+7111,2026-03-28 02:00,T2370,in,emma walsh,,module 3 won't play for me,,,,,
+7112,2026-03-28 08:00,T2370,out,emma walsh,Nadia,Skool support handles that - support@skool.com,Nadia,360,,EN,this should be in FAQ
+7113,2026-03-28 18:00,T2371,in,yassin tazi,,"Builder wants 80k MAD for the whole ground floor, rough price check please",,,,,
+7084,2026-03-23 03:45,T2361,out,Sophie Laurent,Karim S.,"Weird, I'll check my end",Karim,,,EN,same q as last week
+7085,2026-03-23 16:00,T2361,in,Sophie Laurent,,"hi again - reno quote came back 2x what you said, how do I negotiate?",,,,,
+7086,2026-03-23 18:00,T2361,out,Sophie Laurent,Karim,Let's hop on a 10min call,Karim,,,EN,
+7087,2026-03-23 22:00,T2362,in,Sophie Laurent,,"Bonjour, j'ai trouvé un bien à 2M dirhams à Marrakech, quartier Gueliz. Qu'en pensez-vous?",,,,FR,
+7088,2026-03-23 22:15,T2362,out,Sophie Laurent,karim,Will take a look this evening,Karim S.,15,,EN,3rd time answering this
+7089,2026-03-24 03:00,T2363,in,Rajesh Kumar,,titre foncier vs melkia - my lawyer is confused can you clarify,,,,,
+7054,2026-03-15 17:00,T2351,in,tom whitfield,,can't find the onboarding videos on Skool?,,,,,
+7055,2026-03-15 17:05,T2351,out,tom whitfield,nadia,DM me your email again I'll re-add you,N.,,,EN,missed this one sorry
+7056,2026-03-16 05:00,T2352,in,tom whitfield,,what do you think about buying in Tangier vs Marrakech? yields vs tourism,,,,EN,
+7057,2026-03-16 05:45,T2352,out,tom whitfield,Nadia,Already answered in the group yesterday - see pinned,Nadia M,,yes,EN,3rd time answering this
+7058,2026-03-16 18:00,T2352,in,tom whitfield,,is uber safe in casablanca?,,,,EN,
+7059,2026-03-16 20:00,T2352,out,tom whitfield,Karim,Yeah uber is fine,K.,,,EN,
+7072,19/03/2026 23:00,T2357,in,Fatima Benali,,how do the weekly calls work?,,,,,
+7073,2026-03-19 23:45,T2357,out,Fatima Benali,Karim,Welcome! Start with module 1,K.,45,,EN,
+7074,2026-03-20 11:00,T2358,in,marcus reed,,hey off topic but any restaurant recommendations in Marrakech?,,,,EN,
+7075,2026-03-20 22:00,T2358,in,Sophie Laurent,,second deal assessment this week sorry 🙏 but this one is a steal I think,,,,,
+7076,2026-03-21 00:00,T2358,out,Sophie Laurent,K.,"Too busy today, can you ask tomorrow?",Karim,120,,EN,offered call to speed things up
+7077,2026-03-21 08:00,T2359,in,Sophie Laurent,,"Urgent - notaire asking for docs I don't have, what do they actually need?",,,,EN,
+7000,,T2333,in,James,,"Hey Karim, found a riad in the medina, 1.2M MAD asking price, 4 rooms, wants to know if it's worth it?",,,,EN,
+7001,2026-03-03 00:00,T2333,out,James,N.,"Too busy today, can you ask tomorrow?",Nadia,360,,EN,already covered in module 3
+7002,03/03/2026 04:00,T2334,in,Priya,,did you see morocco won the football?,,,,EN,
+7003,2026-03-03 06:00,T2334,out,Priya,Karim,😂 yes what a game,Karim S.,120,,EN,no time today
+7004,2026-03-03 22:00,T2334,in,Priya,,"Hey Karim, found a riad in the medina, 1.2M MAD asking price, 4 rooms, wants to know if it's worth it?",,,,EN,
+7005,2026-03-03 22:15,T2334,out,Priya,N.,Send me the full listing and any photos,N.,15,,EN,3rd time answering this

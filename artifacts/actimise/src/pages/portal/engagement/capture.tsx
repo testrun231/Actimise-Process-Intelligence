@@ -387,6 +387,9 @@ export default function PortalCapturePage({ params }: Props) {
   // AS-IS breakdown toggle
   const [showAsIsBreakdown, setShowAsIsBreakdown] = useState(true);
 
+  // AS-IS map client visibility (controlled by consultant)
+  const [asIsMapClientVisible, setAsIsMapClientVisible] = useState<boolean | null>(null);
+
   // Drag-to-reorder
   const [draggedStepId, setDraggedStepId] = useState<number | null>(null);
   const [dragOverStepId, setDragOverStepId] = useState<number | null>(null);
@@ -407,10 +410,13 @@ export default function PortalCapturePage({ params }: Props) {
 
   const load = async () => {
     try {
-      const d = await apiFetch<{ sessions: any[]; steps: any[] }>(`/capture/${engId}`, token);
+      const [d, vis] = await Promise.all([
+        apiFetch<{ sessions: any[]; steps: any[] }>(`/capture/${engId}`, token),
+        apiFetch<{ clientVisible: boolean }>(`/capture/${engId}/asis-map/visibility`, token).catch(() => ({ clientVisible: false })),
+      ]);
       setSessions(d.sessions ?? []);
-      // Use the authoritative flat steps list from the API
       setAllSteps((d.steps ?? []).filter((s: any) => s.layer === "asis"));
+      setAsIsMapClientVisible(vis.clientVisible);
     } catch { } finally { setLoading(false); }
   };
 
@@ -1704,7 +1710,20 @@ export default function PortalCapturePage({ params }: Props) {
                         <span className="text-purple-600 font-medium">⚡ {allSteps.filter(s => s.isAutomationCandidate).length} automation candidate(s)</span>
                       )}
                     </div>
-                    <ProcessMapDiagram steps={processStepItems} title="AS-IS Process Map" layer="asis" />
+                    {asIsMapClientVisible !== true ? (
+                      <div className="relative rounded-lg overflow-hidden">
+                        <div className="select-none pointer-events-none" style={{ filter: "blur(8px)" }}>
+                          <ProcessMapDiagram steps={processStepItems} title="AS-IS Process Map" layer="asis" />
+                        </div>
+                        <div className="absolute inset-0 flex flex-col items-center justify-center bg-white/60 rounded-lg">
+                          <svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#64748b" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="mb-3"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                          <p className="text-sm font-semibold text-slate-700">Under review</p>
+                          <p className="text-xs text-slate-500 mt-1 text-center max-w-xs">Your consultant is reviewing the AS-IS map before sharing it with you.</p>
+                        </div>
+                      </div>
+                    ) : (
+                      <ProcessMapDiagram steps={processStepItems} title="AS-IS Process Map" layer="asis" />
+                    )}
 
                     {/* ── Object-type view tabs ──────────────────────────────── */}
                     <div className="flex flex-wrap gap-1 p-1 bg-muted/40 rounded-lg">
