@@ -1,0 +1,148 @@
+CAPTURE — AS-IS MAP: FIX FLOATING END NODES
+One surgical change to ProcessMapDiagram.tsx only.
+Do not touch capture.ts, capture.tsx, or any other file.
+
+---
+
+THE PROBLEM
+
+The map shows multiple "End" nodes floating in empty space with no
+incoming arrows. This happens because:
+
+1. The arrow drawing is purely sequential — it draws arrow from
+   sorted[si] to sorted[si+1] for every consecutive pair
+2. When a step with stepType="end" appears after a cross-lane step,
+   the arrow that should connect to it gets drawn as a long curved
+   path that misses the node visually
+3. Multiple End nodes appear because each branch path gets its own
+   End node, but they all end up at sequential column positions with
+   nothing visually connecting to them
+
+---
+
+FIX — TWO CHANGES IN ProcessMapDiagram.tsx
+
+CHANGE 1: Consolidate multiple End nodes into one shared End node
+
+In the useMemo that builds `sorted` (the ordered steps array), after
+sorting by sortOrder, add a deduplication step for End nodes:
+
+Find the sorted useMemo — it will look like:
+  const sorted = useMemo(() =>
+    [...steps].sort((a, b) => a.sortOrder - b.sortOrder),
+    [steps]
+  );
+
+Replace with:
+  const sorted = useMemo(() => {
+    const base = [...steps].sort((a, b) => a.sortOrder - b.sortOrder);
+
+    // Consolidate: keep only the LAST End node, remove earlier ones
+    // Multiple End nodes from branch paths should converge to one
+    const endNodes = base.filter(s =>
+      s.stepType === "end" ||
+      s.bpmnElementType === "endEvent" ||
+      /^end$/i.test(s.stepName?.trim() ?? "")
+    );
+
+    if (endNodes.length <= 1) return base;
+
+    // Keep only the last end node, remove the rest
+    const lastEnd = endNodes[endNodes.length - 1];
+    return base.filter(s => {
+      const isEnd = s.stepType === "end" ||
+        s.bpmnElementType === "endEvent" ||
+        /^end$/i.test(s.stepName?.trim() ?? "");
+      return !isEnd || s.id === lastEnd.id;
+    });
+  }, [steps]);
+
+CHANGE 2: Draw arrows TO End nodes from ALL steps that have no
+natural sequential successor
+
+Currently an End node only gets an arrow from the immediately
+preceding step in sort order. Steps on branch paths that terminate
+have no arrow drawn to the End node.
+
+After the existing sequential arrow drawing section, add a second
+pass that draws arrows from "dangling" steps to the shared End node:
+
+Find the closing of the sequential arrows section:
+  {sorted.map((step, si) => {
+    if (si >= sorted.length - 1) return null;
+    ...existing arrow logic...
+  })}
+
+After that closing })} add:
+
+  {/* Draw arrows from dangling branch steps to the shared End node */}
+  {(() => {
+    const endNode = sorted.find(s =>
+      s.stepType === "end" ||
+      s.bpmnElementType === "endEvent" ||
+      /^end$/i.test(s.stepName?.trim() ?? "")
+    );
+    if (!endNode) return null;
+
+    const endIdx = sorted.indexOf(endNode);
+    const endLi = lanes.indexOf(laneOf(endNode));
+    const tx = xOf(endIdx);
+    const ty = yOf(endLi);
+
+    // Find steps that have no successor in the sorted array
+    // AND are not themselves End nodes
+    // AND are not the step immediately before the End node
+    // (that one already has an arrow from the sequential pass)
+    return sorted.map((step, si) => {
+      // Skip the End node itself
+      if (step.id === endNode.id) return null;
+      // Skip the step immediately before End (already has arrow)
+      if (si === endIdx - 1) return null;
+      // Skip if this step has a natural successor (next step exists
+      // and is not an End node)
+      const nextStep = sorted[si + 1];
+      if (nextStep && nextStep.id !== endNode.id) return null;
+      // Skip start nodes
+      if (step.stepType === "start" || step.bpmnElementType === "startEvent") return null;
+
+      // This step is dangling — draw an arrow to End
+      const srcLi = lanes.indexOf(laneOf(step));
+      const sx = xOf(si);
+      const sy = yOf(srcLi);
+      const vt = visualTypes[si];
+      const path = arrowPath(sx, sy, tx, ty, vt, "end");
+
+      return (
+        <path key={`end-arrow-${step.id}`}
+          d={path}
+          fill="none"
+          stroke={C.arrowDefault}
+          strokeWidth="1.5"
+          opacity="0.5"
+          markerEnd="url(#arrow-default)"
+        />
+      );
+    });
+  })()}
+
+---
+
+WHAT THIS PRODUCES
+
+Before: 4-5 floating End nodes scattered across the map with no
+incoming arrows, appearing as visual noise
+
+After: One shared End node at the right side of the map, with thin
+grey arrows converging into it from every branch path that terminates.
+The arrows are drawn at 0.5 opacity so they don't visually compete
+with the main flow arrows.
+
+---
+
+VERIFICATION
+
+1. pnpm run typecheck — zero errors
+2. Regenerate the AS-IS map for the Skool engagement
+3. There should be exactly ONE End node visible
+4. Every branch path should have an arrow leading into that End node
+5. No floating End nodes anywhere on the map

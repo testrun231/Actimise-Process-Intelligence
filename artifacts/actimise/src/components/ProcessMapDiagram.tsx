@@ -583,7 +583,28 @@ function AreaLevelMap({ areas, connections, stepCountPerArea, title }: {
 }
 
 export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis", gateways = [], loops = [], endEvents = [], onStepClick, selectedStepId, areas, areaConnections, stepCountPerArea }: ProcessMapDiagramProps) {
-  const sorted = useMemo(() => [...steps].sort((a, b) => a.sortOrder - b.sortOrder), [steps]);
+  const sorted = useMemo(() => {
+    const base = [...steps].sort((a, b) => a.sortOrder - b.sortOrder);
+
+    // Consolidate multiple End nodes into one — keep only the LAST End node.
+    // Branch paths each get an End node from extraction, but they should all
+    // converge to a single shared End node on the map.
+    const endNodes = base.filter(s =>
+      s.stepType === "end" ||
+      s.bpmnElementType === "endEvent" ||
+      /^end$/i.test(s.stepName?.trim() ?? "")
+    );
+
+    if (endNodes.length <= 1) return base;
+
+    const lastEnd = endNodes[endNodes.length - 1];
+    return base.filter(s => {
+      const isEnd = s.stepType === "end" ||
+        s.bpmnElementType === "endEvent" ||
+        /^end$/i.test(s.stepName?.trim() ?? "");
+      return !isEnd || s.id === lastEnd.id;
+    });
+  }, [steps]);
 
   const visualTypes = useMemo(() =>
     sorted.map(s => inferVisualType(s, layer)), [sorted, layer]);
@@ -1056,6 +1077,54 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
             </g>
           );
         })}
+
+        {/* Draw arrows from dangling branch steps to the shared End node.
+            A "dangling" step is one that has no natural successor in the sorted
+            array (i.e. it's the last step on a branch path). Without this pass,
+            those steps would show no outgoing arrow to the End node. */}
+        {(() => {
+          const endNode = sorted.find(s =>
+            s.stepType === "end" ||
+            s.bpmnElementType === "endEvent" ||
+            /^end$/i.test(s.stepName?.trim() ?? "")
+          );
+          if (!endNode) return null;
+
+          const endIdx = sorted.indexOf(endNode);
+          const endPos = stepLayout.get(endNode.id);
+          if (!endPos) return null;
+          const tx = xOf(endPos.col);
+          const ty = yOf(endPos.row);
+
+          return sorted.map((step, si) => {
+            if (step.id === endNode.id) return null;
+            // The step immediately before End already gets an arrow from flowConnections
+            if (si === endIdx - 1) return null;
+            // If the next step is not the End node this step has a natural successor
+            const nextStep = sorted[si + 1];
+            if (nextStep && nextStep.id !== endNode.id) return null;
+            // Skip start events — they never flow to End
+            if (step.stepType === "start" || step.bpmnElementType === "startEvent") return null;
+
+            const pos = stepLayout.get(step.id);
+            if (!pos) return null;
+            const sx = xOf(pos.col);
+            const sy = yOf(pos.row);
+            const vt = visualTypes[si];
+            const path = arrowPath(sx, sy, tx, ty, vt, "end");
+
+            return (
+              <path key={`end-arrow-${step.id}`}
+                d={path}
+                fill="none"
+                stroke={C.arrowDefault}
+                strokeWidth="1.5"
+                opacity="0.5"
+                markerEnd="url(#arrow-default)"
+              />
+            );
+          });
+        })()}
 
         {/* Step nodes — positions from layout engine */}
         {sorted.map((step, si) => {
