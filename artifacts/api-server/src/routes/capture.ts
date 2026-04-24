@@ -2078,6 +2078,230 @@ router.post("/capture/:engId/import-event-log/apply", requireAuth, async (req, r
 // ── Import Sessions (Upgrade A — batch-atomic extraction) ─────────────────────
 
 // Helper: build a combined multi-source prompt for batch extraction
+// ── CSV column analyser ──────────────────────────────────────────────────────
+// Scans each source CSV for categorical columns (low cardinality, meaningful
+// header keywords) and produces an explicit branching mandate block that is
+// injected into the AI prompt so it cannot miss or collapse distinct branches.
+const BRANCH_COLUMN_KEYWORDS = [
+  "outcome", "status", "result", "decision", "disposition", "resolution",
+  "state", "verdict", "type", "call_type", "meeting_type", "responded",
+  "escalated", "reply_type", "response_type", "completeness", "activity_type",
+  "flag", "approved", "declined", "accepted", "rejected", "answered",
+];
+
+function isCategoricalColumn(colName: string, distinctValues: string[]): boolean {
+  const lower = colName.toLowerCase();
+  if (!BRANCH_COLUMN_KEYWORDS.some(kw => lower.includes(kw))) return false;
+  if (distinctValues.length < 2 || distinctValues.length > 12) return false;
+  return true;
+}
+
+function parseCSVRow(line: string): string[] {
+  const cells: string[] = [];
+  let cur = "";
+  let inQuote = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') { inQuote = !inQuote; continue; }
+    if (ch === "," && !inQuote) { cells.push(cur.trim()); cur = ""; continue; }
+    cur += ch;
+  }
+  cells.push(cur.trim());
+  return cells;
+}
+
+interface ColAnalysis {
+  colName: string;
+  valueCounts: Record<string, number>;
+  totalNonEmpty: number;
+}
+
+interface SourceAnalysis {
+  fileName: string;
+  categoricalCols: ColAnalysis[];
+}
+
+function analyseCSVBranches(sources: Array<{ fileName: string; csvText: string }>): SourceAnalysis[] {
+  return sources.map(src => {
+    const lines = src.csvText.split("\n").filter(l => l.trim());
+    if (lines.length < 2) return { fileName: src.fileName, categoricalCols: [] };
+    const headers = parseCSVRow(lines[0]);
+    const colValueCounts: Map<number, Map<string, number>> = new Map();
+    for (let ci = 0; ci < headers.length; ci++) colValueCounts.set(ci, new Map());
+
+    for (let li = 1; li < Math.min(lines.length, 5000); li++) {
+      const row = parseCSVRow(lines[li]);
+      for (let ci = 0; ci < headers.length; ci++) {
+        const val = (row[ci] ?? "").trim();
+        if (!val) continue;
+        const m = colValueCounts.get(ci)!;
+        m.set(val, (m.get(val) ?? 0) + 1);
+      }
+    }
+
+    const categoricalCols: ColAnalysis[] = [];
+    for (let ci = 0; ci < headers.length; ci++) {
+      const colName = headers[ci]?.trim() ?? "";
+      const valMap = colValueCounts.get(ci)!;
+      const distinctValues = Array.from(valMap.keys()).sort();
+      if (!isCategoricalColumn(colName, distinctValues)) continue;
+      const totalNonEmpty = Array.from(valMap.values()).reduce((a, v) => a + v, 0);
+      const valueCounts: Record<string, number> = {};
+      for (const [v, c] of valMap) valueCounts[v] = c;
+      categoricalCols.push({ colName, valueCounts, totalNonEmpty });
+    }
+    return { fileName: src.fileName, categoricalCols };
+  });
+}
+
+function buildBranchMandateBlock(analyses: SourceAnalysis[]): string {
+  const lines: string[] = [];
+  let totalBranches = 0;
+  let totalMandates = 0;
+  for (const src of analyses) {
+    if (src.categoricalCols.length === 0) continue;
+    lines.push(`\nSOURCE: ${src.fileName}`);
+    for (const col of src.categoricalCols) {
+      const sortedValues = Object.entries(col.valueCounts).sort((a, b) => b[1] - a[1]);
+      const totalNonEmpty = col.totalNonEmpty;
+      lines.push(`  Column "${col.colName}" — ${sortedValues.length} DISTINCT VALUES detected (${totalNonEmpty} non-empty rows):`);
+      for (const [val, count] of sortedValues) {
+        const pct = Math.round((count / totalNonEmpty) * 100);
+        lines.push(`    • "${val}" → ${count} rows (${pct}%) — REQUIRED branch: path_label="${val}"`);
+        totalBranches++;
+      }
+      lines.push(`  MANDATE: Create one XOR gateway decision step + one branch step per value above (${sortedValues.length} branches). Do NOT group or merge these values.`);
+      totalMandates++;
+    }
+  }
+  if (lines.length === 0) return "";
+  return `\n━━━ MANDATORY BRANCH ANALYSIS (pre-computed from your source data) ━━━
+The following categorical columns were detected. You MUST create a gateway and branch steps for EACH distinct value listed. Do NOT skip any. Do NOT group values together. Each bullet = one path_label on a branch step.
+(Expected total branch steps from this analysis: ~${totalBranches} across ${totalMandates} gateways)
+${lines.join("\n")}
+
+After processing ALL sources and gateways above, verify your steps[] count is at least ${Math.max(15, totalBranches + totalMandates * 2 + 3)}.
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`;
+}
+
+// ── Branch skeleton generator ─────────────────────────────────────────────────
+// Produces a pre-structured JSON skeleton with ALL branch step IDs pre-filled
+// so the AI cannot skip any mandatory branch. It only needs to fill in
+// step names, swimlanes, descriptions, and confidence scores.
+
+interface SkeletonGateway {
+  id: string;
+  type: "XOR";
+  colName: string;
+  sourceName: string;
+  paths: Array<{ label: string; to_step_id: string; rowCount: number; pct: number }>;
+}
+
+interface SkeletonStep {
+  id: string;
+  type: string;
+  gateway_type?: string;
+  path_label?: string;
+  sort_order: number;
+  name_hint: string;
+  terminates_path?: boolean;
+}
+
+function slugify(val: string): string {
+  return val.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 40);
+}
+
+function generateBranchSkeleton(analyses: SourceAnalysis[]): {
+  skeletonSteps: SkeletonStep[];
+  skeletonGateways: SkeletonGateway[];
+  skeletonJson: string;
+} {
+  const skeletonSteps: SkeletonStep[] = [];
+  const skeletonGateways: SkeletonGateway[] = [];
+
+  // Fixed preamble steps (start + main intake task)
+  skeletonSteps.push({ id: "s_start", type: "start", sort_order: 1, name_hint: "FILL_IN: imperative phrase for how the process begins (e.g. 'Submit deal assessment via WhatsApp')" });
+  skeletonSteps.push({ id: "s_main_1", type: "task", sort_order: 2, name_hint: "FILL_IN: first main-flow activity done by the coaching team (e.g. 'Review incoming submission')" });
+
+  let gwOrder = 10;
+  let branchOrder = 100;
+
+  for (const src of analyses) {
+    for (const col of src.categoricalCols) {
+      const colSlug = slugify(col.colName);
+      const gwId = `gw_${colSlug}`;
+      const sortedValues = Object.entries(col.valueCounts).sort((a, b) => b[1] - a[1]);
+      const totalNonEmpty = col.totalNonEmpty;
+
+      skeletonSteps.push({
+        id: gwId,
+        type: "gateway",
+        gateway_type: "XOR",
+        sort_order: gwOrder,
+        name_hint: `FILL_IN: imperative decision step that determines the '${col.colName}' value (e.g. 'Assess ${col.colName} of incoming request')`,
+      });
+
+      const gwEntry: SkeletonGateway = {
+        id: gwId,
+        type: "XOR",
+        colName: col.colName,
+        sourceName: src.fileName,
+        paths: [],
+      };
+
+      for (const [val, count] of sortedValues) {
+        const valSlug = slugify(val);
+        const stepId = `branch_${colSlug}_${valSlug}`;
+        const pct = Math.round((count / totalNonEmpty) * 100);
+        const isTerminal = count / totalNonEmpty < 0.05 || val.toLowerCase().includes("no") || val.toLowerCase().includes("drop") || val.toLowerCase().includes("unclear");
+
+        skeletonSteps.push({
+          id: stepId,
+          type: "task",
+          path_label: val,
+          sort_order: branchOrder++,
+          name_hint: `FILL_IN: imperative phrase for what happens when ${col.colName}='${val}' (${count} rows, ${pct}%)`,
+          terminates_path: isTerminal,
+        });
+
+        gwEntry.paths.push({ label: val, to_step_id: stepId, rowCount: count, pct });
+      }
+
+      skeletonGateways.push(gwEntry);
+      gwOrder += 10;
+    }
+  }
+
+  // Build minimal JSON skeleton for the AI to complete
+  const stepObjs = skeletonSteps.map(s => ({
+    id: s.id,
+    type: s.type,
+    ...(s.gateway_type ? { gateway_type: s.gateway_type } : {}),
+    ...(s.path_label !== undefined ? { path_label: s.path_label } : {}),
+    sort_order: s.sort_order,
+    name: s.name_hint,
+    swimlane: "FILL_IN: sl_X",
+    description: "FILL_IN: one sentence explaining this step",
+    confidence: 0.9,
+    evidence_status: "observed",
+    ...(s.terminates_path !== undefined ? { terminates_path: s.terminates_path } : {}),
+  }));
+
+  const gwObjs = skeletonGateways.map(g => ({
+    id: g.id,
+    type: g.type,
+    after_step_id: "FILL_IN: the step id immediately before this gateway in the main flow",
+    source_column: g.colName,
+    source_file: g.sourceName,
+    paths: g.paths.map(p => ({ label: p.label, to_step_id: p.to_step_id })),
+  }));
+
+  const skeletonJson = JSON.stringify({ steps: stepObjs, gateways: gwObjs }, null, 2);
+  return { skeletonSteps, skeletonGateways, skeletonJson };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+
 function buildBatchPrompt(opts: {
   systemPromptPrefix: string;
   contextStr: string;
@@ -2105,6 +2329,12 @@ function buildBatchPrompt(opts: {
   });
 
   const totalRows = sources.reduce((a, s) => a + s.rowCount, 0);
+
+  // Pre-analyse columns for explicit branch mandates + skeleton
+  const branchAnalyses = analyseCSVBranches(sources);
+  const branchMandateBlock = buildBranchMandateBlock(branchAnalyses);
+  const { skeletonJson, skeletonSteps } = generateBranchSkeleton(branchAnalyses);
+  const hasSkeleton = skeletonSteps.length > 2; // more than just start + main_1
 
   const sourcesBlock = sampledSources
     .map(s => `=== SOURCE: ${s.fileName} (${s.rowCount.toLocaleString()} rows${s.truncated ? `, sampled to ${s.sampledRows}` : ""}) ===\n${s.content}`)
@@ -2136,18 +2366,41 @@ Problem statement: ${problemStatement?.trim() || "Not provided"}
 Systems in use: ${systemsInUse?.trim() || "Not provided"}
 IMPORTANT: The target_process_name field in your JSON output MUST be populated. If an engagement context value is given above, use it verbatim. If not, infer the most specific descriptive name from the source data.`;
 
+  // When we have a skeleton, replace the generic output shape with a targeted
+  // "complete this skeleton" instruction which forces all branches into the output.
+  const skeletonBlock = hasSkeleton ? `
+
+━━━ PRE-GENERATED STEP SKELETON — COMPLETE THIS EXACTLY ━━━
+The following JSON skeleton has been generated from your source data column analysis.
+You MUST complete it by replacing every "FILL_IN: ..." placeholder with a real value.
+Rules:
+  1. Keep ALL step IDs and path_labels exactly as shown — do not change or remove any.
+  2. Replace every "FILL_IN: ..." name with a proper imperative verb-object phrase (3–6 words).
+  3. Replace every "FILL_IN: sl_X" swimlane with the correct swimlane ID from swimlanes[].
+  4. Fill in after_step_id for each gateway entry (which step immediately precedes the gateway).
+  5. You MAY add extra steps/swimlanes to the skeleton but MUST NOT remove any pre-defined steps.
+  6. Wrap the completed skeleton in the full CAPTURE_ASIS_OUTPUT_SHAPE_V2 JSON structure below.
+
+SKELETON TO COMPLETE:
+${skeletonJson}
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━` : "";
+
+  const outputInstruction = `Return ONLY valid JSON — no markdown fences, no prose outside JSON:
+${CAPTURE_ASIS_OUTPUT_SHAPE_V2.replace('"rowCount": 0', `"rowCount": ${totalRows}`)}`;
+
   return `${anchorBlock}
 
 ${systemPromptPrefix}
+${branchMandateBlock}
 
 ${contextStr ? `ENGAGEMENT CONTEXT (full):\n${contextStr}\n` : ""}
 BATCH IMPORT — ${sources.length} SOURCE${sources.length !== 1 ? "S" : ""}, ${totalRows.toLocaleString()} TOTAL ROWS:
 ${refinementBlock}${sourcesBlock}
 
 TOTAL: ${sources.length} source${sources.length !== 1 ? "s" : ""} · ${totalRows.toLocaleString()} rows combined.
+${skeletonBlock}
 
-Return ONLY valid JSON — no markdown fences, no prose outside JSON:
-${CAPTURE_ASIS_OUTPUT_SHAPE_V2.replace('"rowCount": 0', `"rowCount": ${totalRows}`)}`;
+${outputInstruction}`;
 }
 
 // GET /capture/:engId/import-sessions/active — return the active collecting session (if any)
@@ -5038,6 +5291,79 @@ router.delete("/capture/:engId/gaps/:gapId", requireAuth, async (req, res): Prom
   const gapId = parseInt(Array.isArray(req.params.gapId) ? req.params.gapId[0] : req.params.gapId, 10);
   await db.delete(captureGapsTable).where(and(eq(captureGapsTable.id, gapId), eq(captureGapsTable.engagementId, engId)));
   res.sendStatus(204);
+});
+
+// ── Step manual-edit endpoints ─────────────────────────────────────────────────
+
+// PATCH /capture/:engId/steps/:stepId — update any editable step field
+router.patch("/capture/:engId/steps/:stepId", requireAuth, express.json({ limit: "1mb" }), async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const stepId = parseInt(Array.isArray(req.params.stepId) ? req.params.stepId[0] : req.params.stepId, 10);
+  if (isNaN(engId) || isNaN(stepId)) { res.status(400).json({ error: "Invalid ids" }); return; }
+
+  // Verify the step belongs to this engagement
+  const [existing] = await db.select().from(processStepsTable).where(and(eq(processStepsTable.id, stepId), eq(processStepsTable.engagementId, engId))).limit(1);
+  if (!existing) { res.status(404).json({ error: "Step not found" }); return; }
+
+  const { stepName, stepType, swimlane, pathLabel, gatewayType, terminatesPath, isParallelTrack, sortOrder } = req.body as Record<string, any>;
+  const patch: Record<string, any> = {};
+
+  if (stepName !== undefined) patch.stepName = String(stepName).trim().slice(0, 300);
+  if (stepType !== undefined) patch.stepType = String(stepType);
+  if (swimlane !== undefined) patch.swimlane = String(swimlane).slice(0, 200);
+  if (pathLabel !== undefined) patch.pathLabel = pathLabel === null || pathLabel === "" ? null : String(pathLabel).slice(0, 200);
+  if (gatewayType !== undefined) patch.gatewayType = gatewayType === null || gatewayType === "" ? null : String(gatewayType);
+  if (terminatesPath !== undefined) patch.terminatesPath = Boolean(terminatesPath);
+  if (isParallelTrack !== undefined) patch.isParallelTrack = Boolean(isParallelTrack);
+  if (sortOrder !== undefined && !isNaN(Number(sortOrder))) patch.sortOrder = Number(sortOrder);
+
+  if (Object.keys(patch).length === 0) { res.status(400).json({ error: "No valid fields provided" }); return; }
+
+  const [updated] = await db.update(processStepsTable).set(encryptFields(patch, STEP_FIELDS) as any).where(eq(processStepsTable.id, stepId)).returning();
+  res.json({ step: decryptFields(updated, STEP_FIELDS) });
+});
+
+// POST /capture/:engId/steps — create a new step
+router.post("/capture/:engId/steps", requireAuth, express.json({ limit: "1mb" }), async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  if (isNaN(engId)) { res.status(400).json({ error: "Invalid engagement id" }); return; }
+
+  const { stepName, stepType, swimlane, pathLabel, gatewayType, terminatesPath, isParallelTrack, sortOrder, layer } = req.body as Record<string, any>;
+
+  if (!stepName?.trim()) { res.status(400).json({ error: "stepName is required" }); return; }
+
+  // Find the max sortOrder for this engagement to place new step at the end
+  const existing = await db.select({ sortOrder: processStepsTable.sortOrder }).from(processStepsTable).where(eq(processStepsTable.engagementId, engId));
+  const maxOrder = existing.reduce((m, s) => Math.max(m, s.sortOrder ?? 0), 0);
+
+  const [created] = await db.insert(processStepsTable).values(encryptFields({
+    engagementId: engId,
+    stepName: String(stepName).trim().slice(0, 300),
+    stepType: stepType ? String(stepType) : "task",
+    swimlane: swimlane ? String(swimlane).slice(0, 200) : null,
+    pathLabel: pathLabel ? String(pathLabel).slice(0, 200) : null,
+    gatewayType: gatewayType ? String(gatewayType) : null,
+    terminatesPath: Boolean(terminatesPath),
+    isParallelTrack: Boolean(isParallelTrack),
+    sortOrder: sortOrder != null && !isNaN(Number(sortOrder)) ? Number(sortOrder) : maxOrder + 1,
+    layer: layer ? String(layer) : "asis",
+    aiGenerated: false,
+    confidence: 1.0,
+    evidenceStatus: "observed",
+  } as any, STEP_FIELDS) as any).returning();
+
+  res.status(201).json({ step: decryptFields(created, STEP_FIELDS) });
+});
+
+// DELETE /capture/:engId/steps/:stepId — delete a step
+router.delete("/capture/:engId/steps/:stepId", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const stepId = parseInt(Array.isArray(req.params.stepId) ? req.params.stepId[0] : req.params.stepId, 10);
+  if (isNaN(engId) || isNaN(stepId)) { res.status(400).json({ error: "Invalid ids" }); return; }
+
+  const deleted = await db.delete(processStepsTable).where(and(eq(processStepsTable.id, stepId), eq(processStepsTable.engagementId, engId))).returning();
+  if (!deleted.length) { res.status(404).json({ error: "Step not found" }); return; }
+  res.status(204).end();
 });
 
 // ── Part 5B: PATCH variant intent ─────────────────────────────────────────────

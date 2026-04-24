@@ -135,79 +135,68 @@ Before emitting your JSON, verify:
 Record your self-check findings in self_check_notes.
 
 ━━━ RULE M — OUTCOME-DRIVEN BRANCH INFERENCE FROM TABULAR DATA ━━━
-When the input data contains a column with categorical outcome or status values (e.g. "Accepted", "Rejected", "Approved", "Declined", "Pass", "Fail", "Complete", "Withdrawn", "Active", "Closed"), you MUST treat each distinct value as evidence of a branching path and model them as an XOR gateway with one branch per outcome.
 
-DETECTION PROCEDURE — run this on every column before emitting steps:
-1. Identify columns that are categorical and outcome-oriented. Signals:
-   - Low cardinality: 2–6 distinct non-null values
-   - Header contains words such as: status, outcome, result, decision, disposition, resolution, state, verdict, flag, approved, declined, accepted, rejected
-   - Values describe final states ("Accepted", "Rejected") rather than raw activity names
-2. For each such column, list the distinct values. Each one is a candidate path_label.
-3. Find or create the decision step — the evaluation activity that PRODUCES this outcome (typically the step immediately before the outcome is set, such as "Assess application", "Review submission", "Check eligibility"). Assign it type="gateway", gateway_type="XOR".
-4. For each distinct outcome value, create branch steps:
-   - The first branch step inherits path_label = that outcome value
-   - Model what happens NEXT on that path from available evidence (e.g. for "Rejected" → "Notify applicant of rejection"; for "Accepted" → "Activate account", "Send welcome pack")
-   - If no downstream steps are evidenced, create at minimum ONE step per branch (can be "inferred")
-   - Mark the last step on each branch terminates_path=true
-5. Confidence levels for inferred branches:
-   - 0.85–0.95: You can see multiple rows with DIFFERENT outcomes AND different subsequent activities per outcome
-   - 0.65–0.84: Distinct outcome values exist in a status column but subsequent steps must be inferred
-   - 0.40–0.64: Branch deduced from domain knowledge with minimal direct data support
-   - <0.40: Speculative; use evidence_status="hypothesis"
-   - Never exceed confidence 0.7 with evidence_status="inferred" (Rule G)
+⚠️ CRITICAL: Do NOT simplify branches. Do NOT group distinct outcomes together. Every distinct categorical value in an outcome/status/type column IS a separate branch with its own path_label.
 
-BANK / LOAN APPLICATION EXAMPLE — apply this pattern when you see similar data:
-  Data has column "application_status" with values: "Docs received", "Under review", "Accepted", "Rejected"
-  → Step s_1: "Receive customer documentation" (main path, lane=Customer)
-  → Step s_2: "Assess application completeness" — type=gateway, gateway_type=XOR (lane=Operations)
-  → Branch "Accepted" (path_label="Accepted" on each):
-       s_3a: "Verify customer identity" → s_3b: "Activate account" → s_3c: "Send welcome pack to customer" (terminates_path=true)
-  → Branch "Rejected" (path_label="Rejected"):
-       s_4a: "Notify customer of rejection" (terminates_path=true)
+MINIMUM STEP COUNT RULE: For data with 3 or more source files representing an active business process, you MUST produce at least 15 steps. If you have fewer than 15 steps, you have missed significant process activities. Go back and extract more.
 
-CALL LOG EXAMPLE — when you see a call_type or meeting_type column with two or more distinct values:
-  Data has column "call_type" with values: "weekly_group", "adhoc_11"
-  → Step s_1: "Receive student support request" (main path)
-  → Step s_2: "Determine appropriate call format" — type=gateway, gateway_type=XOR
-  → Branch "Weekly group" (path_label="Weekly group" on each step in that path):
-       s_3a: "Add topic to weekly call agenda" → s_3b: "Run weekly group coaching call" (terminates_path=true)
-  → Branch "1:1 Adhoc" (path_label="1:1 Adhoc"):
-       s_4a: "Schedule urgent 1:1 call" → s_4b: "Run 1:1 coaching session" → s_4c: "Follow up or escalate" (terminates_path=true)
-  Note: if both path types terminate independently (no re-join), set terminates_path=true on the LAST step of each branch.
+DETECTION PROCEDURE — run this on EVERY column before emitting steps:
+1. Identify columns that are categorical. Signals:
+   - Low cardinality: 2–10 distinct non-null values
+   - Header contains: call_type, meeting_type, status, outcome, result, decision, disposition, resolution, responded, escalated, completeness, activity_type
+2. For EACH column, list ALL distinct non-null values. Each distinct value = one separate branch.
+3. Create a decision step (type="gateway", gateway_type="XOR") — the evaluation activity that PRODUCES this outcome.
+4. For EACH distinct outcome value, create a SEPARATE branch step:
+   - path_label = EXACTLY that distinct outcome value (do NOT group values together)
+   - terminates_path=true if this is the last step on that path
+   - If two outcome values are truly synonymous exact text duplicates, you may merge them. Otherwise keep them separate.
+5. SEQUENTIAL GATEWAYS: When data has MULTIPLE categorical columns that each create branches (e.g., responded=yes/no AND outcome=6 types), model them as TWO SEPARATE SEQUENTIAL gateways in the main flow — NOT nested within a branch.
+   First gateway handles the first decision. Second gateway (in main flow, not in a branch) handles the second decision.
 
-RESPONSE-TRACKING EXAMPLE — when you see a responded or replied boolean column (yes/no):
-  Data has column "responded" with values: "yes", "no"
-  → Step s_2: "Review incoming deal assessment request" (main path)
-  → Step s_3: "Check assignment and capacity" — type=gateway, gateway_type=XOR
-  → Branch "Responded" (path_label="Responded"):
-       s_4a: "Send written deal assessment" or "Escalate to 1:1 call" (based on response_depth column if present)
-  → Branch "No response" (path_label="No response"):
-       s_5a: "Case dropped — no follow-up sent" (terminates_path=true, evidence_status="observed")
-  Use the response_delay, response_depth, or outcome column to determine WHAT happens on the "Responded" path.
+COMPLETE COACHING/CASE-LOG EXAMPLE — with responded boolean + outcome multi-value:
+  Sources: call_log (call_type: weekly_group/adhoc_11), case_log (responded: yes/no, outcome: 6 values)
 
-ESCALATION EXAMPLE — when you see an escalated_to_call or escalated boolean column:
-  Data has column "escalated_to_call" with values: "yes", "" (blank = no)
-  → Decision step: "Determine response channel" — type=gateway, gateway_type=XOR
-  → Branch "Message only" (path_label="Message only"): steps for written reply
-  → Branch "Escalated to call" (path_label="Escalated to call"): steps for scheduling and running the call
+  Main flow:
+  s_1 [start]: "Receive student request or deal assessment"
+  s_2 [task]: "Review submission completeness"
+  s_3 [gateway] "Decide whether to respond" — XOR — gateway for responded column
+    → Branch "No response" (path_label="No response"):
+         s_4a [task]: "Case dropped — no response sent" (terminates_path=true)
+  s_5 [gateway] "Select response type" — XOR — gateway for outcome column
+    → Branch "Full written analysis" (path_label="Full written analysis"):
+         s_6a [task]: "Draft and send full written deal analysis" (terminates_path=true)
+    → Branch "One-line verdict" (path_label="One-line verdict"):
+         s_6b [task]: "Send one-line deal verdict reply" (terminates_path=true)
+    → Branch "Short reply and propose call" (path_label="Short reply + call"):
+         s_6c [task]: "Send short reply and propose call slot" (terminates_path=true)
+    → Branch "Escalated to 1:1 call" (path_label="Escalated to 1:1 call"):
+         s_6d [task]: "Schedule and conduct 1:1 call" (terminates_path=true)
+    → Branch "Escalated to weekly call" (path_label="Escalated to weekly call"):
+         s_6e [task]: "Add topic to next weekly group call agenda" (terminates_path=true)
+    → Branch "Asked for more info" (path_label="Asked for more info"):
+         s_6f [task]: "Request additional deal details from student" (terminates_path=true)
+  s_7 [gateway] "Determine call format" — XOR — gateway for call_type column
+    → Branch "Weekly group" (path_label="Weekly group"):
+         s_8a [task]: "Add topic to group call agenda"
+         s_8b [task]: "Run weekly group coaching call" (terminates_path=true)
+    → Branch "1:1 Adhoc" (path_label="1:1 Adhoc"):
+         s_9a [task]: "Schedule urgent 1:1 call with student"
+         s_9b [task]: "Run 1:1 coaching session"
+         s_9c [task]: "Resolve, escalate or close 1:1 outcome" (terminates_path=true)
 
-OUTCOME-DEPTH EXAMPLE — when you see an outcome column with multiple text values like:
-  "full written analysis", "short reply + 'let's call'", "escalated to 1:1 call", "asked for more info - never followed up", "one-line verdict"
-  → Model as a decision gateway "Determine response type" with one branch per distinct outcome category
-  → Group semantically similar values: "full written analysis" + "full analysis" → path "Full analysis"
-  → Group: "escalated to 1:1 call" + "escalated to weekly call" → path "Escalated to call"
-  → "never followed up", "no response" → path "No follow-up" (terminates_path=true)
+Notice: EACH distinct outcome value is its OWN branch step with its OWN path_label. "Full written analysis" and "One-line verdict" and "Short reply + call" are THREE SEPARATE branches — NOT sequential steps inside one "Written response" branch. NEVER put multiple distinct outcomes sequentially within a single branch.
+
+ESCALATION COLUMN: escalated_to_call="yes" or blank → two branches from a "Determine response channel" gateway.
+ACTIVITY_TYPE COLUMN: each distinct activity_type (post_created, skool_dm, video_watched) → separate steps in the Skool/platform activity swimlane.
 
 CRITICAL ENFORCEMENT: path_label MUST be set directly on each step in steps[] — not only in gateways[].
-When you create a gateway entry in gateways[], you MUST ALSO set path_label="<path label>" on EVERY target step that is reached via that gateway path. A gateway entry in gateways[] with no corresponding path_label on its target steps is INCOMPLETE.
-
-Example: if gateways[] has { "paths": [{"label": "Weekly group", "to_step_id": "s_3a"}, {"label": "1:1 Adhoc", "to_step_id": "s_4a"}] }, then s_3a MUST have path_label="Weekly group" and s_4a MUST have path_label="1:1 Adhoc" in steps[].
+When you create a gateway entry in gateways[], you MUST ALSO set path_label on EVERY step that is reached via that gateway path.
+EVERY to_step_id in gateways[].paths[].to_step_id MUST correspond to a step already written in steps[].
 
 MIXED-STATUS SIGNALS — when there is no explicit status column but the data contains:
   - Conditional language in notes ("if approved...", "only if complete", "when accepted proceed to...")
-  - Activity sequences that only appear for a subset of cases (some cases reach step X, others do not)
-  - Rows where later steps are absent for a subset of IDs (dropped vs completed)
-  → Model these as a gateway with evidence_status="inferred", confidence ≤ 0.65, and note the inference basis in the description.
+  - Activity sequences that only appear for a subset of cases
+  → Model these as a gateway with evidence_status="inferred", confidence ≤ 0.65.
 
 ━━━ RULE L — GATEWAY TYPE AND PATH METADATA ━━━
 For every step that follows a branching point, populate the following fields in the steps[] output:

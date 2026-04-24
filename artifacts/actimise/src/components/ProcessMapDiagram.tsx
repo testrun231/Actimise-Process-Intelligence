@@ -66,6 +66,8 @@ interface ProcessMapDiagramProps {
   gateways?: ProcessGateway[];
   loops?: ProcessLoop[];
   endEvents?: ProcessEndEvent[];
+  onStepClick?: (step: ProcessStep) => void;
+  selectedStepId?: number | null;
 }
 
 // ── Layout constants ──────────────────────────────────────────────────────────
@@ -408,7 +410,7 @@ function arrowPath(sx: number, sy: number, tx: number, ty: number, srcType: stri
 
 // ── Main ──────────────────────────────────────────────────────────────────────
 
-export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis", gateways = [], loops = [], endEvents = [] }: ProcessMapDiagramProps) {
+export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis", gateways = [], loops = [], endEvents = [], onStepClick, selectedStepId }: ProcessMapDiagramProps) {
   const sorted = useMemo(() => [...steps].sort((a, b) => a.sortOrder - b.sortOrder), [steps]);
 
   const visualTypes = useMemo(() =>
@@ -851,15 +853,42 @@ export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis"
           const x = xOf(pos.col);
           const y = yOf(pos.row);
           const vt = visualTypes[si];
+          const isSelected = selectedStepId === step.id;
+          const clickable = !!onStepClick;
 
-          if (vt === "start") return <StartEventNode key={step.id} x={x} y={y} />;
-          if (vt === "end") return <EndEventNode key={step.id} x={x} y={y} />;
-          if (vt === "decision") return <ExclusiveGatewayNode key={step.id} x={x} y={y} step={step} idx={si} />;
-          if (vt === "parallel") return <ParallelGatewayNode key={step.id} x={x} y={y} step={step} idx={si} />;
-          if (vt === "subprocess") return <SubprocessNode key={step.id} x={x} y={y} step={step} idx={si} />;
-          if (vt === "message") return <MessageEventNode key={step.id} x={x} y={y} step={step} idx={si} />;
-          if (vt === "timer") return <TimerEventNode key={step.id} x={x} y={y} step={step} idx={si} />;
-          return <TaskNode key={step.id} x={x} y={y} step={step} idx={si} />;
+          const selectionRing = isSelected ? (
+            <rect
+              x={x - STEP_W / 2 - 5} y={y - STEP_H / 2 - 5}
+              width={STEP_W + 10} height={STEP_H + 10}
+              rx="10" fill="none" stroke="#3B82F6" strokeWidth="2.5"
+              strokeDasharray="5 3"
+            />
+          ) : null;
+
+          const clickArea = clickable ? (
+            <rect
+              x={x - STEP_W / 2 - 8} y={y - STEP_H / 2 - 8}
+              width={STEP_W + 16} height={STEP_H + 16}
+              rx="12" fill="transparent"
+              style={{ cursor: "pointer" }}
+              onClick={() => onStepClick(step)}
+            />
+          ) : null;
+
+          return (
+            <g key={step.id}>
+              {selectionRing}
+              {vt === "start"      ? <StartEventNode x={x} y={y} /> :
+               vt === "end"        ? <EndEventNode x={x} y={y} /> :
+               vt === "decision"   ? <ExclusiveGatewayNode x={x} y={y} step={step} idx={si} /> :
+               vt === "parallel"   ? <ParallelGatewayNode x={x} y={y} step={step} idx={si} /> :
+               vt === "subprocess" ? <SubprocessNode x={x} y={y} step={step} idx={si} /> :
+               vt === "message"    ? <MessageEventNode x={x} y={y} step={step} idx={si} /> :
+               vt === "timer"      ? <TimerEventNode x={x} y={y} step={step} idx={si} /> :
+                                     <TaskNode x={x} y={y} step={step} idx={si} />}
+              {clickArea}
+            </g>
+          );
         })}
 
         {/* ── Gateway overlays (from extraction meta) ── */}

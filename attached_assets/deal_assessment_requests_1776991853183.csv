@@ -1,0 +1,35 @@
+request_id,submitted_at,student,channel,asking_price_mad,location,inputs_provided,completeness,responded,response_by,response_delay,response_depth,outcome,notes
+100,2026-03-18,Priya Shah,whatsapp_11,2924000,Marrakech,"Listing URL, photos, asking price, location, sqm, condition notes",complete,no,,,,,"Karim was away, Nadia took over"
+101,2026-03-09,Emma Walsh,whatsapp_11,,Marrakech medina,name of the neighbourhood only,minimal,no,,,never got back,,
+102,2026-03-13,Yassin Tazi,whatsapp_group,,Marrakech medina,one sentence description,minimal,yes,Nadia M,24h,escalated to 1:1 call,student proceeded,student had sent this previously in the group with no reply
+103,2026-03-02,David Chen,skool_dm,tbd,Essaouira medina,Asking price + area only,partial,yes,K.,168h,short reply + 'let's call',student proceeded,
+104,2026-03-05,Marcus Reed,whatsapp_11,,marrakech,"Listing URL, photos, asking price, location, sqm, condition notes",complete,no,,,no response,,
+105,2026-03-15,Mohammed Al-Rashid,unclear,1509000,,just 'what do you think of this',minimal,no,,,no response,,
+106,2026-03-12,Emma Walsh,voice_note,,Casablanca,Photos but no price,partial,yes,Karim,4h,escalated to 1:1 call,student didn't proceed,urgent - vendor pressure
+107,2026-03-12,James Thornton,voice_note,tbd,unclear,"Listing URL, photos, asking price, location, sqm, condition notes",complete,no,,,no response,,
+108,2026-03-05,Tom Whitfield,gmail,tbd,Marrakech,"Listing URL, photos, asking price, location, sqm, condition notes",complete,yes,Karim,24h,escalated to 1:1 call,,ended up becoming a 45min call
+109,2026-03-17,Hassan Farouk,whatsapp_11,?,Marrakech Palmeraie,Asking price + area only,partial,yes,Karim,72h,escalated to 1:1 call,student asked Karim again later,
+110,2026-03-09,Marcus Reed,gmail,1454000,Tangier,Photos but no price,partial,yes,Nadia,4h,escalated to 1:1 call,,got lost in whatsapp
+111,2026-03-07,Hassan Farouk,whatsapp_group,,Essaouira medina,"Listing URL, photos, asking price, location, sqm, condition notes",complete,no,,,never got back,,student had sent this previously in the group with no reply
+112,2026-03-03,Hassan Farouk,skool_post,?,Essaouira medina,"Listing URL, photos, asking price, location, sqm, condition notes",complete,no,,,,,
+113,2026-03-17,Isabella Romano,skool_dm,?,marrakech,URL but no details,partial,yes,Karim S.,168h,escalated to weekly call,student negotiated,
+114,2026-03-20,James Thornton,whatsapp_group,2332000,Fes,Asking price + area only,partial,yes,K.,24h,asked for more info - never followed up,student proceeded,student had sent this previously in the group with no reply
+115,2026-03-10,Hassan Farouk,whatsapp_group,?,Essaouira medina,URL but no details,partial,yes,K.,12h,full written analysis,,student had sent this previously in the group with no reply
+116,2026-03-18,Yassin Tazi,gmail,?,,Photos but no price,partial,no,,,no response,,got lost in whatsapp
+117,2026-03-22,Sophie Laurent,whatsapp_11,,Marrakech Gueliz,"Listing URL, photos, asking price, location, sqm, condition notes",complete,yes,Karim,168h,full written analysis,student asked Karim again later,"Karim was away, Nadia took over"
+118,2026-03-06,Charlotte Hughes,whatsapp_11,,unclear,"Listing URL, photos, asking price, location, sqm, condition notes",complete,yes,K.,24h,asked for more info - never followed up,,urgent - vendor pressure
+119,2026-03-15,Mohammed Al-Rashid,voice_note,?,Marrakech Palmeraie,just 'what do you think of this',minimal,yes,Nadia M,12h,full written analysis,student proceeded,
+120,2026-03-19,Mohammed Al-Rashid,gmail,2378000,unclear,just 'what do you think of this',minimal,no,,,,,2nd request this month from this student
+121,2026-03-02,James Thornton,whatsapp_11,1367000,Marrakech medina,"Listing URL, photos, asking price, location, sqm, condition notes",complete,yes,Nadia,24h,asked for more info - never followed up,student asked Karim again later,
+122,2026-03-21,Hassan Farouk,weekly_call,2344000,marrakech,Just a WhatsApp voice note describing it,partial,yes,N.,24h,escalated to 1:1 call,student asked Karim again later,
+123,2026-03-07,David Chen,whatsapp_11,,unclear,"Listing URL, photos, asking price, location, sqm, condition notes",complete,yes,K.,48h,one-line verdict,,"Karim was away, Nadia took over"
+124,,Mohammed Al-Rashid,whatsapp_11,2017000,Essaouira medina,just 'what do you think of this',minimal,yes,Karim S.,48h,one-line verdict,unclear,ended up becoming a 45min call
+125,2026-03-12,Priya Shah,whatsapp_11,tbd,Marrakech Gueliz,name of the neighbourhood only,minimal,yes,Karim S.,12h,escalated to 1:1 call,unclear,urgent - vendor pressure
+126,2026-03-08,Marcus Reed,voice_note,,Essaouira medina,URL but no details,partial,yes,N.,48h,short reply + 'let's call',unclear,urgent - vendor pressure
+127,2026-03-08,Mohammed Al-Rashid,whatsapp_11,tbd,Tangier,Asking price + area only,partial,no,,,,,urgent - vendor pressure
+128,2026-03-03,Mohammed Al-Rashid,unclear,2889000,,Just a WhatsApp voice note describing it,partial,yes,Nadia,24h,one-line verdict,student asked Karim again later,got lost in whatsapp
+129,2026-03-12,Yassin Tazi,whatsapp_11,?,Marrakech,Photos but no price,partial,no,,,never got back,,
+130,2026-03-13,Rajesh Kumar,whatsapp_11,tbd,Tangier,"Listing URL, photos, asking price, location, sqm, condition notes",complete,no,,,never got back,,
+131,2026-03-22,David Chen,whatsapp_11,?,Fes,Just a WhatsApp voice note describing it,partial,no,,,never got back,,urgent - vendor pressure
+132,2026-03-06,Emma Walsh,gmail,tbd,Marrakech Palmeraie,Asking price + area only,partial,yes,K.,4h,asked for more info - never followed up,unclear,
+133,,Isabella Romano,skool_post,,Marrakech Gueliz,name of the neighbourhood only,minimal,no,,,,,ended up becoming a 45min call

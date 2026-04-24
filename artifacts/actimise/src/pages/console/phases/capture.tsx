@@ -205,6 +205,17 @@ export default function CapturePage({ params }: Props) {
   const [steps, setSteps] = useState<Step[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [expandedSteps, setExpandedSteps] = useState<Set<number>>(new Set());
+
+  // Step editing state
+  const [mapEditMode, setMapEditMode] = useState(false);
+  const [editingStep, setEditingStep] = useState<Step | null>(null);
+  const [editStepName, setEditStepName] = useState("");
+  const [editStepType, setEditStepType] = useState("task");
+  const [editPathLabel, setEditPathLabel] = useState("");
+  const [editGatewayType, setEditGatewayType] = useState("");
+  const [editTerminatesPath, setEditTerminatesPath] = useState(false);
+  const [savingStep, setSavingStep] = useState(false);
+  const [addingStep, setAddingStep] = useState(false);
   const [filterSession, setFilterSession] = useState<number | null>(null);
   const [activeDragId, setActiveDragId] = useState<number | null>(null);
 
@@ -1062,6 +1073,66 @@ export default function CapturePage({ params }: Props) {
       track({ type: "step_saved", engagementId: engId });
     } catch (err: any) {
       toast({ title: "Failed to update step", description: err.message, variant: "destructive" });
+    }
+  };
+
+  const openStepForEdit = (step: Step) => {
+    setEditingStep(step);
+    setEditStepName(step.stepName ?? "");
+    setEditStepType(step.stepType ?? "task");
+    setEditPathLabel((step as any).pathLabel ?? "");
+    setEditGatewayType((step as any).gatewayType ?? "");
+    setEditTerminatesPath(Boolean((step as any).terminatesPath));
+  };
+
+  const saveStepEdits = async () => {
+    if (!editingStep || !token || !engId) return;
+    setSavingStep(true);
+    try {
+      const result = await apiFetch<{ step: Step }>(`/capture/${engId}/steps/${editingStep.id}`, token, {
+        method: "PATCH",
+        body: JSON.stringify({
+          stepName: editStepName,
+          stepType: editStepType,
+          pathLabel: editPathLabel || null,
+          gatewayType: editStepType === "decision" ? (editGatewayType || "XOR") : null,
+          terminatesPath: editTerminatesPath,
+        }),
+        headers: { "Content-Type": "application/json" },
+      });
+      setSteps(prev => prev.map(s => s.id === editingStep.id ? { ...s, ...result.step } : s));
+      setEditingStep(null);
+      toast({ title: "Step updated" });
+    } catch (err: any) {
+      toast({ title: "Failed to update step", description: err.message, variant: "destructive" });
+    } finally {
+      setSavingStep(false);
+    }
+  };
+
+  const addNewStep = async (afterStep?: Step) => {
+    if (!token || !engId) return;
+    setAddingStep(true);
+    try {
+      const maxOrder = steps.reduce((m, s) => Math.max(m, s.sortOrder ?? 0), 0);
+      const insertOrder = afterStep ? (afterStep.sortOrder ?? 0) + 0.5 : maxOrder + 1;
+      const result = await apiFetch<{ step: Step }>(`/capture/${engId}/steps`, token, {
+        method: "POST",
+        body: JSON.stringify({
+          stepName: "New step",
+          stepType: "task",
+          layer: "asis",
+          sortOrder: insertOrder,
+        }),
+        headers: { "Content-Type": "application/json" },
+      });
+      setSteps(prev => [...prev, result.step].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)));
+      openStepForEdit(result.step);
+      toast({ title: "Step added — edit the name and type" });
+    } catch (err: any) {
+      toast({ title: "Failed to add step", description: err.message, variant: "destructive" });
+    } finally {
+      setAddingStep(false);
     }
   };
 
@@ -3479,6 +3550,24 @@ export default function CapturePage({ params }: Props) {
                       <span>{metaSummary.lowEvidenceWarning}</span>
                     </div>
                   )}
+                  {/* Diagram edit toolbar */}
+                  <div className="flex items-center justify-between">
+                    <div className="text-xs text-muted-foreground">
+                      {mapEditMode ? "Click a step to edit it" : ""}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {mapEditMode && (
+                        <Button size="sm" variant="outline" className="h-7 text-xs gap-1" disabled={addingStep} onClick={() => addNewStep()}>
+                          <span>+</span> Add step
+                        </Button>
+                      )}
+                      <Button size="sm" variant={mapEditMode ? "default" : "outline"} className="h-7 text-xs gap-1"
+                        onClick={() => { setMapEditMode(v => !v); setEditingStep(null); }}>
+                        {mapEditMode ? "✓ Done editing" : "✏ Edit diagram"}
+                      </Button>
+                    </div>
+                  </div>
+
                   <ProcessMapDiagram
                     steps={steps.filter((s: any) => s.layer === "asis")}
                     title="AS-IS Process Map"
@@ -3486,7 +3575,109 @@ export default function CapturePage({ params }: Props) {
                     gateways={metaSummary?.gateways ?? []}
                     loops={metaSummary?.loops ?? []}
                     endEvents={metaSummary?.endEvents ?? []}
+                    onStepClick={mapEditMode ? openStepForEdit : undefined}
+                    selectedStepId={editingStep?.id ?? null}
                   />
+
+                  {/* Step edit panel */}
+                  {mapEditMode && editingStep && (
+                    <div className="rounded-lg border bg-blue-50 border-blue-200 p-4 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <h4 className="text-sm font-semibold text-blue-900">Edit step</h4>
+                        <button
+                          className="text-xs text-blue-600 hover:text-blue-800"
+                          onClick={() => setEditingStep(null)}
+                        >✕ Close</button>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3">
+                        <div className="col-span-2 space-y-1">
+                          <label className="text-xs font-medium text-blue-800">Step name</label>
+                          <Input
+                            value={editStepName}
+                            onChange={e => setEditStepName(e.target.value)}
+                            className="h-8 text-sm bg-white"
+                            placeholder="Imperative verb phrase (3–6 words)"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-xs font-medium text-blue-800">Step type</label>
+                          <Select value={editStepType} onValueChange={setEditStepType}>
+                            <SelectTrigger className="h-8 text-xs bg-white">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="task">Task</SelectItem>
+                              <SelectItem value="decision">XOR Gateway</SelectItem>
+                              <SelectItem value="start">Start event</SelectItem>
+                              <SelectItem value="end">End event</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-xs font-medium text-blue-800">Branch label (path_label)</label>
+                          <Input
+                            value={editPathLabel}
+                            onChange={e => setEditPathLabel(e.target.value)}
+                            className="h-8 text-xs bg-white"
+                            placeholder='e.g. "Approved" or leave empty'
+                          />
+                        </div>
+                        {editStepType === "decision" && (
+                          <div className="space-y-1">
+                            <label className="text-xs font-medium text-blue-800">Gateway type</label>
+                            <Select value={editGatewayType || "XOR"} onValueChange={setEditGatewayType}>
+                              <SelectTrigger className="h-8 text-xs bg-white">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="XOR">XOR (exclusive)</SelectItem>
+                                <SelectItem value="AND">AND (parallel)</SelectItem>
+                                <SelectItem value="OR">OR (inclusive)</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </div>
+                        )}
+                        <div className="flex items-center gap-2 col-span-2">
+                          <Switch
+                            checked={editTerminatesPath}
+                            onCheckedChange={setEditTerminatesPath}
+                            id="terminates-path-toggle"
+                          />
+                          <Label htmlFor="terminates-path-toggle" className="text-xs text-blue-800">
+                            Terminates branch (last step on this path)
+                          </Label>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 pt-1">
+                        <Button size="sm" className="h-7 text-xs" disabled={savingStep || !editStepName.trim()} onClick={saveStepEdits}>
+                          {savingStep ? "Saving…" : "Save changes"}
+                        </Button>
+                        <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setEditingStep(null)}>
+                          Cancel
+                        </Button>
+                        <div className="flex-1" />
+                        <Button
+                          size="sm" variant="ghost" className="h-7 text-xs text-red-600 hover:text-red-700 hover:bg-red-50"
+                          onClick={async () => {
+                            if (!confirm("Delete this step from the diagram?")) return;
+                            await deleteStep(editingStep.id);
+                            setEditingStep(null);
+                          }}
+                        >
+                          Delete step
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Add branch helper — shown in edit mode when a decision step is selected */}
+                  {mapEditMode && editingStep && (editingStep.stepType === "decision" || editStepType === "decision") && !editingStep && (
+                    <div className="rounded-lg border bg-amber-50 border-amber-200 p-3 text-xs text-amber-800">
+                      <strong>Adding a branch:</strong> Click "Add step" and set its Branch label to the outcome value (e.g. "Approved"). Steps with the same branch label appear on the same branch row.
+                    </div>
+                  )}
                 </div>
               )
             )}
