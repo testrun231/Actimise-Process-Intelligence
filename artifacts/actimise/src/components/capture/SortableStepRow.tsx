@@ -166,6 +166,7 @@ export function SortableStepRow({
                 )}
                 {step.aiGenerated && <span className="text-xs px-1.5 py-0.5 rounded bg-violet-100 dark:bg-violet-900/30 text-violet-700 dark:text-violet-300">✦ AI</span>}
                 {step.classificationDisputed && <span title={step.classificationDisputeNote ?? "Classification disputed"} className="text-xs px-1.5 py-0.5 rounded bg-red-100 text-red-700 dark:text-red-400 border border-red-200 dark:border-red-500/30 font-medium">⚑ Disputed</span>}
+                {(step as any).clientNotes && <span title={(step as any).clientNotes} className="text-xs px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-500/20 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-500/30 font-medium">💬 Client note</span>}
                 {session && <span className="text-xs px-1.5 py-0.5 rounded bg-green-100 text-green-700 dark:text-green-400">📁 {session.name}</span>}
                 {step.teamName && <span className="text-xs px-1.5 py-0.5 rounded bg-teal-100 text-teal-700 dark:text-teal-400">{step.teamName}</span>}
                 {step.assignedUserName && <span className="text-xs px-1.5 py-0.5 rounded bg-cyan-100 text-cyan-700">👤 {step.assignedUserName}</span>}
@@ -295,6 +296,16 @@ export function SortableStepRow({
                 {step.description && <div className="col-span-2"><span className="text-muted-foreground block mb-0.5">Description</span><p>{step.description}</p></div>}
                 {step.inputs && <div><span className="text-muted-foreground block mb-0.5">Inputs</span><p>{step.inputs}</p></div>}
                 {step.outputs && <div><span className="text-muted-foreground block mb-0.5">Outputs</span><p>{step.outputs}</p></div>}
+              </div>
+            )}
+            {/* Client note */}
+            {(step as any).clientNotes && (
+              <div className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 dark:bg-blue-500/10 dark:border-blue-500/30 px-3 py-2">
+                <Info className="h-3.5 w-3.5 text-blue-500 shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-xs font-semibold text-blue-700 dark:text-blue-400 mb-0.5">Client note</p>
+                  <p className="text-xs text-blue-800 dark:text-blue-300 leading-relaxed">{(step as any).clientNotes}</p>
+                </div>
               </div>
             )}
           </div>

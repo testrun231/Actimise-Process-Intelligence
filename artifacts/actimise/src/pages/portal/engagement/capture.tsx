@@ -390,6 +390,11 @@ export default function PortalCapturePage({ params }: Props) {
   // AS-IS map client visibility (controlled by consultant)
   const [asIsMapClientVisible, setAsIsMapClientVisible] = useState<boolean | null>(null);
 
+  // Client notes per step
+  const [clientNoteTexts, setClientNoteTexts] = useState<Record<number, string>>({});
+  const [editingNoteStepId, setEditingNoteStepId] = useState<number | null>(null);
+  const [savingNoteStepId, setSavingNoteStepId] = useState<number | null>(null);
+
   // Drag-to-reorder
   const [draggedStepId, setDraggedStepId] = useState<number | null>(null);
   const [dragOverStepId, setDragOverStepId] = useState<number | null>(null);
@@ -415,7 +420,12 @@ export default function PortalCapturePage({ params }: Props) {
         apiFetch<{ clientVisible: boolean }>(`/capture/${engId}/asis-map/visibility`, token).catch(() => ({ clientVisible: false })),
       ]);
       setSessions(d.sessions ?? []);
-      setAllSteps((d.steps ?? []).filter((s: any) => s.layer === "asis"));
+      const asisSteps = (d.steps ?? []).filter((s: any) => s.layer === "asis");
+      setAllSteps(asisSteps);
+      // Pre-populate client note texts from loaded steps
+      const noteMap: Record<number, string> = {};
+      for (const s of asisSteps) { if (s.clientNotes) noteMap[s.id] = s.clientNotes; }
+      setClientNoteTexts(noteMap);
       setAsIsMapClientVisible(vis.clientVisible);
     } catch { } finally { setLoading(false); }
   };
@@ -426,6 +436,25 @@ export default function PortalCapturePage({ params }: Props) {
       setAsIsMapClientVisible(vis.clientVisible);
     } catch { }
   }, [engId, token]);
+
+  const saveClientNote = async (stepId: number) => {
+    if (!token || !engId) return;
+    setSavingNoteStepId(stepId);
+    try {
+      const noteText = clientNoteTexts[stepId] ?? "";
+      await apiFetch(`/capture/${engId}/steps/${stepId}`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ clientNotes: noteText || null }),
+      });
+      setAllSteps(prev => prev.map(s => s.id === stepId ? { ...s, clientNotes: noteText || null } : s));
+      setEditingNoteStepId(null);
+      toast({ title: "Note saved", description: "Your note has been saved and shared with your consultant." });
+    } catch {
+      toast({ title: "Failed to save note", variant: "destructive" });
+    } finally {
+      setSavingNoteStepId(null);
+    }
+  };
 
   useEffect(() => { load(); }, [engId, token]);
 
@@ -1715,11 +1744,19 @@ export default function PortalCapturePage({ params }: Props) {
                 </CardDescription>
               </CardHeader>
               <CardContent>
-                {allSteps.length === 0 ? (
+                {asIsMapClientVisible !== true ? (
+                  <div className="flex flex-col items-center justify-center rounded-lg border border-slate-200 bg-slate-50 py-16 px-8 gap-4">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                    <div className="text-center">
+                      <p className="text-sm font-semibold text-slate-600">Under review</p>
+                      <p className="text-xs text-slate-400 mt-1 max-w-xs">Your consultant is reviewing the AS-IS map before sharing it with you.</p>
+                    </div>
+                  </div>
+                ) : allSteps.length === 0 ? (
                   <div className="text-center py-14 text-muted-foreground">
                     <GitMerge className="h-12 w-12 mx-auto mb-3 opacity-20" />
-                    <p className="font-medium">No steps captured yet</p>
-                    <p className="text-sm mt-1">Add steps via the Steps, Record, or Import tab and your map will appear here automatically.</p>
+                    <p className="font-medium">Map released — steps will appear here once captured</p>
+                    <p className="text-sm mt-1">Your consultant is building the step-by-step breakdown. Check back shortly.</p>
                   </div>
                 ) : (
                   <div className="space-y-4">
@@ -1732,17 +1769,7 @@ export default function PortalCapturePage({ params }: Props) {
                         <span className="text-purple-600 font-medium">⚡ {allSteps.filter(s => s.isAutomationCandidate).length} automation candidate(s)</span>
                       )}
                     </div>
-                    {asIsMapClientVisible !== true ? (
-                      <div className="flex flex-col items-center justify-center rounded-lg border border-slate-200 bg-slate-50 py-16 px-8 gap-4">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-                        <div className="text-center">
-                          <p className="text-sm font-semibold text-slate-600">Under review</p>
-                          <p className="text-xs text-slate-400 mt-1 max-w-xs">Your consultant is reviewing the AS-IS map before sharing it with you.</p>
-                        </div>
-                      </div>
-                    ) : (
-                      <ProcessMapDiagram steps={processStepItems} title="AS-IS Process Map" layer="asis" />
-                    )}
+                    <ProcessMapDiagram steps={processStepItems} title="AS-IS Process Map" layer="asis" />
 
                     {/* ── Object-type view tabs ──────────────────────────────── */}
                     <div className="flex flex-wrap gap-1 p-1 bg-muted/40 rounded-lg">
@@ -1878,6 +1905,52 @@ export default function PortalCapturePage({ params }: Props) {
                                           <AlertTriangle className="h-3.5 w-3.5 text-amber-600 shrink-0 mt-0.5" />
                                           <p className="text-xs text-amber-800 dark:text-amber-300 leading-relaxed">{step.painPoints}</p>
                                         </div>
+                                      )}
+                                    </div>
+
+                                    {/* ── Client note ──────────────────────────── */}
+                                    <div className="pl-10 pt-1">
+                                      {editingNoteStepId === step.id ? (
+                                        <div className="space-y-2">
+                                          <Textarea
+                                            autoFocus
+                                            rows={3}
+                                            placeholder="Add your note — additional context, corrections or questions for your consultant…"
+                                            className="text-xs resize-none"
+                                            value={clientNoteTexts[step.id] ?? ""}
+                                            onChange={e => setClientNoteTexts(prev => ({ ...prev, [step.id]: e.target.value }))}
+                                          />
+                                          <div className="flex items-center gap-2">
+                                            <Button
+                                              size="sm"
+                                              className="h-7 text-xs"
+                                              disabled={savingNoteStepId === step.id}
+                                              onClick={() => saveClientNote(step.id)}
+                                            >
+                                              {savingNoteStepId === step.id ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : <Check className="h-3 w-3 mr-1" />}
+                                              Save note
+                                            </Button>
+                                            <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => { setEditingNoteStepId(null); setClientNoteTexts(prev => ({ ...prev, [step.id]: step.clientNotes ?? "" })); }}>Cancel</Button>
+                                          </div>
+                                        </div>
+                                      ) : (step.clientNotes || clientNoteTexts[step.id]) ? (
+                                        <div
+                                          className="flex items-start gap-2 bg-blue-50 dark:bg-blue-500/10 border border-blue-100 dark:border-blue-500/20 rounded-md px-3 py-2 cursor-pointer group"
+                                          onClick={() => setEditingNoteStepId(step.id)}
+                                        >
+                                          <Info className="h-3.5 w-3.5 text-blue-500 shrink-0 mt-0.5" />
+                                          <div className="flex-1 min-w-0">
+                                            <p className="text-xs text-blue-800 dark:text-blue-300 leading-relaxed">{step.clientNotes ?? clientNoteTexts[step.id]}</p>
+                                            <p className="text-xs text-blue-400 mt-1 group-hover:text-blue-500">Click to edit your note</p>
+                                          </div>
+                                        </div>
+                                      ) : (
+                                        <button
+                                          className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-primary transition-colors"
+                                          onClick={() => setEditingNoteStepId(step.id)}
+                                        >
+                                          <Plus className="h-3 w-3" /> Add a note for your consultant
+                                        </button>
                                       )}
                                     </div>
                                   </div>

@@ -1,0 +1,415 @@
+CAPTURE — PROCESS AREAS + BRANCHING ARCHITECTURE
+One coherent design. Not a patch. Read all of this before touching any code.
+
+---
+
+DESIGN DECISION
+
+Process Areas are named groups of steps representing distinct paths,
+sub-processes, or parallel tracks within a single engagement's AS-IS map.
+
+The map renders at the AREA level (boxes/swimlanes), not at the individual
+step level. You click into an area to see its steps. This is how every
+major consulting process tool works — clients see the high-level flow,
+consultants drill into detail.
+
+Branching is modelled as: one area connects to multiple areas.
+Parallel tracks are simply areas that don't appear on the main sequence.
+
+This is achievable without a graph model. The connections live on
+process areas, not on individual steps.
+
+---
+
+PART 1 — ADD processAreasTable TO SCHEMA
+
+In lib/db/src/schema/capture.ts, add after captureSessionsTable:
+
+export const processAreasTable = pgTable("process_areas", {
+  id: serial("id").primaryKey(),
+  engagementId: integer("engagement_id").notNull()
+    .references(() => engagementsTable.id),
+  name: text("name").notNull(),
+  description: text("description"),
+  areaType: text("area_type").notNull().default("main"),
+  // main = normal sequential path
+  // branch = conditional path from a gateway
+  // parallel = runs concurrently (dotted connection)
+  // exception = error/exception handling path
+  // subprocess = nested detail (expand to see steps)
+  branchLabel: text("branch_label"),
+  // The condition label on the arrow entering this area
+  // e.g. "Escalate to call", "Inputs complete", "Off-topic"
+  sortOrder: integer("sort_order").notNull().default(0),
+  colour: text("colour"),
+  // Optional hex colour for visual distinction
+  isParallel: boolean("is_parallel").notNull().default(false),
+  // Shorthand for areaType = "parallel"
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull().defaultNow(),
+});
+
+Add processAreaId to processStepsTable:
+
+  processAreaId: integer("process_area_id"),
+  // FK to processAreasTable.id — which area this step belongs to
+  // null = unassigned (shown as "Imported / Unassigned")
+
+Add area-to-area connections:
+
+export const processAreaConnectionsTable = pgTable(
+  "process_area_connections", {
+  id: serial("id").primaryKey(),
+  engagementId: integer("engagement_id").notNull(),
+  fromAreaId: integer("from_area_id").notNull(),
+  toAreaId: integer("to_area_id").notNull(),
+  connectionType: text("connection_type").notNull().default("sequence"),
+  // sequence | branch | parallel | exception
+  label: text("label"),
+  sortOrder: integer("sort_order").notNull().default(0),
+});
+
+Export both tables from the schema index. Then:
+  pnpm --filter @workspace/db run generate
+STOP. Show me the generated SQL before pushing.
+
+---
+
+PART 2 — ADD BACKEND ENDPOINTS
+
+In artifacts/api-server/src/routes/capture.ts, add these endpoints:
+
+A) GET /capture/:engId/process-areas
+  Returns all areas with step count:
+    const areas = await db
+      .select({
+        id: processAreasTable.id,
+        name: processAreasTable.name,
+        description: processAreasTable.description,
+        areaType: processAreasTable.areaType,
+        branchLabel: processAreasTable.branchLabel,
+        sortOrder: processAreasTable.sortOrder,
+        colour: processAreasTable.colour,
+        isParallel: processAreasTable.isParallel,
+      })
+      .from(processAreasTable)
+      .where(eq(processAreasTable.engagementId, engId))
+      .orderBy(processAreasTable.sortOrder);
+    res.json(areas);
+
+B) POST /capture/:engId/process-areas
+  Creates a new area:
+    const { name, description, areaType, branchLabel, colour, isParallel }
+      = req.body;
+    const [area] = await db.insert(processAreasTable)
+      .values({
+        engagementId: engId,
+        name: name.trim(),
+        description: description ?? null,
+        areaType: areaType ?? "main",
+        branchLabel: branchLabel ?? null,
+        colour: colour ?? null,
+        isParallel: isParallel ?? false,
+        sortOrder: 0,
+      }).returning();
+    res.status(201).json(area);
+
+C) PATCH /capture/:engId/process-areas/:areaId
+  Updates an area (name, description, branchLabel, isParallel, sortOrder).
+
+D) DELETE /capture/:engId/process-areas/:areaId
+  Deletes area, sets processAreaId = null on all its steps.
+
+E) POST /capture/:engId/process-areas/:areaId/assign-steps
+  Body: { stepIds: number[] }
+  Sets processAreaId = areaId on each step in the array:
+    await db.update(processStepsTable)
+      .set({ processAreaId: parseInt(req.params.areaId) })
+      .where(and(
+        eq(processStepsTable.engagementId, engId),
+        inArray(processStepsTable.id, stepIds)
+      ));
+    res.json({ assigned: stepIds.length });
+
+F) GET /capture/:engId/area-connections
+   POST /capture/:engId/area-connections
+   DELETE /capture/:engId/area-connections/:id
+  Standard CRUD for processAreaConnectionsTable.
+
+G) POST /capture/:engId/area-connections/auto-generate
+  Creates sequential connections between areas ordered by sortOrder.
+  Creates parallel connections for areas where isParallel = true
+  (connecting from area[0] to the parallel area with dashed arrow).
+    const areas = await db.select()
+      .from(processAreasTable)
+      .where(eq(processAreasTable.engagementId, engId))
+      .orderBy(processAreasTable.sortOrder);
+
+    await db.delete(processAreaConnectionsTable)
+      .where(eq(processAreaConnectionsTable.engagementId, engId));
+
+    const connections = [];
+    const mainAreas = areas.filter(a => !a.isParallel);
+    const parallelAreas = areas.filter(a => a.isParallel);
+
+    // Sequential connections between main areas
+    for (let i = 0; i < mainAreas.length - 1; i++) {
+      connections.push({
+        engagementId: engId,
+        fromAreaId: mainAreas[i].id,
+        toAreaId: mainAreas[i + 1].id,
+        connectionType: mainAreas[i + 1].areaType === "branch"
+          ? "branch" : "sequence",
+        label: mainAreas[i + 1].branchLabel ?? null,
+        sortOrder: i,
+      });
+    }
+
+    // Parallel connections from first main area
+    if (mainAreas[0]) {
+      for (const pa of parallelAreas) {
+        connections.push({
+          engagementId: engId,
+          fromAreaId: mainAreas[0].id,
+          toAreaId: pa.id,
+          connectionType: "parallel",
+          label: "Runs concurrently",
+          sortOrder: 99,
+        });
+      }
+    }
+
+    if (connections.length > 0) {
+      await db.insert(processAreaConnectionsTable).values(connections);
+    }
+    res.json({ created: connections.length });
+
+---
+
+PART 3 — UPDATE THE PROCESS AREAS SIDEBAR IN capture.tsx
+
+The sidebar already shows "All Steps", "Imported / Unassigned", "Custom View".
+It must be using hardcoded labels or a local state — find and replace it.
+
+Load process areas on mount:
+  const [processAreas, setProcessAreas] = useState<ProcessArea[]>([]);
+  const [selectedAreaId, setSelectedAreaId] = useState<number | "all" | "unassigned">("all");
+
+  // In load():
+  apiFetch<ProcessArea[]>(`/capture/${engId}/process-areas`, token)
+    .then(r => { if (r) setProcessAreas(r); })
+    .catch(() => {});
+
+Render the sidebar with real areas:
+  <div className="space-y-1">
+    {/* All Steps */}
+    <button
+      onClick={() => setSelectedAreaId("all")}
+      className={cn("w-full text-left px-3 py-2 rounded-lg text-sm font-medium transition-colors",
+        selectedAreaId === "all"
+          ? "bg-primary text-primary-foreground"
+          : "hover:bg-muted text-muted-foreground"
+      )}
+    >
+      <span>All Steps</span>
+      <span className="ml-1 text-xs opacity-70">{asiSteps.length}</span>
+    </button>
+
+    {/* Unassigned */}
+    {asiSteps.filter(s => !(s as any).processAreaId).length > 0 && (
+      <button
+        onClick={() => setSelectedAreaId("unassigned")}
+        className={cn("w-full text-left px-3 py-2 rounded-lg text-sm transition-colors",
+          selectedAreaId === "unassigned"
+            ? "bg-primary text-primary-foreground"
+            : "hover:bg-muted text-muted-foreground"
+        )}
+      >
+        <span className="text-amber-600 dark:text-amber-400">Imported / Unassigned</span>
+        <span className="ml-1 text-xs opacity-70">
+          {asiSteps.filter(s => !(s as any).processAreaId).length}
+        </span>
+      </button>
+    )}
+
+    {/* Actual process areas */}
+    {processAreas.map(area => (
+      <button
+        key={area.id}
+        onClick={() => setSelectedAreaId(area.id)}
+        className={cn("w-full text-left px-3 py-2 rounded-lg text-sm transition-colors group",
+          selectedAreaId === area.id
+            ? "bg-primary text-primary-foreground"
+            : "hover:bg-muted text-muted-foreground"
+        )}
+      >
+        <div className="flex items-center gap-2">
+          {area.colour && (
+            <div className="w-2.5 h-2.5 rounded-full shrink-0"
+              style={{ background: area.colour }} />
+          )}
+          {area.isParallel && <span className="text-[10px]">⟳</span>}
+          <span className="truncate flex-1">{area.name}</span>
+        </div>
+        <div className="flex items-center justify-between mt-0.5">
+          <span className="text-xs opacity-60">
+            {asiSteps.filter(s => (s as any).processAreaId === area.id).length} steps
+          </span>
+          {area.branchLabel && (
+            <span className="text-[10px] text-blue-500 truncate max-w-[80px]">
+              via: {area.branchLabel}
+            </span>
+          )}
+        </div>
+      </button>
+    ))}
+
+    {/* Add area button */}
+    <button
+      onClick={() => setNewAreaDialog(true)}
+      className="w-full text-left px-3 py-2 rounded-lg text-sm text-muted-foreground hover:bg-muted transition-colors flex items-center gap-1.5"
+    >
+      <Plus className="h-3.5 w-3.5" />Add process area
+    </button>
+  </div>
+
+Filter viewedAsiSteps by selectedAreaId:
+  const viewedAsiStepsFiltered = (() => {
+    let base = viewedAsiSteps;
+    if (selectedAreaId === "unassigned") {
+      base = base.filter(s => !(s as any).processAreaId);
+    } else if (selectedAreaId !== "all") {
+      base = base.filter(s => (s as any).processAreaId === selectedAreaId);
+    }
+    return base;
+  })();
+
+Use viewedAsiStepsFiltered wherever viewedAsiSteps was used in the step list.
+
+Add a "New Process Area" dialog:
+  State: newAreaDialog (boolean), newAreaName (string),
+         newAreaType ("main"|"branch"|"parallel"),
+         newAreaBranchLabel (string)
+
+  Dialog fields:
+  - Area name (required)
+  - Area type: Main flow / Branch path / Parallel track
+  - Branch label (shown only when type = branch): "e.g. Escalate to call"
+  - Colour picker (optional): 6 preset colours
+
+  On save: POST /capture/:engId/process-areas, refresh areas list
+
+Add a "Assign steps to area" mechanism:
+  When viewing "Imported / Unassigned", show a "Assign to area" button on
+  each step that opens a small dropdown of available areas.
+  On select: POST /capture/:engId/process-areas/:areaId/assign-steps
+             with { stepIds: [step.id] }
+
+---
+
+PART 4 — UPDATE THE AS-IS MAP TO RENDER AREAS, NOT INDIVIDUAL STEPS
+
+In artifacts/actimise/src/components/ProcessMapDiagram.tsx:
+
+Keep the existing step-level detail view unchanged.
+
+Add a new prop: `areas?: ProcessArea[]` and `areaConnections?: AreaConnection[]`
+
+When `areas` is provided and has entries, render an AREA-LEVEL MAP instead
+of a step-level map. This is the primary/default view. Step-level view
+becomes a drill-in.
+
+Area-level map rendering:
+  - Each area = one box (like a task node but larger)
+  - Area name displayed prominently
+  - Step count shown below: "5 steps"
+  - Area type determines visual style:
+    main → blue task box
+    branch → orange with branch label above the arrow
+    parallel → purple with dashed border
+    exception → red with dashed border
+  - Connections between areas = arrows (sequence/branch/parallel)
+  - Swimlanes are derived from the majority swimlane of steps in each area
+
+Area-level layout (simple sequential columns):
+  const mainAreas = areas.filter(a => !a.isParallel)
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+  const parallelAreas = areas.filter(a => a.isParallel);
+
+  // Main areas: col 0, 1, 2, 3...
+  // Parallel areas: extra row below, roughly centred
+
+  const totalCols = mainAreas.length;
+  const totalRows = parallelAreas.length > 0 ? 2 : 1;
+
+  For each area, x = HEADER_W + areaIndex * COL_W + COL_W/2
+  For main areas, y = yOf(0) -- single row
+  For parallel areas, y = yOf(1) -- second row
+
+  Draw arrows from areaConnections, labelled with connection.label.
+
+In capture.tsx, load areas and connections alongside the map:
+  const [processAreas, setProcessAreas] = useState<ProcessArea[]>([]);
+  const [areaConnections, setAreaConnections] = useState<AreaConnection[]>([]);
+
+  // In load():
+  apiFetch(`/capture/${engId}/area-connections`, token)
+    .then(r => { if (r) setAreaConnections(r); });
+
+Pass to ProcessMapDiagram:
+  <ProcessMapDiagram
+    steps={steps.filter(s => s.layer === "asis")}
+    areas={processAreas}
+    areaConnections={areaConnections}
+    title="AS-IS Process Map"
+    layer="asis"
+  />
+
+Add an "Auto-generate connections" button in the map tab that calls
+POST /capture/:engId/area-connections/auto-generate then refreshes.
+
+---
+
+WHAT THE WORKFLOW LOOKS LIKE FOR THE SKOOL ENGAGEMENT
+
+1. Create process areas from the sidebar:
+   - "Student Intake" (main, sort 1, blue)
+   - "Triage and Routing" (main, sort 2, blue)
+   - "Written Response" (branch, sort 3, branchLabel="Written response")
+   - "Call Escalation" (branch, sort 4, branchLabel="Escalate to call")
+   - "Off-topic Handling" (branch, sort 5, branchLabel="Off-topic message")
+   - "Deal Assessment" (main, sort 6, blue)
+   - "Weekly Group Call" (parallel, isParallel=true, purple)
+
+2. Assign steps to areas:
+   - Steps 1-2 → Student Intake
+   - Steps 3-5 → Triage and Routing
+   - Step 7 → Written Response
+   - Steps 10-12 → Call Escalation
+   - Step 4 → Off-topic Handling
+   - Steps 9-11 → Deal Assessment
+   - Step 13 → Weekly Group Call
+
+3. Click "Auto-generate connections" → connections created
+
+4. Map renders showing 7 area boxes, branching arrows from Triage,
+   parallel dotted arrow to Weekly Group Call
+
+5. Click any area box → drill into step-level view for that area
+
+---
+
+VERIFICATION
+
+1. pnpm --filter @workspace/db run generate — show SQL before pushing
+2. pnpm run typecheck — zero errors
+3. Create 3 process areas, assign steps to them
+4. Verify sidebar shows areas with step counts
+5. Verify clicking an area filters the step list to that area's steps
+6. Verify "Imported / Unassigned" shows steps not yet assigned
+7. Auto-generate connections, verify area-level map renders with arrows
+8. Verify parallel area renders with dashed border and purple arrow
+9. This must work for ANY engagement, not just Skool:
+   - A simple linear process: one chain of main areas, no branches
+   - A branching process: one area with multiple branch areas off it
+   - A process with a parallel track: main chain + one parallel area

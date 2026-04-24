@@ -253,6 +253,8 @@ export const processStepsTable = pgTable("process_steps", {
   // Part 3: Classification dispute (consultant can override AI flags)
   classificationDisputed: boolean("classification_disputed").notNull().default(false),
   classificationDisputeNote: text("classification_dispute_note"),
+  // Client-facing annotation: free-text note the client adds to give context or correct information
+  clientNotes: text("client_notes"),
 
   // ── Gateway / branching metadata (Change 1) ──────────────────────────────
   // gatewayType: XOR (exclusive) | OR (inclusive) | AND (parallel) — only set when stepType="decision"

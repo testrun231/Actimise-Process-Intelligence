@@ -1071,7 +1071,16 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
           </TabsContent>
 
           {/* INTERVIEW TAB */}
-          <TabsContent value="interview" className="mt-4">
+          <TabsContent value="interview" className="mt-4 space-y-4">
+            <div className="flex items-start gap-3 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3">
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#2563eb" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 mt-0.5"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+              <div>
+                <p className="text-sm font-semibold text-blue-800">One process at a time</p>
+                <p className="text-xs text-blue-700 mt-0.5 leading-relaxed">
+                  This platform is designed to focus on a single, clearly defined process per engagement. Keeping the scope narrow ensures the analysis stays accurate, the map stays clean, and the recommendations stay actionable. Do not branch into multiple processes — if a second process is identified, capture it as a separate engagement.
+                </p>
+              </div>
+            </div>
             <Card>
               <CardHeader>
                 <CardTitle>AI Discovery Interview</CardTitle>

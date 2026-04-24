@@ -5676,7 +5676,7 @@ router.patch("/capture/:engId/steps/:stepId", requireAuth, express.json({ limit:
   const [existing] = await db.select().from(processStepsTable).where(and(eq(processStepsTable.id, stepId), eq(processStepsTable.engagementId, engId))).limit(1);
   if (!existing) { res.status(404).json({ error: "Step not found" }); return; }
 
-  const { stepName, stepType, swimlane, pathLabel, gatewayType, terminatesPath, isParallelTrack, sortOrder } = req.body as Record<string, any>;
+  const { stepName, stepType, swimlane, pathLabel, gatewayType, terminatesPath, isParallelTrack, sortOrder, clientNotes } = req.body as Record<string, any>;
   const patch: Record<string, any> = {};
 
   if (stepName !== undefined) patch.stepName = String(stepName).trim().slice(0, 300);
@@ -5687,6 +5687,7 @@ router.patch("/capture/:engId/steps/:stepId", requireAuth, express.json({ limit:
   if (terminatesPath !== undefined) patch.terminatesPath = Boolean(terminatesPath);
   if (isParallelTrack !== undefined) patch.isParallelTrack = Boolean(isParallelTrack);
   if (sortOrder !== undefined && !isNaN(Number(sortOrder))) patch.sortOrder = Number(sortOrder);
+  if (clientNotes !== undefined) patch.clientNotes = clientNotes === null || clientNotes === "" ? null : String(clientNotes).slice(0, 2000);
 
   if (Object.keys(patch).length === 0) { res.status(400).json({ error: "No valid fields provided" }); return; }
 
