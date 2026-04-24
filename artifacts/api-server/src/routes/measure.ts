@@ -126,7 +126,7 @@ router.patch("/measure/:engId/reviews/:id", requireAuth, async (req, res): Promi
 
 router.post("/measure/:engId/roi/calculate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
-  if (!checkAiRateLimit(engId, req.user!.userId)) {
+  if (!checkAiRateLimit(engId, req.user!.userId, req.user!.role)) {
     res.status(429).json({ error: "Too many AI generations. Please wait before generating again." }); return;
   }
 
@@ -259,7 +259,7 @@ IMPORTANT: Every number in your response must be traceable to the data provided 
 
 router.post("/measure/:engId/report/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
-  if (!checkAiRateLimit(engId, req.user!.userId)) {
+  if (!checkAiRateLimit(engId, req.user!.userId, req.user!.role)) {
     res.status(429).json({ error: "Too many AI generations. Please wait before generating again." }); return;
   }
 

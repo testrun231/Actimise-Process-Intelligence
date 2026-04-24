@@ -1,6 +1,10 @@
 const generationCounts = new Map<string, { count: number; resetAt: number }>();
 
-export function checkAiRateLimit(engId: number, userId: number): boolean {
+const EXEMPT_ROLES = new Set(["actimise_admin", "actimise_consultant"]);
+
+export function checkAiRateLimit(engId: number, userId: number, role?: string): boolean {
+  if (role && EXEMPT_ROLES.has(role)) return true;
+
   const key = `${engId}:${userId}`;
   const now = Date.now();
   const entry = generationCounts.get(key);

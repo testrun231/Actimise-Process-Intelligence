@@ -81,7 +81,7 @@ router.get("/enable/:engId", requireAuth, async (req, res): Promise<void> => {
 
 router.post("/enable/:engId/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
-  if (!checkAiRateLimit(engId, req.user!.userId)) {
+  if (!checkAiRateLimit(engId, req.user!.userId, req.user!.role)) {
     res.status(429).json({ error: "Too many AI generations. Please wait before generating again." }); return;
   }
 
@@ -310,44 +310,60 @@ Include at minimum: a quick_reference for each process role (audience: client), 
 router.post("/enable/:engId/sops/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
-  const [selectedApproach, rawSteps, rawContext] = await Promise.all([
+  const [selectedApproach, rawSteps, rawContext, rawRecs, rawRoadmap, rawRootCauses] = await Promise.all([
     fetchSelectedApproach(engId),
     db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId)),
     db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId)),
+    db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId)),
+    db.select().from(roadmapItemsTable).where(eq(roadmapItemsTable.engagementId, engId)),
+    db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId)),
   ]);
   const steps = decryptMany(rawSteps, STEP_FIELDS);
   const tobe = steps.filter(s => s.layer === "tobe");
   const asis = steps.filter(s => s.layer === "asis");
   const targetSteps = tobe.length > 0 ? tobe : asis;
   const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
+  const recommendations = decryptMany(rawRecs, REC_FIELDS);
+  const roadmap = decryptMany(rawRoadmap, ROADMAP_FIELDS);
+  const rootCauses = decryptMany(rawRootCauses, RC_FIELDS);
   const { buildSopApproachBlock } = await import("../lib/approach");
   const sopApproachBlock = selectedApproach ? buildSopApproachBlock(selectedApproach) : "";
 
-  const prompt = `You are a process documentation expert. Generate SOPs calibrated to the programme approach specified below.
+  const hasSteps = targetSteps.length > 0;
+  const sopContext = hasSteps
+    ? `PROCESS STEPS TO DOCUMENT:\n${JSON.stringify(targetSteps)}`
+    : `No process steps have been captured yet. Generate SOPs based on the recommendations and roadmap — create one SOP per key recommendation or logical workstream.\n\nRECOMMENDATIONS:\n${JSON.stringify(recommendations)}\n\nROADMAP ITEMS:\n${JSON.stringify(roadmap)}`;
+
+  const rootCauseBlock = rootCauses.length > 0
+    ? `ROOT CAUSES BEING ADDRESSED:\n${rootCauses.map(rc => `- [${(rc as any).severity?.toUpperCase() ?? "MEDIUM"}] ${rc.title}: ${rc.description}`).join("\n")}\n\nIMPORTANT: Each SOP must include a 'context' field explaining which root cause(s) it addresses and what improvement it delivers.\n`
+    : "";
+
+  const prompt = `You are a senior process documentation specialist. Generate professional, industry-standard SOPs. Use British English throughout. Always generate at least 3–5 SOPs.
 ${sopApproachBlock}
 
-PROCESS STEPS TO DOCUMENT:
-${JSON.stringify(targetSteps)}
+${sopContext}
 
 CLIENT CONTEXT:
 ${JSON.stringify(context ?? "Not available")}
 
-For each step, return a JSON array:
+${rootCauseBlock}
+Return a JSON array. Each SOP must be highly specific, role-named, and actionable:
 [
   {
     "processStepId": <step id or null>,
-    "stepName": "<step name>",
-    "purpose": "<why this step exists>",
-    "scope": "<what is included/excluded>",
-    "rolesAndResponsibilities": "<who does what>",
-    "trigger": "<what starts this step>",
-    "requiredInputs": "<what must be ready before starting>",
-    "procedure": "<numbered list of sub-steps>",
-    "decisionRules": "<decision criteria if applicable>",
-    "qualityChecks": "<how to verify correctness>",
-    "approvalRules": "<what needs approval and who approves>",
-    "exceptionHandling": "<what to do if something goes wrong>",
-    "escalationPath": "<who to escalate to>"
+    "stepName": "<clear, specific name for this procedure>",
+    "context": "<1-2 sentences: which root cause(s) this SOP addresses and what improvement it delivers>",
+    "purpose": "<why this procedure exists — business rationale in 1-2 sentences>",
+    "scope": "<what is in scope and explicitly what is out of scope>",
+    "rolesAndResponsibilities": "<specific named roles and what each does — use RACI language>",
+    "trigger": "<the specific event or condition that starts this procedure>",
+    "requiredInputs": "<documents, data, system states required before starting>",
+    "procedure": "<numbered sub-steps: 1. Do X\\n2. Check Y\\n3. Approve Z — be precise, minimum 5 steps>",
+    "decisionRules": "<clear decision criteria: IF condition THEN action>",
+    "qualityChecks": "<specific verification steps and acceptance criteria>",
+    "approvalRules": "<who must approve what, under what conditions>",
+    "exceptionHandling": "<what to do when things go wrong — specific scenarios>",
+    "escalationPath": "<named roles and time thresholds for escalation>"
   }
 ]
 
@@ -581,7 +597,7 @@ const PLAN_FIELDS = ["planContent"] as const;
 
 router.post("/enable/:engId/change-management/generate", requireConsultant, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
-  if (!checkAiRateLimit(engId, req.user!.userId)) {
+  if (!checkAiRateLimit(engId, req.user!.userId, req.user!.role)) {
     res.status(429).json({ error: "Too many AI generations. Please wait before generating again." });
     return;
   }

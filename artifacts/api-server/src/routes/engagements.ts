@@ -1100,7 +1100,7 @@ router.patch("/engagements/:id/team/:userId/role", requireConsultant, async (req
 // ── Proposal generation ────────────────────────────────────────────────────
 router.post("/engagements/:engId/proposal/generate", requireConsultant, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
-  if (!checkAiRateLimit(engId, req.user!.userId)) {
+  if (!checkAiRateLimit(engId, req.user!.userId, req.user!.role)) {
     res.status(429).json({ error: "Too many AI generations. Please wait before generating again." }); return;
   }
   try {
@@ -1484,7 +1484,7 @@ const DIAG_ANALYSIS_FIELDS = ["inefficiencyExplanation","businessCaseEstimate","
 
 router.post("/engagements/:engId/post-diagnostic-proposal/generate", requireConsultant, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
-  if (!checkAiRateLimit(engId, req.user!.userId)) {
+  if (!checkAiRateLimit(engId, req.user!.userId, req.user!.role)) {
     res.status(429).json({ error: "Too many AI generations. Please wait before generating again." });
     return;
   }

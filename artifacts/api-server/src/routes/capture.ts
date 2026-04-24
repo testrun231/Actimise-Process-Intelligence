@@ -2733,7 +2733,7 @@ router.post("/capture/:engId/import-sessions/:sessionId/complete", requireAuth, 
   const sessionId = parseInt(Array.isArray(req.params.sessionId) ? req.params.sessionId[0] : req.params.sessionId, 10);
   const userId = (req as any).user?.userId ?? (req as any).user?.id ?? 0;
 
-  if (!checkAiRateLimit(engId, userId)) {
+  if (!checkAiRateLimit(engId, userId, (req as any).user?.role)) {
     res.status(429).json({ error: "AI rate limit exceeded. Please wait before trying again." }); return;
   }
 
@@ -3203,7 +3203,7 @@ router.post("/capture/:engId/import-event-log/batch", requireAuth, async (req, r
   }
 
   const batchUserId = (req as any).user?.userId ?? (req as any).user?.id ?? 0;
-  if (!checkAiRateLimit(engId, batchUserId)) {
+  if (!checkAiRateLimit(engId, batchUserId, (req as any).user?.role)) {
     res.status(429).json({ error: "AI rate limit exceeded. Please wait before trying again." }); return;
   }
 
@@ -4119,7 +4119,7 @@ router.delete("/design/:engId/tobe-map/steps/:stepId", requireAuth, async (req, 
 
 router.post("/design/:engId/tobe-map/generate", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
-  if (!checkAiRateLimit(engId, req.user!.userId)) {
+  if (!checkAiRateLimit(engId, req.user!.userId, req.user!.role)) {
     res.status(429).json({ error: "Too many AI generations. Please wait before generating again." });
     return;
   }
@@ -5028,7 +5028,7 @@ const OPTION_CONFIGS: Record<string, { label: string; guidance: string; toolRule
 
 router.post("/design/:engId/tobe-map/generate-option", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
-  if (!checkAiRateLimit(engId, req.user!.userId)) {
+  if (!checkAiRateLimit(engId, req.user!.userId, req.user!.role)) {
     res.status(429).json({ error: "Too many AI generations. Please wait before generating again." });
     return;
   }

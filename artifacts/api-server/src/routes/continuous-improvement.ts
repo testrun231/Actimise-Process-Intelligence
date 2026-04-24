@@ -119,7 +119,7 @@ router.delete("/ci-items/:id", requireConsultant, async (req, res): Promise<void
 
 router.post("/engagements/:engId/ci-items/generate", requireConsultant, async (req, res): Promise<void> => {
   const engId = parseInt(String(req.params.engId), 10);
-  if (!checkAiRateLimit(engId, req.user!.userId)) {
+  if (!checkAiRateLimit(engId, req.user!.userId, req.user!.role)) {
     res.status(429).json({ error: "Too many AI generations. Please wait before generating again." }); return;
   }
   try {

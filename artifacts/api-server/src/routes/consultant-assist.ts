@@ -61,7 +61,7 @@ router.post(
     if (!message?.trim()) { res.status(400).json({ error: "Message required" }); return; }
     if (message.length > 4000) { res.status(400).json({ error: "Message too long" }); return; }
 
-    const limited = checkAiRateLimit(engId, req.user!.userId);
+    const limited = checkAiRateLimit(engId, req.user!.userId, req.user!.role);
     if (!limited) { res.status(429).json({ error: "Rate limit reached" }); return; }
 
     const [rawContext, rawStakeholders, rawMetrics, rawSessions, rawSrcRows, rawProcCtx, rawEngagement] = await Promise.all([
@@ -199,7 +199,7 @@ router.post(
   async (req, res): Promise<void> => {
     const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
-    const limited = checkAiRateLimit(engId, req.user!.userId);
+    const limited = checkAiRateLimit(engId, req.user!.userId, req.user!.role);
     if (!limited) { res.status(429).json({ error: "Rate limit reached" }); return; }
 
     const [rawCtx, rawProcCtx, rawSteps, rawSessions, rawSources, rawConflicts, rawDiscCtx, rawStakeholders] = await Promise.all([
