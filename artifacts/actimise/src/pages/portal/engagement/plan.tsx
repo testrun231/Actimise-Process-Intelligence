@@ -17,7 +17,8 @@ import { apiFetch } from "@/lib/api";
 import {
   RefreshCw, Users, Cpu, GitMerge, Shield,
   CheckCircle2, Circle, Zap, AlertTriangle, Target,
-  UserCheck, TrendingUp, ClipboardList, MessageSquare
+  UserCheck, TrendingUp, ClipboardList, MessageSquare,
+  Map, Clock, User, GitBranch, ChevronDown
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -93,6 +94,7 @@ export default function PortalPlanPage({ params }: Props) {
   const isClient = CLIENT_ROLES.includes(user?.role ?? "");
 
   const [readiness, setReadiness] = useState<any>(null);
+  const [roadmap, setRoadmap] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const { start: genStart, finish: genFinish, isActive: genActive, subscribe: genSubscribe } = useGeneration();
   const genKey = `portal:${engId}:plan`;
@@ -143,8 +145,12 @@ export default function PortalPlanPage({ params }: Props) {
 
   const load = useCallback(async () => {
     try {
-      const d = await apiFetch<any>(`/plan/${engId}/readiness`, token);
-      setReadiness(d);
+      const [readinessData, planData] = await Promise.allSettled([
+        apiFetch<any>(`/plan/${engId}/readiness`, token),
+        apiFetch<any>(`/plan/${engId}`, token),
+      ]);
+      if (readinessData.status === "fulfilled") setReadiness(readinessData.value);
+      if (planData.status === "fulfilled") setRoadmap(planData.value?.roadmap ?? []);
     } catch { } finally { setLoading(false); }
   }, [engId, token]);
 
@@ -239,17 +245,127 @@ export default function PortalPlanPage({ params }: Props) {
           )}
         </div>
 
-        {!readiness ? (
+        {roadmap.length === 0 && !readiness ? (
           <Card>
             <CardContent className="py-16 text-center text-muted-foreground">
               <ClipboardList className="h-12 w-12 mx-auto mb-4 opacity-30" />
-              <p className="font-semibold text-lg mb-2">Your readiness plan is being prepared</p>
+              <p className="font-semibold text-lg mb-2">Your plan is being prepared</p>
               <p className="text-sm max-w-md mx-auto">
                 Your implementation roadmap and change readiness plan will appear here once your consultant has generated them. This gives you a clear view of what to address before go-live — and in what order.
               </p>
             </CardContent>
           </Card>
-        ) : (
+        ) : null}
+
+        {/* ── Implementation Roadmap ─────────────────────────────────────── */}
+        {roadmap.length > 0 && (() => {
+          const PHASE_LABELS: Record<string, string> = {
+            quick_wins: "Quick Wins (0–30 days)",
+            medium_term: "Medium Term (1–3 months)",
+            long_term: "Long Term (3–6 months)",
+          };
+          const PHASE_COLORS: Record<string, { border: string; header: string; badge: string }> = {
+            quick_wins: { border: "border-emerald-200 dark:border-emerald-500/30", header: "text-emerald-700 dark:text-emerald-400", badge: "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300" },
+            medium_term: { border: "border-amber-200 dark:border-amber-500/30", header: "text-amber-700 dark:text-amber-400", badge: "bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300" },
+            long_term: { border: "border-blue-200 dark:border-blue-500/30", header: "text-blue-700 dark:text-blue-400", badge: "bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300" },
+          };
+          const IMPACT_COLORS_ITEM: Record<string, string> = {
+            high: "border-l-red-400",
+            medium: "border-l-amber-400",
+            low: "border-l-green-400",
+          };
+          const phases = ["quick_wins", "medium_term", "long_term"];
+          const quickWinItems = roadmap.filter((i: any) => i.phase === "quick_wins" || (i.impactLevel === "high" && i.effortLevel === "low"));
+          return (
+            <div className="space-y-4">
+              <div className="flex items-center gap-2">
+                <Map className="h-5 w-5 text-primary" />
+                <h2 className="text-lg font-semibold">Implementation Roadmap</h2>
+                <Badge variant="outline" className="ml-auto text-xs font-normal">{roadmap.length} task{roadmap.length !== 1 ? "s" : ""}</Badge>
+              </div>
+
+              {quickWinItems.length > 0 && (
+                <div className="flex items-start gap-3 p-3.5 bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 rounded-xl">
+                  <Zap className="h-5 w-5 text-emerald-600 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-sm font-semibold text-emerald-800 dark:text-emerald-300">
+                      {quickWinItems.length} Quick Win{quickWinItems.length !== 1 ? "s" : ""} identified
+                    </p>
+                    <p className="text-xs text-emerald-700 dark:text-emerald-400 mt-0.5">
+                      High impact, low effort — these are recommended starting points to build early momentum.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {phases.map(phase => {
+                const items = roadmap.filter((i: any) => i.phase === phase);
+                if (items.length === 0) return null;
+                const cfg = PHASE_COLORS[phase];
+                return (
+                  <div key={phase}>
+                    <div className="flex items-center gap-2 mb-2">
+                      <h3 className={cn("text-xs font-semibold uppercase tracking-wider", cfg.header)}>{PHASE_LABELS[phase]}</h3>
+                      <span className={cn("text-xs font-medium px-2 py-0.5 rounded-full", cfg.badge)}>{items.length}</span>
+                    </div>
+                    <div className="space-y-2">
+                      {items.map((item: any) => (
+                        <details key={item.id} className="group">
+                          <summary className={cn(
+                            "flex items-start gap-3 pl-3 border-l-4 p-3 rounded-r-lg bg-muted/30 cursor-pointer list-none",
+                            IMPACT_COLORS_ITEM[item.impactLevel] ?? "border-l-gray-300"
+                          )}>
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <p className="text-sm font-medium">{item.description}</p>
+                                {item.impactLevel === "high" && item.effortLevel === "low" && (
+                                  <span className="bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-400 text-xs font-medium px-1.5 py-0.5 rounded flex items-center gap-0.5">
+                                    <Zap className="h-2.5 w-2.5" />Quick Win
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-2 mt-1.5 text-xs text-muted-foreground flex-wrap">
+                                {item.owner && <span className="flex items-center gap-1"><User className="h-3 w-3" />{item.owner}</span>}
+                                {item.timeline && <span className="flex items-center gap-1"><Clock className="h-3 w-3" />{item.timeline}</span>}
+                                <span className={cn("px-1.5 py-0.5 rounded text-xs font-medium capitalize",
+                                  item.impactLevel === "high" ? "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400" :
+                                  item.impactLevel === "medium" ? "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400" : "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400"
+                                )}>{item.impactLevel} impact</span>
+                              </div>
+                            </div>
+                            <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0 mt-0.5 transition-transform group-open:rotate-180" />
+                          </summary>
+                          <div className={cn(
+                            "ml-3 mt-0 pl-4 border-l-4 py-3 space-y-2 text-xs rounded-r-lg bg-card",
+                            IMPACT_COLORS_ITEM[item.impactLevel] ?? "border-l-gray-300"
+                          )}>
+                            {item.dependencies && (
+                              <div className="flex items-start gap-1.5 text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10 border border-amber-100 dark:border-amber-500/20 rounded p-2">
+                                <GitBranch className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                                <div>
+                                  <p className="font-semibold mb-0.5">Preconditions / depends on</p>
+                                  <p>{item.dependencies}</p>
+                                </div>
+                              </div>
+                            )}
+                            <div className="grid grid-cols-2 gap-2">
+                              {item.owner && <div><p className="text-muted-foreground">Accountable owner</p><p className="font-medium">{item.owner}</p></div>}
+                              {item.timeline && <div><p className="text-muted-foreground">Target timeline</p><p className="font-medium">{item.timeline}</p></div>}
+                              <div><p className="text-muted-foreground">Expected impact</p><p className="font-medium capitalize">{item.impactLevel}</p></div>
+                              <div><p className="text-muted-foreground">Delivery effort</p><p className="font-medium capitalize">{item.effortLevel}</p></div>
+                            </div>
+                          </div>
+                        </details>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })()}
+
+        {readiness ? (
           <div className="space-y-5">
             <AiDraftBanner clientFacing />
 
@@ -587,7 +703,7 @@ export default function PortalPlanPage({ params }: Props) {
               </div>
             )}
           </div>
-        )}
+        ) : null}
 
         {/* Phase approval */}
         <PhaseApprovalCard engId={engId} phase={5} className="mt-6" />
