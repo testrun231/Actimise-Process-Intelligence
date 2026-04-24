@@ -2416,11 +2416,12 @@ function buildBatchPrompt(opts: {
 
   const totalRows = sources.reduce((a, s) => a + s.rowCount, 0);
 
-  // Pre-analyse columns for explicit branch mandates + skeleton
+  // Pre-analyse columns for explicit branch mandates
+  // NOTE: Skeleton injection is disabled — it conflicts with the output shape template
+  // and causes the model to return empty steps[]. Branch mandate text is sufficient.
   const branchAnalyses = analyseCSVBranches(sources);
   const branchMandateBlock = buildBranchMandateBlock(branchAnalyses);
-  const { skeletonJson, skeletonSteps } = generateBranchSkeleton(branchAnalyses);
-  const hasSkeleton = skeletonSteps.length > 2; // more than just start + main_1
+  const hasSkeleton = false; // skeleton disabled — branch mandate alone is sufficient
 
   const sourcesBlock = sampledSources
     .map(s => `=== SOURCE: ${s.fileName} (${s.rowCount.toLocaleString()} rows${s.truncated ? `, sampled to ${s.sampledRows}` : ""}) ===\n${s.content}`)
@@ -3077,30 +3078,91 @@ router.post("/capture/:engId/import-event-log/batch", requireAuth, async (req, r
       extractionMode,
     });
 
-    const raw = await generateText(
-      "You are a senior process analyst producing evidence-linked AS-IS process models for client deliverables. Follow extraction phases A–E exactly. Return only valid JSON.",
-      prompt,
-      16000,
-    );
+    const EXTRACTION_SYS = "You are a senior process analyst producing evidence-linked AS-IS process models for client deliverables. Follow extraction phases A–E exactly. Return only valid JSON.";
 
-    let extractedRaw: Record<string, unknown> = {};
-    try {
-      const jsonMatch = raw.match(/\{[\s\S]*\}/);
-      if (jsonMatch) extractedRaw = JSON.parse(jsonMatch[0]);
-    } catch {
+    async function runExtraction(p: string): Promise<Record<string, unknown>> {
+      const raw = await generateText(EXTRACTION_SYS, p, 16000);
+      try {
+        const jsonMatch = raw.match(/\{[\s\S]*\}/);
+        if (jsonMatch) return JSON.parse(jsonMatch[0]);
+      } catch { /* fall through */ }
+      return {};
+    }
+
+    // Build a lean fallback prompt for when the primary extraction produces 0 steps.
+    // Bypasses all rule blocks and the branch mandate — just the data and a minimal
+    // output shape, which reliably forces the model to emit actual steps.
+    function buildFallbackPrompt(srcs: typeof insertedSources, ctxStr: string): string {
+      const srcBlock = srcs.map(s => {
+        const lines = s.csvText.split("\n").filter(l => l.trim());
+        const preview = lines.slice(0, Math.min(lines.length, 201)).join("\n");
+        return `=== ${s.fileName} (${s.rowCount} rows) ===\n${preview}`;
+      }).join("\n\n");
+
+      return `You are a business process analyst. Extract an AS-IS process map from the operational log data below.
+
+${ctxStr ? `CONTEXT:\n${ctxStr}\n` : ""}
+DATA:
+${srcBlock}
+
+Rules:
+1. Find the REPEATED ACTIVITIES that constitute the core business process (not individual messages).
+2. Group similar events into named process STEPS (use imperative verb-object phrases, e.g. "Submit deal assessment request").
+3. Identify at least 8–15 distinct steps. Include decision points (gateways) where the data shows branching outcomes.
+4. Return ONLY this JSON (no markdown, no prose):
+
+{
+  "target_process_name": "infer from data",
+  "swimlanes": [{"id":"sl_student","name":"Student"},{"id":"sl_ops","name":"Operations Team"}],
+  "steps": [
+    {"id":"s_1","number":1,"lane_id":"sl_ops","type":"start","name":"Step name","description":"what happens","evidence_status":"observed","confidence":0.85,"path_label":null,"is_parallel_track":false,"terminates_path":false,"gateway_type":null,"flags":{"volume_bottleneck":false,"ownership_bottleneck":false,"automation_candidate":false,"evidence_gap":false},"metrics":{"event_count":0,"median_time_to_complete_mins":null,"rework_rate":0},"systems_used":[],"evidence_source_ids":[],"action_type":"manual","owner_concentration":{"top_actor":"","top_actor_share":0}}
+  ],
+  "gateways": [],
+  "loops": [],
+  "end_events": [{"id":"ee_1","name":"Case resolved","description":null,"desirable":true,"after_step_id":"s_1","evidence_source_ids":[]}],
+  "summary": "2-3 sentence summary",
+  "alias_resolutions": [],
+  "out_of_scope_events": [],
+  "unplaced_events": [],
+  "unused_inputs": [],
+  "capture_readiness": {"score_0_100": 60, "reasons": []},
+  "low_evidence_warning": false,
+  "self_check_notes": "Fallback extraction"
+}`;
+    }
+
+    let extractedRaw = await runExtraction(prompt);
+
+    // If the primary extraction produced no steps, retry with a simpler focused prompt
+    const primaryStepCount = Array.isArray(extractedRaw.steps) ? (extractedRaw.steps as any[]).length : 0;
+    if (primaryStepCount === 0) {
+      const fallbackPrompt = buildFallbackPrompt(insertedSources, contextStr);
+      extractedRaw = await runExtraction(fallbackPrompt);
+    }
+
+    // If neither attempt produced steps, fail
+    if (!Array.isArray(extractedRaw.steps) || (extractedRaw.steps as any[]).length === 0) {
+      await db.delete(captureDataSourcesTable).where(inArray(captureDataSourcesTable.id, insertedSources.map(s => s.id)));
       await db.update(captureImportSessionsTable).set({ status: "failed", completedAt: new Date() }).where(eq(captureImportSessionsTable.id, importSession.id));
-      res.status(500).json({ error: "Failed to parse AI extraction response" }); return;
+      res.status(422).json({
+        validationOutcome: {
+          status: "block",
+          blockingIssues: [{ code: "NO_STEPS", severity: "block", field: "steps", message: "No steps emitted.", suggestion: "Add more context in Session Notes describing the process, then retry." }],
+          warnings: [],
+          summary: "Extraction failed quality checks — 1 issue prevented it from being saved.",
+          checkedAt: new Date().toISOString(),
+        },
+        error: "No steps emitted after retry. Add context in Session Notes and retry.",
+      }); return;
     }
 
     const batchId = `evtbatch_${engId}_${importSession.id}_${Date.now()}`;
     let rawItems: RawExtractedItem[];
     let evtExtractionMeta: ExtractionMeta | undefined;
-    if (Array.isArray(extractedRaw.steps) && (extractedRaw.steps as any[]).length > 0) {
+    {
       const parsed = parseExtractionOutputToItems(extractedRaw, batchId);
       rawItems = parsed.rawItems;
       evtExtractionMeta = parsed.extractionMeta;
-    } else {
-      rawItems = ((extractedRaw.items ?? []) as RawExtractedItem[]).map(item => ({ ...item, importBatchId: batchId }));
     }
 
     const totalRows = insertedSources.reduce((a, s) => a + s.rowCount, 0);
