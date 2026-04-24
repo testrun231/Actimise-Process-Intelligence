@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { Router, json as expressJson } from "express";
 import { db } from "@workspace/db";
 import {
   engagementsTable,
@@ -15,6 +15,7 @@ import {
   artefactReleasesTable,
   engagementAccessTable,
   usersTable,
+  measureReportsTable,
 } from "@workspace/db";
 import { eq, and, asc } from "drizzle-orm";
 import { requireAuth, requireConsultant, requireEngagementAccess } from "../lib/auth";
@@ -188,6 +189,97 @@ router.post("/report/:engId/revoke", requireConsultant, asyncRoute(async (req, r
   res.json({ success: true });
 }));
 
+// ── POST /report/:engId/override ─────────────────────────────────────────────
+// Consultant uploads a custom report file (PDF, DOCX, etc.) as base64.
+// Once uploaded, clients see a download button instead of (or alongside) the AI report.
+router.post("/report/:engId/override", expressJson({ limit: "20mb" }), requireConsultant, asyncRoute(async (req, res) => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const { base64, fileName, mimeType } = req.body as {
+    base64: string;
+    fileName: string;
+    mimeType: string;
+  };
+  if (!base64 || !fileName) {
+    res.status(400).json({ error: "base64 and fileName are required" });
+    return;
+  }
+  // Validate size: ~10 MB max (base64 is ~1.33x raw, so 10 MB raw → ~13.3 MB base64)
+  if (base64.length > 14_000_000) {
+    res.status(413).json({ error: "File too large — maximum 10 MB" });
+    return;
+  }
+
+  const [existing] = await db.select({ id: measureReportsTable.id })
+    .from(measureReportsTable)
+    .where(eq(measureReportsTable.engagementId, engId));
+
+  const overrideData = {
+    overrideBase64: base64,
+    overrideFileName: fileName,
+    overrideMimeType: mimeType ?? "application/octet-stream",
+    overrideUploadedAt: new Date(),
+  };
+
+  if (existing) {
+    await db.update(measureReportsTable)
+      .set(overrideData)
+      .where(eq(measureReportsTable.id, existing.id));
+  } else {
+    // No AI-generated report yet — create a stub record so we can store the override
+    await db.insert(measureReportsTable)
+      .values({ engagementId: engId, content: "", isDraft: true, ...overrideData });
+  }
+
+  res.json({ success: true, fileName, mimeType });
+}));
+
+// ── DELETE /report/:engId/override ───────────────────────────────────────────
+// Removes the custom report override, reverting to the AI-generated report.
+router.delete("/report/:engId/override", requireConsultant, asyncRoute(async (req, res) => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  await db.update(measureReportsTable)
+    .set({ overrideBase64: null, overrideFileName: null, overrideMimeType: null, overrideUploadedAt: null })
+    .where(eq(measureReportsTable.engagementId, engId));
+  res.json({ success: true });
+}));
+
+// ── GET /report/:engId/override-file ─────────────────────────────────────────
+// Serves the uploaded custom report file for download.
+router.get("/report/:engId/override-file", requireAuth, asyncRoute(async (req, res) => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const user = req.user!;
+  const isConsultant = user.role === "actimise_admin" || user.role === "actimise_consultant";
+
+  // Clients must have a released report to download
+  if (!isConsultant) {
+    const release = await getReportRelease(engId);
+    if (!isClientVisible(null, release)) {
+      res.status(423).json({ locked: true });
+      return;
+    }
+  }
+
+  const [report] = await db.select({
+    overrideBase64: measureReportsTable.overrideBase64,
+    overrideFileName: measureReportsTable.overrideFileName,
+    overrideMimeType: measureReportsTable.overrideMimeType,
+  }).from(measureReportsTable).where(eq(measureReportsTable.engagementId, engId));
+
+  if (!report?.overrideBase64) {
+    res.status(404).json({ error: "No custom report file uploaded" });
+    return;
+  }
+
+  const buffer = Buffer.from(report.overrideBase64, "base64");
+  const mime = report.overrideMimeType ?? "application/octet-stream";
+  const safeName = (report.overrideFileName ?? "report").replace(/[^a-zA-Z0-9._-]/g, "_");
+
+  res.setHeader("Content-Type", mime);
+  res.setHeader("Content-Disposition", `attachment; filename="${safeName}"`);
+  res.setHeader("Content-Length", buffer.length);
+  res.send(buffer);
+}));
+
 // ── GET /report/:engId ────────────────────────────────────────────────────────
 router.get("/report/:engId", requireAuth, asyncRoute(async (req, res) => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
@@ -216,6 +308,7 @@ router.get("/report/:engId", requireAuth, asyncRoute(async (req, res) => {
     rawChangeImpacts,
     tobeIterations,
     [processCtx],
+    [reportRow],
   ] = await Promise.all([
     db.select().from(engagementsTable).where(eq(engagementsTable.id, engId)),
     db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId)),
@@ -240,6 +333,11 @@ router.get("/report/:engId", requireAuth, asyncRoute(async (req, res) => {
       .where(eq(tobeIterationsTable.engagementId, engId))
       .orderBy(asc(tobeIterationsTable.versionNumber)),
     db.select({ selectedApproach: processContextTable.selectedApproach }).from(processContextTable).where(eq(processContextTable.engagementId, engId)),
+    db.select({
+      overrideFileName: measureReportsTable.overrideFileName,
+      overrideMimeType: measureReportsTable.overrideMimeType,
+      overrideUploadedAt: measureReportsTable.overrideUploadedAt,
+    }).from(measureReportsTable).where(eq(measureReportsTable.engagementId, engId)),
   ]);
 
   if (!engagement) { res.status(404).json({ error: "Engagement not found" }); return; }
@@ -289,6 +387,11 @@ router.get("/report/:engId", requireAuth, asyncRoute(async (req, res) => {
     stats,
     selectedApproach: processCtx?.selectedApproach ?? null,
     generatedAt: new Date().toISOString(),
+    // Custom report override metadata (no base64 here — client downloads via override-file endpoint)
+    hasOverride: !!(reportRow?.overrideFileName),
+    overrideFileName: reportRow?.overrideFileName ?? null,
+    overrideMimeType: reportRow?.overrideMimeType ?? null,
+    overrideUploadedAt: reportRow?.overrideUploadedAt ?? null,
   });
 }));
 

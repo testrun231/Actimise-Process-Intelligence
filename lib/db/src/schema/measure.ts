@@ -47,6 +47,11 @@ export const measureReportsTable = pgTable("measure_reports", {
   content: text("content").notNull(),
   isDraft: boolean("is_draft").notNull().default(true),
   generatedAt: timestamp("generated_at", { withTimezone: true }).notNull().defaultNow(),
+  // Custom report override — consultant uploads their own PDF/document
+  overrideBase64: text("override_base64"),           // base64-encoded file content
+  overrideFileName: text("override_file_name"),       // original filename (e.g. "Final Report Q4.pdf")
+  overrideMimeType: text("override_mime_type"),       // e.g. "application/pdf"
+  overrideUploadedAt: timestamp("override_uploaded_at", { withTimezone: true }),
 });
 
 export type PostImplReview = typeof postImplReviewsTable.$inferSelect;

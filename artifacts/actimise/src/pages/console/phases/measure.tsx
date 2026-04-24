@@ -65,6 +65,11 @@ export default function MeasurePage({ params }: Props) {
   const [reportDelivered, setReportDelivered] = useState(false);
   const [deliveringReport, setDeliveringReport] = useState(false);
   const [revoking, setRevoking] = useState(false);
+  // Report override
+  const [overrideFileName, setOverrideFileName] = useState<string | null>(null);
+  const [overrideMimeType, setOverrideMimeType] = useState<string | null>(null);
+  const [uploadingOverride, setUploadingOverride] = useState(false);
+  const [removingOverride, setRemovingOverride] = useState(false);
   const [generatingCert, setGeneratingCert] = useState(false);
   const [showCertDialog, setShowCertDialog] = useState(false);
   const [certFields, setCertFields] = useState({ orgName: "", processName: "", startDate: "", endDate: "", outcomes: "", issuedBy: "Actimise Process Intelligence" });
@@ -82,9 +87,57 @@ export default function MeasurePage({ params }: Props) {
 
   useEffect(() => {
     apiFetch<any>(`/report/${engId}/status`, token)
-      .then(r => { if (typeof r?.released === "boolean") setReportDelivered(r.released); })
+      .then(r => {
+        if (typeof r?.released === "boolean") setReportDelivered(r.released);
+      })
+      .catch(() => {});
+    // Also fetch override info from the report endpoint (consultant can see it)
+    apiFetch<any>(`/report/${engId}`, token)
+      .then(r => {
+        if (r?.overrideFileName) { setOverrideFileName(r.overrideFileName); setOverrideMimeType(r.overrideMimeType); }
+      })
       .catch(() => {});
   }, [engId, token]);
+
+  const uploadCustomReport = async (file: File) => {
+    setUploadingOverride(true);
+    try {
+      const reader = new FileReader();
+      const base64 = await new Promise<string>((resolve, reject) => {
+        reader.onload = (e) => {
+          const result = e.target?.result as string;
+          resolve(result.split(",")[1] ?? ""); // strip the data:...;base64, prefix
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+      await apiFetch(`/report/${engId}/override`, token, {
+        method: "POST",
+        body: JSON.stringify({ base64, fileName: file.name, mimeType: file.type || "application/octet-stream" }),
+      });
+      setOverrideFileName(file.name);
+      setOverrideMimeType(file.type || "application/octet-stream");
+      toast({ title: "Custom report uploaded", description: `"${file.name}" will be available for client download when the report is released.` });
+    } catch (e: any) {
+      toast({ title: "Upload failed", description: e?.message ?? "Could not upload the file", variant: "destructive" });
+    } finally {
+      setUploadingOverride(false);
+    }
+  };
+
+  const removeCustomReport = async () => {
+    setRemovingOverride(true);
+    try {
+      await apiFetch(`/report/${engId}/override`, token, { method: "DELETE" });
+      setOverrideFileName(null);
+      setOverrideMimeType(null);
+      toast({ title: "Custom report removed", description: "The AI-generated report will be shown to the client." });
+    } catch (e: any) {
+      toast({ title: "Failed to remove override", description: e?.message, variant: "destructive" });
+    } finally {
+      setRemovingOverride(false);
+    }
+  };
 
   const deliverReport = async () => {
     setDeliveringReport(true);
@@ -836,7 +889,7 @@ export default function MeasurePage({ params }: Props) {
 
                 {/* Delivery control */}
                 <Card className={cn("border", reportDelivered ? "border-green-500/40 bg-green-500/5" : "border-amber-500/30 bg-amber-500/5")}>
-                  <CardContent className="pt-4 pb-4">
+                  <CardContent className="pt-4 pb-4 space-y-3">
                     <div className="flex items-center justify-between gap-4 flex-wrap">
                       <div className="flex items-start gap-3">
                         {reportDelivered
@@ -851,24 +904,62 @@ export default function MeasurePage({ params }: Props) {
                           ) : (
                             <>
                               <p className="text-sm font-semibold text-amber-700 dark:text-amber-400">Report not yet delivered to client</p>
-                              <p className="text-xs text-muted-foreground mt-0.5">Review the report above, then click "Deliver to Client" when you are ready to publish it. The client will be notified by email.</p>
+                              <p className="text-xs text-muted-foreground mt-0.5">Review the report above, then click "Release to Client" when ready. The client will be notified by email.</p>
                             </>
                           )}
                         </div>
                       </div>
                       <div className="flex gap-2 shrink-0">
                         {reportDelivered ? (
-                          <Button size="sm" variant="outline" onClick={revokeReport} disabled={deliveringReport}>
+                          <Button size="sm" variant="outline" onClick={revokeReport} disabled={deliveringReport || revoking}>
                             <RotateCcw className="h-4 w-4 mr-2" />
-                            {deliveringReport ? "Withdrawing..." : "Withdraw Report"}
+                            {revoking ? "Withdrawing..." : "Withdraw from Client"}
                           </Button>
                         ) : (
                           <Button size="sm" onClick={deliverReport} disabled={deliveringReport}>
                             <Send className="h-4 w-4 mr-2" />
-                            {deliveringReport ? "Delivering..." : "Deliver to Client"}
+                            {deliveringReport ? "Releasing..." : "Release to Client"}
                           </Button>
                         )}
                       </div>
+                    </div>
+
+                    {/* Custom report upload */}
+                    <div className="border-t pt-3 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <p className="text-xs font-medium">Custom report file</p>
+                          <p className="text-[10px] text-muted-foreground">Upload your own PDF or document to give the client a polished download, alongside or instead of the AI report.</p>
+                        </div>
+                      </div>
+                      {overrideFileName ? (
+                        <div className="flex items-center gap-2 rounded-md bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 px-3 py-2">
+                          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-blue-600 shrink-0"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                          <span className="text-xs text-blue-800 dark:text-blue-300 font-medium flex-1 truncate">{overrideFileName}</span>
+                          <Button
+                            size="sm" variant="ghost"
+                            className="h-6 px-2 text-[10px] text-red-600 hover:text-red-700 hover:bg-red-50 shrink-0"
+                            onClick={removeCustomReport}
+                            disabled={removingOverride}
+                          >
+                            {removingOverride ? "Removing..." : "Remove"}
+                          </Button>
+                        </div>
+                      ) : (
+                        <label className={cn(
+                          "flex items-center gap-2 text-xs cursor-pointer rounded-md border border-dashed px-3 py-2 transition-colors",
+                          uploadingOverride ? "opacity-50 pointer-events-none" : "hover:bg-accent"
+                        )}>
+                          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                          {uploadingOverride ? "Uploading..." : "Upload custom report (PDF, DOCX, etc. — max 10 MB)"}
+                          <input
+                            type="file"
+                            className="sr-only"
+                            accept=".pdf,.doc,.docx,.pptx,.xlsx,.txt,.html"
+                            onChange={e => { const f = e.target.files?.[0]; if (f) uploadCustomReport(f); e.target.value = ""; }}
+                          />
+                        </label>
+                      )}
                     </div>
                   </CardContent>
                 </Card>
