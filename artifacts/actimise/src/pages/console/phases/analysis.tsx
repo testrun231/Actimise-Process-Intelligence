@@ -373,6 +373,8 @@ export default function AnalysisPage({ params }: Props) {
   const [showTracePanel, setShowTracePanel] = useState<boolean | null>(null);
   const [advancing, setAdvancing] = useState(false);
   const [releasing, setReleasing] = useState(false);
+  const [releasingReport, setReleasingReport] = useState(false);
+  const [reportReleased, setReportReleased] = useState<boolean | null>(null);
   const [gateBlocked, setGateBlocked] = useState<{ reasons: string[]; actions: string[] } | null>(null);
   const [overriding, setOverriding] = useState(false);
   const [expandedIds, setExpandedIds] = useState<Set<number>>(new Set());
@@ -543,7 +545,24 @@ export default function AnalysisPage({ params }: Props) {
     apiFetch<any>(`/engagements/${engId}/post-diagnostic-proposal`, token)
       .then(r => { if (r) setProposal(r); })
       .catch(() => {});
+    apiFetch<{ released: boolean }>(`/analysis/${engId}/release`, token)
+      .then(r => setReportReleased(r.released))
+      .catch(() => setReportReleased(false));
   }, [engId, token]);
+
+  const releaseReport = async (doRelease: boolean) => {
+    setReleasingReport(true);
+    try {
+      const r = await apiFetch<{ released: boolean }>(`/analysis/${engId}/release`, token, {
+        method: "POST",
+        body: JSON.stringify({ release: doRelease }),
+      });
+      setReportReleased(r.released);
+      toast({ title: doRelease ? "Report released to client" : "Report pulled back from client" });
+    } catch (err: any) {
+      toast({ title: "Could not update report visibility", description: err.message, variant: "destructive" });
+    } finally { setReleasingReport(false); }
+  };
 
   const generateProposal = async () => {
     setGeneratingProposal(true);
@@ -1824,12 +1843,33 @@ export default function AnalysisPage({ params }: Props) {
         <PhaseClientVisibilityPanel phase="analysis" engId={engId} />
 
         <div className="flex items-center justify-between pt-4 border-t gap-3">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            {/* Report-level release — controls whether the client can see the diagnostic report */}
+            {result && (
+              reportReleased ? (
+                <>
+                  <span className="text-xs text-muted-foreground flex items-center gap-1">
+                    <Eye className="h-3.5 w-3.5 text-green-500" />Report visible to client
+                  </span>
+                  <Button variant="outline" size="sm" onClick={() => releaseReport(false)} disabled={releasingReport}
+                    className="gap-1.5 text-destructive border-destructive/30 hover:bg-destructive/10">
+                    {releasingReport ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <EyeOff className="h-3.5 w-3.5" />}
+                    Hide report from client
+                  </Button>
+                </>
+              ) : (
+                <Button variant="default" onClick={() => releaseReport(true)} disabled={releasingReport} className="gap-2">
+                  {releasingReport ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Eye className="h-3.5 w-3.5" />}
+                  Release Report to Client
+                </Button>
+              )
+            )}
+            {/* Phase-level release — unlocks the Diagnose phase in the client portal */}
             <Button variant="outline" onClick={releaseToClient}
               disabled={releasing || (engagement as any)?.clientVisiblePhase >= 3}
               className="gap-2">
               <Users className="h-4 w-4" />
-              {releasing ? "Releasing…" : (engagement as any)?.clientVisiblePhase >= 3 ? "Released to client" : "Release to Client"}
+              {releasing ? "Releasing…" : (engagement as any)?.clientVisiblePhase >= 3 ? "Phase released to client" : "Release Phase to Client"}
             </Button>
             {(engagement as any)?.clientVisiblePhase >= 3 && (
               <>

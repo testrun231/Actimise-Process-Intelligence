@@ -24,7 +24,7 @@ import {
   captureGapsTable,
 } from "@workspace/db";
 const GAP_FIELDS = ["gapDescription","questionsToAsk"] as const;
-import { eq, asc } from "drizzle-orm";
+import { eq, asc, and } from "drizzle-orm";
 import { requireAuth, requireEngagementAccess, requireConsultant } from "../lib/auth";
 import { isClientVisible } from "../lib/release-policy";
 import { generateText, extractJsonObject } from "../lib/ai";
@@ -979,6 +979,65 @@ Top root causes: ${rootCauses.slice(0, 3).map((rc: any, i: number) => `${i + 1}.
 });
 
 // Inline edit of analysis result text fields (consultant override)
+// ── Analysis report release ────────────────────────────────────────────────────
+// GET: return current release state for the analysis result
+router.get("/analysis/:engId/release", requireConsultant, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const [release] = await db.select().from(artefactReleasesTable)
+    .where(and(
+      eq(artefactReleasesTable.engagementId, engId),
+      eq(artefactReleasesTable.artefactType, "analysis"),
+    ));
+  res.json({
+    released: !!release && (release.visibility === "client" || release.status === "released"),
+    release: release ?? null,
+  });
+});
+
+// POST: release or un-release the analysis report to the client
+router.post("/analysis/:engId/release", requireConsultant, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const { release: doRelease } = req.body as { release: boolean };
+
+  const [result] = await db.select({ id: analysisResultsTable.id })
+    .from(analysisResultsTable)
+    .where(eq(analysisResultsTable.engagementId, engId));
+  if (!result) { res.status(404).json({ error: "No analysis result found — run analysis first" }); return; }
+
+  const newStatus = doRelease ? "released" : "reviewed";
+  const newVisibility = doRelease ? "client" : "internal";
+
+  const [existing] = await db.select().from(artefactReleasesTable)
+    .where(and(
+      eq(artefactReleasesTable.engagementId, engId),
+      eq(artefactReleasesTable.artefactType, "analysis"),
+    ));
+
+  let record;
+  if (existing) {
+    const [updated] = await db.update(artefactReleasesTable)
+      .set({ status: newStatus, visibility: newVisibility, updatedAt: new Date() })
+      .where(eq(artefactReleasesTable.id, existing.id))
+      .returning();
+    record = updated;
+  } else {
+    const [inserted] = await db.insert(artefactReleasesTable)
+      .values({
+        engagementId: engId,
+        artefactType: "analysis",
+        artefactId: result.id,
+        status: newStatus,
+        visibility: newVisibility,
+        requiresReview: true,
+        autoReleaseEligible: false,
+      })
+      .returning();
+    record = inserted;
+  }
+
+  res.json({ released: doRelease, release: record });
+});
+
 router.patch("/analysis/:engId/result", requireConsultant, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
   const allowed = ["keyObservations", "automationOpportunities", "benchmarkComparison", "whatWeFoundSummary", "inefficiencyExplanation"] as const;

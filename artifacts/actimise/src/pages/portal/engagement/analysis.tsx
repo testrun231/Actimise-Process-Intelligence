@@ -780,7 +780,8 @@ function TechnicalView({ result, rootCauses }: { result: any; rootCauses: any[] 
 
 export default function PortalAnalysisPage({ params }: Props) {
   const engId = parseInt(params.engId, 10);
-  const { token } = useAuth();
+  const { token, user } = useAuth();
+  const isClient = ["client_owner", "client_viewer", "client"].includes(user?.role ?? "");
   const { toast } = useToast();
 
   const [data, setData] = useState<any>(null);
@@ -881,15 +882,17 @@ export default function PortalAnalysisPage({ params }: Props) {
                 {exportingPdf ? "Exporting…" : "Download PDF"}
               </Button>
             )}
-            <Button
-              onClick={runAnalysis}
-              disabled={analysing}
-              variant={result ? "outline" : "default"}
-              className="shrink-0"
-            >
-              <RefreshCw className={cn("h-4 w-4 mr-2", analysing && "animate-spin")} />
-              {analysing ? "Analysing…" : result ? "Re-run analysis" : "Run Analysis"}
-            </Button>
+            {!isClient && (
+              <Button
+                onClick={runAnalysis}
+                disabled={analysing}
+                variant={result ? "outline" : "default"}
+                className="shrink-0"
+              >
+                <RefreshCw className={cn("h-4 w-4 mr-2", analysing && "animate-spin")} />
+                {analysing ? "Analysing…" : result ? "Re-run analysis" : "Run Analysis"}
+              </Button>
+            )}
           </div>
         </div>
 
@@ -906,14 +909,25 @@ export default function PortalAnalysisPage({ params }: Props) {
           <Card>
             <CardContent className="py-16 text-center text-muted-foreground">
               <BarChart2 className="h-12 w-12 mx-auto mb-4 opacity-25" />
-              <p className="font-semibold text-lg mb-2 text-foreground">No report generated yet</p>
-              <p className="text-sm mb-6 max-w-md mx-auto">
-                Once you've completed the discovery interview and added your process steps, click below to generate your diagnostic report.
-              </p>
-              <Button onClick={runAnalysis} disabled={analysing} size="lg">
-                <RefreshCw className={cn("h-4 w-4 mr-2", analysing && "animate-spin")} />
-                {analysing ? "Analysing your process…" : "Generate Report"}
-              </Button>
+              {isClient ? (
+                <>
+                  <p className="font-semibold text-lg mb-2 text-foreground">Your report is being prepared</p>
+                  <p className="text-sm max-w-md mx-auto">
+                    Your consultant is working on your diagnostic report. It will appear here once it's ready.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p className="font-semibold text-lg mb-2 text-foreground">No report generated yet</p>
+                  <p className="text-sm mb-6 max-w-md mx-auto">
+                    Once you've completed the discovery interview and added your process steps, click below to generate your diagnostic report.
+                  </p>
+                  <Button onClick={runAnalysis} disabled={analysing} size="lg">
+                    <RefreshCw className={cn("h-4 w-4 mr-2", analysing && "animate-spin")} />
+                    {analysing ? "Analysing your process…" : "Generate Report"}
+                  </Button>
+                </>
+              )}
             </CardContent>
           </Card>
         ) : (
