@@ -2168,17 +2168,33 @@ router.post("/capture/:engId/import-event-log/apply", requireAuth, async (req, r
 // Scans each source CSV for categorical columns (low cardinality, meaningful
 // header keywords) and produces an explicit branching mandate block that is
 // injected into the AI prompt so it cannot miss or collapse distinct branches.
+// Keywords that identify columns worth mandating as branch points.
+// Deliberately excludes generic "type" (matches call_type, meeting_type, etc.)
+// because call/meeting type columns are categorisation, not process decision points.
+// activity_type is kept because distinct activity types ARE distinct process steps.
 const BRANCH_COLUMN_KEYWORDS = [
   "outcome", "status", "result", "decision", "disposition", "resolution",
-  "state", "verdict", "type", "call_type", "meeting_type", "responded",
-  "escalated", "reply_type", "response_type", "completeness", "activity_type",
-  "flag", "approved", "declined", "accepted", "rejected", "answered",
+  "state", "verdict", "responded", "escalated", "response_type",
+  "completeness", "activity_type", "flag", "approved", "declined",
+  "accepted", "rejected", "answered",
 ];
+// Minimum fraction that the SMALLEST branch must cover for a column to be
+// treated as a mandatory gateway. Prevents forcing gateways for columns where
+// one value appears in <15% of rows (e.g. weekly_group vs adhoc_11 in call logs).
+const BRANCH_MIN_COVERAGE = 0.15;
 
-function isCategoricalColumn(colName: string, distinctValues: string[]): boolean {
+function isCategoricalColumn(colName: string, distinctValues: string[], valMap?: Map<string, number>): boolean {
   const lower = colName.toLowerCase();
   if (!BRANCH_COLUMN_KEYWORDS.some(kw => lower.includes(kw))) return false;
   if (distinctValues.length < 2 || distinctValues.length > 12) return false;
+  // Apply minimum branch coverage: the smallest value-bucket must account for
+  // at least BRANCH_MIN_COVERAGE of rows so we don't mandate gateways for
+  // columns where one value appears in only a tiny fraction of records.
+  if (valMap && valMap.size >= 2) {
+    const total = Array.from(valMap.values()).reduce((a, v) => a + v, 0);
+    const minCount = Math.min(...Array.from(valMap.values()));
+    if (total > 0 && minCount / total < BRANCH_MIN_COVERAGE) return false;
+  }
   return true;
 }
 
@@ -2230,7 +2246,7 @@ function analyseCSVBranches(sources: Array<{ fileName: string; csvText: string }
       const colName = headers[ci]?.trim() ?? "";
       const valMap = colValueCounts.get(ci)!;
       const distinctValues = Array.from(valMap.keys()).sort();
-      if (!isCategoricalColumn(colName, distinctValues)) continue;
+      if (!isCategoricalColumn(colName, distinctValues, valMap)) continue;
       const totalNonEmpty = Array.from(valMap.values()).reduce((a, v) => a + v, 0);
       const valueCounts: Record<string, number> = {};
       for (const [v, c] of valMap) valueCounts[v] = c;

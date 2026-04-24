@@ -143,7 +143,8 @@ MINIMUM STEP COUNT RULE: For data with 3 or more source files representing an ac
 DETECTION PROCEDURE — run this on EVERY column before emitting steps:
 1. Identify columns that are categorical. Signals:
    - Low cardinality: 2–10 distinct non-null values
-   - Header contains: call_type, meeting_type, status, outcome, result, decision, disposition, resolution, responded, escalated, completeness, activity_type
+   - Header contains: status, outcome, result, decision, disposition, resolution, responded, escalated, completeness, activity_type
+   - NOTE: call_type and meeting_type columns are NOT categorical decision columns — they describe HOW an interaction happened, not WHETHER a decision was made. Do NOT create gateways from call_type or meeting_type values.
 2. For EACH column, list ALL distinct non-null values. Each distinct value = one separate branch.
 3. Create a decision step (type="gateway", gateway_type="XOR") — the evaluation activity that PRODUCES this outcome.
 4. For EACH distinct outcome value, create a SEPARATE branch step:
@@ -154,7 +155,8 @@ DETECTION PROCEDURE — run this on EVERY column before emitting steps:
    First gateway handles the first decision. Second gateway (in main flow, not in a branch) handles the second decision.
 
 COMPLETE COACHING/CASE-LOG EXAMPLE — with responded boolean + outcome multi-value:
-  Sources: call_log (call_type: weekly_group/adhoc_11), case_log (responded: yes/no, outcome: 6 values)
+  Sources: call_log (call_type: weekly_group/adhoc_11 — context only, NOT a gateway),
+           case_log (responded: yes/no, outcome: 6 values)
 
   Main flow:
   s_1 [start]: "Receive student request or deal assessment"
@@ -175,14 +177,11 @@ COMPLETE COACHING/CASE-LOG EXAMPLE — with responded boolean + outcome multi-va
          s_6e [task]: "Add topic to next weekly group call agenda" (terminates_path=true)
     → Branch "Asked for more info" (path_label="Asked for more info"):
          s_6f [task]: "Request additional deal details from student" (terminates_path=true)
-  s_7 [gateway] "Determine call format" — XOR — gateway for call_type column
-    → Branch "Weekly group" (path_label="Weekly group"):
-         s_8a [task]: "Add topic to group call agenda"
-         s_8b [task]: "Run weekly group coaching call" (terminates_path=true)
-    → Branch "1:1 Adhoc" (path_label="1:1 Adhoc"):
-         s_9a [task]: "Schedule urgent 1:1 call with student"
-         s_9b [task]: "Run 1:1 coaching session"
-         s_9c [task]: "Resolve, escalate or close 1:1 outcome" (terminates_path=true)
+
+  NOTE: The call_log is present to provide frequency and topic evidence for the above steps.
+  The call_type column (weekly_group / adhoc_11) describes HOW calls happen, not a process decision.
+  Do NOT create a gateway for call_type. The weekly group call and 1:1 adhoc call are operational
+  execution variants, not separate decision branches in the core process flow.
 
 Notice: EACH distinct outcome value is its OWN branch step with its OWN path_label. "Full written analysis" and "One-line verdict" and "Short reply + call" are THREE SEPARATE branches — NOT sequential steps inside one "Written response" branch. NEVER put multiple distinct outcomes sequentially within a single branch.
 
@@ -374,8 +373,9 @@ For CASE LOGS (one row = one case/request/ticket):
 - "No response" / "never got back" / blank response columns = dropped cases, a critical failure mode — extract as a branch "Case dropped — no response"
 
 For CALL/MEETING LOGS:
-- call_type / meeting_type values = distinct step types
-- High frequency of "ad hoc" calls relative to "scheduled" calls = escalation problem
+- call_type / meeting_type = categorisation of HOW calls happen, NOT a process decision point — do NOT create gateways from these values
+- Use call_log data to provide frequency counts and pain-point evidence for the process steps they support (e.g. coaching reviews, deal discussions)
+- High frequency of "ad hoc" calls relative to "scheduled" calls = escalation problem signal — flag as bottleneck, not as a separate step branch
 - Topics_covered = painPoints evidence for the steps those calls resolve
 - Notes saying "could have been handled in a message" = process inefficiency signal
 - Duration outliers (60+ min calls) = complexity or bottleneck signal

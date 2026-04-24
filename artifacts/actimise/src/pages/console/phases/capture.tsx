@@ -3407,6 +3407,47 @@ export default function CapturePage({ params }: Props) {
               </Button>
             </div>
 
+            {/* Client visibility banner */}
+            {steps.filter((s: any) => s.layer === "asis").length > 0 && (
+              <div className={`flex items-center justify-between gap-3 rounded-lg border px-4 py-3 ${asIsMapClientVisible ? "border-green-200 bg-green-50" : "border-amber-200 bg-amber-50"}`}>
+                <div className="flex items-center gap-2.5">
+                  {asIsMapClientVisible ? (
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#16a34a" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                  ) : (
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#d97706" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                  )}
+                  <div>
+                    <p className="text-xs font-semibold text-slate-700">{asIsMapClientVisible ? "Map is visible to the client" : "Map is hidden from the client"}</p>
+                    <p className="text-xs text-slate-500">{asIsMapClientVisible ? "The client can see this map in their portal." : "Click to release the map so the client can view it."}</p>
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  variant={asIsMapClientVisible ? "outline" : "default"}
+                  className={`text-xs shrink-0 ${asIsMapClientVisible ? "border-green-300 text-green-700 hover:bg-green-100" : "bg-amber-600 hover:bg-amber-700 border-amber-600 text-white"}`}
+                  disabled={togglingRelease}
+                  onClick={async () => {
+                    if (!token || !engId) return;
+                    setTogglingRelease(true);
+                    try {
+                      const doRelease = !asIsMapClientVisible;
+                      const r = await apiFetch<{ clientVisible: boolean }>(`/capture/${engId}/asis-map/release`, token, {
+                        method: "POST",
+                        body: JSON.stringify({ release: doRelease }),
+                        headers: { "Content-Type": "application/json" },
+                      });
+                      setAsIsMapClientVisible(r.clientVisible);
+                      toast({ title: r.clientVisible ? "AS-IS map released to client" : "AS-IS map hidden from client" });
+                    } catch { toast({ title: "Failed to update release status", variant: "destructive" }); }
+                    finally { setTogglingRelease(false); }
+                  }}
+                >
+                  {togglingRelease ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : null}
+                  {asIsMapClientVisible ? "Hide from client" : "Release to client"}
+                </Button>
+              </div>
+            )}
+
             {/* Layer tabs */}
             <div className="flex gap-1 border-b">
               {([

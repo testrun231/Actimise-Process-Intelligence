@@ -1,0 +1,22 @@
+call_id,date,call_type,duration_mins,led_by,attendees_count,attendees_names,topics_covered,outstanding_questions,notes
+500,2026-03-05,weekly_group,75,both founders,7,"J.Thornton, P.Shah, M.Al-Rashid, D.Chen, Tom W, F.Benali, Marcus, Sophie","Market update + Q&A, 3 deal reviews",James still waiting on his deal assessment from 2 weeks ago,
+501,2026-03-12,weekly_group,105,Karim,8,,Legal structures deep-dive (requested by members),,Mohammed complained about slow responses in 1:1
+502,2026-03-19,weekly_group,75,Karim S.,12,,Legal structures deep-dive (requested by members),3-4 questions deferred to DM follow-up,"good energy, but same old questions"
+503,2026-03-10 15:00,adhoc_11,20,Karim S.,1,Priya Shah,Deal decision urgent,,this is the second 1:1 with this student in a week
+504,2026-03-08 14:00,adhoc_11,60,Karim,1,Yassin Tazi,Student unhappy with response time,student seemed calmer,could have been handled in a message
+505,2026-03-06 11:00,adhoc_11,20,Karim,1,Emma Walsh,Student threatened to leave programme,escalated to Nadia,founder ran over to next call
+506,2026-03-03 12:00,adhoc_11,45,K.,1,James Thornton,Student unhappy with response time,resolved,was originally in the group but moved to 1:1
+507,2026-03-14 13:00,adhoc_11,60,Karim S.,1,Yassin Tazi,Student threatened to leave programme,partial - needs follow-up,founder ran over to next call
+508,2026-03-13 12:00,adhoc_11,15,Karim,1,Rajesh Kumar,vendor waiting,student decided to pause programme,was originally in the group but moved to 1:1
+509,2026-03-13 12:00,adhoc_11,45,K.,1,Marcus Reed,"Legal confusion, getting overwhelmed",escalated to Nadia,Karim said 'I can't keep doing these'
+510,2026-03-02 10:00,adhoc_11,30,N.,1,Isabella Romano,Escalated from WhatsApp - 3rd back-and-forth,student decided to pause programme,this is the second 1:1 with this student in a week
+511,2026-03-15 18:00,adhoc_11,60,K.,1,Fatima Benali,Complex deal with partnership structure,student decided to pause programme,this is the second 1:1 with this student in a week
+512,2026-03-09 13:00,adhoc_11,30,N.,1,Charlotte Hughes,"Legal confusion, getting overwhelmed",resolved,Karim said 'I can't keep doing these'
+513,2026-03-22 18:00,adhoc_11,15,Karim S.,1,Priya Shah,Student threatened to leave programme,,was originally in the group but moved to 1:1
+514,2026-03-07 13:00,adhoc_11,30,Nadia,1,Fatima Benali,vendor waiting,escalated to Nadia,could have been handled in a message
+515,2026-03-10 13:00,adhoc_11,30,Karim,1,Priya Shah,Escalated from WhatsApp - 3rd back-and-forth,student decided to pause programme,this is the second 1:1 with this student in a week
+516,2026-03-10 12:00,adhoc_11,30,Karim S.,1,Emma Walsh,Student threatened to leave programme,?,could have been handled in a message
+517,2026-03-11 09:00,adhoc_11,20,Karim S.,1,David Chen,,resolved,could have been handled in a message
+518,2026-03-09 18:00,adhoc_11,45,K.,1,David Chen,General doubts / mindset call,resolved,this is the second 1:1 with this student in a week
+519,2026-03-14 09:00,adhoc_11,60,Karim S.,1,Emma Walsh,Deal decision urgent,resolved,founder ran over to next call
+520,2026-03-03 12:00,adhoc_11,60,K.,1,Yassin Tazi,Student unhappy with response time,resolved,founder ran over to next call

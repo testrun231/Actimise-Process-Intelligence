@@ -1,0 +1,56 @@
+activity_id,timestamp,activity_type,user,title,body_preview,replies,marked_resolved,notes
+3000,2026-03-06 06:00,skool_dm,?,[DM],"Starting to doubt this is going to work for me, can we hop on a call?",1,,
+3001,2026-03-02 20:00,post_created,Emma Walsh,"I've looked at 15 properties no deals, am I being ...","I've looked at 15 properties no deals, am I being too picky?",0,no,
+3002,2026-03-05 01:00,video_watched,Tom Whitfield,Weekly Call 2026-03-05,,,,ended up on a call
+3003,2026-03-09 01:00,reaction,Emma Walsh,,🙏,,,student DMd Karim after - got quicker answer
+3004,2026-03-08 02:00,video_watched,Sophie Laurent,Reno Cost Module,,,,founder didn't see this
+3005,2026-03-04 00:00,reaction,Sophie Laurent,,thanks,,,ended up on a call
+3006,2026-03-10 04:00,comment,James Thornton,,thanks,,,ended up on a call
+3007,2026-03-06 16:00,comment,Tom Whitfield,,thanks,,,moved to whatsapp
+3008,2026-03-21 11:00,comment,Marcus Reed,,great,,,founder didn't see this
+3009,2026-03-03 04:00,video_watched,Marcus Reed,Module 1: Intro,,,,
+3010,2026-03-13 08:00,video_watched,Tom Whitfield,Module 3: Deal Analysis,,,,student DMd Karim after - got quicker answer
+3011,2026-03-08 16:00,reaction,,,great,,,
+3012,2026-03-16 11:00,reaction,Anon,,,,,ended up on a call
+3013,2026-03-22 18:00,post_created,Anon,"Bonjour, j'ai trouvé un bien à 2M dirhams à Marrak...","Bonjour, j'ai trouvé un bien à 2M dirhams à Marrakech, quartier Gueliz. Qu'en pensez-vous?",2,,
+3014,2026-03-11 14:00,reaction,Anon,,👍,,,moved to whatsapp
+3015,2026-03-14 09:00,post_created,Charlotte Hughes,notaire fees - is 1% standard or is this guy rippi...,notaire fees - is 1% standard or is this guy ripping me off at 2.5%?,0,no,
+3016,2026-03-07 21:00,reaction,Yassin Tazi,,thanks,,,
+3017,2026-03-05 17:00,video_watched,Hassan Farouk,Module 3: Deal Analysis,,,,
+3018,2026-03-16 09:00,video_watched,Tom Whitfield,Legal Basics,,,,
+3019,2026-03-15 15:00,reaction,,,great,,,
+3020,2026-03-11 11:00,video_watched,David Chen,Module 1: Intro,,,,moved to whatsapp
+3021,2026-03-06 15:00,reaction,?,,great,,,ended up on a call
+3022,2026-03-10 17:00,video_watched,Sophie Laurent,Module 1: Intro,,,,moved to whatsapp
+3023,2026-03-11 14:00,reaction,David Chen,,thanks,,,
+3024,2026-03-09 07:00,skool_dm,Rajesh Kumar,[DM],"Starting to doubt this is going to work for me, can we hop on a call?",0,unclear,ended up on a call
+3025,2026-03-21 21:00,comment,Hassan Farouk,,great,,,student DMd Karim after - got quicker answer
+3026,2026-03-09 23:00,video_watched,,Module 1: Intro,,,,ended up on a call
+3027,2026-03-16 15:00,video_watched,?,Reno Cost Module,,,,
+3028,2026-03-16 19:00,video_watched,Emma Walsh,Weekly Call 2026-03-05,,,,
+3029,2026-03-11 13:00,video_watched,James Thornton,Onboarding Video,,,,
+3030,2026-03-14 10:00,video_watched,Priya Shah,Module 3: Deal Analysis,,,,ended up on a call
+3031,2026-03-02 09:00,video_watched,David Chen,Onboarding Video,,,,student DMd Karim after - got quicker answer
+3032,2026-03-09 07:00,post_reply,,,same question here,,,student DMd Karim after - got quicker answer
+3033,2026-03-08 18:00,post_reply,?,,bump,,,
+3034,2026-03-17 07:00,reaction,Sarah Okafor,,great,,,founder didn't see this
+3035,2026-03-21 07:00,module_progress,Yassin Tazi,,thanks,,,founder didn't see this
+3036,2026-03-15 12:00,comment,Sophie Laurent,,great,,,student DMd Karim after - got quicker answer
+3037,2026-03-07 22:00,reaction,Sophie Laurent,,great,,,
+3038,2026-03-08 20:00,skool_dm,Anon,[DM],how did you scale from 1 to 5 properties? what's the shortcut,1,no,
+3039,2026-03-04 06:00,reaction,?,,great,,,
+3040,2026-03-10 18:00,post_created,Charlotte Hughes,can't find the onboarding videos on Skool?,can't find the onboarding videos on Skool?,1,yes,founder didn't see this
+3041,2026-03-12 12:00,module_progress,?,,🙏,,,
+3042,2026-03-06 16:00,post_created,,Nadia I sent Karim a deal last week did he forget?,Nadia I sent Karim a deal last week did he forget?,0,no,founder didn't see this
+3043,2026-03-09 17:00,post_reply,Tom Whitfield,,anyone?,,,
+3044,2026-03-09 01:00,reaction,David Chen,,👍,,,moved to whatsapp
+3045,,video_watched,?,Reno Cost Module,,,,ended up on a call
+3046,2026-03-13 09:00,comment,?,,,,,
+3047,2026-03-15 19:00,post_reply,Priya Shah,,,,,ended up on a call
+3048,2026-03-05 08:00,skool_dm,,[DM],Can you look at this listing for me please? https://mubawab.ma/en/a/xxx,,no,ended up on a call
+3049,2026-03-12 17:00,reaction,?,,,,,ended up on a call
+3050,2026-03-05 08:00,post_reply,Emma Walsh,,I had this too - Karim helped in DM,,,
+3051,2026-03-06 15:00,post_reply,Tom Whitfield,,I had this too - Karim helped in DM,,,
+3052,2026-03-12 09:00,reaction,James Thornton,,great,,,student DMd Karim after - got quicker answer
+3053,2026-03-21 17:00,post_created,Sarah Okafor,Roof terrace waterproofing - what's fair price per...,Roof terrace waterproofing - what's fair price per sqm?,1,no,student DMd Karim after - got quicker answer
+3054,2026-03-15 02:00,video_watched,Emma Walsh,Module 1: Intro,,,,moved to whatsapp

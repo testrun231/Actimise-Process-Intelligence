@@ -1711,14 +1711,11 @@ export default function PortalCapturePage({ params }: Props) {
                       )}
                     </div>
                     {asIsMapClientVisible !== true ? (
-                      <div className="relative rounded-lg overflow-hidden">
-                        <div className="select-none pointer-events-none" style={{ filter: "blur(8px)" }}>
-                          <ProcessMapDiagram steps={processStepItems} title="AS-IS Process Map" layer="asis" />
-                        </div>
-                        <div className="absolute inset-0 flex flex-col items-center justify-center bg-white/60 rounded-lg">
-                          <svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#64748b" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="mb-3"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-                          <p className="text-sm font-semibold text-slate-700">Under review</p>
-                          <p className="text-xs text-slate-500 mt-1 text-center max-w-xs">Your consultant is reviewing the AS-IS map before sharing it with you.</p>
+                      <div className="flex flex-col items-center justify-center rounded-lg border border-slate-200 bg-slate-50 py-16 px-8 gap-4">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                        <div className="text-center">
+                          <p className="text-sm font-semibold text-slate-600">Under review</p>
+                          <p className="text-xs text-slate-400 mt-1 max-w-xs">Your consultant is reviewing the AS-IS map before sharing it with you.</p>
                         </div>
                       </div>
                     ) : (
