@@ -59,10 +59,13 @@ router.get("/analysis/:engId", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
   const isClient = !["actimise_admin", "actimise_consultant"].includes(req.user!.role);
 
-  const [[result], rootCauses] = await Promise.all([
+  const [[result], rootCauses, [eng]] = await Promise.all([
     db.select().from(analysisResultsTable).where(eq(analysisResultsTable.engagementId, engId)),
     db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId)).orderBy(asc(rootCausesTable.createdAt)),
+    db.select({ clientVisiblePhase: engagementsTable.clientVisiblePhase }).from(engagementsTable).where(eq(engagementsTable.id, engId)),
   ]);
+  // If the Analysis phase (3) has been released to the client, bypass per-artefact isDraft gating
+  const analysisPhaseReleased = (eng?.clientVisiblePhase ?? 0) >= 3;
   const releases = isClient
     ? await db.select().from(artefactReleasesTable).where(eq(artefactReleasesTable.engagementId, engId))
     : ([] as (typeof artefactReleasesTable.$inferSelect)[]);
@@ -71,19 +74,21 @@ router.get("/analysis/:engId", requireAuth, async (req, res): Promise<void> => {
   let visibleResult = result ?? null;
   let visibleRootCauses = rootCauses;
   if (isClient) {
-    const releaseMap = new Map(releases.map(r => [`${r.artefactType}:${r.artefactId}`, r]));
-    // Analysis result: use isDraft or release record
-    if (result && !isClientVisible(result.isDraft, releaseMap.get(`analysis:${result.id}`) ?? null)) {
-      visibleResult = null;
+    if (analysisPhaseReleased) {
+      // Phase released — show everything, only respect excludedFromReport
+      visibleRootCauses = rootCauses.filter(rc => !rc.excludedFromReport);
+    } else {
+      const releaseMap = new Map(releases.map(r => [`${r.artefactType}:${r.artefactId}`, r]));
+      if (result && !isClientVisible(result.isDraft, releaseMap.get(`analysis:${result.id}`) ?? null)) {
+        visibleResult = null;
+      }
+      visibleRootCauses = rootCauses.filter(rc => {
+        if (rc.excludedFromReport) return false;
+        const rcRelease = releaseMap.get(`root_cause:${rc.id}`) ?? null;
+        if (rcRelease) return isClientVisible(null, rcRelease);
+        return visibleResult !== null;
+      });
     }
-    // Root causes: fall back to analysis isDraft if no dedicated release record
-    visibleRootCauses = rootCauses.filter(rc => {
-      if (rc.excludedFromReport) return false;
-      const rcRelease = releaseMap.get(`root_cause:${rc.id}`) ?? null;
-      if (rcRelease) return isClientVisible(null, rcRelease);
-      // No dedicated release record — inherit analysis visibility
-      return visibleResult !== null;
-    });
     // Hidden sections: null out fields for sections the consultant has hidden
     if (visibleResult) {
       const hidden: string[] = (visibleResult.hiddenSections as string[]) ?? [];

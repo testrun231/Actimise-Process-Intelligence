@@ -70,14 +70,18 @@ router.get("/design/:engId", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
   const isClient = !["actimise_admin", "actimise_consultant"].includes(req.user!.role);
 
-  const [rawRecs, rawTechRecs, rawRaci, rawCI, [rawMI], [rawCtx]] = await Promise.all([
+  const [rawRecs, rawTechRecs, rawRaci, rawCI, [rawMI], [rawCtx], [eng]] = await Promise.all([
     db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId)).orderBy(asc(recommendationsTable.createdAt)),
     db.select().from(techRecommendationsTable).where(eq(techRecommendationsTable.engagementId, engId)).orderBy(asc(techRecommendationsTable.createdAt)),
     db.select().from(raciMatrixTable).where(eq(raciMatrixTable.engagementId, engId)),
     db.select().from(changeImpactsTable).where(eq(changeImpactsTable.engagementId, engId)),
     db.select().from(marketIntelligenceTable).where(eq(marketIntelligenceTable.engagementId, engId)),
     db.select({ selectedApproach: processContextTable.selectedApproach, designGeneratedWithApproach: processContextTable.designGeneratedWithApproach }).from(processContextTable).where(eq(processContextTable.engagementId, engId)),
+    db.select({ clientVisiblePhase: engagementsTable.clientVisiblePhase }).from(engagementsTable).where(eq(engagementsTable.id, engId)),
   ]);
+  // If the Design phase (4) has been released to the client, skip per-artefact isDraft gating
+  // so newly-generated content becomes visible immediately without a separate release step.
+  const designPhaseReleased = (eng?.clientVisiblePhase ?? 0) >= 4;
   const releases = isClient
     ? await db.select().from(artefactReleasesTable).where(eq(artefactReleasesTable.engagementId, engId))
     : ([] as (typeof artefactReleasesTable.$inferSelect)[]);
@@ -87,12 +91,18 @@ router.get("/design/:engId", requireAuth, async (req, res): Promise<void> => {
   let filteredTechRecs = rawTechRecs;
   let filteredMI: typeof rawMI | null = rawMI ?? null;
   if (isClient) {
-    const releaseMap = new Map(releases.map(r => [`${r.artefactType}:${r.artefactId}`, r]));
-    filteredRecs = rawRecs.filter(r => isClientVisible(r.isDraft, releaseMap.get(`recommendation:${r.id}`) ?? null));
-    filteredTechRecs = rawTechRecs.filter(r => isClientVisible(r.isDraft, releaseMap.get(`tech_recommendation:${r.id}`) ?? null));
-    // Market intelligence: check isDraft and explicit release record
-    if (rawMI && !isClientVisible(rawMI.isDraft, releaseMap.get(`market_intelligence:${rawMI.id}`) ?? null)) {
-      filteredMI = null;
+    if (designPhaseReleased) {
+      // Phase released — show everything regardless of draft status
+      filteredRecs = rawRecs;
+      filteredTechRecs = rawTechRecs;
+      filteredMI = rawMI ?? null;
+    } else {
+      const releaseMap = new Map(releases.map(r => [`${r.artefactType}:${r.artefactId}`, r]));
+      filteredRecs = rawRecs.filter(r => isClientVisible(r.isDraft, releaseMap.get(`recommendation:${r.id}`) ?? null));
+      filteredTechRecs = rawTechRecs.filter(r => isClientVisible(r.isDraft, releaseMap.get(`tech_recommendation:${r.id}`) ?? null));
+      if (rawMI && !isClientVisible(rawMI.isDraft, releaseMap.get(`market_intelligence:${rawMI.id}`) ?? null)) {
+        filteredMI = null;
+      }
     }
   }
 

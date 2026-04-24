@@ -25,7 +25,8 @@ import {
   GitMerge, Wand2, History, RotateCcw, Zap, TrendingUp, Clock,
   CheckCircle2, ArrowRight, Target, Cpu, AlertCircle, Globe,
   Building2, BarChart3, Star, Search, ExternalLink, Layers, Loader2, EyeOff, Pencil, X,
-  Trash2, Plus, RefreshCw, LayoutGrid, List, ThumbsUp, ThumbsDown, Minus, XCircle
+  Trash2, Plus, RefreshCw, LayoutGrid, List, ThumbsUp, ThumbsDown, Minus, XCircle,
+  ClipboardList, FileText, Printer, Server, User, TriangleAlert
 } from "lucide-react";
 import { ProgrammeApproach, type ApproachType } from "@/components/ProgrammeApproach";
 import { TraceabilityPanel } from "@/components/TraceabilityPanel";
@@ -34,6 +35,7 @@ import { useGetEngagement } from "@workspace/api-client-react";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
 import { ConsultantAssistPanel } from "@/components/ConsultantAssistPanel";
+import { printDesignSop } from "@/lib/print-sop";
 
 function parseListField(s: string): string[] {
   if (!s) return [];
@@ -137,6 +139,11 @@ export default function DesignPage({ params }: Props) {
   const [recViewMode, setRecViewMode] = useState<"list" | "matrix">("list");
   const [clientFlaggedOnly, setClientFlaggedOnly] = useState(false);
 
+  // SOP state
+  const [sop, setSop] = useState<any>(null);
+  const sopKey = `console:${engId}:design:sop`;
+  const generatingSop = genActive(sopKey);
+
   const openEditRec = (r: any) => {
     setEditRecForm({ title: r.title ?? "", description: r.description ?? "", priority: r.priority ?? "medium", effort: r.effort ?? "medium", impact: r.impact ?? "medium", expectedBenefit: r.expectedBenefit ?? "" });
     setEditingRec(r);
@@ -168,7 +175,7 @@ export default function DesignPage({ params }: Props) {
 
   const loadAll = async () => {
     try {
-      const [d, mapData, eng, opts, stepsData, rcData, approachData] = await Promise.all([
+      const [d, mapData, eng, opts, stepsData, rcData, approachData, sopData] = await Promise.all([
         apiFetch<any>(`/design/${engId}`, token),
         apiFetch<any>(`/design/${engId}/tobe-map`, token).catch(() => ({ steps: [], iterations: [] })),
         apiFetch<any>(`/engagements/${engId}`, token).catch(() => null),
@@ -176,6 +183,7 @@ export default function DesignPage({ params }: Props) {
         apiFetch<any>(`/capture/${engId}/steps`, token).catch(() => []),
         apiFetch<any>(`/analysis/${engId}/root-causes`, token).catch(() => []),
         apiFetch<any>(`/design/${engId}/selected-approach`, token).catch(() => null),
+        apiFetch<any>(`/design/${engId}/sop`, token).catch(() => null),
       ]);
       setData(d);
       setTobeSteps(mapData?.steps ?? []);
@@ -188,8 +196,22 @@ export default function DesignPage({ params }: Props) {
       if (d?.selectedApproach) setSelectedApproach(d.selectedApproach as ApproachType);
       if (d?.generatedWithApproach) setGeneratedWithApproach(d.generatedWithApproach as ApproachType);
       if (approachData?.clientApproachPreference) setClientPreference(approachData.clientApproachPreference as ApproachType);
+      setSop(sopData);
     } finally { setLoading(false); }
   };
+
+  const generateSop = async () => {
+    genStart(sopKey, "design", "SOP");
+    try {
+      const result = await apiFetch<any>(`/design/${engId}/sop/generate`, token, { method: "POST" });
+      setSop(result);
+      toast({ title: "SOP generated" });
+    } catch (err: any) {
+      toast({ title: "SOP generation failed", description: err.message, variant: "destructive" });
+    } finally { genFinish(sopKey); }
+  };
+
+  const printSop = () => { if (sop) printDesignSop(sop); };
 
   useEffect(() => { loadAll(); }, [engId, token]);
 
@@ -521,6 +543,10 @@ export default function DesignPage({ params }: Props) {
             <TabsTrigger value="tobe" className="gap-1.5">
               <GitMerge className="h-3.5 w-3.5" />TO-BE Map
               {tobeSteps.length > 0 && <span className="ml-1 text-xs bg-primary/10 text-primary rounded-full px-1.5">{tobeSteps.length}</span>}
+            </TabsTrigger>
+            <TabsTrigger value="sop" className="gap-1.5">
+              <ClipboardList className="h-3.5 w-3.5" />SOP
+              {sop && <span className="ml-1 text-xs bg-green-100 text-green-700 dark:text-green-400 rounded-full px-1.5">v{sop.version}</span>}
             </TabsTrigger>
           </TabsList>
 
@@ -1756,6 +1782,173 @@ export default function DesignPage({ params }: Props) {
                   </CardContent>
                 </Card>
           </TabsContent>
+
+          {/* ── SOP TAB ─────────────────────────────────────────────────────── */}
+          <TabsContent value="sop" className="mt-4 space-y-4">
+            <div className="flex items-center justify-between flex-wrap gap-3">
+              <div>
+                <h2 className="font-semibold">Standard Operating Procedure</h2>
+                <p className="text-sm text-muted-foreground">
+                  Generated from your TO-BE process map. Generate the TO-BE map first, then create the SOP here.
+                </p>
+              </div>
+              <div className="flex gap-2">
+                {sop && (
+                  <Button variant="outline" onClick={printSop} size="sm">
+                    <Printer className="h-4 w-4 mr-2" /> Print / Export PDF
+                  </Button>
+                )}
+                <Button onClick={generateSop} disabled={generatingSop} size="sm">
+                  <RefreshCw className={cn("h-4 w-4 mr-2", generatingSop && "animate-spin")} />
+                  {generatingSop ? "Generating SOP..." : sop ? "Regenerate" : "Generate SOP"}
+                </Button>
+              </div>
+            </div>
+
+            {!sop && !generatingSop && (
+              <Card>
+                <CardContent className="py-16 text-center text-muted-foreground">
+                  <ClipboardList className="h-12 w-12 mx-auto mb-4 opacity-30" />
+                  <p className="font-semibold text-lg mb-2">No SOP yet</p>
+                  <p className="text-sm mb-6 max-w-md mx-auto">
+                    First generate your TO-BE map, then click "Generate SOP" above. Actimise will write step-by-step staff instructions from your future-state process.
+                  </p>
+                  <Button size="lg" onClick={generateSop} disabled={generatingSop || tobeSteps.length === 0}>
+                    Generate SOP
+                  </Button>
+                  {tobeSteps.length === 0 && (
+                    <p className="text-xs text-muted-foreground mt-3">Generate the TO-BE map first to unlock SOP generation.</p>
+                  )}
+                </CardContent>
+              </Card>
+            )}
+
+            {generatingSop && (
+              <Card>
+                <CardContent className="py-16 text-center text-muted-foreground">
+                  <RefreshCw className="h-8 w-8 mx-auto mb-4 animate-spin opacity-60" />
+                  <p className="font-semibold">Writing your SOP...</p>
+                  <p className="text-sm mt-1">Actimise is translating your TO-BE process into staff-ready instructions.</p>
+                </CardContent>
+              </Card>
+            )}
+
+            {sop && !generatingSop && (() => {
+              const sopSteps: any[] = Array.isArray(sop.steps) ? sop.steps : [];
+              return (
+                <div id="sop-print-root">
+                  <div className="border rounded-lg overflow-hidden shadow-sm bg-card">
+                    {/* Title header */}
+                    <div className="bg-[#5a7a3a] text-white text-center py-4 px-6">
+                      <h1 className="text-xl font-bold tracking-wide">Standard Operating Procedure</h1>
+                      <p className="text-sm mt-1 font-medium text-white/90">{sop.processName}</p>
+                    </div>
+                    {/* Metadata table */}
+                    <div className="border-b">
+                      <table className="w-full text-sm">
+                        <thead>
+                          <tr className="bg-muted/50 border-b">
+                            <th className="text-left px-4 py-2 font-semibold border-r w-1/4">Process Name</th>
+                            <th className="text-left px-4 py-2 font-semibold border-r w-1/4">Author</th>
+                            <th className="text-left px-4 py-2 font-semibold border-r w-1/4">Approved Date</th>
+                            <th className="text-left px-4 py-2 font-semibold w-1/4">Department</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr>
+                            <td className="px-4 py-2 border-r">{sop.processName}</td>
+                            <td className="px-4 py-2 border-r text-muted-foreground">{sop.author ?? "—"}</td>
+                            <td className="px-4 py-2 border-r">{sop.approvedDate ?? "—"}</td>
+                            <td className="px-4 py-2">{sop.department ?? "—"}</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                    {/* SOP Goal */}
+                    {sop.sopGoal && (
+                      <div className="border-b">
+                        <div className="bg-muted/50 px-4 py-2 border-b">
+                          <p className="font-semibold text-sm">SOP Goal</p>
+                        </div>
+                        <div className="px-4 py-3">
+                          <p className="text-sm leading-relaxed">{sop.sopGoal}</p>
+                        </div>
+                      </div>
+                    )}
+                    {/* Steps table */}
+                    <div className="border-b">
+                      <div className="bg-muted/50 px-4 py-2 border-b text-center">
+                        <p className="font-semibold text-sm">Standard Procedure — {sop.processName}</p>
+                      </div>
+                      <table className="w-full text-sm">
+                        <thead>
+                          <tr className="bg-muted/30 border-b">
+                            <th className="text-left px-4 py-2 font-semibold border-r w-24">Step</th>
+                            <th className="text-left px-4 py-2 font-semibold">Instructions</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {sopSteps.map((step: any, idx: number) => (
+                            <tr key={idx} className={cn("border-b", idx % 2 === 0 ? "bg-card" : "bg-muted/20")}>
+                              <td className="px-4 py-3 border-r align-top">
+                                <div className="space-y-1.5">
+                                  <p className="font-semibold text-xs whitespace-nowrap">Step {step.stepNumber ?? idx + 1}</p>
+                                  {step.role && (
+                                    <div className="flex items-center gap-1 text-xs text-muted-foreground">
+                                      <User className="h-2.5 w-2.5 shrink-0" />
+                                      <span className="leading-tight">{step.role}</span>
+                                    </div>
+                                  )}
+                                  {step.system && (
+                                    <div className="flex items-center gap-1 text-xs text-blue-700 dark:text-blue-400">
+                                      <Server className="h-2.5 w-2.5 shrink-0" />
+                                      <span className="leading-tight">{step.system}</span>
+                                    </div>
+                                  )}
+                                  {step.isAutomated && (
+                                    <span className="inline-flex items-center gap-0.5 text-xs px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 dark:text-purple-400 font-medium">
+                                      <Zap className="h-2.5 w-2.5" /> Auto
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="px-4 py-3 align-top">
+                                <p className="font-semibold text-sm mb-1.5">{step.title}</p>
+                                <p className="text-sm leading-relaxed text-foreground/80">{step.description}</p>
+                                {step.warning && (
+                                  <div className="mt-2 flex items-start gap-1.5 bg-amber-50 dark:bg-amber-500/10 border border-amber-500/20 rounded px-2.5 py-1.5">
+                                    <TriangleAlert className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                                    <p className="text-xs text-amber-800 dark:text-amber-300 leading-snug"><strong>Note:</strong> {step.warning}</p>
+                                  </div>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    {/* Notes */}
+                    {sop.notes && (
+                      <div className="px-4 py-4">
+                        <p className="font-semibold text-sm mb-2">Notes</p>
+                        <div className="text-sm text-foreground/80 space-y-1 leading-relaxed">
+                          {sop.notes.split("\n").map((line: string, i: number) => (
+                            <p key={i}>{line}</p>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    {/* Version footer */}
+                    <div className="bg-muted/30 border-t px-4 py-2 flex items-center justify-between text-xs text-muted-foreground">
+                      <span>Version {sop.version}</span>
+                      <span>Actimise — consultant copy</span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+          </TabsContent>
+
         </Tabs>
 
         {/* Traceability */}
