@@ -371,7 +371,7 @@ export default function CapturePage({ params }: Props) {
   const [autoGeneratingConnections, setAutoGeneratingConnections] = useState(false);
 
   const loadAreas = async () => {
-    if (!token || !engId) return;
+    if (!engId) return;
     const [areas, conns] = await Promise.all([
       apiFetch<ProcessArea[]>(`/capture/${engId}/process-areas`, token).catch(() => []),
       apiFetch<AreaConnection[]>(`/capture/${engId}/area-connections`, token).catch(() => []),
@@ -1180,7 +1180,7 @@ export default function CapturePage({ params }: Props) {
   };
 
   const saveStepEdits = async () => {
-    if (!editingStep || !token || !engId) return;
+    if (!editingStep || !engId) return;
     setSavingStep(true);
     try {
       const result = await apiFetch<{ step: Step }>(`/capture/${engId}/steps/${editingStep.id}`, token, {
@@ -1205,7 +1205,7 @@ export default function CapturePage({ params }: Props) {
   };
 
   const addNewStep = async (afterStep?: Step) => {
-    if (!token || !engId) return;
+    if (!engId) return;
     setAddingStep(true);
     try {
       const maxOrder = steps.reduce((m, s) => Math.max(m, s.sortOrder ?? 0), 0);
@@ -3795,7 +3795,7 @@ export default function CapturePage({ params }: Props) {
                   className={`text-xs shrink-0 ${asIsMapClientVisible ? "border-green-300 text-green-700 hover:bg-green-100" : "bg-amber-600 hover:bg-amber-700 border-amber-600 text-white"}`}
                   disabled={togglingRelease}
                   onClick={async () => {
-                    if (!token || !engId) return;
+                    if (!engId) return;
                     setTogglingRelease(true);
                     try {
                       const doRelease = !asIsMapClientVisible;
@@ -3902,7 +3902,7 @@ export default function CapturePage({ params }: Props) {
                         <span>This AS-IS map failed validation and may be unreliable.</span>
                         <button
                           onClick={async () => {
-                            if (!token || !engId) return;
+                            if (!engId) return;
                             setGeneratingMap(true);
                             try {
                               const map = await apiFetch<any>(`/capture/${engId}/asis-map/generate`, token, { method: "POST" });
@@ -3949,7 +3949,7 @@ export default function CapturePage({ params }: Props) {
                                   <button
                                     className="shrink-0 text-xs bg-amber-100 border border-amber-300 rounded px-1.5 py-0.5 hover:bg-amber-200"
                                     onClick={async () => {
-                                      if (!token || !engId) return;
+                                      if (!engId) return;
                                       const current = asIsMap.reviewedValidationIssueCodes ?? [];
                                       const next = [...new Set([...current, iss.code])];
                                       const result = await apiFetch<any>(`/capture/${engId}/asis-map/reviewed-issues`, token, {
@@ -3998,7 +3998,7 @@ export default function CapturePage({ params }: Props) {
                           className={`h-7 text-xs gap-1 ${asIsMapClientVisible ? "bg-green-600 hover:bg-green-700 border-green-600" : ""}`}
                           disabled={togglingRelease}
                           onClick={async () => {
-                            if (!token || !engId) return;
+                            if (!engId) return;
                             setTogglingRelease(true);
                             try {
                               const doRelease = !asIsMapClientVisible;
@@ -4062,7 +4062,7 @@ export default function CapturePage({ params }: Props) {
                         <Button size="sm" className="h-7 text-xs bg-violet-600 hover:bg-violet-700"
                           disabled={savingMermaid}
                           onClick={async () => {
-                            if (!token || !engId) return;
+                            if (!engId) return;
                             setSavingMermaid(true);
                             try {
                               const r = await apiFetch<{ mermaidSyntax: string }>(`/capture/${engId}/asis-map/mermaid`, token, {

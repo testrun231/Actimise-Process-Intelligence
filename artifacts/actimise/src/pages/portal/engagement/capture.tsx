@@ -438,7 +438,7 @@ export default function PortalCapturePage({ params }: Props) {
   }, [engId, token]);
 
   const saveClientNote = async (stepId: number) => {
-    if (!token || !engId) return;
+    if (!engId) return;
     setSavingNoteStepId(stepId);
     try {
       const noteText = clientNoteTexts[stepId] ?? "";
