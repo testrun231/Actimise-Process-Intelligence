@@ -1,7 +1,9 @@
-const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
+const API_BASE =
+  (import.meta.env.VITE_PUBLIC_API_URL as string | undefined)?.replace(/\/$/, "") ??
+  "";
 
 export function apiUrl(path: string): string {
-  return `${BASE}/api${path}`;
+  return `${API_BASE}/api${path}`;
 }
 
 export function getApiUrl(path: string): string {
