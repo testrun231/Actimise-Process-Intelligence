@@ -1,4 +1,6 @@
 import type Anthropic from "@anthropic-ai/sdk";
+import { anthropic, openai } from "@workspace/integrations-openai-ai-server";
+
 
 // Re-export for any callers that need raw clients
 export { anthropic, openai };
