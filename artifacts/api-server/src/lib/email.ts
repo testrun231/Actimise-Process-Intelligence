@@ -20,16 +20,11 @@ const SMTP_HOST = process.env.ZOHO_SMTP_HOST ?? "smtp.zoho.eu";
 const SMTP_PORT = parseInt(process.env.ZOHO_SMTP_PORT ?? "465", 10);
 const FROM      = process.env.EMAIL_FROM ?? (ZOHO_USER ? `Actimise <${ZOHO_USER}>` : "Actimise <info@actimise.co.uk>");
 
-// In development, fall back to the Replit dev domain so invite links work.
-// In production, set APP_URL to your deployed domain (e.g. https://actimise.co.uk).
-const REPLIT_DEV = process.env.REPLIT_DEV_DOMAIN
-  ? `https://${process.env.REPLIT_DEV_DOMAIN}`
-  : null;
-const APP_URL = process.env.APP_URL && process.env.APP_URL !== "https://actimise.replit.app"
-  ? process.env.APP_URL
-  : (REPLIT_DEV ?? process.env.APP_URL ?? "https://actimise.replit.app");
+// In production, set PUBLIC_APP_URL to the deployed portal domain.
+// In local development, use http://localhost:5173.
+const APP_URL = (process.env.PUBLIC_APP_URL ?? process.env.APP_URL ?? "http://localhost:5173").replace(/\/$/, "");
 
-console.info(`[email] Invite links will use base URL: ${APP_URL}`);
+console.info(`[email] Links will use base URL: ${APP_URL}`);
 
 let transporter: nodemailer.Transporter | null = null;
 

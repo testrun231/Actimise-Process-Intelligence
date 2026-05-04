@@ -780,7 +780,7 @@ router.post("/engagements/:id/release-phase-to-client", requireConsultant, async
 
   // Fire-and-forget: email client users that a new phase has been released
   const advancerName = userRow?.name ?? user.email;
-  const portalBase = process.env.APP_URL ?? "https://actimise.replit.app";
+  const portalBase = (process.env.PUBLIC_APP_URL ?? process.env.APP_URL ?? "http://localhost:5173").replace(/\/$/, "");
   const prevPhase = eng.clientVisiblePhase;
   getAccessUsers(id).then(accessUsers => {
     const clientUsers = accessUsers.filter(u => !["actimise_admin", "actimise_consultant"].includes(u.role));
@@ -1299,7 +1299,7 @@ Summarise: what was delivered, primary improvements made, and headline outcomes 
     }).catch(() => {});
 
     // Fire-and-forget: send completion emails to all portal users
-    const portalBase = process.env.APP_URL ?? "https://actimise.replit.app";
+    const portalBase = (process.env.PUBLIC_APP_URL ?? process.env.APP_URL ?? "http://localhost:5173").replace(/\/$/, "");
     const accessUsers = await getAccessUsers(engId);
     const portalUsers = accessUsers.filter(u => ["client_owner", "client_viewer"].includes(u.role));
     for (const u of portalUsers) {
@@ -1683,11 +1683,7 @@ router.post("/engagements/:engId/trial-reminder", requireConsultant, async (req,
       ? await db.select({ name: organisationsTable.name }).from(organisationsTable).where(eq(organisationsTable.id, trialUser[0].organisationId)).limit(1)
       : [];
 
-    const appUrl = process.env.APP_URL && process.env.APP_URL !== "https://actimise.replit.app"
-      ? process.env.APP_URL
-      : process.env.REPLIT_DEV_DOMAIN
-        ? `https://${process.env.REPLIT_DEV_DOMAIN}`
-        : "https://actimise.replit.app";
+    const appUrl = (process.env.PUBLIC_APP_URL ?? process.env.APP_URL ?? "http://localhost:5173").replace(/\/$/, "");
 
     await sendTrialReminderEmail({
       to: eng.freeTrialEmail,

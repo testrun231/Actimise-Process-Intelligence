@@ -85,11 +85,7 @@ router.post("/trial/start", trialRateLimit, async (req, res): Promise<void> => {
       role: "client_owner",
     });
 
-    const appUrl = process.env.APP_URL && process.env.APP_URL !== "https://actimise.replit.app"
-      ? process.env.APP_URL
-      : process.env.REPLIT_DEV_DOMAIN
-        ? `https://${process.env.REPLIT_DEV_DOMAIN}`
-        : "https://actimise.replit.app";
+    const appUrl = (process.env.PUBLIC_APP_URL ?? process.env.APP_URL ?? "http://localhost:5173").replace(/\/$/, "");
 
     await sendTrialWelcomeEmail({
       to: lowerEmail,

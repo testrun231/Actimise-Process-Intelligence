@@ -28,9 +28,7 @@ import { postToSlack, getNotifySettings } from "../lib/slack";
 
 const router = Router();
 
-const APP_URL = process.env.APP_URL ?? (process.env.REPLIT_DEV_DOMAIN
-  ? `https://${process.env.REPLIT_DEV_DOMAIN}`
-  : "https://actimise.replit.app");
+const APP_URL = (process.env.PUBLIC_APP_URL ?? process.env.APP_URL ?? "http://localhost:5173").replace(/\/$/, "");
 
 router.use(requireAuth);
 router.param("engId", (req, res, next) => requireEngagementAccess(req, res, next));

@@ -586,28 +586,41 @@ router.get("/settings/security-status", requireAdmin, async (_req, res): Promise
     });
   })();
 
-  // 3. Transport Security — TLS via Replit proxy / production environment
-  (() => {
-    const onReplit = !!(process.env.REPLIT_DEV_DOMAIN || process.env.REPLIT_DEPLOYMENT_ID || process.env.REPL_ID);
-    const inProd = process.env.NODE_ENV === "production";
-    if (onReplit) {
-      checks.push({
-        label: "Transport Security",
-        detail: "TLS enforced on all connections",
-        status: "active",
-        note: inProd
-          ? "Running on Replit deployment — TLS enforced by the platform on all incoming connections."
-          : "Running on Replit — all external connections are served over HTTPS via the platform proxy.",
-      });
-    } else {
-      checks.push({
-        label: "Transport Security",
-        detail: "TLS enforced on all connections",
-        status: "warning",
-        note: "Not running on Replit. Ensure your infrastructure enforces TLS before exposing this service.",
-      });
-    }
-  })();
+  // 3. Transport Security — TLS via production frontend/API domains
+(() => {
+  const publicAppUrl = process.env.PUBLIC_APP_URL ?? process.env.APP_URL ?? "";
+  const publicApiUrl = process.env.PUBLIC_API_URL ?? "";
+  const inProd = process.env.NODE_ENV === "production";
+
+  const hasHttpsAppUrl = publicAppUrl.startsWith("https://");
+  const hasHttpsApiUrl = publicApiUrl.startsWith("https://");
+
+  if (!inProd) {
+    checks.push({
+      label: "Transport Security",
+      detail: "TLS enforced on all production connections",
+      status: "warning",
+      note: "Running in development mode. Local HTTP is acceptable for testing, but production must use HTTPS.",
+    });
+    return;
+  }
+
+  if (hasHttpsAppUrl && hasHttpsApiUrl) {
+    checks.push({
+      label: "Transport Security",
+      detail: "TLS enforced on all production connections",
+      status: "active",
+      note: `Production URLs are HTTPS: app=${publicAppUrl}, api=${publicApiUrl}.`,
+    });
+  } else {
+    checks.push({
+      label: "Transport Security",
+      detail: "TLS enforced on all production connections",
+      status: "warning",
+      note: "PUBLIC_APP_URL and PUBLIC_API_URL should both be set to HTTPS production domains before launch.",
+    });
+  }
+})();
 
   // 4. Access Control — verify DB is reachable (RBAC depends on it)
   try {

@@ -114,9 +114,7 @@ router.post("/auth/forgot-password", forgotPasswordLimiter, async (req, res): Pr
       const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
       await db.insert(passwordResetTokensTable).values({ userId: user.id, token, expiresAt });
 
-      const appUrl = process.env.APP_URL && process.env.APP_URL !== "https://actimise.replit.app"
-        ? process.env.APP_URL
-        : (process.env.REPLIT_DEV_DOMAIN ? `https://${process.env.REPLIT_DEV_DOMAIN}` : process.env.APP_URL ?? "https://actimise.replit.app");
+     const appUrl = (process.env.PUBLIC_APP_URL ?? process.env.APP_URL ?? "http://localhost:5173").replace(/\/$/, "");
       const resetUrl = `${appUrl}/portal/accept-invite?token=${token}&reset=1`;
 
       await sendPasswordResetEmail({ toEmail: normalised, toName: user.name ?? undefined, resetUrl });
