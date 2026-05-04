@@ -1,4 +1,4 @@
-import { anthropic, openai } from "@workspace/integrations-openai-ai-server";
+import type Anthropic from "@anthropic-ai/sdk";
 
 // Re-export for any callers that need raw clients
 export { anthropic, openai };
@@ -70,7 +70,7 @@ export async function generateText(
 
   // Anthropic returns content as an array of blocks; we want concatenated text
   const text = response.content
-    .filter((block): block is { type: "text"; text: string } => block.type === "text")
+     .filter((block): block is Anthropic.TextBlock => block.type === "text")
     .map((block) => block.text)
     .join("");
 
