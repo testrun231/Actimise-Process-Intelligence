@@ -80,8 +80,28 @@ export interface AreaConnectionEdge {
   sortOrder: number;
 }
 
+export interface ProcessGraphEdge {
+  id: number;
+  engagementId: number;
+  layer: "asis" | "tobe" | string;
+
+  fromStepId?: number | null;
+  toStepId?: number | null;
+
+  label?: string | null;
+  condition?: string | null;
+
+  pathType: string;
+  edgeType: string;
+
+  confidence?: number | null;
+  evidenceStatus?: string | null;
+  notes?: string | null;
+}
+
 interface ProcessMapDiagramProps {
   steps: ProcessStep[];
+  edges?: ProcessGraphEdge[];
   title?: string;
   layer?: "asis" | "tobe";
   gateways?: ProcessGateway[];
@@ -582,7 +602,7 @@ function AreaLevelMap({ areas, connections, stepCountPerArea, title }: {
   );
 }
 
-export function ProcessMapDiagram({ steps, title = "Process Map", layer = "asis", gateways = [], loops = [], endEvents = [], onStepClick, selectedStepId, areas, areaConnections, stepCountPerArea }: ProcessMapDiagramProps) {
+export function ProcessMapDiagram({ steps, edges = [], title = "Process Map", layer = "asis", gateways = [], loops = [], endEvents = [], onStepClick, selectedStepId, areas, areaConnections, stepCountPerArea }: ProcessMapDiagramProps) {
   const sorted = useMemo(() => {
     const base = [...steps].sort((a, b) => a.sortOrder - b.sortOrder);
 

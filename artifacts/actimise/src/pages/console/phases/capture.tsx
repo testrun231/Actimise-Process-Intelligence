@@ -48,7 +48,7 @@ import { SortableStepRow } from "@/components/capture/SortableStepRow";
 import { SessionCard } from "@/components/capture/SessionCard";
 import type {
   Step, Session, EvidenceSource, EvidenceConflict, NormalisedEvent,
-  ProcessContext, DataSource, ProcessArea, AreaConnection,
+  ProcessContext, DataSource, ProcessArea, AreaConnection, ProcessEdge,
 } from "@/types/capture";
 
 interface Props { params: { engId: string } }
@@ -203,6 +203,8 @@ export default function CapturePage({ params }: Props) {
   const recorder = useRecorder();
 
   const [steps, setSteps] = useState<Step[]>([]);
+  const [processGraphEdges, setProcessGraphEdges] = useState<ProcessEdge[]>([]);
+  const [generatedFallbackEdges, setGeneratedFallbackEdges] = useState(false);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [expandedSteps, setExpandedSteps] = useState<Set<number>>(new Set());
 
@@ -419,6 +421,26 @@ export default function CapturePage({ params }: Props) {
 
   const dndSensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
 
+  const loadProcessGraph = useCallback(async () => {
+    try {
+      const graph = await apiFetch<{
+        nodes: Step[];
+        edges: ProcessEdge[];
+        generatedFallbackEdges: boolean;
+      }>(`/capture/${engId}/process-graph?layer=asis`, token);
+
+      setProcessGraphEdges(graph?.edges ?? []);
+      setGeneratedFallbackEdges(Boolean(graph?.generatedFallbackEdges));
+
+      if (Array.isArray(graph?.nodes) && graph.nodes.length > 0) {
+        setSteps(graph.nodes);
+      }
+    } catch {
+      setProcessGraphEdges([]);
+      setGeneratedFallbackEdges(true);
+    }
+  }, [engId, token]);
+
   // Load data
   useEffect(() => {
     if (data) {
@@ -428,6 +450,8 @@ export default function CapturePage({ params }: Props) {
   }, [data]);
 
   useEffect(() => {
+    loadProcessGraph();
+
     apiFetch<any>(`/capture/${engId}/asis-map`, token).then(m => { if (m) setAsIsMap(m); }).catch(() => {});
     apiFetch<{ clientVisible: boolean }>(`/capture/${engId}/asis-map/visibility`, token).then(v => setAsIsMapClientVisible(v.clientVisible)).catch(() => {});
     apiFetch<any[]>(`/capture/${engId}/procedures`, token).then(p => setProcedures(p ?? [])).catch(() => {});
@@ -460,7 +484,7 @@ export default function CapturePage({ params }: Props) {
       .then(r => setProcessAreas(r ?? [])).catch(() => {});
     apiFetch<AreaConnection[]>(`/capture/${engId}/area-connections`, token)
       .then(r => setAreaConnections(r ?? [])).catch(() => {});
-  }, [engId, token]);
+  }, [engId, token, loadProcessGraph]);
 
   const asiSteps = steps.filter(s => {
     if (filterSession !== null && s.captureSessionId !== filterSession) return false;
@@ -4083,8 +4107,22 @@ export default function CapturePage({ params }: Props) {
                     </div>
                   )}
 
+                  <div className="mb-3 text-xs text-muted-foreground">
+                    {processGraphEdges.length > 0 ? (
+                      <span className="text-blue-400">
+                        {processGraphEdges.length} saved graph edges
+                        {generatedFallbackEdges ? " (fallback)" : ""}
+                      </span>
+                    ) : (
+                      <span className="text-amber-400">
+                        No saved graph edges loaded yet
+                      </span>
+                    )}
+                  </div>
+
                   <ProcessMapDiagram
                     steps={steps.filter((s: any) => s.layer === "asis")}
+                    edges={processGraphEdges}
                     title="AS-IS Process Map"
                     layer="asis"
                     gateways={metaSummary?.gateways ?? []}
