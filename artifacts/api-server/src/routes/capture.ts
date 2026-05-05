@@ -28,6 +28,7 @@ import {
   artefactReleasesTable,
   processAreasTable,
   processAreaConnectionsTable,
+  processEdgesTable,
 } from "@workspace/db";
 import { eq, and, asc, desc, inArray, lt } from "drizzle-orm";
 import { requireAuth, requireEngagementAccess, requireConsultant } from "../lib/auth";
@@ -545,6 +546,99 @@ CRITICAL INTEGRATION RULES:
 
 // ── Session + Step CRUD delegated to capture-sessions sub-router ──────────────
 router.use(captureSessionsRouter);
+
+// ── Process Graph API ─────────────────────────────────────────────────────────
+// Returns the structured process graph for AS-IS or TO-BE.
+// Nodes come from process_steps.
+// Edges come from process_edges.
+// If no saved edges exist yet, we build fallback sequential edges from sortOrder.
+
+type ProcessGraphLayer = "asis" | "tobe";
+
+function normaliseProcessGraphLayer(raw: unknown): ProcessGraphLayer {
+  return raw === "tobe" ? "tobe" : "asis";
+}
+
+function buildLinearFallbackEdges(
+  steps: any[],
+  engId: number,
+  layer: ProcessGraphLayer,
+) {
+  const sorted = [...steps].sort((a, b) => {
+    const aOrder = Number(a.sortOrder ?? 0);
+    const bOrder = Number(b.sortOrder ?? 0);
+    return aOrder - bOrder;
+  });
+
+  return sorted.slice(0, -1).map((step, index) => {
+    const nextStep = sorted[index + 1];
+
+    return {
+      id: -(index + 1),
+      engagementId: engId,
+      layer,
+      fromStepId: step.id,
+      toStepId: nextStep.id,
+      label: null,
+      condition: null,
+      pathType: "main",
+      edgeType: "sequence",
+      confidence: 1,
+      evidenceStatus: "inferred",
+      linkedSourceIds: [],
+      sourceGatewayId: null,
+      sourceLoopId: null,
+      notes:
+        "Auto-built fallback edge from step sort order because no saved process_edges exist yet.",
+      createdAt: null,
+      updatedAt: null,
+    };
+  });
+}
+
+router.get("/capture/:engId/process-graph", async (req, res): Promise<void> => {
+  const engId = parseInt(
+    Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId,
+    10,
+  );
+
+  const layer = normaliseProcessGraphLayer(req.query.layer);
+
+  const rawSteps = await db
+    .select()
+    .from(processStepsTable)
+    .where(
+      and(
+        eq(processStepsTable.engagementId, engId),
+        eq(processStepsTable.layer, layer),
+      ),
+    )
+    .orderBy(asc(processStepsTable.sortOrder));
+
+  const steps = decryptMany(rawSteps, STEP_FIELDS);
+
+  const savedEdges = await db
+    .select()
+    .from(processEdgesTable)
+    .where(
+      and(
+        eq(processEdgesTable.engagementId, engId),
+        eq(processEdgesTable.layer, layer),
+      ),
+    )
+    .orderBy(asc(processEdgesTable.id));
+
+  const hasSavedEdges = savedEdges.length > 0;
+
+  res.json({
+    layer,
+    nodes: steps,
+    edges: hasSavedEdges
+      ? savedEdges
+      : buildLinearFallbackEdges(steps, engId, layer),
+    generatedFallbackEdges: !hasSavedEdges,
+  });
+});
 
 // ── Step: AI refine ──────────────────────────────────────────────────────────
 

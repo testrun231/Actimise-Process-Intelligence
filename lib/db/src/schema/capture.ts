@@ -209,6 +209,51 @@ export const processAreaConnectionsTable = pgTable("process_area_connections", {
 
 export type AreaConnection = typeof processAreaConnectionsTable.$inferSelect;
 
+// ── Process Edges ─────────────────────────────────────────────────────────────
+// First-class arrows between process steps.
+// process_steps = nodes, process_edges = flow/branches/loops.
+export const processEdgesTable = pgTable("process_edges", {
+  id: serial("id").primaryKey(),
+
+  engagementId: integer("engagement_id")
+    .notNull()
+    .references(() => engagementsTable.id),
+
+  layer: text("layer").notNull().default("asis"), // asis | tobe
+
+  fromStepId: integer("from_step_id"),
+  toStepId: integer("to_step_id"),
+
+  label: text("label"),
+  condition: text("condition"),
+
+  pathType: text("path_type").notNull().default("main"),
+  // main | exception | rework | dropoff | escalation | parallel | loop | handoff
+
+  edgeType: text("edge_type").notNull().default("sequence"),
+  // sequence | decision_path | loop_back | escalation | parallel | termination | handoff
+
+  confidence: real("confidence"),
+
+  evidenceStatus: text("evidence_status").notNull().default("inferred"),
+  // observed | transcript_supported | inferred | confirmed | contradicted
+
+  linkedSourceIds: jsonb("linked_source_ids"),
+
+  sourceGatewayId: text("source_gateway_id"),
+  sourceLoopId: text("source_loop_id"),
+
+  notes: text("notes"),
+
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date()),
+});
+
+export type ProcessEdge = typeof processEdgesTable.$inferSelect;
+
 export const processStepsTable = pgTable("process_steps", {
   id: serial("id").primaryKey(),
   engagementId: integer("engagement_id").notNull().references(() => engagementsTable.id),
