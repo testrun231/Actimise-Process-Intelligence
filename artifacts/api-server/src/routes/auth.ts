@@ -12,16 +12,27 @@ const router = Router();
 
 const COOKIE_NAME = "actimise_token";
 const COOKIE_MAX_AGE_7D = 7 * 24 * 60 * 60 * 1000; // 7 days
+const COOKIE_DOMAIN = process.env.COOKIE_DOMAIN?.trim() || undefined;
 
-function setAuthCookie(res: any, token: string, remember: boolean) {
-  res.cookie(COOKIE_NAME, token, {
+function authCookieOptions(remember = false) {
+  const isProd = process.env.NODE_ENV === "production";
+
+  return {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: process.env.NODE_ENV === "production" ? "strict" : "lax",
-    // remember=true → persistent 7-day cookie; false → session cookie (cleared on browser close)
+    secure: isProd,
+    sameSite: isProd ? ("none" as const) : ("lax" as const),
+    ...(COOKIE_DOMAIN ? { domain: COOKIE_DOMAIN } : {}),
     ...(remember ? { maxAge: COOKIE_MAX_AGE_7D } : {}),
     path: "/",
-  });
+  };
+}
+
+function setAuthCookie(res: any, token: string, remember: boolean) {
+  res.cookie(COOKIE_NAME, token, authCookieOptions(remember));
+}
+
+function clearAuthCookie(res: any) {
+  res.clearCookie(COOKIE_NAME, authCookieOptions(false));
 }
 
 // Brute-force protection: max 10 login attempts per IP per 15 minutes.
@@ -81,14 +92,14 @@ router.post("/auth/logout", requireAuth, async (req, res): Promise<void> => {
   // This invalidates all sessions (all devices), not just the current one —
   // acceptable for this SaaS where a compromised account needs full lockout.
   await incrementTokenVersion(req.user!.userId);
-  res.clearCookie(COOKIE_NAME, { path: "/" });
+  clearAuthCookie(res);
   res.json({ ok: true });
 });
 
 // Sign out all devices: invalidate every live token, then clear this device's cookie.
 router.post("/auth/revoke-all-sessions", requireAuth, async (req, res): Promise<void> => {
   await incrementTokenVersion(req.user!.userId);
-  res.clearCookie(COOKIE_NAME, { path: "/" });
+  clearAuthCookie(res);
   res.json({ ok: true });
 });
 
