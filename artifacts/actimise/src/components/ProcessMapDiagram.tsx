@@ -454,6 +454,202 @@ function arrowPath(sx: number, sy: number, tx: number, ty: number, srcType: stri
   return `M ${srcX} ${sy} C ${mid} ${sy} ${mid} ${ty} ${tgtX} ${ty}`;
 }
 
+// ── Saved graph edge overlay ──────────────────────────────────────────────────
+
+function graphEdgeColour(edge: ProcessGraphEdge): string {
+  const pathType = String(edge.pathType ?? "").toLowerCase();
+  const edgeType = String(edge.edgeType ?? "").toLowerCase();
+
+  if (pathType === "dropoff" || edgeType === "termination") return "#EF4444";
+  if (pathType === "escalation" || edgeType === "escalation") return "#7C3AED";
+  if (pathType === "rework" || edgeType === "loop_back") return "#F97316";
+  if (pathType === "exception") return "#F59E0B";
+  if (pathType === "handoff" || edgeType === "handoff") return "#0EA5E9";
+  if (pathType === "parallel" || edgeType === "parallel") return "#6366F1";
+
+  return C.arrowDefault;
+}
+
+function graphEdgeDash(edge: ProcessGraphEdge): string | undefined {
+  const pathType = String(edge.pathType ?? "").toLowerCase();
+  const edgeType = String(edge.edgeType ?? "").toLowerCase();
+
+  if (pathType === "exception") return "6 4";
+  if (pathType === "handoff" || edgeType === "handoff") return "4 3";
+  if (pathType === "parallel" || edgeType === "parallel") return "2 4";
+  if (edge.evidenceStatus === "inferred") return "5 3";
+
+  return undefined;
+}
+
+function getStepLane(step: ProcessStep): string {
+  return step.swimlane || step.ownerRole || "Unassigned";
+}
+
+function buildGraphPositions(steps: ProcessStep[]) {
+  const sorted = [...steps].sort((a, b) => {
+    const aOrder = Number(a.sortOrder ?? 0);
+    const bOrder = Number(b.sortOrder ?? 0);
+    return aOrder - bOrder;
+  });
+
+  const lanes = Array.from(new Set(sorted.map(getStepLane)));
+
+  const laneIndexByName = new Map<string, number>();
+  lanes.forEach((lane, index) => laneIndexByName.set(lane, index));
+
+  const positions: Record<number, { x: number; y: number; visualType: string; order: number }> = {};
+
+  sorted.forEach((step, index) => {
+    const laneName = getStepLane(step);
+    const laneIndex = laneIndexByName.get(laneName) ?? 0;
+
+    positions[step.id] = {
+      x: HEADER_W + index * COL_W + COL_W / 2,
+      y: TOP_BAR + laneIndex * LANE_H + LANE_H / 2,
+      visualType: inferVisualType(step, "asis"),
+      order: index,
+    };
+  });
+
+  return positions;
+}
+
+function graphEdgePath(
+  source: { x: number; y: number; visualType: string; order: number },
+  target: { x: number; y: number; visualType: string; order: number },
+  edge: ProcessGraphEdge,
+): string {
+  const sx =
+    source.visualType === "decision" || source.visualType === "parallel"
+      ? source.x + DEC_R * 1.3
+      : source.visualType === "start" || source.visualType === "message" || source.visualType === "timer"
+        ? source.x + EVT_R
+        : source.x + STEP_W / 2;
+
+  const tx =
+    target.visualType === "decision" || target.visualType === "parallel"
+      ? target.x - DEC_R * 1.3
+      : target.visualType === "end" || target.visualType === "message" || target.visualType === "timer"
+        ? target.x - EVT_R
+        : target.x - STEP_W / 2;
+
+  const sy = source.y;
+  const ty = target.y;
+
+  const isLoopBack =
+    edge.edgeType === "loop_back" ||
+    edge.pathType === "rework" ||
+    target.order < source.order;
+
+  if (isLoopBack) {
+    const lift = Math.max(70, Math.abs(source.order - target.order) * 16);
+    return `M ${sx} ${sy} C ${sx + 40} ${sy + lift} ${tx - 40} ${ty + lift} ${tx} ${ty}`;
+  }
+
+  if (Math.abs(sy - ty) < 4) {
+    return `M ${sx} ${sy} L ${tx} ${ty}`;
+  }
+
+  const midX = (sx + tx) / 2;
+  return `M ${sx} ${sy} C ${midX} ${sy} ${midX} ${ty} ${tx} ${ty}`;
+}
+
+function GraphEdgeOverlay({
+  steps,
+  edges,
+}: {
+  steps: ProcessStep[];
+  edges: ProcessGraphEdge[];
+}) {
+  const positions = useMemo(() => buildGraphPositions(steps), [steps]);
+
+  const drawableEdges = useMemo(() => {
+    return edges.filter((edge) => {
+      if (!edge.fromStepId || !edge.toStepId) return false;
+      return Boolean(positions[edge.fromStepId] && positions[edge.toStepId]);
+    });
+  }, [edges, positions]);
+
+  if (drawableEdges.length === 0) return null;
+
+  return (
+    <g className="process-graph-edge-overlay">
+      <defs>
+        {drawableEdges.map((edge) => {
+          const colour = graphEdgeColour(edge);
+          return (
+            <marker
+              key={`graph-arrow-${edge.id}`}
+              id={`graph-arrow-${edge.id}`}
+              markerWidth="8"
+              markerHeight="8"
+              refX="7"
+              refY="4"
+              orient="auto"
+            >
+              <path d="M0,0 L0,8 L8,4 z" fill={colour} />
+            </marker>
+          );
+        })}
+      </defs>
+
+      {drawableEdges.map((edge) => {
+        const source = positions[edge.fromStepId!];
+        const target = positions[edge.toStepId!];
+        const colour = graphEdgeColour(edge);
+        const dash = graphEdgeDash(edge);
+        const path = graphEdgePath(source, target, edge);
+
+        const label = edge.label || edge.condition;
+        const labelX = (source.x + target.x) / 2;
+        const labelY = (source.y + target.y) / 2 - 8;
+
+        return (
+          <g key={`graph-edge-${edge.id}`}>
+            <path
+              d={path}
+              fill="none"
+              stroke={colour}
+              strokeWidth={edge.edgeType === "loop_back" ? 2.2 : 1.8}
+              strokeDasharray={dash}
+              opacity={0.9}
+              markerEnd={`url(#graph-arrow-${edge.id})`}
+            />
+
+            {label && (
+              <g>
+                <rect
+                  x={labelX - Math.min(90, label.length * 3.5)}
+                  y={labelY - 13}
+                  width={Math.min(180, Math.max(36, label.length * 7))}
+                  height={18}
+                  rx={9}
+                  fill="white"
+                  stroke={colour}
+                  strokeWidth={1}
+                  opacity={0.96}
+                />
+                <text
+                  x={labelX}
+                  y={labelY}
+                  textAnchor="middle"
+                  fontSize="9"
+                  fill={colour}
+                  fontFamily="Inter,system-ui,sans-serif"
+                  fontWeight="700"
+                >
+                  {label.length > 22 ? `${label.slice(0, 21)}…` : label}
+                </text>
+              </g>
+            )}
+          </g>
+        );
+      })}
+    </g>
+  );
+}
+
 // ── Main ──────────────────────────────────────────────────────────────────────
 
 // ── Area-level map component ──────────────────────────────────────────────────
@@ -975,8 +1171,11 @@ export function ProcessMapDiagram({ steps, edges = [], title = "Process Map", la
             stroke={C.laneBorder} strokeWidth="0.5" strokeDasharray="4 6" opacity="0.35" />
         ))}
 
+        {/* Saved process graph edges from process_edges */}
+        <GraphEdgeOverlay steps={steps} edges={edges} />
+
         {/* Sequence flow arrows — drawn from explicit connection graph */}
-        {flowConnections.map((conn, ci) => {
+        {edges.length === 0 && flowConnections.map((conn, ci) => {
           const fromStep = sorted.find(s => s.id === conn.from);
           const toStep   = sorted.find(s => s.id === conn.to);
           if (!fromStep || !toStep) return null;
