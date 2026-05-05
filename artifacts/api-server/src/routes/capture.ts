@@ -596,6 +596,361 @@ function buildLinearFallbackEdges(
   });
 }
 
+type ProcessGraphEdgeInsert = {
+  engagementId: number;
+  layer: ProcessGraphLayer;
+  fromStepId: number | null;
+  toStepId: number | null;
+  label: string | null;
+  condition: string | null;
+  pathType: string;
+  edgeType: string;
+  confidence: number | null;
+  evidenceStatus: string;
+  linkedSourceIds: unknown;
+  sourceGatewayId: string | null;
+  sourceLoopId: string | null;
+  notes: string | null;
+};
+
+function stepText(step: any): string {
+  return [
+    step.stepName,
+    step.description,
+    step.pathType,
+    step.stepType,
+    step.ownerRole,
+    step.systemTool,
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+}
+
+function classifyStepPath(step: any): string {
+  const txt = stepText(step);
+  const pathType = String(step.pathType ?? "").toLowerCase();
+
+  if (
+    pathType.includes("drop") ||
+    txt.includes("drop") ||
+    txt.includes("abandon") ||
+    txt.includes("non-response") ||
+    txt.includes("no response")
+  ) {
+    return "dropoff";
+  }
+
+  if (
+    pathType.includes("rework") ||
+    step.isRework === true ||
+    Number(step.reworkRate ?? 0) >= 0.25 ||
+    txt.includes("resubmission") ||
+    txt.includes("resubmit") ||
+    txt.includes("replacement") ||
+    txt.includes("recheck")
+  ) {
+    return "rework";
+  }
+
+  if (
+    pathType.includes("wait") ||
+    step.stepType === "wait" ||
+    txt.startsWith("wait ") ||
+    txt.includes("wait for")
+  ) {
+    return "wait";
+  }
+
+  if (
+    pathType.includes("escalation") ||
+    txt.includes("escalate") ||
+    txt.includes("admin head") ||
+    txt.includes("senior review") ||
+    txt.includes("ceo")
+  ) {
+    return "escalation";
+  }
+
+  if (
+    pathType.includes("exception") ||
+    txt.includes("missing") ||
+    txt.includes("unacceptable") ||
+    txt.includes("manual override") ||
+    txt.includes("enhanced due diligence") ||
+    txt.includes("duplicate") ||
+    txt.includes("chaser") ||
+    txt.includes("chase")
+  ) {
+    return "exception";
+  }
+
+  if (pathType.includes("handoff")) {
+    return "handoff";
+  }
+
+  return "main";
+}
+
+function getBranchLabel(step: any, key: "primary" | "alternate", fallback: string): string {
+  const labels = step.branchLabels;
+  if (labels && typeof labels === "object" && !Array.isArray(labels)) {
+    const value = (labels as Record<string, unknown>)[key];
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  return fallback;
+}
+
+function edgeKey(edge: ProcessGraphEdgeInsert): string {
+  return [
+    edge.fromStepId ?? "null",
+    edge.toStepId ?? "null",
+    edge.label ?? "",
+    edge.pathType,
+    edge.edgeType,
+  ].join("|");
+}
+
+function addEdge(
+  edges: ProcessGraphEdgeInsert[],
+  seen: Set<string>,
+  edge: ProcessGraphEdgeInsert,
+) {
+  if (!edge.fromStepId || !edge.toStepId) return;
+  if (edge.fromStepId === edge.toStepId) return;
+
+  const key = edgeKey(edge);
+  if (seen.has(key)) return;
+
+  seen.add(key);
+  edges.push(edge);
+}
+
+function findNextStep(
+  steps: any[],
+  currentIndex: number,
+  predicate: (step: any) => boolean,
+): any | null {
+  for (let i = currentIndex + 1; i < steps.length; i += 1) {
+    if (predicate(steps[i])) return steps[i];
+  }
+  return null;
+}
+
+function findPreviousStep(
+  steps: any[],
+  currentIndex: number,
+  predicate: (step: any) => boolean,
+): any | null {
+  for (let i = currentIndex - 1; i >= 0; i -= 1) {
+    if (predicate(steps[i])) return steps[i];
+  }
+  return null;
+}
+
+function buildHeuristicProcessEdges(
+  stepsInput: any[],
+  engId: number,
+  layer: ProcessGraphLayer,
+): ProcessGraphEdgeInsert[] {
+  const steps = [...stepsInput].sort((a, b) => {
+    const aOrder = Number(a.sortOrder ?? 0);
+    const bOrder = Number(b.sortOrder ?? 0);
+    return aOrder - bOrder;
+  });
+
+  const edges: ProcessGraphEdgeInsert[] = [];
+  const seen = new Set<string>();
+
+  const dropoffStep = steps.find((step) => classifyStepPath(step) === "dropoff");
+
+  for (let index = 0; index < steps.length - 1; index += 1) {
+    const step = steps[index];
+    const nextStep = steps[index + 1];
+
+    const stepType = String(step.stepType ?? "").toLowerCase();
+    const bpmnType = String(step.bpmnElementType ?? "").toLowerCase();
+    const isDecision =
+      stepType === "decision" ||
+      bpmnType.includes("gateway") ||
+      Boolean(step.branchLabels);
+
+    const currentConfidence =
+      Number(step.confidenceScore ?? step.evidenceConfidenceScore ?? 0.75) || 0.75;
+
+    if (isDecision) {
+      const immediatePath = classifyStepPath(nextStep);
+
+      const primaryLabel = getBranchLabel(step, "primary", "Yes");
+      const alternateLabel = getBranchLabel(step, "alternate", "No");
+
+      const exceptionTarget =
+        immediatePath === "exception" ||
+        immediatePath === "rework" ||
+        immediatePath === "wait" ||
+        immediatePath === "dropoff" ||
+        immediatePath === "escalation"
+          ? nextStep
+          : findNextStep(steps, index, (candidate) => {
+              const candidatePath = classifyStepPath(candidate);
+              return (
+                candidatePath === "exception" ||
+                candidatePath === "rework" ||
+                candidatePath === "wait" ||
+                candidatePath === "dropoff" ||
+                candidatePath === "escalation"
+              );
+            });
+
+      const mainTarget =
+        immediatePath === "main" || immediatePath === "handoff"
+          ? nextStep
+          : findNextStep(steps, index, (candidate) => classifyStepPath(candidate) === "main");
+
+      if (mainTarget) {
+        addEdge(edges, seen, {
+          engagementId: engId,
+          layer,
+          fromStepId: step.id,
+          toStepId: mainTarget.id,
+          label: primaryLabel,
+          condition: primaryLabel,
+          pathType: "main",
+          edgeType: "decision_path",
+          confidence: currentConfidence,
+          evidenceStatus: "inferred",
+          linkedSourceIds: step.linkedSourceIds ?? [],
+          sourceGatewayId: step.sourceStepId ?? null,
+          sourceLoopId: null,
+          notes: "Inferred main decision path from decision step, branch labels, and downstream main-path step.",
+        });
+      }
+
+      if (exceptionTarget) {
+        const targetPath = classifyStepPath(exceptionTarget);
+
+        addEdge(edges, seen, {
+          engagementId: engId,
+          layer,
+          fromStepId: step.id,
+          toStepId: exceptionTarget.id,
+          label: alternateLabel,
+          condition: alternateLabel,
+          pathType: targetPath === "wait" ? "exception" : targetPath,
+          edgeType:
+            targetPath === "dropoff"
+              ? "termination"
+              : targetPath === "escalation"
+                ? "escalation"
+                : "decision_path",
+          confidence: currentConfidence,
+          evidenceStatus: "inferred",
+          linkedSourceIds: step.linkedSourceIds ?? [],
+          sourceGatewayId: step.sourceStepId ?? null,
+          sourceLoopId: null,
+          notes: "Inferred alternate decision path from decision step, branch labels, and downstream exception/wait/escalation/drop-off step.",
+        });
+      }
+
+      continue;
+    }
+
+    const currentPath = classifyStepPath(step);
+    const nextPath = classifyStepPath(nextStep);
+
+    addEdge(edges, seen, {
+      engagementId: engId,
+      layer,
+      fromStepId: step.id,
+      toStepId: nextStep.id,
+      label:
+        currentPath === "handoff" || step.swimlane !== nextStep.swimlane
+          ? "Handoff"
+          : null,
+      condition: null,
+      pathType:
+        currentPath === "wait" && nextPath === "dropoff"
+          ? "dropoff"
+          : nextPath === "exception" || currentPath === "exception"
+            ? "exception"
+            : nextPath === "rework" || currentPath === "rework"
+              ? "rework"
+              : nextPath === "escalation" || currentPath === "escalation"
+                ? "escalation"
+                : step.swimlane !== nextStep.swimlane
+                  ? "handoff"
+                  : "main",
+      edgeType:
+        currentPath === "wait" && nextPath === "dropoff"
+          ? "termination"
+          : step.swimlane !== nextStep.swimlane
+            ? "handoff"
+            : "sequence",
+      confidence: currentConfidence,
+      evidenceStatus: step.evidenceStatus ?? "inferred",
+      linkedSourceIds: step.linkedSourceIds ?? [],
+      sourceGatewayId: null,
+      sourceLoopId: null,
+      notes:
+        step.swimlane !== nextStep.swimlane
+          ? "Inferred cross-swimlane handoff from adjacent captured steps."
+          : "Inferred sequence from captured step order and path classification.",
+    });
+
+    if (dropoffStep && currentPath === "wait") {
+      addEdge(edges, seen, {
+        engagementId: engId,
+        layer,
+        fromStepId: step.id,
+        toStepId: dropoffStep.id,
+        label: "No response / threshold exceeded",
+        condition: "Client does not respond within expected threshold",
+        pathType: "dropoff",
+        edgeType: "termination",
+        confidence: 0.7,
+        evidenceStatus: "inferred",
+        linkedSourceIds: step.linkedSourceIds ?? [],
+        sourceGatewayId: null,
+        sourceLoopId: null,
+        notes: "Inferred drop-off path from wait state and captured dropped/abandoned case step.",
+      });
+    }
+
+    if (currentPath === "rework" || Number(step.reworkRate ?? 0) >= 0.25) {
+      const previousDecision = findPreviousStep(steps, index, (candidate) => {
+        const candidateStepType = String(candidate.stepType ?? "").toLowerCase();
+        const candidateBpmn = String(candidate.bpmnElementType ?? "").toLowerCase();
+        return (
+          candidateStepType === "decision" ||
+          candidateBpmn.includes("gateway") ||
+          Boolean(candidate.branchLabels)
+        );
+      });
+
+      if (previousDecision) {
+        addEdge(edges, seen, {
+          engagementId: engId,
+          layer,
+          fromStepId: step.id,
+          toStepId: previousDecision.id,
+          label: "Recheck / rework loop",
+          condition: "Submission requires rework or reassessment",
+          pathType: "rework",
+          edgeType: "loop_back",
+          confidence: 0.7,
+          evidenceStatus: "inferred",
+          linkedSourceIds: step.linkedSourceIds ?? [],
+          sourceGatewayId: null,
+          sourceLoopId: step.sourceStepId ?? null,
+          notes: "Inferred rework loop from rework rate/path indicators and nearest previous decision step.",
+        });
+      }
+    }
+  }
+
+  return edges;
+}
+
 router.get("/capture/:engId/process-graph", async (req, res): Promise<void> => {
   const engId = parseInt(
     Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId,
@@ -637,6 +992,62 @@ router.get("/capture/:engId/process-graph", async (req, res): Promise<void> => {
       ? savedEdges
       : buildLinearFallbackEdges(steps, engId, layer),
     generatedFallbackEdges: !hasSavedEdges,
+  });
+});
+
+router.post("/capture/:engId/process-graph/infer-edges", async (req, res): Promise<void> => {
+  const engId = parseInt(
+    Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId,
+    10,
+  );
+
+  const layer = normaliseProcessGraphLayer(req.query.layer);
+
+  const rawSteps = await db
+    .select()
+    .from(processStepsTable)
+    .where(
+      and(
+        eq(processStepsTable.engagementId, engId),
+        eq(processStepsTable.layer, layer),
+      ),
+    )
+    .orderBy(asc(processStepsTable.sortOrder));
+
+  const steps = decryptMany(rawSteps, STEP_FIELDS);
+
+  const inferredEdges = buildHeuristicProcessEdges(steps, engId, layer);
+
+  await db
+    .delete(processEdgesTable)
+    .where(
+      and(
+        eq(processEdgesTable.engagementId, engId),
+        eq(processEdgesTable.layer, layer),
+      ),
+    );
+
+  if (inferredEdges.length > 0) {
+    await db.insert(processEdgesTable).values(inferredEdges);
+  }
+
+  const savedEdges = await db
+    .select()
+    .from(processEdgesTable)
+    .where(
+      and(
+        eq(processEdgesTable.engagementId, engId),
+        eq(processEdgesTable.layer, layer),
+      ),
+    )
+    .orderBy(asc(processEdgesTable.id));
+
+  res.json({
+    ok: true,
+    layer,
+    nodes: steps.length,
+    edgesCreated: savedEdges.length,
+    edges: savedEdges,
   });
 });
 
