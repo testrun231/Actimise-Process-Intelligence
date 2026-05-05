@@ -1,3 +1,4 @@
+import { apiUrl } from "@/lib/api";
 import React, { createContext, useContext, useState, useEffect, useRef } from "react";
 import { User, setBaseUrl, setAuthTokenGetter } from "@workspace/api-client-react";
 
@@ -13,9 +14,11 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-const BASE_URL = import.meta.env.BASE_URL.replace(/\/$/, "");
+const API_BASE =
+  (import.meta.env.VITE_PUBLIC_API_URL as string | undefined)?.replace(/\/$/, "") ??
+  "";
 
-setBaseUrl(BASE_URL);
+setBaseUrl(API_BASE);
 setAuthTokenGetter(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -37,7 +40,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (hydratedRef.current) return;
     hydratedRef.current = true;
 
-    fetch(`${BASE_URL}/api/auth/me`, { credentials: "include" })
+    fetch(apiUrl("/auth/me"), { credentials: "include" })
       .then(async (res) => {
         if (res.ok) {
           const freshUser: User = await res.json();
@@ -65,7 +68,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logout = () => {
     // Fire-and-forget — invalidates tokenVersion server-side and clears httpOnly cookie.
     // We don't wait for this; the local state is cleared immediately so the UI updates instantly.
-    fetch(`${BASE_URL}/api/auth/logout`, { method: "POST", credentials: "include" }).catch(() => {});
+    fetch(apiUrl("/auth/logout"), { method: "POST", credentials: "include" }).catch(() => {});
     localStorage.removeItem("actimise_user");
     setUser(null);
   };
