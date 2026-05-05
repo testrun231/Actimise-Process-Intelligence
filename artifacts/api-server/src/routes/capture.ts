@@ -858,6 +858,22 @@ function buildHeuristicProcessEdges(
     const currentPath = classifyStepPath(step);
     const nextPath = classifyStepPath(nextStep);
 
+// Do not continue sequencing from terminal/drop-off steps.
+if (currentPath === "dropoff" || step.terminatesPath === true) {
+  continue;
+}
+
+// Do not create a normal adjacent edge into a drop-off step.
+// Drop-off should be reached via a decision/wait/exception route, not because it happened to be next in sortOrder.
+if (
+  nextPath === "dropoff" &&
+  currentPath !== "wait" &&
+  currentPath !== "exception" &&
+  currentPath !== "escalation"
+) {
+  continue;
+}
+
     addEdge(edges, seen, {
       engagementId: engId,
       layer,
