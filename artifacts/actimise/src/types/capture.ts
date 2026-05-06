@@ -111,28 +111,17 @@ export interface ProcessEdge {
   id: number;
   engagementId: number;
   layer: "asis" | "tobe" | string;
-
-  fromStepId?: number | null;
-  toStepId?: number | null;
-
+  fromStepId: number | null;
+  toStepId: number | null;
   label?: string | null;
   condition?: string | null;
-
   pathType: string;
   edgeType: string;
-
   confidence?: number | null;
   evidenceStatus?: string | null;
-  linkedSourceIds?: number[] | null;
-
-  sourceGatewayId?: string | null;
-  sourceLoopId?: string | null;
-
   notes?: string | null;
-
-  createdAt?: string;
-  updatedAt?: string;
 }
+
 
 export interface CaptureGap {
   id: number;
