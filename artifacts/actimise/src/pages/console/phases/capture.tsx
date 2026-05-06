@@ -253,7 +253,8 @@ export default function CapturePage({ params }: Props) {
     dsId: number; fileName: string; rowCount: number; reusable: boolean;
   }>>([]);
   const [batchExtracting, setBatchExtracting] = useState(false);
-  const [batchExtractionError, setBatchExtractionError] = useState<{ message: string; hint?: string } | null>(null);
+  type SourceExtractionResult = { dataSourceId?: number; sourceId?: number; fileName?: string; sourceName: string; status: "success" | "failed" | "partial"; rowsRead: number; rowsAnalysed?: number; extractedSteps: number; warnings?: string[]; errorCode?: string | null; errorMessage?: string | null; error?: string | null };
+  const [batchExtractionError, setBatchExtractionError] = useState<{ message: string; hint?: string; sourceResults?: SourceExtractionResult[] } | null>(null);
   const [discoveryTargetProcess, setDiscoveryTargetProcess] = useState<string | null | undefined>(undefined);
   const [refinementInfo, setRefinementInfo] = useState<{ sourceCount: number; sampleSummary: string } | null>(null);
   const [correlating, setCorrelating] = useState(false);
@@ -596,6 +597,7 @@ export default function CapturePage({ params }: Props) {
       });
       const fresh = await apiFetch<any>(`/capture/${engId}`, token);
       setSteps((fresh as any).steps?.filter((s: Step) => s.layer === "asis") ?? []);
+      await loadProcessGraph();
       setInterviewAnswers({});
       toast({ title: `Generated ${result.count ?? 0} steps from your answers`, description: "Review and confirm each step in the Steps tab" });
       setTab("steps");
@@ -884,6 +886,7 @@ export default function CapturePage({ params }: Props) {
         const fresh = await apiFetch<any>(`/capture/${engId}`, token);
         setSteps((fresh as any).steps?.filter((s: Step) => s.layer === "asis") ?? []);
         setSessions((fresh as any).sessions ?? []);
+        await loadProcessGraph();
         recorder.reset(); setTab("steps");
       } catch (err: any) {
         toast({ title: "Screen analysis failed", description: err.message, variant: "destructive" });
@@ -900,6 +903,7 @@ export default function CapturePage({ params }: Props) {
         const fresh = await apiFetch<any>(`/capture/${engId}`, token);
         setSteps((fresh as any).steps?.filter((s: Step) => s.layer === "asis") ?? []);
         setSessions((fresh as any).sessions ?? []);
+        await loadProcessGraph();
         recorder.reset(); setTab("steps");
       } catch (err: any) {
         toast({ title: "Processing failed", description: err.message, variant: "destructive" });
@@ -950,6 +954,7 @@ export default function CapturePage({ params }: Props) {
       const fresh = await apiFetch<any>(`/capture/${engId}`, token);
       setSteps((fresh as any).steps?.filter((s: Step) => s.layer === "asis") ?? []);
       setSessions((fresh as any).sessions ?? []);
+      await loadProcessGraph();
       setUploadedImages([]);
       setUploadDescription("");
       setTab("steps");
@@ -1033,6 +1038,14 @@ export default function CapturePage({ params }: Props) {
         `/capture/${engId}/import-sessions/${importSessionId}/complete`, token,
         { method: "POST", body: JSON.stringify({ sessionId: activeSessionId }) }
       );
+      await loadProcessGraph();
+      if ((Array.isArray(result.sourceResults) || Array.isArray(result.sources)) && (result.sourceResults ?? result.sources).some((r: any) => r.status === "failed" || r.status === "partial")) {
+        setBatchExtractionError({
+          message: "Extraction completed with one or more source failures.",
+          hint: "Successful files are available in the preview. Re-upload failed files to retry them independently.",
+          sourceResults: result.sourceResults ?? result.sources,
+        });
+      }
       setImportPreview({
         previewId: result.previewId,
         fileName: `${importSessionSources.length} source${importSessionSources.length !== 1 ? "s" : ""}`,
@@ -1050,8 +1063,52 @@ export default function CapturePage({ params }: Props) {
       setRefinementInfo(null);
     } catch (err: any) {
       const hint = (err as any).data?.hint ?? (err as any).data?.error ?? null;
-      setBatchExtractionError({ message: err.message, hint: hint !== err.message ? hint : undefined });
+      const sourceResults = (err as any).data?.sourceResults ?? (err as any).data?.sources;
+      setBatchExtractionError({ message: err.message, hint: hint !== err.message ? hint : undefined, sourceResults });
       toast({ title: "Extraction failed", description: err.message, variant: "destructive" });
+    } finally {
+      setBatchExtracting(false);
+    }
+  };
+
+  const retryFailedSourceExtraction = async (source: SourceExtractionResult) => {
+    const dataSourceId = source.dataSourceId ?? source.sourceId;
+    if (!dataSourceId) {
+      dsFileInputRef.current?.click();
+      return;
+    }
+    setBatchExtracting(true);
+    try {
+      const result = await apiFetch<any>(`/capture/${engId}/data-sources/${dataSourceId}/extract`, token, {
+        method: "POST",
+        body: JSON.stringify({ sessionId: activeSessionId }),
+      });
+      const sourceResults = result.sourceResults ?? result.sources ?? [];
+      await loadProcessGraph();
+      if (result.previewId) {
+        setImportPreview({
+          previewId: result.previewId,
+          fileName: source.sourceName,
+          summary: result.rowStats ?? result.meta?.rowStats ?? "",
+          processName: result.meta?.processName ?? "",
+          newItemsCount: result.preview?.newItemsCount ?? result.newItems?.length ?? 0,
+          matchesCount: result.preview?.matchesCount ?? result.matches?.length ?? 0,
+          newItems: result.preview?.newItems ?? result.newItems ?? [],
+          matches: result.preview?.matches ?? result.matches ?? [],
+          pipeline: result.pipeline ?? {},
+          applyEndpoint: `/capture/${engId}/data-sources/import/apply`,
+        });
+      }
+      setBatchExtractionError({
+        message: result.batchStatus === "success" ? "Retry extraction completed." : "Retry extraction completed with warnings.",
+        hint: result.batchStatus === "success" ? undefined : "Review the per-file status below.",
+        sourceResults,
+      });
+      toast({ title: "Retry extraction completed", description: `${source.sourceName}: ${result.batchStatus}` });
+    } catch (err: any) {
+      const sourceResults = (err as any).data?.sourceResults ?? (err as any).data?.sources;
+      setBatchExtractionError({ message: err.message, hint: (err as any).data?.hint, sourceResults });
+      toast({ title: `Retry failed for ${source.sourceName}`, description: err.message, variant: "destructive" });
     } finally {
       setBatchExtracting(false);
     }
@@ -1092,6 +1149,7 @@ export default function CapturePage({ params }: Props) {
       // Reload steps from server
       const stepsResult = await apiFetch<any>(`/capture/${engId}`, token);
       if (stepsResult?.steps) setSteps(stepsResult.steps);
+      await loadProcessGraph();
       setOverrideDialogOpen(false);
       setOverrideContent("");
       setOverrideFileName(null);
@@ -1131,6 +1189,7 @@ export default function CapturePage({ params }: Props) {
       const fresh = await apiFetch<any>(`/capture/${engId}`, token);
       setSteps((fresh as any).steps?.filter((s: Step) => s.layer === "asis") ?? []);
       setSessions((fresh as any).sessions ?? []);
+      await loadProcessGraph();
       toast({
         title: "Import applied",
         description: `${result.applied?.inserted ?? 0} new steps added · ${result.applied?.updated ?? 0} existing steps enriched with new evidence`,
@@ -1345,6 +1404,7 @@ export default function CapturePage({ params }: Props) {
       // Refresh extraction meta overlays after synthesis
       const summary = await apiFetch<any>(`/capture/${engId}/extraction-meta-summary`, token).catch(() => null);
       if (summary) setMetaSummary(summary);
+      await loadProcessGraph();
       if (map?.lowEvidenceWarning) {
         toast({ title: "AS-IS map generated", description: map.lowEvidenceWarning, variant: "default" });
       } else {
@@ -1981,11 +2041,42 @@ export default function CapturePage({ params }: Props) {
                     {batchExtractionError && (
                       <div className="rounded-md bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 p-2.5 mt-1">
                         <p className="text-xs font-semibold text-red-700 dark:text-red-400 flex items-center gap-1.5">
-                          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />Extraction failed
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />Extraction status
                         </p>
                         <p className="text-xs text-red-600 dark:text-red-400 mt-1 leading-snug">{batchExtractionError.message}</p>
                         {batchExtractionError.hint && (
                           <p className="text-xs text-red-500 dark:text-red-500 mt-1 leading-snug italic">{batchExtractionError.hint}</p>
+                        )}
+                        {batchExtractionError.sourceResults && batchExtractionError.sourceResults.length > 0 && (
+                          <div className="mt-2 space-y-1.5">
+                            {batchExtractionError.sourceResults.map((src) => (
+                              <div key={src.sourceName} className="rounded border border-red-200/70 dark:border-red-500/20 bg-white/70 dark:bg-black/10 p-2 text-xs">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-medium truncate">{src.sourceName}</span>
+                                  <span className={cn(
+                                    "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold",
+                                    src.status === "success" ? "bg-green-100 text-green-700 dark:bg-green-500/20 dark:text-green-300" :
+                                      src.status === "partial" ? "bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300" :
+                                        "bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300"
+                                  )}>
+                                    {src.status}
+                                  </span>
+                                </div>
+                                <p className="mt-0.5 text-red-600/80 dark:text-red-300/80">
+                                  {src.rowsRead.toLocaleString()} rows read · {(src.rowsAnalysed ?? src.rowsRead).toLocaleString()} analysed · {src.extractedSteps} extracted step{src.extractedSteps === 1 ? "" : "s"}
+                                </p>
+                                {(src.errorMessage || src.error) && <p className="mt-1 text-red-600 dark:text-red-400">{src.errorMessage || src.error}</p>}
+                                {src.warnings && src.warnings.length > 0 && (
+                                  <p className="mt-1 text-amber-700 dark:text-amber-300">{src.warnings.join(" ")}</p>
+                                )}
+                              </div>
+                            ))}
+                            {batchExtractionError.sourceResults.filter((src) => src.status === "failed").map((src) => (
+                              <Button key={`retry-${src.dataSourceId ?? src.sourceId ?? src.sourceName}`} size="sm" variant="outline" className="h-7 text-xs mr-1" onClick={() => retryFailedSourceExtraction(src)} disabled={batchExtracting}>
+                                Retry {src.sourceName}
+                              </Button>
+                            ))}
+                          </div>
                         )}
                       </div>
                     )}
@@ -3791,6 +3882,7 @@ export default function CapturePage({ params }: Props) {
                   try {
                     const r = await apiFetch<{ snapshot: any }>(`/analysis/${engId}/asis-snapshot/generate`, token, { method: "POST" });
                     if (r?.snapshot) { setAsIsSnapshot(r.snapshot); setAsIsLayer("executive"); }
+                    await loadProcessGraph();
                   } catch {}
                   setGeneratingSnapshot(false);
                 }}
@@ -3931,6 +4023,7 @@ export default function CapturePage({ params }: Props) {
                             try {
                               const map = await apiFetch<any>(`/capture/${engId}/asis-map/generate`, token, { method: "POST" });
                               setAsIsMap(map);
+                              await loadProcessGraph();
                               setValidationExpanded(false);
                             } finally { setGeneratingMap(false); }
                           }}
@@ -4122,7 +4215,7 @@ export default function CapturePage({ params }: Props) {
 
                   <ProcessMapDiagram
                     steps={steps.filter((s: any) => s.layer === "asis")}
-                    edges={processGraphEdges}
+                    edges={generatedFallbackEdges ? [] : processGraphEdges}
                     title="AS-IS Process Map"
                     layer="asis"
                     gateways={metaSummary?.gateways ?? []}

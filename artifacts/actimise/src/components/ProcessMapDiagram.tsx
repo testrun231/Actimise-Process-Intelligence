@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -28,6 +28,10 @@ export interface ProcessStep {
   pathLabel?: string | null;
   terminatesPath?: boolean | null;
   parentGatewayStepId?: number | null;
+  objectType?: string | null;
+  anomalyFlags?: string[] | null;
+  bpmnElementType?: string | null;
+  sourceStepId?: number | null;
 }
 
 // ── Extraction-meta overlay types ─────────────────────────────────────────────
@@ -85,8 +89,8 @@ export interface ProcessGraphEdge {
   engagementId: number;
   layer: "asis" | "tobe" | string;
 
-  fromStepId?: number | null;
-  toStepId?: number | null;
+  fromStepId: number | null;
+  toStepId: number | null;
 
   label?: string | null;
   condition?: string | null;
@@ -126,6 +130,7 @@ const LANE_H   = 128;
 const TOP_BAR  = 44;
 const LEGEND_H = 22;
 const LOOP_AREA_H = 52;    // Extra height below lanes for loop arc overlays
+const MAP_PADDING_R = 40;
 const FONT_SM  = 10;
 const FONT_MD  = 11.5;
 
@@ -454,18 +459,56 @@ function arrowPath(sx: number, sy: number, tx: number, ty: number, srcType: stri
   return `M ${srcX} ${sy} C ${mid} ${sy} ${mid} ${ty} ${tgtX} ${ty}`;
 }
 
-// ── Saved graph edge overlay ──────────────────────────────────────────────────
+// ── Canonical graph layout + edge rendering helpers ───────────────────────────
+
+type GraphNodeLayout = {
+  step: ProcessStep;
+  x: number;
+  y: number;
+  lane: string;
+  laneIndex: number;
+  colIndex: number;
+  visualType: string;
+};
+
+type DrawableGraphEdge = {
+  edge: ProcessGraphEdge;
+  source: GraphNodeLayout;
+  target: GraphNodeLayout;
+  colour: string;
+  dash?: string;
+  label?: string;
+  path: string;
+  labelX: number;
+  labelY: number;
+};
+
+type GraphLayout = {
+  lanes: string[];
+  nodesById: Map<number, GraphNodeLayout>;
+  orderedNodes: GraphNodeLayout[];
+  drawableEdges: DrawableGraphEdge[];
+  skippedEdges: number;
+  width: number;
+  height: number;
+};
+
+const laneOf = (s: ProcessStep) => s.swimlane || s.ownerRole || "General";
+const xOf = (col: number) => HEADER_W + col * COL_W + COL_W / 2;
+const yOf = (li: number) => TOP_BAR + li * LANE_H + LANE_H / 2;
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
 function graphEdgeColour(edge: ProcessGraphEdge): string {
   const pathType = String(edge.pathType ?? "").toLowerCase();
   const edgeType = String(edge.edgeType ?? "").toLowerCase();
 
-  if (pathType === "dropoff" || edgeType === "termination") return "#EF4444";
+  if (pathType === "dropoff" || edgeType === "termination") return "#DC2626";
   if (pathType === "escalation" || edgeType === "escalation") return "#7C3AED";
   if (pathType === "rework" || edgeType === "loop_back") return "#F97316";
-  if (pathType === "exception") return "#F59E0B";
+  if (pathType === "exception") return "#D97706";
   if (pathType === "handoff" || edgeType === "handoff") return "#0EA5E9";
   if (pathType === "parallel" || edgeType === "parallel") return "#6366F1";
+  if (edgeType === "decision_path") return "#D97706";
 
   return C.arrowDefault;
 }
@@ -474,183 +517,241 @@ function graphEdgeDash(edge: ProcessGraphEdge): string | undefined {
   const pathType = String(edge.pathType ?? "").toLowerCase();
   const edgeType = String(edge.edgeType ?? "").toLowerCase();
 
+  if (pathType === "dropoff" || edgeType === "termination") return "5 3";
+  if (pathType === "rework" || edgeType === "loop_back") return "5 3";
   if (pathType === "exception") return "6 4";
+  if (pathType === "escalation" || edgeType === "escalation") return "6 4";
   if (pathType === "handoff" || edgeType === "handoff") return "4 3";
   if (pathType === "parallel" || edgeType === "parallel") return "2 4";
-  if (edge.evidenceStatus === "inferred") return "5 3";
 
   return undefined;
 }
 
-function getStepLane(step: ProcessStep): string {
-  return step.swimlane || step.ownerRole || "Unassigned";
+function edgeRightX(pos: GraphNodeLayout): number {
+  if (pos.visualType === "decision" || pos.visualType === "parallel") return pos.x + DEC_R * 1.3;
+  if (pos.visualType === "start" || pos.visualType === "message" || pos.visualType === "timer") return pos.x + EVT_R;
+  return pos.x + STEP_W / 2;
 }
 
-function buildGraphPositions(steps: ProcessStep[]) {
-  const sorted = [...steps].sort((a, b) => {
-    const aOrder = Number(a.sortOrder ?? 0);
-    const bOrder = Number(b.sortOrder ?? 0);
-    return aOrder - bOrder;
-  });
-
-  const lanes = Array.from(new Set(sorted.map(getStepLane)));
-
-  const laneIndexByName = new Map<string, number>();
-  lanes.forEach((lane, index) => laneIndexByName.set(lane, index));
-
-  const positions: Record<number, { x: number; y: number; visualType: string; order: number }> = {};
-
-  sorted.forEach((step, index) => {
-    const laneName = getStepLane(step);
-    const laneIndex = laneIndexByName.get(laneName) ?? 0;
-
-    positions[step.id] = {
-      x: HEADER_W + index * COL_W + COL_W / 2,
-      y: TOP_BAR + laneIndex * LANE_H + LANE_H / 2,
-      visualType: inferVisualType(step, "asis"),
-      order: index,
-    };
-  });
-
-  return positions;
+function edgeLeftX(pos: GraphNodeLayout): number {
+  if (pos.visualType === "decision" || pos.visualType === "parallel") return pos.x - DEC_R * 1.3;
+  if (pos.visualType === "end" || pos.visualType === "message" || pos.visualType === "timer") return pos.x - EVT_R;
+  return pos.x - STEP_W / 2;
 }
 
-function graphEdgePath(
-  source: { x: number; y: number; visualType: string; order: number },
-  target: { x: number; y: number; visualType: string; order: number },
+function savedEdgeLabel(edge: ProcessGraphEdge): string | undefined {
+  const pathType = String(edge.pathType ?? "").toLowerCase();
+  const edgeType = String(edge.edgeType ?? "").toLowerCase();
+  const supplied = edge.label || edge.condition || undefined;
+
+  if (edgeType === "decision_path") return supplied;
+  if (pathType === "handoff" || edgeType === "handoff") return supplied || "Handoff";
+  if (edgeType === "loop_back" || pathType === "rework") return supplied || "Rework";
+  if (edgeType === "escalation") return supplied || "Escalation";
+  if (edgeType === "termination" || pathType === "dropoff") return supplied || "Drop-off";
+
+  return supplied || undefined;
+}
+
+function savedGraphEdgePath(
+  source: GraphNodeLayout,
+  target: GraphNodeLayout,
   edge: ProcessGraphEdge,
-): string {
-  const sx =
-    source.visualType === "decision" || source.visualType === "parallel"
-      ? source.x + DEC_R * 1.3
-      : source.visualType === "start" || source.visualType === "message" || source.visualType === "timer"
-        ? source.x + EVT_R
-        : source.x + STEP_W / 2;
-
-  const tx =
-    target.visualType === "decision" || target.visualType === "parallel"
-      ? target.x - DEC_R * 1.3
-      : target.visualType === "end" || target.visualType === "message" || target.visualType === "timer"
-        ? target.x - EVT_R
-        : target.x - STEP_W / 2;
-
+  svgWidth: number,
+  svgHeight: number,
+): { path: string; labelX: number; labelY: number; safe: boolean } {
+  const sx = edgeRightX(source);
+  const tx = edgeLeftX(target);
   const sy = source.y;
   const ty = target.y;
+  const maxY = Math.max(0, svgHeight - LEGEND_H - 20);
+  const edgeType = String(edge.edgeType ?? "").toLowerCase();
+  const pathType = String(edge.pathType ?? "").toLowerCase();
+  const isLoop = edgeType === "loop_back" || pathType === "rework" || target.colIndex < source.colIndex;
+  const isDecision = edgeType === "decision_path" || source.visualType === "decision";
+  const sameLane = source.laneIndex === target.laneIndex;
 
-  const isLoopBack =
-    edge.edgeType === "loop_back" ||
-    edge.pathType === "rework" ||
-    target.order < source.order;
-
-  if (isLoopBack) {
-    const lift = Math.max(70, Math.abs(source.order - target.order) * 16);
-    return `M ${sx} ${sy} C ${sx + 40} ${sy + lift} ${tx - 40} ${ty + lift} ${tx} ${ty}`;
+  if (isLoop) {
+    const topOfNodes = Math.min(sy - STEP_H / 2, ty - STEP_H / 2);
+    const laneTop = TOP_BAR + Math.min(source.laneIndex, target.laneIndex) * LANE_H;
+    const arcY = clamp(Math.min(topOfNodes - 26, laneTop + 16), TOP_BAR + 8, maxY - 12);
+    const c1x = clamp(sx + 36, HEADER_W + 8, svgWidth - 8);
+    const c2x = clamp(tx - 36, HEADER_W + 8, svgWidth - 8);
+    const labelX = clamp((sx + tx) / 2, HEADER_W + 34, svgWidth - 34);
+    const labelY = clamp(arcY - 6, TOP_BAR + 10, maxY - 10);
+    return {
+      path: `M ${sx} ${sy} C ${c1x} ${arcY} ${c2x} ${arcY} ${tx} ${ty}`,
+      labelX,
+      labelY,
+      safe: true,
+    };
   }
 
-  if (Math.abs(sy - ty) < 4) {
-    return `M ${sx} ${sy} L ${tx} ${ty}`;
+  const branchOffset = isDecision ? (target.laneIndex >= source.laneIndex ? 18 : -18) : 0;
+  const midX = clamp((sx + tx) / 2, HEADER_W + 24, svgWidth - 24);
+  const labelYBase = sameLane ? sy - 9 + branchOffset / 2 : (sy + ty) / 2 - 8 + branchOffset / 2;
+  const labelX = clamp(midX, HEADER_W + 34, svgWidth - 34);
+  const labelY = clamp(labelYBase, TOP_BAR + 10, maxY - 10);
+
+  if (sameLane && tx > sx) {
+    const curve = Math.abs(branchOffset) > 0 ? ` C ${midX} ${sy + branchOffset} ${midX} ${ty + branchOffset} ${tx} ${ty}` : ` L ${tx} ${ty}`;
+    return { path: `M ${sx} ${sy}${curve}`, labelX, labelY, safe: true };
   }
 
-  const midX = (sx + tx) / 2;
-  return `M ${sx} ${sy} C ${midX} ${sy} ${midX} ${ty} ${tx} ${ty}`;
+  const c1x = clamp(sx + Math.max(36, Math.abs(tx - sx) * 0.35), HEADER_W + 8, svgWidth - 8);
+  const c2x = clamp(tx - Math.max(36, Math.abs(tx - sx) * 0.35), HEADER_W + 8, svgWidth - 8);
+  const c1y = clamp(sy + branchOffset, 0, maxY);
+  const c2y = clamp(ty + branchOffset, 0, maxY);
+  return {
+    path: `M ${sx} ${sy} C ${c1x} ${c1y} ${c2x} ${c2y} ${tx} ${ty}`,
+    labelX,
+    labelY,
+    safe: true,
+  };
 }
 
-function GraphEdgeOverlay({
+function isGraphVisibleStep(step: ProcessStep): boolean {
+  const objectType = step.objectType == null ? null : String(step.objectType).toLowerCase();
+  if (objectType != null && objectType !== "process_step") return false;
+  const flags = Array.isArray(step.anomalyFlags) ? step.anomalyFlags : [];
+  return !flags.includes("CHANGE_AS_STEP") && !flags.includes("STAKEHOLDER_AS_STEP") && !flags.includes("LABEL_AS_STEP");
+}
+
+function buildProcessGraphLayout({
   steps,
   edges,
+  layer,
 }: {
   steps: ProcessStep[];
-  edges: ProcessGraphEdge[];
-}) {
-  const positions = useMemo(() => buildGraphPositions(steps), [steps]);
+  edges?: ProcessGraphEdge[];
+  layer: "asis" | "tobe";
+}): GraphLayout {
+  const baseSteps = [...steps].filter(isGraphVisibleStep).sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
+  const laneNames: string[] = [];
+  for (const step of baseSteps) {
+    const lane = laneOf(step);
+    if (!laneNames.includes(lane)) laneNames.push(lane);
+  }
+  if (laneNames.length === 0) laneNames.push("General");
 
-  const drawableEdges = useMemo(() => {
-    return edges.filter((edge) => {
-      if (!edge.fromStepId || !edge.toStepId) return false;
-      return Boolean(positions[edge.fromStepId] && positions[edge.toStepId]);
+  const validEdges = (edges ?? []).filter((edge) => edge.fromStepId != null && edge.toStepId != null);
+  const byId = new Map(baseSteps.map((step) => [step.id, step]));
+  const incoming = new Map<number, number>();
+  const outgoingById = new Map<number, ProcessGraphEdge[]>();
+  const drawableEdgeRecords: ProcessGraphEdge[] = [];
+  const edgeKeys = new Set<string>();
+  let skippedEdges = 0;
+
+  for (const edge of validEdges) {
+    const fromId = edge.fromStepId as number;
+    const toId = edge.toStepId as number;
+    if (!byId.has(fromId) || !byId.has(toId)) { skippedEdges += 1; continue; }
+    const key = `${fromId}:${toId}:${edge.edgeType ?? ""}:${edge.pathType ?? ""}:${edge.label ?? edge.condition ?? ""}`;
+    if (edgeKeys.has(key)) { skippedEdges += 1; continue; }
+    edgeKeys.add(key);
+    drawableEdgeRecords.push(edge);
+    incoming.set(toId, (incoming.get(toId) ?? 0) + 1);
+    if (!outgoingById.has(fromId)) outgoingById.set(fromId, []);
+    outgoingById.get(fromId)!.push(edge);
+  }
+  skippedEdges += (edges ?? []).length - validEdges.length;
+
+  const depth = new Map<number, number>();
+  const startNodes = baseSteps.filter((step) => (incoming.get(step.id) ?? 0) === 0);
+  const seeds = startNodes.length > 0 ? startNodes : baseSteps.slice(0, 1);
+  const queue: number[] = [];
+  seeds.forEach((step, index) => {
+    depth.set(step.id, index === 0 ? 0 : Math.max(0, step.sortOrder));
+    queue.push(step.id);
+  });
+
+  while (queue.length > 0) {
+    const currentId = queue.shift()!;
+    const currentDepth = depth.get(currentId) ?? 0;
+    for (const edge of outgoingById.get(currentId) ?? []) {
+      const pathType = String(edge.pathType ?? "").toLowerCase();
+      const edgeType = String(edge.edgeType ?? "").toLowerCase();
+      if (pathType === "rework" || edgeType === "loop_back") continue;
+      const toId = edge.toStepId as number;
+      const nextDepth = currentDepth + 1;
+      if ((depth.get(toId) ?? -1) < nextDepth) {
+        depth.set(toId, nextDepth);
+        queue.push(toId);
+      }
+    }
+  }
+
+  baseSteps.forEach((step, index) => {
+    if (!depth.has(step.id)) depth.set(step.id, index);
+  });
+
+  const laneIndexByName = new Map(laneNames.map((lane, index) => [lane, index]));
+  const usedSlots = new Set<string>();
+  const extraLaneLabels = new Map<number, string>();
+  let nextExtraLane = laneNames.length;
+  const nodesById = new Map<number, GraphNodeLayout>();
+
+  const orderedForPlacement = [...baseSteps].sort((a, b) => (depth.get(a.id) ?? 0) - (depth.get(b.id) ?? 0) || a.sortOrder - b.sortOrder || a.id - b.id);
+  for (const step of orderedForPlacement) {
+    const lane = laneOf(step);
+    const colIndex = Math.max(0, depth.get(step.id) ?? 0);
+    let laneIndex = laneIndexByName.get(lane) ?? 0;
+    while (usedSlots.has(`${colIndex}:${laneIndex}`)) {
+      laneIndex = nextExtraLane++;
+      extraLaneLabels.set(laneIndex, "Graph branch");
+    }
+    usedSlots.add(`${colIndex}:${laneIndex}`);
+    const displayLane = laneIndex < laneNames.length ? lane : (extraLaneLabels.get(laneIndex) ?? "Graph branch");
+    nodesById.set(step.id, {
+      step,
+      x: xOf(colIndex),
+      y: yOf(laneIndex),
+      lane: displayLane,
+      laneIndex,
+      colIndex,
+      visualType: inferVisualType(step, layer),
     });
-  }, [edges, positions]);
+  }
 
-  if (drawableEdges.length === 0) return null;
+  const lanes = [...laneNames];
+  for (let index = laneNames.length; index < nextExtraLane; index += 1) {
+    lanes.push(extraLaneLabels.get(index) ?? "Graph branch");
+  }
 
-  return (
-    <g className="process-graph-edge-overlay">
-      <defs>
-        {drawableEdges.map((edge) => {
-          const colour = graphEdgeColour(edge);
-          return (
-            <marker
-              key={`graph-arrow-${edge.id}`}
-              id={`graph-arrow-${edge.id}`}
-              markerWidth="8"
-              markerHeight="8"
-              refX="7"
-              refY="4"
-              orient="auto"
-            >
-              <path d="M0,0 L0,8 L8,4 z" fill={colour} />
-            </marker>
-          );
-        })}
-      </defs>
+  const maxCol = Math.max(0, ...Array.from(nodesById.values()).map((n) => n.colIndex));
+  const width = HEADER_W + (maxCol + 1) * COL_W + MAP_PADDING_R;
+  const height = TOP_BAR + lanes.length * LANE_H + LEGEND_H + 12;
+  const drawableEdges: DrawableGraphEdge[] = [];
 
-      {drawableEdges.map((edge) => {
-        const source = positions[edge.fromStepId!];
-        const target = positions[edge.toStepId!];
-        const colour = graphEdgeColour(edge);
-        const dash = graphEdgeDash(edge);
-        const path = graphEdgePath(source, target, edge);
+  for (const edge of drawableEdgeRecords) {
+    const source = nodesById.get(edge.fromStepId as number);
+    const target = nodesById.get(edge.toStepId as number);
+    if (!source || !target) { skippedEdges += 1; continue; }
+    const pathInfo = savedGraphEdgePath(source, target, edge, width, height);
+    if (!pathInfo.safe) { skippedEdges += 1; continue; }
+    drawableEdges.push({
+      edge,
+      source,
+      target,
+      colour: graphEdgeColour(edge),
+      dash: graphEdgeDash(edge),
+      label: savedEdgeLabel(edge),
+      path: pathInfo.path,
+      labelX: pathInfo.labelX,
+      labelY: pathInfo.labelY,
+    });
+  }
 
-        const label = edge.label || edge.condition;
-        const labelX = (source.x + target.x) / 2;
-        const labelY = (source.y + target.y) / 2 - 8;
-
-        return (
-          <g key={`graph-edge-${edge.id}`}>
-            <path
-              d={path}
-              fill="none"
-              stroke={colour}
-              strokeWidth={edge.edgeType === "loop_back" ? 2.2 : 1.8}
-              strokeDasharray={dash}
-              opacity={0.9}
-              markerEnd={`url(#graph-arrow-${edge.id})`}
-            />
-
-            {label && (
-              <g>
-                <rect
-                  x={labelX - Math.min(90, label.length * 3.5)}
-                  y={labelY - 13}
-                  width={Math.min(180, Math.max(36, label.length * 7))}
-                  height={18}
-                  rx={9}
-                  fill="white"
-                  stroke={colour}
-                  strokeWidth={1}
-                  opacity={0.96}
-                />
-                <text
-                  x={labelX}
-                  y={labelY}
-                  textAnchor="middle"
-                  fontSize="9"
-                  fill={colour}
-                  fontFamily="Inter,system-ui,sans-serif"
-                  fontWeight="700"
-                >
-                  {label.length > 22 ? `${label.slice(0, 21)}…` : label}
-                </text>
-              </g>
-            )}
-          </g>
-        );
-      })}
-    </g>
-  );
+  return {
+    lanes,
+    nodesById,
+    orderedNodes: Array.from(nodesById.values()).sort((a, b) => a.step.sortOrder - b.step.sortOrder || a.step.id - b.step.id),
+    drawableEdges,
+    skippedEdges,
+    width,
+    height,
+  };
 }
-
-// ── Main ──────────────────────────────────────────────────────────────────────
 
 // ── Area-level map component ──────────────────────────────────────────────────
 const AREA_BOX_W = 200;
@@ -799,12 +900,12 @@ function AreaLevelMap({ areas, connections, stepCountPerArea, title }: {
 }
 
 export function ProcessMapDiagram({ steps, edges = [], title = "Process Map", layer = "asis", gateways = [], loops = [], endEvents = [], onStepClick, selectedStepId, areas, areaConnections, stepCountPerArea }: ProcessMapDiagramProps) {
+  const hasSavedEdges = Array.isArray(edges) && edges.length > 0;
+
   const sorted = useMemo(() => {
-    const base = [...steps].sort((a, b) => a.sortOrder - b.sortOrder);
+    const base = [...steps].sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
 
     // Consolidate multiple End nodes into one — keep only the LAST End node.
-    // Branch paths each get an End node from extraction, but they should all
-    // converge to a single shared End node on the map.
     const endNodes = base.filter(s =>
       s.stepType === "end" ||
       s.bpmnElementType === "endEvent" ||
@@ -822,179 +923,70 @@ export function ProcessMapDiagram({ steps, edges = [], title = "Process Map", la
     });
   }, [steps]);
 
-  const visualTypes = useMemo(() =>
-    sorted.map(s => inferVisualType(s, layer)), [sorted, layer]);
+  const visibleSteps = useMemo(() => sorted.filter(isGraphVisibleStep), [sorted]);
+  const hiddenNodeCount = sorted.length - visibleSteps.length;
 
-  const lanes = useMemo(() => {
-    const names: string[] = [];
-    for (const s of sorted) {
-      const lane = s.swimlane || s.ownerRole || "General";
-      if (!names.includes(lane)) names.push(lane);
-    }
-    return names;
-  }, [sorted]);
+  const fallbackEdges = useMemo<ProcessGraphEdge[]>(() => {
+    if (hasSavedEdges) return [];
+    return visibleSteps.slice(0, -1).map((step, index) => ({
+      id: -index - 1,
+      engagementId: 0,
+      layer,
+      fromStepId: step.id,
+      toStepId: visibleSteps[index + 1]?.id ?? null,
+      pathType: "main",
+      edgeType: "sequence",
+      evidenceStatus: "inferred",
+    }));
+  }, [hasSavedEdges, layer, visibleSteps]);
 
-  const laneOf = (s: ProcessStep) => s.swimlane || s.ownerRole || "General";
+  const layout = useMemo(() => buildProcessGraphLayout({
+    steps: sorted,
+    edges: hasSavedEdges ? edges : fallbackEdges,
+    layer,
+  }), [sorted, hasSavedEdges, edges, fallbackEdges, layer]);
 
-  const xOf = (col: number) => HEADER_W + col * COL_W + COL_W / 2;
-  const yOf = (li: number) => TOP_BAR + li * LANE_H + LANE_H / 2;
-
-  // ── Layout engine + explicit flow graph ────────────────────────────────────
-  // Produces:
-  //   stepLayout      — Map<id, {col, row}>         node positions
-  //   flowConnections — Array<{from, to, label?}>   explicit arrows
-  //   extraLanes      — string[]  virtual lane labels for branch rows that
-  //                     exceed the swimlane count (e.g. "Via: Accepted")
-  //
-  // Design:
-  //  • All branches from a gateway land at the SAME column, different rows.
-  //  • Rows are allocated sequentially per branch — if two paths share the same
-  //    swimlane they get adjacent rows to avoid overlap.
-  //  • Fan-in arrows to the merge step are only drawn when the last step of a
-  //    branch does NOT have terminatesPath=true (diverging-only branches are
-  //    left without a merge arrow).
-  //  • Extra rows beyond the swimlane count are given the branch's path label
-  //    as a virtual lane header.
-  const { stepLayout, flowConnections, extraLanes } = useMemo(() => {
-    const layout = new Map<number, { col: number; row: number }>();
-    const conns: Array<{ from: number; to: number; label?: string }> = [];
-    const extraLaneMap = new Map<number, string>(); // row index → label
-
-    const parallelStepsArr = sorted.filter(s => s.isParallelTrack);
-    const branchStepsArr   = sorted.filter(s => s.pathLabel && !s.isParallelTrack);
-    const mainFlowSteps    = sorted.filter(s => !s.isParallelTrack && !s.pathLabel);
-
-    // Build decision → paths map
-    const decisionPaths = new Map<number, Map<string, ProcessStep[]>>();
-    for (const mStep of mainFlowSteps) {
-      if (mStep.stepType !== "decision") continue;
-      const mIdx = mainFlowSteps.indexOf(mStep);
-      const nextDecision = mainFlowSteps.slice(mIdx + 1).find(s => s.stepType === "decision");
-      const myBranches = branchStepsArr
-        .filter(bs =>
-          bs.sortOrder > mStep.sortOrder &&
-          (!nextDecision || bs.sortOrder < nextDecision.sortOrder)
-        )
-        .sort((a, b) => a.sortOrder - b.sortOrder);
-      if (myBranches.length === 0) continue;
-      const pathMap = new Map<string, ProcessStep[]>();
-      for (const branch of myBranches) {
-        const label = branch.pathLabel ?? "Branch";
-        if (!pathMap.has(label)) pathMap.set(label, []);
-        pathMap.get(label)!.push(branch);
-      }
-      decisionPaths.set(mStep.id, pathMap);
-    }
-
-    // Walk main flow steps, expanding columns for branches inline
-    let col = 0;
-    for (let i = 0; i < mainFlowSteps.length; i++) {
-      const step = mainFlowSteps[i];
-      const li = lanes.indexOf(laneOf(step));
-      layout.set(step.id, { col, row: li < 0 ? 0 : li });
-
-      const myPaths = decisionPaths.get(step.id);
-      if (myPaths) {
-        const branchStartCol = col + 1;
-        const pathsArr = Array.from(myPaths.values());
-        const maxLen = pathsArr.reduce((m, p) => Math.max(m, p.length), 0);
-
-        // Allocate a unique row per branch path.
-        // Start from the decision step's row; if a path's swimlane matches a
-        // previous allocation, bump it down to the next free row.
-        const usedRows = new Set<number>();
-        const pathRowMap = new Map<string, number>();
-        const decisionRow = li < 0 ? 0 : li;
-        let nextFreeRow = decisionRow;
-
-        for (const [label, path] of myPaths) {
-          const firstStepLane = laneOf(path[0]);
-          const preferredRow = Math.max(
-            lanes.indexOf(firstStepLane) < 0 ? decisionRow : lanes.indexOf(firstStepLane),
-            nextFreeRow,
-          );
-          let assignedRow = preferredRow;
-          while (usedRows.has(assignedRow)) assignedRow++;
-          usedRows.add(assignedRow);
-          pathRowMap.set(label, assignedRow);
-          nextFreeRow = assignedRow + 1;
-
-          // Register an extra lane label if this row exceeds the swimlane array
-          if (assignedRow >= lanes.length) {
-            extraLaneMap.set(assignedRow, label);
-          }
-        }
-
-        for (const [, path] of myPaths) {
-          const label = path[0]?.pathLabel ?? "Branch";
-          const branchRow = pathRowMap.get(label) ?? decisionRow;
-
-          for (let pi = 0; pi < path.length; pi++) {
-            layout.set(path[pi].id, { col: branchStartCol + pi, row: branchRow });
-          }
-
-          // Fan-out: decision → first step of each path
-          if (path.length > 0) {
-            conns.push({ from: step.id, to: path[0].id, label: path[0].pathLabel ?? undefined });
-          }
-          // Within path: sequential arrows
-          for (let pi = 0; pi < path.length - 1; pi++) {
-            conns.push({ from: path[pi].id, to: path[pi + 1].id });
-          }
-          // Fan-in arrow only when the branch re-joins (last step doesn't terminate)
-          const lastStep = path[path.length - 1];
-          const mergeStep = mainFlowSteps[i + 1];
-          if (mergeStep && path.length > 0 && !lastStep?.terminatesPath) {
-            conns.push({ from: lastStep.id, to: mergeStep.id });
-          }
-        }
-        col = branchStartCol + maxLen;
-      } else {
-        col++;
-        if (i < mainFlowSteps.length - 1) {
-          conns.push({ from: step.id, to: mainFlowSteps[i + 1].id });
-        }
-      }
-    }
-
-    // Parallel steps — dedicated extra row after all swimlanes
-    const maxRow = Math.max(lanes.length - 1, ...Array.from(layout.values()).map(v => v.row));
-    const parallelRow = maxRow + 1;
-    const mainCols = mainFlowSteps.map(s => layout.get(s.id)?.col ?? 0);
-    const midCol = mainCols.length > 0
-      ? Math.floor((Math.min(...mainCols) + Math.max(...mainCols)) / 2)
-      : 0;
-    for (let i = 0; i < parallelStepsArr.length; i++) {
-      layout.set(parallelStepsArr[i].id, { col: midCol + i, row: parallelRow });
-    }
-
-    // Collect extra lane labels in row order
-    const extraLanesArr: string[] = [];
-    const extraRowsSorted = Array.from(extraLaneMap.keys()).sort((a, b) => a - b);
-    for (const row of extraRowsSorted) {
-      extraLanesArr.push(extraLaneMap.get(row)!);
-    }
-
-    return { stepLayout: layout, flowConnections: conns, extraLanes: extraLanesArr };
-  }, [sorted, lanes]);
-
-  const totalCols = useMemo(() => {
-    const cols = Array.from(stepLayout.values()).map(v => v.col);
-    return cols.length > 0 ? Math.max(...cols) + 1 : sorted.length;
-  }, [stepLayout, sorted]);
-
-  const parallelSteps = sorted.filter(s => s.isParallelTrack);
-  // allLanes = base swimlanes + any virtual branch-overflow lanes + optional parallel track
-  const allLanes = [
-    ...lanes,
-    ...extraLanes,
-    ...(parallelSteps.length > 0 ? ["Parallel Track"] : []),
-  ];
-
-  const totalW = HEADER_W + totalCols * COL_W + 40;
-  const hasLoopOverlays = loops.length > 0;
-  const totalH = TOP_BAR + allLanes.length * LANE_H + LEGEND_H + 12 + (hasLoopOverlays ? LOOP_AREA_H : 0);
+  const allLanes = layout.lanes;
+  const baseLaneCount = new Set(visibleSteps.map(laneOf)).size || allLanes.length;
+  const totalCols = Math.max(1, ...layout.orderedNodes.map((node) => node.colIndex + 1));
+  const totalW = layout.width;
+  const hasLoopOverlays = !hasSavedEdges && loops.length > 0;
+  const totalH = layout.height + (hasLoopOverlays ? LOOP_AREA_H : 0);
   const lanesBottom = TOP_BAR + allLanes.length * LANE_H;
+  const savedGraphConnections = layout.drawableEdges;
+  const skippedSavedGraphEdges = layout.skippedEdges;
+  const unconnectedCount = visibleSteps.filter((step) => !layout.drawableEdges.some((conn) => conn.edge.fromStepId === step.id || conn.edge.toStepId === step.id)).length;
+
+  const stepLayout = useMemo(() => {
+    const map = new Map<number, { col: number; row: number }>();
+    layout.orderedNodes.forEach((node) => map.set(node.step.id, { col: node.colIndex, row: node.laneIndex }));
+    return map;
+  }, [layout]);
+
+  const visualTypes = useMemo(() => layout.orderedNodes.map((node) => node.visualType), [layout]);
+  const parallelSteps = hasSavedEdges ? [] : sorted.filter(s => s.isParallelTrack);
+
+  const warnedNoDrawableRef = useRef(false);
+  useEffect(() => {
+    if (!warnedNoDrawableRef.current && hasSavedEdges && edges.length > 0 && layout.drawableEdges.length === 0) {
+      warnedNoDrawableRef.current = true;
+      console.warn("[ProcessMapDiagram] edges supplied but none drawable", {
+        stepsCount: steps.length,
+        edgesCount: edges?.length ?? 0,
+        stepIds: steps.map(s => s.id).slice(0, 20),
+        firstEdges: edges?.slice(0, 5),
+      });
+    }
+  }, [edges, hasSavedEdges, layout.drawableEdges.length, steps]);
+
+  const firstRealNode = layout.orderedNodes.find((node) => node.visualType !== "start");
+  const firstRenderedNode = layout.orderedNodes[0];
+  const needsSyntheticStart = Boolean(firstRealNode && firstRenderedNode?.visualType !== "start");
+  const shouldDrawSyntheticStartConnector = Boolean(
+    needsSyntheticStart &&
+    firstRealNode &&
+    !edges.some((edge) => edge.fromStepId === firstRealNode.step.id || edge.toStepId === firstRealNode.step.id),
+  );
 
   // Lookup helpers for overlay rendering
   // colOf now returns the layout column for a step id (used by loop overlays)
@@ -1078,7 +1070,19 @@ export function ProcessMapDiagram({ steps, edges = [], title = "Process Map", la
     )}
     <div className="space-y-2">
     {/* Map key toggle */}
-    <div className="flex items-center justify-end">
+    <div className="flex items-center justify-between gap-3">
+      <div className="text-xs text-muted-foreground">
+        {hasSavedEdges ? (
+          <span className={savedGraphConnections.length === 0 ? "text-amber-600 font-medium" : undefined}>
+            {layout.orderedNodes.length} steps · {edges.length} saved edges · {savedGraphConnections.length} drawable edges
+            {savedGraphConnections.length === 0 ? " — Edges exist but cannot be drawn — step ID mismatch." : ""}
+            {skippedSavedGraphEdges > 0 ? ` · ${skippedSavedGraphEdges} skipped` : ""}
+            {hiddenNodeCount > 0 ? ` · ${hiddenNodeCount} hidden/excluded nodes` : ""}
+          </span>
+        ) : (
+          <span>{layout.orderedNodes.length} steps · 0 saved edges · {savedGraphConnections.length} draft connectors</span>
+        )}
+      </div>
       <button
         onClick={() => setShowLegend(v => !v)}
         className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border bg-card hover:bg-muted transition-colors shadow-sm font-medium text-muted-foreground"
@@ -1105,6 +1109,9 @@ export function ProcessMapDiagram({ steps, edges = [], title = "Process Map", la
           <ArrowMarker id="arrow-message" color={C.message.border} />
           <ArrowMarker id="arrow-parallel" color={C.parallel.border} />
           <ArrowMarker id="arrow-fanin" color={C.fanIn} />
+          {savedGraphConnections.map((conn) => (
+            <ArrowMarker key={`saved-marker-${conn.edge.id}`} id={`saved-graph-arrow-${conn.edge.id}`} color={conn.colour} />
+          ))}
         </defs>
 
         {/* Title bar */}
@@ -1128,7 +1135,7 @@ export function ProcessMapDiagram({ steps, edges = [], title = "Process Map", la
           const laneY = TOP_BAR + li * LANE_H;
           const isParallelLane = lane === "Parallel Track";
           // Extra branch-overflow lanes sit beyond the base swimlanes
-          const isExtraLane = !isParallelLane && li >= lanes.length;
+          const isExtraLane = !isParallelLane && li >= baseLaneCount;
           const bgFill = isParallelLane ? "#EEF2FF"
             : isExtraLane ? "#FFFBEB"
             : laneColors[li % laneColors.length];
@@ -1171,69 +1178,60 @@ export function ProcessMapDiagram({ steps, edges = [], title = "Process Map", la
             stroke={C.laneBorder} strokeWidth="0.5" strokeDasharray="4 6" opacity="0.35" />
         ))}
 
-        {/* Saved process graph edges from process_edges */}
-        <GraphEdgeOverlay steps={steps} edges={edges} />
-
-        {/* Sequence flow arrows — drawn from explicit connection graph */}
-        {edges.length === 0 && flowConnections.map((conn, ci) => {
-          const fromStep = sorted.find(s => s.id === conn.from);
-          const toStep   = sorted.find(s => s.id === conn.to);
-          if (!fromStep || !toStep) return null;
-          const posA = stepLayout.get(conn.from);
-          const posB = stepLayout.get(conn.to);
-          if (!posA || !posB) return null;
-          const fromSi = sorted.indexOf(fromStep);
-          const toSi   = sorted.indexOf(toStep);
-          const vt     = visualTypes[fromSi] ?? "task";
-          const vtNext = visualTypes[toSi]   ?? "task";
-          const sx = xOf(posA.col);
-          const sy = yOf(posA.row);
-          const tx = xOf(posB.col);
-          const ty = yOf(posB.row);
-          const path = arrowPath(sx, sy, tx, ty, vt, vtNext);
-          const isMsg   = vt === "message";
-          const isRw    = fromStep.isRework;
-          const isOBN   = Boolean(fromStep.ownershipBottleneck);
-          // Fan-in: a branch step rejoining the main flow (it has a pathLabel, the target does not)
-          const isFanIn = !!(fromStep.pathLabel && !toStep.pathLabel);
-          const markerId = fromStep.isBottleneck
-            ? "url(#arrow-bottleneck)"
-            : isOBN    ? "url(#arrow-ownership)"
-            : isRw     ? "url(#arrow-rework)"
-            : isMsg    ? "url(#arrow-message)"
-            : isFanIn  ? "url(#arrow-fanin)"
-            : "url(#arrow-default)";
-          const strokeColor = fromStep.isBottleneck ? C.bottleneck
-            : isOBN   ? C.ownershipBottleneck
-            : isRw    ? C.rework
-            : isMsg   ? C.message.border
-            : isFanIn ? C.fanIn
-            : C.arrowDefault;
-          const midX  = (sx + tx) / 2;
-          const midY2 = (sy + ty) / 2;
+        {/* Synthetic Start connector (does not affect persisted process_edges) */}
+        {shouldDrawSyntheticStartConnector && firstRealNode && (() => {
+          const sx = Math.max(24, firstRealNode.x - COL_W * 0.48);
+          const sy = firstRealNode.y;
+          const tx = edgeLeftX(firstRealNode);
           return (
-            <g key={`conn-${ci}`}>
-              <path d={path} fill="none" stroke={strokeColor}
-                strokeWidth={(fromStep.isBottleneck || isOBN) ? 2 : 1.5}
-                strokeDasharray={fromStep.isBottleneck ? "5 3" : isRw ? "4 2" : isMsg ? "6 3" : isFanIn ? "5 3" : undefined}
-                markerEnd={markerId} />
+            <path
+              d={`M ${sx + 22} ${sy} L ${tx} ${sy}`}
+              fill="none"
+              stroke={C.start.border}
+              strokeWidth="1.4"
+              markerEnd="url(#arrow-default)"
+              opacity="0.75"
+            />
+          );
+        })()}
+
+        {/* Saved/fallback process graph edges — drawn from the same layout used below */}
+        {savedGraphConnections.map((conn) => {
+          const markerId = conn.edge.id < 0 ? "url(#arrow-default)" : `url(#saved-graph-arrow-${conn.edge.id})`;
+          return (
+            <g key={`saved-edge-${conn.edge.id}`}>
+              <path
+                d={conn.path}
+                fill="none"
+                stroke={conn.colour}
+                strokeWidth={conn.edge.edgeType === "loop_back" ? 2.1 : 1.65}
+                strokeDasharray={conn.dash}
+                markerEnd={markerId}
+                opacity={0.9}
+              />
               {conn.label && (
                 <g>
-                  <rect x={midX - 22} y={midY2 - 9} width={44} height={13} rx="3"
-                    fill="#FEF9C3" stroke="#F59E0B" strokeWidth="0.8" opacity="0.95" />
-                  <text x={midX} y={midY2 + 1} textAnchor="middle" fontSize="8"
-                    fill="#78350F" fontFamily="Inter,system-ui,sans-serif" fontWeight="600">
-                    {conn.label.slice(0, 14)}
-                  </text>
-                </g>
-              )}
-              {isFanIn && (
-                <g>
-                  <rect x={midX - 16} y={midY2 - 8} width={32} height={12} rx="3"
-                    fill="#E0F2FE" stroke={C.fanIn} strokeWidth="0.8" opacity="0.9" />
-                  <text x={midX} y={midY2 + 1} textAnchor="middle" fontSize="7.5"
-                    fill="#0369A1" fontFamily="Inter,system-ui,sans-serif" fontWeight="600">
-                    rejoins
+                  <rect
+                    x={conn.labelX - Math.min(78, Math.max(28, conn.label.length * 3.6))}
+                    y={conn.labelY - 12}
+                    width={Math.min(156, Math.max(56, conn.label.length * 7.2))}
+                    height={17}
+                    rx="8"
+                    fill="white"
+                    stroke={conn.colour}
+                    strokeWidth="0.8"
+                    opacity="0.96"
+                  />
+                  <text
+                    x={conn.labelX}
+                    y={conn.labelY}
+                    textAnchor="middle"
+                    fontSize="8.5"
+                    fill={conn.colour}
+                    fontFamily="Inter,system-ui,sans-serif"
+                    fontWeight="700"
+                  >
+                    {conn.label.slice(0, 18)}
                   </text>
                 </g>
               )}
@@ -1242,7 +1240,7 @@ export function ProcessMapDiagram({ steps, edges = [], title = "Process Map", la
         })}
 
         {/* Dotted arrows from first main-flow step to parallel track steps */}
-        {parallelSteps.map(ps => {
+        {!hasSavedEdges && parallelSteps.map(ps => {
           const firstMainStep = sorted.find(s => !s.isParallelTrack);
           if (!firstMainStep) return null;
           const srcPos = stepLayout.get(firstMainStep.id);
@@ -1262,7 +1260,7 @@ export function ProcessMapDiagram({ steps, edges = [], title = "Process Map", la
         })}
 
         {/* Cross-area link arrows (dashed blue – alternate decision branches) */}
-        {sorted.map((step, si) => {
+        {!hasSavedEdges && sorted.map((step, si) => {
           if (!step.linkedStepId) return null;
           const linkedStep = sorted.find(s => s.id === step.linkedStepId);
           if (!linkedStep) return null;
@@ -1301,7 +1299,7 @@ export function ProcessMapDiagram({ steps, edges = [], title = "Process Map", la
             A "dangling" step is one that has no natural successor in the sorted
             array (i.e. it's the last step on a branch path). Without this pass,
             those steps would show no outgoing arrow to the End node. */}
-        {(() => {
+        {!hasSavedEdges && (() => {
           const endNode = sorted.find(s =>
             s.stepType === "end" ||
             s.bpmnElementType === "endEvent" ||
@@ -1345,13 +1343,14 @@ export function ProcessMapDiagram({ steps, edges = [], title = "Process Map", la
           });
         })()}
 
-        {/* Step nodes — positions from layout engine */}
-        {sorted.map((step, si) => {
-          const pos = stepLayout.get(step.id);
-          if (!pos) return null;
-          const x = xOf(pos.col);
-          const y = yOf(pos.row);
-          const vt = visualTypes[si];
+        {/* Synthetic Start badge (visual only; not part of persisted process_edges) */}
+        {needsSyntheticStart && firstRealNode && (
+          <StartEventNode x={Math.max(24, firstRealNode.x - COL_W * 0.48)} y={firstRealNode.y} />
+        )}
+
+        {/* Step nodes — positions from canonical graph layout */}
+        {layout.orderedNodes.map((node, si) => {
+          const { step, x, y, visualType: vt } = node;
           const isSelected = selectedStepId === step.id;
           const clickable = !!onStepClick;
 
@@ -1391,7 +1390,7 @@ export function ProcessMapDiagram({ steps, edges = [], title = "Process Map", la
         })}
 
         {/* ── Gateway overlays (from extraction meta) ── */}
-        {gateways.map((gw) => {
+        {!hasSavedEdges && gateways.map((gw) => {
           const afterStep = gw.afterStepDbId != null ? sorted.find(s => s.id === gw.afterStepDbId) : null;
           if (!afterStep) return null;
           const afterPos = stepLayout.get(afterStep.id);
@@ -1430,7 +1429,7 @@ export function ProcessMapDiagram({ steps, edges = [], title = "Process Map", la
         })}
 
         {/* ── Loop overlays (from extraction meta) — drawn below swimlane area ── */}
-        {loops.map((loop, li_idx) => {
+        {!hasSavedEdges && loops.map((loop, li_idx) => {
           const fromCol = colOf(loop.fromStepDbId);
           const backCol = colOf(loop.backToStepDbId);
           if (fromCol < 0 || backCol < 0 || fromCol <= backCol) return null;
@@ -1469,7 +1468,7 @@ export function ProcessMapDiagram({ steps, edges = [], title = "Process Map", la
         })}
 
         {/* ── End-event overlays (from extraction meta) ── */}
-        {endEvents.map((ee) => {
+        {!hasSavedEdges && endEvents.map((ee) => {
           const afterStep = ee.afterStepDbId != null ? sorted.find(s => s.id === ee.afterStepDbId) : null;
           if (!afterStep) return null;
           const afterPos = stepLayout.get(afterStep.id);

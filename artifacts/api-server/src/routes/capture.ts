@@ -33,7 +33,7 @@ import {
 import { eq, and, asc, desc, inArray, lt } from "drizzle-orm";
 import { requireAuth, requireEngagementAccess, requireConsultant } from "../lib/auth";
 import { sql } from "drizzle-orm";
-import { generateText, openai } from "../lib/ai";
+import { generateText, openai, safeParseModelJson } from "../lib/ai";
 import { fetchSelectedApproach, buildApproachBlock, buildTobeMapApproachBlock } from "../lib/approach";
 import { z } from "zod";
 import { encryptFields, decryptFields, decryptMany, encrypt, decrypt } from "../lib/crypto";
@@ -484,6 +484,199 @@ function parseExtractionOutputToItems(
   return { rawItems, extractionMeta };
 }
 
+
+
+type SourceExtractionStatus = "success" | "partial" | "failed";
+
+type SourceExtractionResult = {
+  dataSourceId: number;
+  sourceId: number;
+  fileName: string;
+  sourceName: string;
+  status: SourceExtractionStatus;
+  rowsRead: number;
+  rowsAnalysed: number;
+  extractedSteps: number;
+  warnings: string[];
+  errorCode: string | null;
+  errorMessage: string | null;
+  error?: string | null;
+};
+
+async function parseExtractionJsonWithRepair(opts: {
+  raw: string;
+  contextLabel: string;
+  repairSystemPrompt: string;
+  reqLog?: { info: (obj: unknown, msg?: string) => void; error: (obj: unknown, msg?: string) => void };
+  logContext: Record<string, unknown>;
+}): Promise<
+  | { ok: true; value: Record<string, unknown>; repaired: boolean; cleaned: string }
+  | { ok: false; error: string; preview: string; cleaned: string; repaired: boolean }
+> {
+  const parsed = safeParseModelJson<Record<string, unknown>>(opts.raw, {
+    expectedRoot: "object",
+    contextLabel: opts.contextLabel,
+  });
+  if (parsed.ok) return { ok: true, value: parsed.value, repaired: false, cleaned: parsed.cleaned };
+
+  opts.reqLog?.error({
+    ...opts.logContext,
+    parseSuccess: false,
+    parseErrorMessage: parsed.error,
+    rawAiResponsePreview: parsed.preview,
+  }, "[Capture extraction] model JSON parse failed; attempting repair");
+
+  const repairRaw = await generateText(
+    opts.repairSystemPrompt,
+    `Convert the following invalid extraction output into valid JSON only. Do not add prose.\n\nINVALID OUTPUT:\n${opts.raw.slice(0, 24000)}`,
+    4096,
+  );
+  const repaired = safeParseModelJson<Record<string, unknown>>(repairRaw, {
+    expectedRoot: "object",
+    contextLabel: `${opts.contextLabel} repair`,
+  });
+
+  if (repaired.ok) {
+    opts.reqLog?.info({
+      ...opts.logContext,
+      parseSuccess: true,
+      repaired: true,
+      repairResponseLength: repairRaw.length,
+    }, "[Capture extraction] repaired invalid model JSON");
+    return { ok: true, value: repaired.value, repaired: true, cleaned: repaired.cleaned };
+  }
+
+  opts.reqLog?.error({
+    ...opts.logContext,
+    parseSuccess: false,
+    repaired: false,
+    parseErrorMessage: repaired.error,
+    rawAiResponsePreview: repaired.preview,
+    originalRawAiResponsePreview: parsed.preview,
+  }, "[Capture extraction] model JSON repair failed");
+
+  return {
+    ok: false,
+    error: repaired.error,
+    preview: repaired.preview,
+    cleaned: repaired.cleaned,
+    repaired: true,
+  };
+}
+
+function median(nums: number[]): number | null {
+  if (nums.length === 0) return null;
+  const sorted = [...nums].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+function guessColumn(headers: string[], patterns: RegExp[]): number {
+  return headers.findIndex((h) => patterns.some((p) => p.test(h.toLowerCase())));
+}
+
+function buildCsvIntelligenceSummary(fileName: string, csvText: string): {
+  rowCount: number;
+  rowsAnalysed: number;
+  summary: string;
+  promptContent: string;
+  warnings: string[];
+} {
+  const lines = csvText.split("\n").filter((l) => l.trim());
+  const headers = parseCSVRow(lines[0] ?? "");
+  const rows = lines.slice(1).map(parseCSVRow);
+  const rowCount = rows.length;
+  const warnings: string[] = [];
+
+  const caseIdx = guessColumn(headers, [/case/, /ticket/, /claim/, /application/, /client.*id/, /^id$/]);
+  const activityIdx = guessColumn(headers, [/activity/, /event/, /action/, /stage/, /status/, /task/, /step/]);
+  const performerIdx = guessColumn(headers, [/performer/, /actor/, /owner/, /user/, /agent/, /team/, /role/]);
+  const systemIdx = guessColumn(headers, [/system/, /tool/, /application/, /app/, /platform/]);
+  const outcomeIdx = guessColumn(headers, [/outcome/, /result/, /decision/, /status/, /resolution/]);
+  const durationIdx = guessColumn(headers, [/duration/, /handle.*time/, /elapsed/, /minutes/, /mins/, /time.*spent/]);
+  const timestampIdx = guessColumn(headers, [/timestamp/, /created/, /completed/, /date/, /time/]);
+
+  const activityCounts = new Map<string, number>();
+  const activityDurations = new Map<string, number[]>();
+  const activityPerformers = new Map<string, Map<string, number>>();
+  const activitySystems = new Map<string, Map<string, number>>();
+  const activityOutcomes = new Map<string, Map<string, number>>();
+  const casePaths = new Map<string, string[]>();
+
+  const bump = (map: Map<string, number>, key: string) => map.set(key, (map.get(key) ?? 0) + 1);
+  const nestedBump = (map: Map<string, Map<string, number>>, key: string, value: string) => {
+    if (!value) return;
+    if (!map.has(key)) map.set(key, new Map());
+    bump(map.get(key)!, value);
+  };
+
+  for (const row of rows) {
+    const activity = (activityIdx >= 0 ? row[activityIdx] : "")?.trim() || "Unlabelled activity";
+    bump(activityCounts, activity);
+    const duration = durationIdx >= 0 ? Number(String(row[durationIdx] ?? "").replace(/[^0-9.-]/g, "")) : NaN;
+    if (Number.isFinite(duration)) {
+      if (!activityDurations.has(activity)) activityDurations.set(activity, []);
+      activityDurations.get(activity)!.push(duration);
+    }
+    nestedBump(activityPerformers, activity, performerIdx >= 0 ? (row[performerIdx] ?? "").trim() : "");
+    nestedBump(activitySystems, activity, systemIdx >= 0 ? (row[systemIdx] ?? "").trim() : "");
+    nestedBump(activityOutcomes, activity, outcomeIdx >= 0 ? (row[outcomeIdx] ?? "").trim() : "");
+    if (caseIdx >= 0 && activityIdx >= 0) {
+      const caseId = (row[caseIdx] ?? "").trim();
+      if (caseId) {
+        if (!casePaths.has(caseId)) casePaths.set(caseId, []);
+        casePaths.get(caseId)!.push(activity);
+      }
+    }
+  }
+
+  const topEntries = (map: Map<string, number>, limit = 20) =>
+    [...map.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit);
+  const topNested = (map: Map<string, Map<string, number>>, key: string) =>
+    topEntries(map.get(key) ?? new Map(), 3).map(([v, c]) => `${v} (${c})`).join(", ");
+
+  const activitySummary = topEntries(activityCounts, 35).map(([activity, count]) => {
+    const durations = activityDurations.get(activity) ?? [];
+    const avg = durations.length ? durations.reduce((a, b) => a + b, 0) / durations.length : null;
+    return `- ${activity}: ${count} events; avg duration ${avg == null ? "n/a" : avg.toFixed(1)} mins; median ${median(durations) ?? "n/a"}; performers: ${topNested(activityPerformers, activity) || "n/a"}; systems: ${topNested(activitySystems, activity) || "n/a"}; outcomes: ${topNested(activityOutcomes, activity) || "n/a"}`;
+  }).join("\n");
+
+  const pathCounts = new Map<string, number>();
+  for (const path of casePaths.values()) bump(pathCounts, path.join(" → "));
+  const commonPaths = topEntries(pathCounts, 10).map(([path, count]) => `- ${count} cases: ${path}`).join("\n");
+
+  const indicators = rows.filter((row) => /rework|resubmit|reject|exception|fail|missing|delay|wait|escalat|chase|timeout|drop/i.test(row.join(" "))).slice(0, 25);
+  const sampleLimit = rowCount > 150 ? 120 : 150;
+  const sampleIndexes = new Set<number>();
+  const addRange = (start: number, count: number) => {
+    for (let i = Math.max(0, start); i < Math.min(rowCount, start + count); i += 1) sampleIndexes.add(i);
+  };
+  addRange(0, 40);
+  addRange(Math.floor(rowCount / 2) - 20, 40);
+  addRange(rowCount - 40, 40);
+  const sampledRows = rowCount > 150
+    ? [...sampleIndexes].sort((a, b) => a - b).slice(0, sampleLimit).map((i) => rows[i]).filter(Boolean)
+    : rows.slice(0, sampleLimit);
+  const rowsAnalysed = sampledRows.length;
+
+  if (rowCount > 150) warnings.push(`Large source summarised before AI (${rowCount} rows); ${rowsAnalysed} start/middle/end sample rows plus grouped statistics sent instead of raw rows.`);
+
+  const chunkSize = 150;
+  const chunkSummaries = rowCount > chunkSize
+    ? Array.from({ length: Math.ceil(rowCount / chunkSize) }, (_, idx) => {
+        const chunk = rows.slice(idx * chunkSize, (idx + 1) * chunkSize);
+        const chunkActivities = new Map<string, number>();
+        for (const row of chunk) bump(chunkActivities, (activityIdx >= 0 ? row[activityIdx] : "")?.trim() || "Unlabelled activity");
+        return `Chunk ${idx + 1}: ${chunk.length} rows; top activities: ${topEntries(chunkActivities, 8).map(([a, c]) => `${a} (${c})`).join(", ")}`;
+      }).join("\n")
+    : "Not chunked (<=150 rows).";
+
+  const summary = `File: ${fileName}\nRows: ${rowCount}\nColumns: ${headers.join(", ")}\nDetected columns: case=${headers[caseIdx] ?? "n/a"}; activity=${headers[activityIdx] ?? "n/a"}; performer=${headers[performerIdx] ?? "n/a"}; system=${headers[systemIdx] ?? "n/a"}; outcome=${headers[outcomeIdx] ?? "n/a"}; duration=${headers[durationIdx] ?? "n/a"}; timestamp=${headers[timestampIdx] ?? "n/a"}`;
+  const promptContent = `${summary}\n\nACTIVITY FREQUENCY / DURATION / OWNERSHIP SUMMARY:\n${activitySummary || "No activity column detected; infer from rows/columns."}\n\nCOMMON CASE PATHS:\n${commonPaths || "No case path column detected."}\n\nEXCEPTION / REWORK / WAIT INDICATOR ROWS (sample):\n${indicators.map((r) => r.join(",")).join("\n") || "None detected by keyword scan."}\n\nCHUNK SUMMARIES:\n${chunkSummaries}\n\nREPRESENTATIVE SAMPLE ROWS (not full file):\n${headers.join(",")}\n${sampledRows.map((r) => r.join(",")).join("\n")}`;
+
+  return { rowCount, rowsAnalysed, summary, promptContent, warnings };
+}
+
 // ── Multi-source intelligence context builder ─────────────────────────────────
 
 /** Reads existing extraction metas + steps for an engagement and produces a
@@ -612,6 +805,23 @@ type ProcessGraphEdgeInsert = {
   sourceLoopId: string | null;
   notes: string | null;
 };
+
+function isGraphEligibleStep(step: any): boolean {
+  const objectType = step.objectType == null ? null : String(step.objectType).toLowerCase();
+  const status = String(step.stepStatus ?? "").toLowerCase();
+  const excludedObjectType =
+    objectType === "change_observation" ||
+    objectType === "stakeholder_note" ||
+    objectType === "issue_signal" ||
+    objectType === "evidence_fragment" ||
+    objectType === "process_label";
+  const flags = Array.isArray(step.anomalyFlags) ? step.anomalyFlags.map(String) : [];
+  const excludedFlag =
+    flags.includes("CHANGE_AS_STEP") ||
+    flags.includes("STAKEHOLDER_AS_STEP") ||
+    flags.includes("LABEL_AS_STEP");
+  return (objectType == null || objectType === "process_step") && status !== "missing" && !excludedObjectType && !excludedFlag;
+}
 
 function stepText(step: any): string {
   return [
@@ -753,7 +963,7 @@ function buildHeuristicProcessEdges(
   engId: number,
   layer: ProcessGraphLayer,
 ): ProcessGraphEdgeInsert[] {
-  const steps = [...stepsInput].sort((a, b) => {
+  const steps = [...stepsInput].filter(isGraphEligibleStep).sort((a, b) => {
     const aOrder = Number(a.sortOrder ?? 0);
     const bOrder = Number(b.sortOrder ?? 0);
     return aOrder - bOrder;
@@ -761,8 +971,6 @@ function buildHeuristicProcessEdges(
 
   const edges: ProcessGraphEdgeInsert[] = [];
   const seen = new Set<string>();
-
-  const dropoffStep = steps.find((step) => classifyStepPath(step) === "dropoff");
 
   for (let index = 0; index < steps.length - 1; index += 1) {
     const step = steps[index];
@@ -826,7 +1034,7 @@ function buildHeuristicProcessEdges(
         });
       }
 
-      if (exceptionTarget) {
+      if (exceptionTarget && exceptionTarget.id !== mainTarget?.id) {
         const targetPath = classifyStepPath(exceptionTarget);
 
         addEdge(edges, seen, {
@@ -879,10 +1087,7 @@ if (
       layer,
       fromStepId: step.id,
       toStepId: nextStep.id,
-      label:
-        currentPath === "handoff" || step.swimlane !== nextStep.swimlane
-          ? "Handoff"
-          : null,
+      label: null,
       condition: null,
       pathType:
         currentPath === "wait" && nextPath === "dropoff"
@@ -893,46 +1098,20 @@ if (
               ? "rework"
               : nextPath === "escalation" || currentPath === "escalation"
                 ? "escalation"
-                : step.swimlane !== nextStep.swimlane
-                  ? "handoff"
-                  : "main",
+                : "main",
       edgeType:
         currentPath === "wait" && nextPath === "dropoff"
           ? "termination"
-          : step.swimlane !== nextStep.swimlane
-            ? "handoff"
-            : "sequence",
+          : "sequence",
       confidence: currentConfidence,
       evidenceStatus: step.evidenceStatus ?? "inferred",
       linkedSourceIds: step.linkedSourceIds ?? [],
       sourceGatewayId: null,
       sourceLoopId: null,
-      notes:
-        step.swimlane !== nextStep.swimlane
-          ? "Inferred cross-swimlane handoff from adjacent captured steps."
-          : "Inferred sequence from captured step order and path classification.",
+      notes: "Inferred sequence from captured step order and path classification.",
     });
 
-    if (dropoffStep && currentPath === "wait") {
-      addEdge(edges, seen, {
-        engagementId: engId,
-        layer,
-        fromStepId: step.id,
-        toStepId: dropoffStep.id,
-        label: "No response / threshold exceeded",
-        condition: "Client does not respond within expected threshold",
-        pathType: "dropoff",
-        edgeType: "termination",
-        confidence: 0.7,
-        evidenceStatus: "inferred",
-        linkedSourceIds: step.linkedSourceIds ?? [],
-        sourceGatewayId: null,
-        sourceLoopId: null,
-        notes: "Inferred drop-off path from wait state and captured dropped/abandoned case step.",
-      });
-    }
-
-    if (currentPath === "rework" || Number(step.reworkRate ?? 0) >= 0.25) {
+    if (currentPath === "rework") {
       const previousDecision = findPreviousStep(steps, index, (candidate) => {
         const candidateStepType = String(candidate.stepType ?? "").toLowerCase();
         const candidateBpmn = String(candidate.bpmnElementType ?? "").toLowerCase();
@@ -943,7 +1122,11 @@ if (
         );
       });
 
-      if (previousDecision) {
+      const reworkHint = stepText(step);
+      const hasExplicitReworkHint =
+        reworkHint.includes("rework") || reworkHint.includes("recheck") || reworkHint.includes("resubmit");
+
+      if (previousDecision && hasExplicitReworkHint) {
         addEdge(edges, seen, {
           engagementId: engId,
           layer,
@@ -967,6 +1150,28 @@ if (
   return edges;
 }
 
+function normaliseProcessEdgeResponse(edge: any) {
+  return {
+    id: edge.id,
+    engagementId: edge.engagementId ?? edge.engagement_id,
+    layer: edge.layer,
+    fromStepId: edge.fromStepId ?? edge.from_step_id ?? null,
+    toStepId: edge.toStepId ?? edge.to_step_id ?? null,
+    label: edge.label ?? null,
+    condition: edge.condition ?? null,
+    pathType: edge.pathType ?? edge.path_type ?? "main",
+    edgeType: edge.edgeType ?? edge.edge_type ?? "sequence",
+    confidence: edge.confidence ?? null,
+    evidenceStatus: edge.evidenceStatus ?? edge.evidence_status ?? null,
+    linkedSourceIds: edge.linkedSourceIds ?? edge.linked_source_ids ?? null,
+    sourceGatewayId: edge.sourceGatewayId ?? edge.source_gateway_id ?? null,
+    sourceLoopId: edge.sourceLoopId ?? edge.source_loop_id ?? null,
+    notes: edge.notes ?? null,
+    createdAt: edge.createdAt ?? edge.created_at,
+    updatedAt: edge.updatedAt ?? edge.updated_at,
+  };
+}
+
 router.get("/capture/:engId/process-graph", async (req, res): Promise<void> => {
   const engId = parseInt(
     Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId,
@@ -987,6 +1192,8 @@ router.get("/capture/:engId/process-graph", async (req, res): Promise<void> => {
     .orderBy(asc(processStepsTable.sortOrder));
 
   const steps = decryptMany(rawSteps, STEP_FIELDS);
+  const eligibleNodes = steps.filter(isGraphEligibleStep);
+  const excludedNodes = steps.filter((step) => !isGraphEligibleStep(step));
 
   const savedEdges = await db
     .select()
@@ -1000,13 +1207,46 @@ router.get("/capture/:engId/process-graph", async (req, res): Promise<void> => {
     .orderBy(asc(processEdgesTable.id));
 
   const hasSavedEdges = savedEdges.length > 0;
+  const edges = (hasSavedEdges ? savedEdges : buildLinearFallbackEdges(eligibleNodes, engId, layer)).map(normaliseProcessEdgeResponse);
+  const eligibleIds = new Set(eligibleNodes.map((s) => s.id));
+  const outgoing = new Map<number, number>();
+  const incoming = new Map<number, number>();
+  for (const edge of edges) {
+    if (edge.fromStepId != null) outgoing.set(edge.fromStepId, (outgoing.get(edge.fromStepId) ?? 0) + 1);
+    if (edge.toStepId != null) incoming.set(edge.toStepId, (incoming.get(edge.toStepId) ?? 0) + 1);
+  }
+
+  const orphanNodes = eligibleNodes.filter((n) => !outgoing.get(n.id) && !incoming.get(n.id)).map((n) => n.id);
+  const deadEnds = eligibleNodes
+    .filter((n) => !outgoing.get(n.id) && classifyStepPath(n) !== "dropoff" && n.stepType !== "end")
+    .map((n) => n.id);
+  const multiOutgoingWithoutGateway = eligibleNodes
+    .filter((n) => {
+      const out = outgoing.get(n.id) ?? 0;
+      const stepType = String(n.stepType ?? "").toLowerCase();
+      const bpmnType = String(n.bpmnElementType ?? "").toLowerCase();
+      const isGateway = stepType === "decision" || bpmnType.includes("gateway") || bpmnType.includes("parallel");
+      return out > 1 && !isGateway;
+    })
+    .map((n) => n.id);
+  const missingTargets = edges.filter((e) => !eligibleIds.has(e.fromStepId) || !eligibleIds.has(e.toStepId)).map((e) => e.id);
 
   res.json({
     layer,
-    nodes: steps,
-    edges: hasSavedEdges
-      ? savedEdges
-      : buildLinearFallbackEdges(steps, engId, layer),
+    nodes: eligibleNodes,
+    edges,
+    excludedNodes,
+    graphValidation: {
+      orphanNodes,
+      deadEnds,
+      multiOutgoingWithoutGateway,
+      missingTargets,
+      cyclesWithoutLoopBack: [],
+      excludedNodesReferencedByEdges: missingTargets,
+      changeObservationsInMainFlow: excludedNodes
+        .filter((n) => String(n.objectType ?? "").toLowerCase() === "change_observation")
+        .map((n) => n.id),
+    },
     generatedFallbackEdges: !hasSavedEdges,
   });
 });
@@ -1016,55 +1256,137 @@ router.post("/capture/:engId/process-graph/infer-edges", async (req, res): Promi
     Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId,
     10,
   );
-
   const layer = normaliseProcessGraphLayer(req.query.layer);
 
-  const rawSteps = await db
-    .select()
-    .from(processStepsTable)
-    .where(
-      and(
-        eq(processStepsTable.engagementId, engId),
-        eq(processStepsTable.layer, layer),
-      ),
-    )
-    .orderBy(asc(processStepsTable.sortOrder));
+  try {
+    console.info("[capture.process-graph.infer-edges] start", { engId, layer });
 
-  const steps = decryptMany(rawSteps, STEP_FIELDS);
+    const rawSteps = await db
+      .select()
+      .from(processStepsTable)
+      .where(
+        and(
+          eq(processStepsTable.engagementId, engId),
+          eq(processStepsTable.layer, layer),
+        ),
+      )
+      .orderBy(asc(processStepsTable.sortOrder));
 
-  const inferredEdges = buildHeuristicProcessEdges(steps, engId, layer);
-
-  await db
-    .delete(processEdgesTable)
-    .where(
-      and(
-        eq(processEdgesTable.engagementId, engId),
-        eq(processEdgesTable.layer, layer),
-      ),
+    const steps = decryptMany(rawSteps, STEP_FIELDS);
+    const validStepIds = new Set(
+      steps
+        .map((step) => Number(step.id))
+        .filter((id) => Number.isInteger(id) && id > 0),
     );
+    const inferredEdges = buildHeuristicProcessEdges(steps, engId, layer);
 
-  if (inferredEdges.length > 0) {
-    await db.insert(processEdgesTable).values(inferredEdges);
+    console.info("[capture.process-graph.infer-edges] inferred", {
+      engId,
+      layer,
+      stepCount: steps.length,
+      inferredEdgeCount: inferredEdges.length,
+    });
+
+    await db
+      .delete(processEdgesTable)
+      .where(
+        and(
+          eq(processEdgesTable.engagementId, engId),
+          eq(processEdgesTable.layer, layer),
+        ),
+      );
+
+    if (inferredEdges.length > 0) {
+      const rows = inferredEdges
+        .map((edge) => {
+          const fromStepId = Number(edge.fromStepId);
+          const toStepId = Number(edge.toStepId);
+          const confidenceValue = Number(edge.confidence);
+          const confidence = Number.isFinite(confidenceValue) ? confidenceValue : null;
+
+          const linkedSourceIds =
+            edge.linkedSourceIds == null
+              ? []
+              : Array.isArray(edge.linkedSourceIds)
+                ? edge.linkedSourceIds
+                : [edge.linkedSourceIds];
+
+          return {
+            engagementId: engId,
+            layer,
+            fromStepId:
+              Number.isInteger(fromStepId) && validStepIds.has(fromStepId)
+                ? fromStepId
+                : null,
+            toStepId:
+              Number.isInteger(toStepId) && validStepIds.has(toStepId)
+                ? toStepId
+                : null,
+            label: edge.label ?? null,
+            condition: edge.condition ?? null,
+            pathType: edge.pathType,
+            edgeType: edge.edgeType,
+            confidence,
+            evidenceStatus: edge.evidenceStatus,
+            linkedSourceIds,
+            sourceGatewayId:
+              edge.sourceGatewayId == null ? null : String(edge.sourceGatewayId),
+            sourceLoopId: edge.sourceLoopId == null ? null : String(edge.sourceLoopId),
+            notes: edge.notes ?? null,
+          };
+        })
+        .filter(
+          (row) =>
+            row.fromStepId != null &&
+            row.toStepId != null &&
+            row.fromStepId !== row.toStepId,
+        );
+
+      await db.insert(processEdgesTable).values(rows);
+    }
+
+    const savedEdges = await db
+      .select()
+      .from(processEdgesTable)
+      .where(
+        and(
+          eq(processEdgesTable.engagementId, engId),
+          eq(processEdgesTable.layer, layer),
+        ),
+      )
+      .orderBy(asc(processEdgesTable.id));
+
+    console.info("[capture.process-graph.infer-edges] success", {
+      engId,
+      layer,
+      edgesCreated: savedEdges.length,
+    });
+
+    res.json({
+      ok: true,
+      layer,
+      nodes: steps.length,
+      edgesCreated: savedEdges.length,
+      edges: savedEdges,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error("[capture.process-graph.infer-edges] failed", {
+      engId,
+      layer,
+      message,
+      error,
+    });
+    res.status(500).json({
+      error: "Failed to infer process edges",
+      engagementId: engId,
+      layer,
+      message:
+        process.env.NODE_ENV === "production"
+          ? "Internal server error"
+          : message,
+    });
   }
-
-  const savedEdges = await db
-    .select()
-    .from(processEdgesTable)
-    .where(
-      and(
-        eq(processEdgesTable.engagementId, engId),
-        eq(processEdgesTable.layer, layer),
-      ),
-    )
-    .orderBy(asc(processEdgesTable.id));
-
-  res.json({
-    ok: true,
-    layer,
-    nodes: steps.length,
-    edgesCreated: savedEdges.length,
-    edges: savedEdges,
-  });
 });
 
 // ── Step: AI refine ──────────────────────────────────────────────────────────
@@ -3370,143 +3692,263 @@ router.post("/capture/:engId/import-sessions/:sessionId/complete", requireAuth, 
       ? `${REFINEMENT_PREAMBLE}${CAPTURE_ASIS_SYSTEM_PROMPT_V2}`
       : CAPTURE_ASIS_SYSTEM_PROMPT_V2;
 
-    const prompt = buildBatchPrompt({
-      systemPromptPrefix,
-      contextStr,
-      sources: sourcesWithContent,
-      previousSources,
-      canonicalModel,
-      extractionMode,
-      targetProcessName: context?.targetProcess ?? null,
-      sectorName: context?.sector ?? null,
-      problemStatement: context?.problemStatement ?? null,
-      systemsInUse: context?.systemsInUse ?? null,
-    });
-
     const totalRows = sourcesWithContent.reduce((a, s) => a + s.rowCount, 0);
+    const modelUsed = process.env.AI_MODEL_PRIMARY ?? "claude-sonnet-4-5-20250929";
+    const sourceResults: SourceExtractionResult[] = [];
+    const successfulPayloads: Record<string, unknown>[] = [];
+    const successfulRawItems: RawExtractedItem[] = [];
+    const extractionMetas: ExtractionMeta[] = [];
 
-    // Run single extraction
-    const raw = await generateText(
-      "You are a senior process analyst producing evidence-linked AS-IS process models for client deliverables. Follow extraction phases A–E exactly. Return only valid JSON.",
-      prompt,
-      16000,
-    );
+    for (const source of sourcesWithContent) {
+      const sourceSummary = buildCsvIntelligenceSummary(source.fileName, source.csvText);
+      const sourcePrompt = `${contextStr ? `ENGAGEMENT CONTEXT:\n${contextStr}\n\n` : ""}${systemPromptPrefix}\n\nSOURCE-SPECIFIC EXTRACTION\nProcess this one file independently. Do not fail other sources if this file has issues.\n\n${sourceSummary.promptContent}\n\nRules:\n- Return ONLY valid JSON. No markdown fences, no prose.\n- Distinguish object_type values: process_step, evidence_fragment, issue_signal, change_observation, stakeholder_note, metric, system_reference.\n- Do NOT turn every row/event into a process step. Convert repeated activity/event rows into a smaller set of business activities with frequency and timing evidence.\n- For event logs, activity rows support/measure process steps; do not create hundreds of process nodes.\n- Use wait_time_minutes for waiting/delay/dormancy; use handle_time_minutes only for active work.\n- Preserve source evidence by referencing source file name and row/activity summaries in descriptions or evidence fields.\n\nExpected JSON shape:\n${CAPTURE_ASIS_OUTPUT_SHAPE_V2.replace('"rowCount": 0', `"rowCount": ${source.rowCount}`)}`;
 
-    let extractedRaw: Record<string, unknown> = {};
-    try {
-      const jsonMatch = raw.match(/\{[\s\S]*\}/);
-      if (jsonMatch) extractedRaw = JSON.parse(jsonMatch[0]);
-    } catch {
-      await db.update(captureImportSessionsTable)
-        .set({ status: "failed", completedAt: new Date() })
-        .where(eq(captureImportSessionsTable.id, sessionId));
-      res.status(500).json({ error: "Failed to parse AI extraction response" });
-      return;
-    }
-
-    // Parse extraction output
-    const batchId = `batch_${engId}_${sessionId}_${Date.now()}`;
-    let rawItems: RawExtractedItem[];
-    let extractionMeta: ExtractionMeta | undefined;
-    if (Array.isArray(extractedRaw.steps) && (extractedRaw.steps as any[]).length > 0) {
-      const parsed = parseExtractionOutputToItems(extractedRaw, batchId);
-      rawItems = parsed.rawItems;
-      extractionMeta = parsed.extractionMeta;
-    } else {
-      rawItems = ((extractedRaw.items ?? []) as RawExtractedItem[]).map(item => ({ ...item, importBatchId: batchId }));
-    }
-
-    // Fix 2: Recovery extraction — if primary returned no steps, try a simpler format-agnostic pass
-    if (!Array.isArray(extractedRaw.steps) || (extractedRaw.steps as any[]).length === 0) {
-      const recoverySourceSummaries = sourcesWithContent.map(src =>
-        `File: ${src.fileName} (${src.rowCount} rows)\nColumns: ${src.headerLine}\nSample (first 5 rows):\n${src.sampleRows}`
-      ).join("\n\n---\n\n");
-
-      const recoveryPrompt = `A process analyst uploaded the following data files. Extract every observable business activity from them as process steps, regardless of file format.
-
-${recoverySourceSummaries}
-
-Return JSON:
-{
-  "steps": [
-    {
-      "step_name": "Business activity name (imperative verb-object phrase)",
-      "swimlane": "Role or team performing this activity",
-      "frequency_count": 1,
-      "owner_role": "role name or null",
-      "system_tool": "system name or null"
-    }
-  ],
-  "target_process_name": "inferred process name",
-  "swimlanes": [{ "id": "lane_1", "name": "Role name" }]
-}
-
-Rules:
-- Return at least one step if ANY business activity is visible in the data
-- For communication logs (WhatsApp, email, SMS): infer process activities from message content clusters — do NOT use individual messages as steps
-- For call logs: extract call types (inbound, outbound, missed) as steps
-- For platform activity logs: map actions to business steps
-- For CRM/pipeline logs: extract each pipeline stage as a step
-- A message log, call log, or activity log ALWAYS implies process steps`;
+      const baseResult = {
+        dataSourceId: source.id,
+        sourceId: source.id,
+        fileName: source.fileName,
+        sourceName: source.fileName,
+        rowsRead: source.rowCount,
+        rowsAnalysed: sourceSummary.rowsAnalysed,
+      };
 
       try {
-        const recoveryRaw = await generateText(
-          "You are a process analyst. Extract observable business activities as process steps from any file format. Return only valid JSON.",
-          recoveryPrompt,
-          2048,
+        const raw = await generateText(
+          "You are a senior process analyst. Return only strict JSON for the requested extraction. No markdown, no commentary, no preamble.",
+          sourcePrompt,
+          source.rowCount > 150 ? 9000 : 5000,
         );
-        const recoveryMatch = recoveryRaw.match(/\{[\s\S]*\}/);
-        if (recoveryMatch) {
-          const recovery = JSON.parse(recoveryMatch[0]);
-          if (Array.isArray(recovery.steps) && recovery.steps.length > 0) {
-            const recoveredSteps = recovery.steps.map((s: any, i: number) => ({
-              id: `recovered_${i}`,
-              lane_id: recovery.swimlanes?.[0]?.id ?? "lane_default",
-              type: "task",
-              name: s.step_name ?? "Unknown step",
-              description: null,
-              action_type: "manual",
-              systems_used: s.system_tool ? [s.system_tool] : [],
-              evidence_status: "inferred",
-              confidence: 0.45,
-              flags: { volume_bottleneck: false, ownership_bottleneck: false, automation_candidate: false, evidence_gap: true, manual: true },
-              metrics: { event_count: s.frequency_count ?? 1, median_time_to_complete_mins: null, rework_rate: 0.0 },
-              owner_concentration: { top_actor: s.owner_role ?? "", top_actor_share: 0.0 },
-              is_recovery_step: true,
-            }));
-            extractedRaw.steps = recoveredSteps;
-            if (!Array.isArray(extractedRaw.swimlanes) || (extractedRaw.swimlanes as any[]).length === 0) {
-              extractedRaw.swimlanes = recovery.swimlanes?.length
-                ? recovery.swimlanes
-                : [{ id: "lane_default", name: "Process participant" }];
-            }
-            if (!extractedRaw.target_process_name || (extractedRaw.target_process_name as string).trim() === "") {
-              extractedRaw.target_process_name = recovery.target_process_name ?? "Process (inferred)";
-            }
-            // Re-parse items from recovered data
-            const reparsed = parseExtractionOutputToItems(extractedRaw, batchId);
-            rawItems = reparsed.rawItems;
-            extractionMeta = reparsed.extractionMeta;
+
+        req.log.info({
+          engId,
+          importSessionId: sessionId,
+          dataSourceId: source.id,
+          fileName: source.fileName,
+          rowCount: source.rowCount,
+          rowsSentToModel: sourceSummary.rowsAnalysed,
+          modelUsed,
+          aiResponseLength: raw.length,
+        }, "[Import Session] source AI extraction response received");
+
+        const parsed = await parseExtractionJsonWithRepair({
+          raw,
+          contextLabel: `data source ${source.fileName}`,
+          repairSystemPrompt: "You repair JSON emitted by an extraction model. Return only valid JSON with no markdown and no prose.",
+          reqLog: req.log,
+          logContext: {
+            engId,
+            importSessionId: sessionId,
+            dataSourceId: source.id,
+            fileName: source.fileName,
+            rowCount: source.rowCount,
+            rowsSentToModel: sourceSummary.rowsAnalysed,
+            modelUsed,
+            rawAiResponseLength: raw.length,
+          },
+        });
+
+        if (!parsed.ok) {
+          sourceResults.push({
+            ...baseResult,
+            status: "failed",
+            extractedSteps: 0,
+            warnings: sourceSummary.warnings,
+            errorCode: "MODEL_JSON_PARSE_FAILED",
+            errorMessage: `AI returned invalid JSON after repair: ${parsed.error}`,
+            error: `AI returned invalid JSON after repair: ${parsed.error}`,
+          });
+          await db.update(captureDataSourcesTable).set({ status: "error", stepsExtracted: 0 }).where(eq(captureDataSourcesTable.id, source.id));
+          continue;
+        }
+
+        let payload = parsed.value;
+        let parsedItems: RawExtractedItem[] = [];
+        let parsedMeta: ExtractionMeta | undefined;
+        const batchIdForSource = `batch_${engId}_${sessionId}_${source.id}_${Date.now()}`;
+
+        if (Array.isArray(payload.steps) && (payload.steps as any[]).length > 0) {
+          const parsedOutput = parseExtractionOutputToItems(payload, batchIdForSource);
+          parsedItems = parsedOutput.rawItems;
+          parsedMeta = parsedOutput.extractionMeta;
+        } else if (Array.isArray(payload.items) && (payload.items as any[]).length > 0) {
+          parsedItems = (payload.items as RawExtractedItem[]).map((item) => ({ ...item, importBatchId: batchIdForSource }));
+        }
+
+        // One conservative extraction retry for this source only; never fail the whole batch.
+        if (parsedItems.length === 0) {
+          const recoveryPrompt = `Extract a minimal set of business process steps or supporting observations from this source summary. Return only JSON with {"steps": [...], "target_process_name": "...", "swimlanes": [...]}. Do not make one step per row.\n\n${sourceSummary.promptContent}`;
+          const recoveryRaw = await generateText(
+            "Return only strict JSON. Extract observable business activities, metrics, evidence fragments, and issues; not every row.",
+            recoveryPrompt,
+            3000,
+          );
+          const recoveryParsed = await parseExtractionJsonWithRepair({
+            raw: recoveryRaw,
+            contextLabel: `data source ${source.fileName} recovery`,
+            repairSystemPrompt: "You repair JSON emitted by an extraction model. Return only valid JSON with no markdown and no prose.",
+            reqLog: req.log,
+            logContext: {
+              engId,
+              importSessionId: sessionId,
+              dataSourceId: source.id,
+              fileName: source.fileName,
+              rowCount: source.rowCount,
+              rowsSentToModel: sourceSummary.rowsAnalysed,
+              modelUsed,
+              rawAiResponseLength: recoveryRaw.length,
+            },
+          });
+          if (recoveryParsed.ok && Array.isArray(recoveryParsed.value.steps) && (recoveryParsed.value.steps as any[]).length > 0) {
+            payload = recoveryParsed.value;
+            const recovered = parseExtractionOutputToItems(payload, batchIdForSource);
+            parsedItems = recovered.rawItems;
+            parsedMeta = recovered.extractionMeta;
           }
         }
-      } catch {
-        // Recovery failed — fall through to the hard guard below
+
+        if (parsedItems.length === 0) {
+          sourceResults.push({
+            ...baseResult,
+            status: "partial",
+            extractedSteps: 0,
+            warnings: [...sourceSummary.warnings, "No direct process steps extracted; source kept as supporting evidence."],
+            errorCode: null,
+            errorMessage: null,
+            error: null,
+          });
+          await db.update(captureDataSourcesTable).set({ status: "ready", stepsExtracted: 0 }).where(eq(captureDataSourcesTable.id, source.id));
+          continue;
+        }
+
+        const sourceValidation = await validateCaptureExtraction(payload as CaptureExtractionPayload, {
+          targetProcessName: context?.targetProcess ?? (payload.target_process_name as string) ?? "",
+          sourceFileRowCounts: { [source.fileName]: source.rowCount },
+          discoveryContext: contextStr,
+          totalSourceRows: source.rowCount,
+          skipReferentialChecks: true,
+        });
+
+        if (sourceValidation.status === "block") {
+          sourceResults.push({
+            ...baseResult,
+            status: "failed",
+            extractedSteps: 0,
+            warnings: [...sourceSummary.warnings, ...sourceValidation.blockingIssues.map((issue) => issue.message)],
+            errorCode: "VALIDATION_BLOCKED",
+            errorMessage: sourceValidation.summary,
+            error: sourceValidation.summary,
+          });
+          await db.update(captureDataSourcesTable).set({ status: "error", stepsExtracted: 0 }).where(eq(captureDataSourcesTable.id, source.id));
+          continue;
+        }
+
+        successfulPayloads.push(payload);
+        successfulRawItems.push(...parsedItems);
+        if (parsedMeta) extractionMetas.push(parsedMeta);
+        const processStepCount = classifyItems(parsedItems).filter((c) => c.objectType === "process_step").length;
+        const warnings = [
+          ...sourceSummary.warnings,
+          ...(sourceValidation.status === "warn" ? [sourceValidation.summary] : []),
+        ];
+        const sourceStatus: SourceExtractionStatus = warnings.length > 0 || processStepCount === 0 ? "partial" : "success";
+        sourceResults.push({
+          ...baseResult,
+          status: sourceStatus,
+          extractedSteps: processStepCount,
+          warnings,
+          errorCode: null,
+          errorMessage: null,
+          error: null,
+        });
+        await db.update(captureDataSourcesTable).set({ status: "ready", stepsExtracted: processStepCount }).where(eq(captureDataSourcesTable.id, source.id));
+        req.log.info({
+          engId,
+          importSessionId: sessionId,
+          dataSourceId: source.id,
+          fileName: source.fileName,
+          rowCount: source.rowCount,
+          rowsSentToModel: sourceSummary.rowsAnalysed,
+          modelUsed,
+          parseSuccess: true,
+          sourceStatus,
+          extractedSteps: processStepCount,
+        }, "[Import Session] source extraction completed");
+      } catch (err) {
+        const errorMessage = err instanceof Error ? err.message : String(err);
+        req.log.error({
+          err,
+          engId,
+          importSessionId: sessionId,
+          dataSourceId: source.id,
+          fileName: source.fileName,
+          rowCount: source.rowCount,
+          rowsSentToModel: sourceSummary.rowsAnalysed,
+          modelUsed,
+          sourceStatus: "failed",
+        }, "[Import Session] source extraction failed");
+        sourceResults.push({
+          ...baseResult,
+          status: "failed",
+          extractedSteps: 0,
+          warnings: sourceSummary.warnings,
+          errorCode: "SOURCE_EXTRACTION_FAILED",
+          errorMessage,
+          error: errorMessage,
+        });
+        await db.update(captureDataSourcesTable).set({ status: "error", stepsExtracted: 0 }).where(eq(captureDataSourcesTable.id, source.id));
       }
     }
 
-    // Hard guard: if still no steps after recovery, return a clear 422
-    if (!Array.isArray(extractedRaw.steps) || (extractedRaw.steps as any[]).length === 0) {
+    const successfulSources = sourceResults.filter((r) => r.status === "success" || r.status === "partial");
+    const failedSources = sourceResults.filter((r) => r.status === "failed");
+
+    if (successfulRawItems.length === 0) {
       await db.update(captureImportSessionsTable)
-        .set({ status: "failed", extractionResult: extractedRaw as any, completedAt: new Date() })
+        .set({ status: "failed", extractionResult: { sourceResults } as any, completedAt: new Date() })
         .where(eq(captureImportSessionsTable.id, sessionId));
       res.status(422).json({
+        ok: false,
+        batchStatus: "failed",
         importSessionId: sessionId,
         extractionMode,
-        error: "The AI extraction returned no process steps. This usually means the source files did not contain recognisable process data, or the engagement context (target process name, sector) has not been set in Discovery. Please complete the Discovery context and try again.",
-        hint: "Set target process name and sector in the Discovery tab before extracting.",
+        error: "No sources could be extracted. See per-source results for details.",
+        hint: "At least one uploaded source must return parseable extraction JSON. Failed sources can be retried independently.",
+        sources: sourceResults,
+        sourceResults,
+        totalStepsExtracted: 0,
+        warnings: sourceResults.flatMap((r) => r.warnings),
       });
       return;
     }
+
+    const batchId = `batch_${engId}_${sessionId}_${Date.now()}`;
+    const rawItems = successfulRawItems.map((item) => ({ ...item, importBatchId: item.importBatchId ?? batchId }));
+    const extractedRaw: Record<string, unknown> = {
+      target_process_name: (successfulPayloads.find((p) => p.target_process_name)?.target_process_name as string | undefined) ?? context?.targetProcess ?? "Process (inferred)",
+      summary: `${successfulSources.length} of ${sourcesWithContent.length} source(s) extracted successfully${failedSources.length ? `; ${failedSources.length} failed` : ""}.`,
+      steps: successfulPayloads.flatMap((p) => Array.isArray(p.steps) ? (p.steps as any[]) : []),
+      swimlanes: successfulPayloads.flatMap((p) => Array.isArray(p.swimlanes) ? (p.swimlanes as any[]) : []),
+      gateways: successfulPayloads.flatMap((p) => Array.isArray(p.gateways) ? (p.gateways as any[]) : []),
+      loops: successfulPayloads.flatMap((p) => Array.isArray(p.loops) ? (p.loops as any[]) : []),
+      source_results: sourceResults,
+    };
+    const extractionMeta: ExtractionMeta | undefined = extractionMetas.length > 0 ? {
+      targetProcessName: (extractedRaw.target_process_name as string) ?? null,
+      scopeSummary: { sourceResults },
+      swimlanes: extractionMetas.flatMap((m) => m.swimlanes ?? []),
+      gateways: extractionMetas.flatMap((m) => m.gateways ?? []),
+      loops: extractionMetas.flatMap((m) => m.loops ?? []),
+      endEvents: extractionMetas.flatMap((m) => m.endEvents ?? []),
+      crossLaneLinkages: extractionMetas.flatMap((m) => m.crossLaneLinkages ?? []),
+      aliasResolutions: extractionMetas.flatMap((m) => m.aliasResolutions ?? []),
+      columnSemantics: extractionMetas.flatMap((m) => m.columnSemantics ?? []),
+      outOfScopeEvents: extractionMetas.flatMap((m) => m.outOfScopeEvents ?? []),
+      unplacedEvents: extractionMetas.flatMap((m) => m.unplacedEvents ?? []),
+      unusedInputs: extractionMetas.flatMap((m) => m.unusedInputs ?? []),
+      evidenceGaps: extractionMetas.flatMap((m) => m.evidenceGaps ?? []),
+      captureReadiness: null,
+      selfCheckNotes: failedSources.length ? `${failedSources.length} source(s) failed extraction; see source_results.` : null,
+    } : undefined;
 
     // Run validator ONCE on combined output (Step 4.2)
     const sourceFileRowCounts: Record<string, number> = {};
@@ -3517,7 +3959,8 @@ Rules:
       stepCount: (extractedRaw?.steps as any[])?.length ?? 0,
       swimlaneCount: (extractedRaw?.swimlanes as any[])?.length ?? 0,
       targetProcess: extractedRaw?.target_process_name,
-      rawLength: raw?.length ?? 0,
+      successfulSources: successfulSources.length,
+      failedSources: failedSources.length,
     }, "Batch extraction result before validation");
 
     const valOutcome = await validateCaptureExtraction(
@@ -3543,10 +3986,16 @@ Rules:
         })
         .where(eq(captureImportSessionsTable.id, sessionId));
       res.status(422).json({
+        ok: false,
+        batchStatus: successfulSources.length > 0 ? "partial" : "failed",
         importSessionId: sessionId,
         extractionMode,
         validationOutcome: valOutcome,
         error: valOutcome.summary,
+        sources: sourceResults,
+        sourceResults,
+        totalStepsExtracted: successfulSources.reduce((sum, r) => sum + r.extractedSteps, 0),
+        warnings: [...sourceResults.flatMap((r) => r.warnings), valOutcome.summary],
       });
       return;
     }
@@ -3592,7 +4041,7 @@ Rules:
         processName: (extractedRaw.target_process_name as string) ?? "",
         summary: (extractedRaw.summary as string) ?? "",
         keyInsights: [],
-        warnings: [],
+        warnings: failedSources.map((f) => `${f.sourceName}: ${f.error ?? "Extraction failed"}`),
         rowStats: `${totalRows.toLocaleString()} rows across ${sourcesWithContent.length} source${sourcesWithContent.length !== 1 ? "s" : ""}`,
         truncated: false,
         totalRowsInFile: totalRows,
@@ -3603,10 +4052,12 @@ Rules:
     });
     savePreviewToDB(previewId, importPreviews.get(previewId)!);
 
-    // Update session to completed
+    const batchStatus = failedSources.length > 0 ? "partial" : "success";
+
+    // Update session to completed/partial
     await db.update(captureImportSessionsTable)
       .set({
-        status: "completed",
+        status: failedSources.length > 0 ? "partial" : "completed",
         extractionMode,
         extractionResult: extractedRaw as any,
         validationOutcome: valOutcome as any,
@@ -3615,16 +4066,9 @@ Rules:
       })
       .where(eq(captureImportSessionsTable.id, sessionId));
 
-    // Update stepsExtracted count on each data source
-    if (classified.length > 0) {
-      for (const sourceId of sourceIds) {
-        await db.update(captureDataSourcesTable)
-          .set({ stepsExtracted: classified.filter(c => c.objectType === "process_step").length })
-          .where(eq(captureDataSourcesTable.id, sourceId));
-      }
-    }
-
     res.json({
+      ok: true,
+      batchStatus,
       importSessionId: sessionId,
       extractionMode,
       previewId,
@@ -3656,8 +4100,13 @@ Rules:
         changeObservations: classified.filter(c => c.objectType === "change_observation").length,
         processLabels: classified.filter(c => c.objectType === "process_label").length,
       },
-      sourcesUsed: sourcesWithContent.length,
+      sourcesUsed: successfulSources.length,
       totalRows,
+      extractionStatus: batchStatus,
+      sources: sourceResults,
+      sourceResults,
+      totalStepsExtracted: classified.filter(c => c.objectType === "process_step").length,
+      warnings: sourceResults.flatMap((r) => r.warnings),
     });
   } catch (err: any) {
     await db.update(captureImportSessionsTable)
@@ -3973,7 +4422,7 @@ Rules:
         processName: (extractedRaw.target_process_name as string) ?? "",
         summary: (extractedRaw.summary as string) ?? "",
         keyInsights: [],
-        warnings: [],
+        warnings: failedSources.map((f) => `${f.sourceName}: ${f.error ?? "Extraction failed"}`),
         rowStats: `${totalRows.toLocaleString()} rows across ${insertedSources.length} sources`,
         truncated: false,
         totalRowsInFile: totalRows,
@@ -4170,6 +4619,214 @@ router.post("/capture/:engId/data-sources/import", requireAuth, async (req, res)
       sampleSummary: "Will refine against existing process model",
     } : null,
   });
+});
+
+
+router.post("/capture/:engId/data-sources/:dataSourceId/extract", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const dataSourceId = parseInt(Array.isArray(req.params.dataSourceId) ? req.params.dataSourceId[0] : req.params.dataSourceId, 10);
+  const userId = (req as any).user?.userId ?? (req as any).user?.id ?? 0;
+
+  if (!checkAiRateLimit(engId, userId, (req as any).user?.role)) {
+    res.status(429).json({ error: "AI rate limit exceeded. Please wait before trying again." }); return;
+  }
+
+  const [sourceRecord] = await db.select().from(captureDataSourcesTable)
+    .where(and(eq(captureDataSourcesTable.id, dataSourceId), eq(captureDataSourcesTable.engagementId, engId)));
+  if (!sourceRecord) { res.status(404).json({ error: "Data source not found" }); return; }
+  if (!sourceRecord.contentEncrypted) { res.status(422).json({ error: "No readable source content found for this data source" }); return; }
+
+  const csvText = decrypt(sourceRecord.contentEncrypted);
+  if (!csvText?.trim()) { res.status(422).json({ error: "No readable source content found for this data source" }); return; }
+
+  const [importSession] = await db.insert(captureImportSessionsTable).values({
+    engagementId: engId,
+    createdBy: userId,
+    status: "extracting",
+    sourceIds: [dataSourceId],
+  }).returning();
+
+  const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
+  const contextStr = context ? [
+    `Target process: ${context.targetProcess ?? "N/A"}`,
+    `Sector: ${context.sector ?? "N/A"}`,
+    `Company size: ${context.companySize ?? "N/A"}`,
+    `Problem / pain: ${context.problemStatement ?? "N/A"}`,
+    `Systems in use: ${context.systemsInUse ?? "N/A"}`,
+  ].filter(Boolean).join("\n") : "";
+
+  const sourceSummary = buildCsvIntelligenceSummary(sourceRecord.fileName, csvText);
+  const modelUsed = process.env.AI_MODEL_PRIMARY ?? "claude-sonnet-4-5-20250929";
+  const baseResult = {
+    dataSourceId,
+    sourceId: dataSourceId,
+    fileName: sourceRecord.fileName,
+    sourceName: sourceRecord.fileName,
+    rowsRead: sourceSummary.rowCount,
+    rowsAnalysed: sourceSummary.rowsAnalysed,
+  };
+
+  try {
+    const prompt = `${contextStr ? `ENGAGEMENT CONTEXT:\n${contextStr}\n\n` : ""}${CAPTURE_ASIS_SYSTEM_PROMPT_V2}\n\nSINGLE SOURCE RETRY EXTRACTION\n${sourceSummary.promptContent}\n\nReturn ONLY valid JSON. Distinguish process_step, evidence_fragment, issue_signal, change_observation, stakeholder_note, metric, and system_reference. Do not create one step per row.\n\n${CAPTURE_ASIS_OUTPUT_SHAPE_V2.replace('"rowCount": 0', `"rowCount": ${sourceSummary.rowCount}`)}`;
+    const raw = await generateText(
+      "You are a senior process analyst. Return only strict JSON for the requested extraction. No markdown, no commentary, no preamble.",
+      prompt,
+      sourceSummary.rowCount > 150 ? 9000 : 5000,
+    );
+
+    const parsed = await parseExtractionJsonWithRepair({
+      raw,
+      contextLabel: `retry data source ${sourceRecord.fileName}`,
+      repairSystemPrompt: "You repair JSON emitted by an extraction model. Return only valid JSON with no markdown and no prose.",
+      reqLog: req.log,
+      logContext: {
+        engId,
+        importSessionId: importSession.id,
+        dataSourceId,
+        fileName: sourceRecord.fileName,
+        rowCount: sourceSummary.rowCount,
+        rowsSentToModel: sourceSummary.rowsAnalysed,
+        modelUsed,
+        rawAiResponseLength: raw.length,
+      },
+    });
+
+    if (!parsed.ok) {
+      const failed: SourceExtractionResult = {
+        ...baseResult,
+        status: "failed",
+        extractedSteps: 0,
+        warnings: sourceSummary.warnings,
+        errorCode: "MODEL_JSON_PARSE_FAILED",
+        errorMessage: `AI returned invalid JSON after repair: ${parsed.error}`,
+        error: `AI returned invalid JSON after repair: ${parsed.error}`,
+      };
+      await db.update(captureDataSourcesTable).set({ status: "error", stepsExtracted: 0 }).where(eq(captureDataSourcesTable.id, dataSourceId));
+      await db.update(captureImportSessionsTable).set({ status: "failed", extractionResult: { sources: [failed] } as any, completedAt: new Date() }).where(eq(captureImportSessionsTable.id, importSession.id));
+      res.status(422).json({ ok: false, batchStatus: "failed", sources: [failed], sourceResults: [failed], totalStepsExtracted: 0, warnings: failed.warnings });
+      return;
+    }
+
+    const batchId = `batch_${engId}_${importSession.id}_${dataSourceId}_${Date.now()}`;
+    const parsedOutput = Array.isArray(parsed.value.steps) && (parsed.value.steps as any[]).length > 0
+      ? parseExtractionOutputToItems(parsed.value, batchId)
+      : { rawItems: ((parsed.value.items ?? []) as RawExtractedItem[]).map((item) => ({ ...item, importBatchId: batchId })), extractionMeta: undefined as ExtractionMeta | undefined };
+    const rawItems = parsedOutput.rawItems;
+    const classified = classifyItems(rawItems);
+    const processStepCount = classified.filter((c) => c.objectType === "process_step").length;
+
+    if (rawItems.length === 0) {
+      const partial: SourceExtractionResult = {
+        ...baseResult,
+        status: "partial",
+        extractedSteps: 0,
+        warnings: [...sourceSummary.warnings, "No direct process steps extracted; source kept as supporting evidence."],
+        errorCode: null,
+        errorMessage: null,
+        error: null,
+      };
+      await db.update(captureDataSourcesTable).set({ status: "ready", stepsExtracted: 0 }).where(eq(captureDataSourcesTable.id, dataSourceId));
+      await db.update(captureImportSessionsTable).set({ status: "partial", extractionResult: { sources: [partial] } as any, completedAt: new Date() }).where(eq(captureImportSessionsTable.id, importSession.id));
+      res.json({ ok: true, batchStatus: "partial", sources: [partial], sourceResults: [partial], totalStepsExtracted: 0, warnings: partial.warnings });
+      return;
+    }
+
+    const existingRaw = await db.select({
+      id: processStepsTable.id,
+      stepName: processStepsTable.stepName,
+      canonicalStepKey: processStepsTable.canonicalStepKey,
+      canonicalStepFamily: processStepsTable.canonicalStepFamily,
+      frequencyCount: processStepsTable.frequencyCount,
+      objectType: processStepsTable.objectType,
+      painPoints: processStepsTable.painPoints,
+      importBatchId: processStepsTable.importBatchId,
+      sortOrder: processStepsTable.sortOrder,
+    }).from(processStepsTable)
+      .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis")));
+    const existingStepsMapped: ExistingStepSummary[] = existingRaw.map(e => ({
+      ...e,
+      sortOrder: e.sortOrder ?? 0,
+      stepName: (decryptFields(e as any, ["stepName"] as any) as any).stepName ?? e.stepName,
+      painPoints: (decryptFields(e as any, ["painPoints"] as any) as any).painPoints ?? e.painPoints,
+    }));
+    const mergeResult = crossBatchMerge(classified, existingStepsMapped);
+    pruneImportPreviews();
+    const previewId = `prev_${batchId}`;
+    importPreviews.set(previewId, {
+      batchId,
+      engId,
+      sessionId: null,
+      dsId: dataSourceId,
+      newItems: mergeResult.newItems,
+      newItemsSortHints: mergeResult.newItemsSortHints,
+      matches: mergeResult.matches,
+      meta: {
+        processName: (parsed.value.target_process_name as string) ?? context?.targetProcess ?? "",
+        summary: (parsed.value.summary as string) ?? "Single-source retry extraction",
+        keyInsights: [],
+        warnings: sourceSummary.warnings,
+        rowStats: `${sourceSummary.rowCount.toLocaleString()} rows in ${sourceRecord.fileName}`,
+        truncated: sourceSummary.rowCount > sourceSummary.rowsAnalysed,
+        totalRowsInFile: sourceSummary.rowCount,
+        rowsAnalysed: sourceSummary.rowsAnalysed,
+      },
+      extractionMeta: parsedOutput.extractionMeta,
+      expiresAt: Date.now() + 4 * 60 * 60 * 1000,
+    });
+    savePreviewToDB(previewId, importPreviews.get(previewId)!);
+
+    const result: SourceExtractionResult = {
+      ...baseResult,
+      status: sourceSummary.warnings.length > 0 || processStepCount === 0 ? "partial" : "success",
+      extractedSteps: processStepCount,
+      warnings: sourceSummary.warnings,
+      errorCode: null,
+      errorMessage: null,
+      error: null,
+    };
+    await db.update(captureDataSourcesTable).set({ status: "ready", stepsExtracted: processStepCount }).where(eq(captureDataSourcesTable.id, dataSourceId));
+    await db.update(captureImportSessionsTable).set({ status: result.status === "success" ? "completed" : "partial", extractionResult: parsed.value as any, completedAt: new Date() }).where(eq(captureImportSessionsTable.id, importSession.id));
+    res.json({
+      ok: true,
+      batchStatus: result.status,
+      importSessionId: importSession.id,
+      previewId,
+      sources: [result],
+      sourceResults: [result],
+      totalStepsExtracted: processStepCount,
+      warnings: result.warnings,
+      preview: {
+        newItemsCount: mergeResult.newItems.length,
+        matchesCount: mergeResult.matches.length,
+        newItems: mergeResult.newItems.map(s => ({ stepName: s.stepName, objectType: s.objectType, pathType: s.pathType, canonicalStepKey: s.canonicalStepKey })),
+        matches: mergeResult.matches.map(m => ({ existingId: m.existingId, existingName: m.existingName, incomingName: m.incoming.stepName, matchMethod: m.matchMethod, confidence: Math.round(m.confidence * 100), updates: m.updates })),
+      },
+      pipeline: {
+        batchId,
+        totalExtracted: rawItems.length,
+        processSteps: processStepCount,
+        issueSignals: classified.filter(c => c.objectType === "issue_signal").length,
+        changeObservations: classified.filter(c => c.objectType === "change_observation").length,
+        processLabels: classified.filter(c => c.objectType === "process_label").length,
+      },
+    });
+  } catch (err) {
+    const errorMessage = err instanceof Error ? err.message : String(err);
+    const failed: SourceExtractionResult = {
+      ...baseResult,
+      status: "failed",
+      extractedSteps: 0,
+      warnings: sourceSummary.warnings,
+      errorCode: "SOURCE_EXTRACTION_FAILED",
+      errorMessage,
+      error: errorMessage,
+    };
+    req.log.error({ err, engId, importSessionId: importSession.id, dataSourceId, fileName: sourceRecord.fileName }, "[Data Source Retry] extraction failed");
+    await db.update(captureDataSourcesTable).set({ status: "error", stepsExtracted: 0 }).where(eq(captureDataSourcesTable.id, dataSourceId));
+    await db.update(captureImportSessionsTable).set({ status: "failed", extractionResult: { sources: [failed] } as any, completedAt: new Date() }).where(eq(captureImportSessionsTable.id, importSession.id));
+    res.status(500).json({ ok: false, batchStatus: "failed", sources: [failed], sourceResults: [failed], totalStepsExtracted: 0, warnings: failed.warnings, error: errorMessage });
+  }
 });
 
 // ── Apply import preview (data sources) ──────────────────────────────────────
