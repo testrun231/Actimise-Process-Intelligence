@@ -49,6 +49,7 @@ import {
 } from "../lib/pipeline";
 import { CAPTURE_ASIS_SYSTEM_PROMPT_V2, CAPTURE_ASIS_OUTPUT_SHAPE_V2 } from "../lib/prompts/capture-asis-v2";
 import { validateCaptureExtraction, type CaptureExtractionPayload } from "../lib/capture-validator";
+import { buildCsvActivityFallbackItems, buildCsvIntelligenceSummary } from "../lib/csv-activity-fallback";
 
 
 const router = Router();
@@ -590,119 +591,6 @@ async function parseExtractionJsonWithRepair(opts: {
     cleaned: repaired.cleaned,
     repaired: true,
   };
-}
-
-function median(nums: number[]): number | null {
-  if (nums.length === 0) return null;
-  const sorted = [...nums].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-}
-
-function guessColumn(headers: string[], patterns: RegExp[]): number {
-  return headers.findIndex((h) => patterns.some((p) => p.test(h.toLowerCase())));
-}
-
-function buildCsvIntelligenceSummary(fileName: string, csvText: string): {
-  rowCount: number;
-  rowsAnalysed: number;
-  summary: string;
-  promptContent: string;
-  warnings: string[];
-} {
-  const lines = csvText.split("\n").filter((l) => l.trim());
-  const headers = parseCSVRow(lines[0] ?? "");
-  const rows = lines.slice(1).map(parseCSVRow);
-  const rowCount = rows.length;
-  const warnings: string[] = [];
-
-  const caseIdx = guessColumn(headers, [/case/, /ticket/, /claim/, /application/, /client.*id/, /^id$/]);
-  const activityIdx = guessColumn(headers, [/activity/, /event/, /action/, /stage/, /status/, /task/, /step/]);
-  const performerIdx = guessColumn(headers, [/performer/, /actor/, /owner/, /user/, /agent/, /team/, /role/]);
-  const systemIdx = guessColumn(headers, [/system/, /tool/, /application/, /app/, /platform/]);
-  const outcomeIdx = guessColumn(headers, [/outcome/, /result/, /decision/, /status/, /resolution/]);
-  const durationIdx = guessColumn(headers, [/duration/, /handle.*time/, /elapsed/, /minutes/, /mins/, /time.*spent/]);
-  const timestampIdx = guessColumn(headers, [/timestamp/, /created/, /completed/, /date/, /time/]);
-
-  const activityCounts = new Map<string, number>();
-  const activityDurations = new Map<string, number[]>();
-  const activityPerformers = new Map<string, Map<string, number>>();
-  const activitySystems = new Map<string, Map<string, number>>();
-  const activityOutcomes = new Map<string, Map<string, number>>();
-  const casePaths = new Map<string, string[]>();
-
-  const bump = (map: Map<string, number>, key: string) => map.set(key, (map.get(key) ?? 0) + 1);
-  const nestedBump = (map: Map<string, Map<string, number>>, key: string, value: string) => {
-    if (!value) return;
-    if (!map.has(key)) map.set(key, new Map());
-    bump(map.get(key)!, value);
-  };
-
-  for (const row of rows) {
-    const activity = (activityIdx >= 0 ? row[activityIdx] : "")?.trim() || "Unlabelled activity";
-    bump(activityCounts, activity);
-    const duration = durationIdx >= 0 ? Number(String(row[durationIdx] ?? "").replace(/[^0-9.-]/g, "")) : NaN;
-    if (Number.isFinite(duration)) {
-      if (!activityDurations.has(activity)) activityDurations.set(activity, []);
-      activityDurations.get(activity)!.push(duration);
-    }
-    nestedBump(activityPerformers, activity, performerIdx >= 0 ? (row[performerIdx] ?? "").trim() : "");
-    nestedBump(activitySystems, activity, systemIdx >= 0 ? (row[systemIdx] ?? "").trim() : "");
-    nestedBump(activityOutcomes, activity, outcomeIdx >= 0 ? (row[outcomeIdx] ?? "").trim() : "");
-    if (caseIdx >= 0 && activityIdx >= 0) {
-      const caseId = (row[caseIdx] ?? "").trim();
-      if (caseId) {
-        if (!casePaths.has(caseId)) casePaths.set(caseId, []);
-        casePaths.get(caseId)!.push(activity);
-      }
-    }
-  }
-
-  const topEntries = (map: Map<string, number>, limit = 20) =>
-    [...map.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit);
-  const topNested = (map: Map<string, Map<string, number>>, key: string) =>
-    topEntries(map.get(key) ?? new Map(), 3).map(([v, c]) => `${v} (${c})`).join(", ");
-
-  const activitySummary = topEntries(activityCounts, 35).map(([activity, count]) => {
-    const durations = activityDurations.get(activity) ?? [];
-    const avg = durations.length ? durations.reduce((a, b) => a + b, 0) / durations.length : null;
-    return `- ${activity}: ${count} events; avg duration ${avg == null ? "n/a" : avg.toFixed(1)} mins; median ${median(durations) ?? "n/a"}; performers: ${topNested(activityPerformers, activity) || "n/a"}; systems: ${topNested(activitySystems, activity) || "n/a"}; outcomes: ${topNested(activityOutcomes, activity) || "n/a"}`;
-  }).join("\n");
-
-  const pathCounts = new Map<string, number>();
-  for (const path of casePaths.values()) bump(pathCounts, path.join(" → "));
-  const commonPaths = topEntries(pathCounts, 10).map(([path, count]) => `- ${count} cases: ${path}`).join("\n");
-
-  const indicators = rows.filter((row) => /rework|resubmit|reject|exception|fail|missing|delay|wait|escalat|chase|timeout|drop/i.test(row.join(" "))).slice(0, 25);
-  const sampleLimit = rowCount > 150 ? 120 : 150;
-  const sampleIndexes = new Set<number>();
-  const addRange = (start: number, count: number) => {
-    for (let i = Math.max(0, start); i < Math.min(rowCount, start + count); i += 1) sampleIndexes.add(i);
-  };
-  addRange(0, 40);
-  addRange(Math.floor(rowCount / 2) - 20, 40);
-  addRange(rowCount - 40, 40);
-  const sampledRows = rowCount > 150
-    ? [...sampleIndexes].sort((a, b) => a - b).slice(0, sampleLimit).map((i) => rows[i]).filter(Boolean)
-    : rows.slice(0, sampleLimit);
-  const rowsAnalysed = sampledRows.length;
-
-  if (rowCount > 150) warnings.push(`Large source summarised before AI (${rowCount} rows); ${rowsAnalysed} start/middle/end sample rows plus grouped statistics sent instead of raw rows.`);
-
-  const chunkSize = 150;
-  const chunkSummaries = rowCount > chunkSize
-    ? Array.from({ length: Math.ceil(rowCount / chunkSize) }, (_, idx) => {
-        const chunk = rows.slice(idx * chunkSize, (idx + 1) * chunkSize);
-        const chunkActivities = new Map<string, number>();
-        for (const row of chunk) bump(chunkActivities, (activityIdx >= 0 ? row[activityIdx] : "")?.trim() || "Unlabelled activity");
-        return `Chunk ${idx + 1}: ${chunk.length} rows; top activities: ${topEntries(chunkActivities, 8).map(([a, c]) => `${a} (${c})`).join(", ")}`;
-      }).join("\n")
-    : "Not chunked (<=150 rows).";
-
-  const summary = `File: ${fileName}\nRows: ${rowCount}\nColumns: ${headers.join(", ")}\nDetected columns: case=${headers[caseIdx] ?? "n/a"}; activity=${headers[activityIdx] ?? "n/a"}; performer=${headers[performerIdx] ?? "n/a"}; system=${headers[systemIdx] ?? "n/a"}; outcome=${headers[outcomeIdx] ?? "n/a"}; duration=${headers[durationIdx] ?? "n/a"}; timestamp=${headers[timestampIdx] ?? "n/a"}`;
-  const promptContent = `${summary}\n\nACTIVITY FREQUENCY / DURATION / OWNERSHIP SUMMARY:\n${activitySummary || "No activity column detected; infer from rows/columns."}\n\nCOMMON CASE PATHS:\n${commonPaths || "No case path column detected."}\n\nEXCEPTION / REWORK / WAIT INDICATOR ROWS (sample):\n${indicators.map((r) => r.join(",")).join("\n") || "None detected by keyword scan."}\n\nCHUNK SUMMARIES:\n${chunkSummaries}\n\nREPRESENTATIVE SAMPLE ROWS (not full file):\n${headers.join(",")}\n${sampledRows.map((r) => r.join(",")).join("\n")}`;
-
-  return { rowCount, rowsAnalysed, summary, promptContent, warnings };
 }
 
 // ── Multi-source intelligence context builder ─────────────────────────────────
@@ -3836,6 +3724,18 @@ router.post("/capture/:engId/import-sessions/:sessionId/complete", requireAuth, 
           }
         }
 
+        const processItemsFromModel = parsedItems.length > 0 ? classifyItems(parsedItems).filter((c) => c.objectType === "process_step").length : 0;
+        const expectedActivityCoverage = sourceSummary.activityCandidates.length >= 5
+          ? Math.max(5, Math.ceil(sourceSummary.activityCandidates.length * 0.7))
+          : sourceSummary.activityCandidates.length;
+        if (sourceSummary.activityCandidates.length > 0 && processItemsFromModel < expectedActivityCoverage) {
+          const fallbackItems = buildCsvActivityFallbackItems(sourceSummary, batchIdForSource, parsedItems);
+          if (fallbackItems.length > 0) {
+            parsedItems.push(...fallbackItems);
+            sourceSummary.warnings.push(`Added ${fallbackItems.length} CSV activity-derived step${fallbackItems.length === 1 ? "" : "s"} because model extraction covered ${processItemsFromModel} of ${sourceSummary.activityCandidates.length} detected activities.`);
+          }
+        }
+
         if (parsedItems.length === 0) {
           sourceResults.push({
             ...baseResult,
@@ -4744,6 +4644,17 @@ router.post("/capture/:engId/data-sources/:dataSourceId/extract", requireAuth, a
       ? parseExtractionOutputToItems(parsed.value, batchId)
       : { rawItems: ((parsed.value.items ?? []) as RawExtractedItem[]).map((item) => ({ ...item, importBatchId: batchId })), extractionMeta: undefined as ExtractionMeta | undefined };
     const rawItems = parsedOutput.rawItems;
+    const processItemsFromModel = rawItems.length > 0 ? classifyItems(rawItems).filter((c) => c.objectType === "process_step").length : 0;
+    const expectedActivityCoverage = sourceSummary.activityCandidates.length >= 5
+      ? Math.max(5, Math.ceil(sourceSummary.activityCandidates.length * 0.7))
+      : sourceSummary.activityCandidates.length;
+    if (sourceSummary.activityCandidates.length > 0 && processItemsFromModel < expectedActivityCoverage) {
+      const fallbackItems = buildCsvActivityFallbackItems(sourceSummary, batchId, rawItems);
+      if (fallbackItems.length > 0) {
+        rawItems.push(...fallbackItems);
+        sourceSummary.warnings.push(`Added ${fallbackItems.length} CSV activity-derived step${fallbackItems.length === 1 ? "" : "s"} because model extraction covered ${processItemsFromModel} of ${sourceSummary.activityCandidates.length} detected activities.`);
+      }
+    }
     const classified = classifyItems(rawItems);
     const processStepCount = classified.filter((c) => c.objectType === "process_step").length;
 
