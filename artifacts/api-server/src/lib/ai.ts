@@ -36,6 +36,90 @@ export function extractJsonArray(raw: string): string | null {
   return m ? m[0] : null;
 }
 
+
+export type SafeParseModelJsonResult<T> =
+  | { ok: true; value: T; cleaned: string }
+  | { ok: false; error: string; cleaned: string; preview: string };
+
+function stripModelJsonFences(raw: string): string {
+  return (raw ?? "")
+    .trim()
+    .replace(/^```(?:json|JSON|ts|typescript|javascript|js)?\s*/i, "")
+    .replace(/\s*```\s*$/i, "")
+    .trim();
+}
+
+function extractBalancedJson(raw: string, expectedRoot: "object" | "array"): string | null {
+  const cleaned = stripModelJsonFences(raw);
+  const openers = expectedRoot === "array" ? ["[", "{"] : ["{", "["];
+
+  for (const opener of openers) {
+    for (let start = cleaned.indexOf(opener); start >= 0; start = cleaned.indexOf(opener, start + 1)) {
+      const expectedClose = opener === "{" ? "}" : "]";
+      const stack: string[] = [expectedClose];
+      let inString = false;
+      let escaped = false;
+
+      for (let i = start + 1; i < cleaned.length; i += 1) {
+        const ch = cleaned[i];
+        if (escaped) { escaped = false; continue; }
+        if (ch === "\\") { escaped = true; continue; }
+        if (ch === '"') { inString = !inString; continue; }
+        if (inString) continue;
+
+        if (ch === "{" || ch === "[") {
+          stack.push(ch === "{" ? "}" : "]");
+          continue;
+        }
+        if (ch === stack[stack.length - 1]) {
+          stack.pop();
+          if (stack.length === 0) return cleaned.slice(start, i + 1).trim();
+        }
+      }
+    }
+  }
+
+  return null;
+}
+
+export function safeParseModelJson<T>(
+  raw: string,
+  options?: { expectedRoot?: "object" | "array"; contextLabel?: string },
+): SafeParseModelJsonResult<T> {
+  const expectedRoot = options?.expectedRoot ?? "object";
+  const context = options?.contextLabel ? `${options.contextLabel}: ` : "";
+  const fenced = stripModelJsonFences(raw);
+  const extracted = extractBalancedJson(fenced, expectedRoot);
+  const candidates = [extracted, fenced].filter((v, idx, arr): v is string => Boolean(v) && arr.indexOf(v) === idx);
+  let lastError = `${context}No JSON ${expectedRoot} found in model output`;
+  let cleaned = extracted ?? fenced;
+
+  for (const candidate of candidates) {
+    cleaned = candidate;
+    try {
+      const parsed = JSON.parse(candidate) as T;
+      if (expectedRoot === "object" && (parsed == null || Array.isArray(parsed) || typeof parsed !== "object")) {
+        lastError = `${context}Expected JSON object root`;
+        continue;
+      }
+      if (expectedRoot === "array" && !Array.isArray(parsed)) {
+        lastError = `${context}Expected JSON array root`;
+        continue;
+      }
+      return { ok: true, value: parsed, cleaned: candidate };
+    } catch (err) {
+      lastError = `${context}${err instanceof Error ? err.message : String(err)}`;
+    }
+  }
+
+  return {
+    ok: false,
+    error: lastError,
+    cleaned,
+    preview: (raw ?? "").slice(0, 1000),
+  };
+}
+
 // ──────────────────────────────────────────────────────────────────────────
 // Message types
 // ──────────────────────────────────────────────────────────────────────────

@@ -139,6 +139,16 @@ export type ValidatorContext = {
 
 // ─── Layer 1 helpers ──────────────────────────────────────────────────────────
 
+function safeText(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  return "";
+}
+
+function safeLower(value: unknown): string {
+  return safeText(value).toLowerCase().trim();
+}
+
 function block(code: string, field: string, message: string, suggestion?: string): ValidationIssue {
   return { code, severity: "block", field, message, suggestion };
 }
@@ -150,7 +160,7 @@ function warn(code: string, field: string, message: string, suggestion?: string)
 // 1.1 Schema presence
 function checkSchemaPresence(p: CaptureExtractionPayload): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
-  const processName = p.target_process_name ?? p.processName ?? "";
+  const processName = safeText(p.target_process_name ?? p.processName);
   if (!processName || processName.trim() === "") {
     issues.push(warn("MISSING_PROCESS_NAME", "target_process_name", "target_process_name is missing or empty.", "Ensure the extractor populates target_process_name from the discovery context."));
   }
@@ -162,29 +172,33 @@ function checkSchemaPresence(p: CaptureExtractionPayload): ValidationIssue[] {
   // NOTE: zero-step check is handled in validateCaptureExtraction with small-batch awareness
   for (let i = 0; i < steps.length; i++) {
     const s = steps[i];
+    if (s == null || typeof s !== "object") {
+      issues.push(warn("MALFORMED_STEP", `steps[${i}]`, `Step ${i} is not a valid object.`));
+      continue;
+    }
     for (const f of ["id", "lane_id", "type", "name", "evidence_status", "confidence"] as const) {
       const val = s[f as keyof CaptureStep];
       if (val === undefined || val === null || val === "") {
-        issues.push(warn(`MISSING_STEP_FIELD_${f.toUpperCase()}`, `steps[${i}].${f}`, `Step ${i} (id=${s.id ?? "?"}) is missing required field '${f}'.`));
+        issues.push(warn(`MISSING_STEP_FIELD_${f.toUpperCase()}`, `steps[${i}].${f}`, `Step ${i} (id=${safeText(s.id) || "?"}) is missing required field '${f}'.`));
       }
     }
   }
   for (let i = 0; i < (p.gateways ?? []).length; i++) {
     const g = (p.gateways ?? [])[i];
-    if (!g.paths || g.paths.length < 2) {
-      issues.push(warn("MALFORMED_GATEWAY", `gateways[${i}]`, `Gateway ${g.id ?? i} has fewer than 2 paths.`, "Every gateway must branch to at least 2 destinations."));
+    if (g == null || typeof g !== "object" || !Array.isArray(g.paths) || g.paths.length < 2) {
+      issues.push(warn("MALFORMED_GATEWAY", `gateways[${i}]`, `Gateway ${safeText(g?.id) || i} has fewer than 2 paths.`, "Every gateway must branch to at least 2 destinations."));
     }
   }
   for (let i = 0; i < (p.end_events ?? []).length; i++) {
     const ee = (p.end_events ?? [])[i];
-    if (!ee.name || ee.name.trim() === "") {
-      issues.push(warn("MALFORMED_END_EVENT", `end_events[${i}]`, `End event ${ee.id ?? i} has no name.`));
+    if (ee == null || typeof ee !== "object" || safeText(ee.name).trim() === "") {
+      issues.push(warn("MALFORMED_END_EVENT", `end_events[${i}]`, `End event ${safeText(ee?.id) || i} has no name.`));
     }
   }
   for (let i = 0; i < (p.loops ?? []).length; i++) {
     const l = (p.loops ?? [])[i];
-    if (!l.from_step_id || !l.back_to_step_id) {
-      issues.push(warn("MALFORMED_LOOP", `loops[${i}]`, `Loop ${l.id ?? i} missing from_step_id or back_to_step_id.`));
+    if (l == null || typeof l !== "object" || !safeText(l.from_step_id) || !safeText(l.back_to_step_id)) {
+      issues.push(warn("MALFORMED_LOOP", `loops[${i}]`, `Loop ${safeText(l?.id) || i} missing from_step_id or back_to_step_id.`));
     }
   }
   return issues;
@@ -193,46 +207,56 @@ function checkSchemaPresence(p: CaptureExtractionPayload): ValidationIssue[] {
 // 1.2 Referential integrity
 function checkReferentialIntegrity(p: CaptureExtractionPayload): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
-  const stepIds = new Set((p.steps ?? []).map(s => s.id));
-  const laneIds = new Set((p.swimlanes ?? []).map(sl => sl.id));
-  const endEventIds = new Set((p.end_events ?? []).map(ee => ee.id));
+  const stepIds = new Set((p.steps ?? []).map(s => safeText(s?.id)).filter(Boolean));
+  const laneIds = new Set((p.swimlanes ?? []).map(sl => safeText(sl?.id)).filter(Boolean));
+  const endEventIds = new Set((p.end_events ?? []).map(ee => safeText(ee?.id)).filter(Boolean));
   const reachableTargets = new Set([...stepIds, ...endEventIds]);
 
   for (let i = 0; i < (p.steps ?? []).length; i++) {
     const s = (p.steps ?? [])[i];
-    if (s.lane_id && !laneIds.has(s.lane_id)) {
-      issues.push(block("ORPHAN_STEP_LANE", `steps[${i}].lane_id`, `Step '${s.name}' references lane_id '${s.lane_id}' which does not exist in swimlanes.`, "Ensure lane IDs in steps match the swimlanes[] array."));
+    const laneId = safeText(s?.lane_id);
+    if (laneId && !laneIds.has(laneId)) {
+      issues.push(block("ORPHAN_STEP_LANE", `steps[${i}].lane_id`, `Step '${safeText(s?.name) || i}' references lane_id '${laneId}' which does not exist in swimlanes.`, "Ensure lane IDs in steps match the swimlanes[] array."));
     }
   }
   for (let i = 0; i < (p.gateways ?? []).length; i++) {
     const g = (p.gateways ?? [])[i];
-    if (g.after_step_id && !stepIds.has(g.after_step_id)) {
-      issues.push(warn("ORPHAN_GATEWAY_REF", `gateways[${i}].after_step_id`, `Gateway ${g.id} references after_step_id '${g.after_step_id}' which does not exist.`));
+    const afterStepId = safeText(g?.after_step_id);
+    const gatewayId = safeText(g?.id) || String(i);
+    if (afterStepId && !stepIds.has(afterStepId)) {
+      issues.push(warn("ORPHAN_GATEWAY_REF", `gateways[${i}].after_step_id`, `Gateway ${gatewayId} references after_step_id '${afterStepId}' which does not exist.`));
     }
-    for (let j = 0; j < (g.paths ?? []).length; j++) {
-      const path = g.paths[j];
-      if (path.to_step_id && !reachableTargets.has(path.to_step_id)) {
-        issues.push(warn("ORPHAN_GATEWAY_REF", `gateways[${i}].paths[${j}].to_step_id`, `Gateway path '${path.label}' points to '${path.to_step_id}' which does not exist.`));
+    const paths = Array.isArray(g?.paths) ? g.paths : [];
+    for (let j = 0; j < paths.length; j++) {
+      const path = paths[j];
+      const toStepId = safeText(path?.to_step_id);
+      if (toStepId && !reachableTargets.has(toStepId)) {
+        issues.push(warn("ORPHAN_GATEWAY_REF", `gateways[${i}].paths[${j}].to_step_id`, `Gateway path '${safeText(path?.label)}' points to '${toStepId}' which does not exist.`));
       }
     }
   }
   for (let i = 0; i < (p.loops ?? []).length; i++) {
     const l = (p.loops ?? [])[i];
-    if (l.from_step_id && !stepIds.has(l.from_step_id)) {
-      issues.push(warn("ORPHAN_LOOP_REF", `loops[${i}].from_step_id`, `Loop ${l.id} from_step_id '${l.from_step_id}' does not exist in steps.`));
+    const loopId = safeText(l?.id) || String(i);
+    const fromStepId = safeText(l?.from_step_id);
+    const backToStepId = safeText(l?.back_to_step_id);
+    if (fromStepId && !stepIds.has(fromStepId)) {
+      issues.push(warn("ORPHAN_LOOP_REF", `loops[${i}].from_step_id`, `Loop ${loopId} from_step_id '${fromStepId}' does not exist in steps.`));
     }
-    if (l.back_to_step_id && !stepIds.has(l.back_to_step_id)) {
-      issues.push(warn("ORPHAN_LOOP_REF", `loops[${i}].back_to_step_id`, `Loop ${l.id} back_to_step_id '${l.back_to_step_id}' does not exist in steps.`));
+    if (backToStepId && !stepIds.has(backToStepId)) {
+      issues.push(warn("ORPHAN_LOOP_REF", `loops[${i}].back_to_step_id`, `Loop ${loopId} back_to_step_id '${backToStepId}' does not exist in steps.`));
     }
   }
   for (let i = 0; i < (p.cross_lane_linkages ?? []).length; i++) {
     const cl = (p.cross_lane_linkages ?? [])[i];
-    const fromStep = (p.steps ?? []).find(s => s.id === cl.from_step_id);
-    const toStep = (p.steps ?? []).find(s => s.id === cl.to_step_id);
+    const fromId = safeText(cl?.from_step_id);
+    const toId = safeText(cl?.to_step_id);
+    const fromStep = (p.steps ?? []).find(s => safeText(s?.id) === fromId);
+    const toStep = (p.steps ?? []).find(s => safeText(s?.id) === toId);
     if (!fromStep || !toStep) {
       issues.push(warn("INVALID_CROSS_LANE_LINKAGE", `cross_lane_linkages[${i}]`, `Cross-lane linkage references step IDs that do not exist.`));
     } else if (fromStep.lane_id === toStep.lane_id) {
-      issues.push(warn("INVALID_CROSS_LANE_LINKAGE", `cross_lane_linkages[${i}]`, `Cross-lane linkage from '${cl.from_step_id}' to '${cl.to_step_id}' are in the same swimlane — intra-lane connections are valid BPMN.`));
+      issues.push(warn("INVALID_CROSS_LANE_LINKAGE", `cross_lane_linkages[${i}]`, `Cross-lane linkage from '${fromId}' to '${toId}' are in the same swimlane — intra-lane connections are valid BPMN.`));
     }
   }
   return issues;
@@ -241,8 +265,8 @@ function checkReferentialIntegrity(p: CaptureExtractionPayload): ValidationIssue
 // 1.3 Target-process anchoring
 function checkProcessAnchoring(p: CaptureExtractionPayload, ctx: ValidatorContext): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
-  const extracted = (p.target_process_name ?? p.processName ?? "").toLowerCase().trim();
-  const expected = ctx.targetProcessName.toLowerCase().trim();
+  const extracted = safeLower(p.target_process_name ?? p.processName);
+  const expected = safeLower(ctx.targetProcessName);
 
   // Fuzzy match: count how many significant words from expected appear in extracted (and vice versa)
   const stopWords = new Set(["to", "the", "a", "an", "and", "or", "of", "for", "in", "on", "at", "is", "with", "from"]);
@@ -345,12 +369,12 @@ function checkSwimlaneSanity(p: CaptureExtractionPayload, ctx: ValidatorContext)
       "Separate customer, internal operations, and external supplier actors into distinct swimlanes."));
   }
 
-  const discoveryLower = (ctx.discoveryContext ?? "").toLowerCase();
+  const discoveryLower = safeLower(ctx.discoveryContext);
   const mentionsCustomer = /\b(customer|guest|client|visitor|user|patient|tenant|resident)\b/.test(discoveryLower);
   if (mentionsCustomer) {
     const hasCustomerLane = swimlanes.some(sl => {
-      const n = sl.name.toLowerCase();
-      return sl.actor_type === "customer" ||
+      const n = safeLower(sl?.name);
+      return sl?.actor_type === "customer" ||
         /\b(customer|guest|client|visitor|user|patient|tenant|resident)\b/.test(n);
     });
     if (!hasCustomerLane) {
@@ -362,13 +386,16 @@ function checkSwimlaneSanity(p: CaptureExtractionPayload, ctx: ValidatorContext)
 
   const stepsByLane: Record<string, number> = {};
   for (const s of steps) {
-    if (s.lane_id) stepsByLane[s.lane_id] = (stepsByLane[s.lane_id] ?? 0) + 1;
+    const laneId = safeText(s?.lane_id);
+    if (laneId) stepsByLane[laneId] = (stepsByLane[laneId] ?? 0) + 1;
   }
   for (const sl of swimlanes) {
-    const count = stepsByLane[sl.id] ?? 0;
+    const laneId = safeText(sl?.id);
+    const laneName = safeText(sl?.name) || laneId || "unnamed";
+    const count = stepsByLane[laneId] ?? 0;
     if (count === 0) {
-      issues.push(warn("EMPTY_LANE", `swimlanes[id=${sl.id}]`,
-        `Swimlane '${sl.name}' has no steps assigned to it.`,
+      issues.push(warn("EMPTY_LANE", `swimlanes[id=${laneId || "unknown"}]`,
+        `Swimlane '${laneName}' has no steps assigned to it.`,
         "Remove empty swimlanes or assign at least one step."));
     }
   }
@@ -390,17 +417,18 @@ function checkStepNaming(p: CaptureExtractionPayload): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   for (let i = 0; i < (p.steps ?? []).length; i++) {
     const s = (p.steps ?? [])[i];
-    if (!s.name) continue;
-    const words = s.name.trim().split(/\s+/);
+    const stepName = safeText(s?.name);
+    if (!stepName) continue;
+    const words = stepName.trim().split(/\s+/);
     if (words.length < 3 || words.length > 6) {
       issues.push(warn("STEP_NAME_LENGTH", `steps[${i}].name`,
-        `Step '${s.name}' has ${words.length} word(s). Step names should be 3–6 words.`,
+        `Step '${stepName}' has ${words.length} word(s). Step names should be 3–6 words.`,
         "Use a concise imperative-verb phrase, e.g. 'Review guest complaint details'."));
     }
     const firstWord = words[0]?.toLowerCase().replace(/[^a-z]/g, "") ?? "";
     if (firstWord && !IMPERATIVE_VERBS.has(firstWord)) {
       issues.push(warn("NON_IMPERATIVE_NAME", `steps[${i}].name`,
-        `Step '${s.name}' does not start with an imperative verb (first word: '${words[0]}').`,
+        `Step '${stepName}' does not start with an imperative verb (first word: '${words[0]}').`,
         "Rename to start with a verb such as 'Receive', 'Review', 'Send', 'Triage', etc."));
     }
   }
@@ -414,10 +442,11 @@ function checkHallucinatedSources(p: CaptureExtractionPayload, ctx: ValidatorCon
   const validIds = ctx.inputSourceRowIds;
   for (let i = 0; i < (p.steps ?? []).length; i++) {
     const s = (p.steps ?? [])[i];
-    for (const srcId of (s.evidence_source_ids ?? [])) {
+    const evidenceSourceIds = Array.isArray(s?.evidence_source_ids) ? s.evidence_source_ids : [];
+    for (const srcId of evidenceSourceIds) {
       if (srcId !== "inferred_no_source" && !validIds.has(srcId)) {
         issues.push(warn("HALLUCINATED_SOURCE_ID", `steps[${i}].evidence_source_ids`,
-          `Step '${s.name}' references evidence source '${srcId}' which does not exist in the input data.`,
+          `Step '${safeText(s?.name) || i}' references evidence source '${srcId}' which does not exist in the input data.`,
           "Remove the hallucinated source ID or replace with 'inferred_no_source'."));
       }
     }
@@ -432,7 +461,7 @@ function checkBranchingSanity(p: CaptureExtractionPayload, ctx: ValidatorContext
   const gateways = p.gateways ?? [];
   const swimlanes = p.swimlanes ?? [];
 
-  const discoveryLower = (ctx.discoveryContext ?? "").toLowerCase();
+  const discoveryLower = safeLower(ctx.discoveryContext);
   const mentionsExternalParty = /\b(customer|guest|supplier|client|partner|external|vendor)\b/.test(discoveryLower);
 
   if (mentionsExternalParty && steps.length > 5 && gateways.length === 0) {
@@ -450,7 +479,7 @@ function checkBranchingSanity(p: CaptureExtractionPayload, ctx: ValidatorContext
   }
 
   const hasExternalLane = swimlanes.some(sl => {
-    const n = sl.name.toLowerCase();
+    const n = safeLower(sl?.name);
     return /\b(customer|guest|client|visitor|supplier|vendor|external)\b/.test(n);
   });
   if (hasExternalLane && swimlanes.length < 3) {
@@ -466,14 +495,14 @@ function checkAliasResolutions(p: CaptureExtractionPayload): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   for (let i = 0; i < (p.swimlanes ?? []).length; i++) {
     const sl = (p.swimlanes ?? [])[i];
-    if ((sl.canonical_actors ?? []).length > 1) {
+    if ((sl?.canonical_actors ?? []).length > 1) {
       const resolved = (p.alias_resolutions ?? []).some(ar =>
-        ar.canonical.toLowerCase() === sl.name.toLowerCase() ||
-        (sl.canonical_actors ?? []).some(ca => ca.toLowerCase() === ar.canonical.toLowerCase())
+        safeLower(ar?.canonical) === safeLower(sl?.name) ||
+        (sl?.canonical_actors ?? []).some(ca => safeLower(ca) === safeLower(ar?.canonical))
       );
       if (!resolved) {
         issues.push(warn("MISSING_ALIAS_RESOLUTIONS", `swimlanes[${i}].canonical_actors`,
-          `Swimlane '${sl.name}' has multiple canonical actors but no alias_resolutions entry.`,
+          `Swimlane '${safeText(sl?.name) || safeText(sl?.id) || i}' has multiple canonical actors but no alias_resolutions entry.`,
           "Add an alias_resolutions entry for each actor with multiple surface forms."));
       }
     }
