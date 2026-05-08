@@ -553,7 +553,7 @@ export default function DesignPage({ params }: Props) {
           {/* ── RECOMMENDATIONS ─────────────────────────────────────────────── */}
           <TabsContent value="recommendations" className="mt-4 space-y-4">
             <div className="flex justify-between items-center gap-2 flex-wrap">
-              <p className="text-sm text-muted-foreground">AI-generated process improvement recommendations</p>
+              <p className="text-sm text-muted-foreground">Process improvement recommendations</p>
               <div className="flex gap-2 shrink-0 flex-wrap">
                 {recommendations.length > 0 && (
                   <>
@@ -811,7 +811,7 @@ export default function DesignPage({ params }: Props) {
           {/* ── TECH RECOMMENDATIONS ────────────────────────────────────────── */}
           <TabsContent value="tech" className="mt-4 space-y-4">
             <div className="flex justify-between items-center">
-              <p className="text-sm text-muted-foreground">AI-recommended technology solutions calibrated to the selected approach. Regenerated automatically when recommendations are generated.</p>
+              <p className="text-sm text-muted-foreground">Technology solutions calibrated to the selected approach. Refreshed automatically when recommendations are updated.</p>
             </div>
             {techRecs.length === 0 ? (
               <div className="text-center py-12 border-2 border-dashed rounded-lg text-muted-foreground">
@@ -821,7 +821,7 @@ export default function DesignPage({ params }: Props) {
               </div>
             ) : (
               <div className="space-y-4">
-                <AiDraftBanner message="AI Draft — Technology recommendations require independent validation before presentation to the client." />
+                <AiDraftBanner message="Technology recommendations require independent validation before presentation to the client." />
                 {techRecs.map((t: any, idx: number) => {
                   const complexityColor = t.implementationComplexity === "high" ? "bg-red-100 text-red-700 dark:text-red-400" : t.implementationComplexity === "medium" ? "bg-amber-100 text-amber-700 dark:text-amber-400" : "bg-green-100 text-green-700 dark:text-green-400";
                   const tierColor = t.priceTier === "enterprise" ? "bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-400" : t.priceTier === "mid-market" ? "bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400" : t.priceTier === "open-source" ? "bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400" : "bg-slate-100 dark:bg-muted/50 text-slate-700 dark:text-slate-300";
@@ -1453,7 +1453,7 @@ export default function DesignPage({ params }: Props) {
                   </div>
                 </div>
 
-                <AiDraftBanner message="AI-generated TO-BE map — validate with client before finalising." />
+                <AiDraftBanner message="TO-BE map — validate with client before finalising." />
 
                 {/* 3C — Root cause coverage */}
                 {rootCauses.length > 0 && (() => {
@@ -1511,9 +1511,9 @@ export default function DesignPage({ params }: Props) {
                   <div className="rounded-lg border border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-500/10 p-4 flex items-start gap-3">
                     <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                     <div className="flex-1 min-w-0">
-                      <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">Steps manually changed — AI content may be out of sync</p>
+                      <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">Steps manually changed — linked content may be out of sync</p>
                       <p className="text-xs text-amber-700 dark:text-amber-400 mt-0.5">
-                        Recommendations, SOPs, technology suggestions, RACI, and change impacts were generated from the previous step list. Click <strong>Sync AI</strong> to update everything to match your current steps.
+                        Recommendations, SOPs, technology suggestions, RACI, and change impacts were prepared from the previous step list. Click <strong>Sync AI</strong> to update everything to match your current steps.
                       </p>
                     </div>
                     <Button size="sm" onClick={syncAiWithManualChanges} disabled={syncingAi} className="shrink-0 bg-amber-600 hover:bg-amber-700 text-white gap-1.5">

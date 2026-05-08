@@ -2058,7 +2058,7 @@ export default function DiscoveryPage({ params }: DiscoveryPageProps) {
               <CardHeader className="flex flex-row items-center justify-between space-y-0">
                 <div>
                   <CardTitle>Market Research</CardTitle>
-                  <CardDescription>AI-generated sector benchmarks and best practices — review and validate before use</CardDescription>
+                  <CardDescription>Sector benchmarks and best practices — review and validate before use</CardDescription>
                 </div>
                 <Button size="sm" onClick={runResearch} disabled={researching}>
                   <Globe className={cn("h-4 w-4 mr-2", researching && "animate-spin")} />

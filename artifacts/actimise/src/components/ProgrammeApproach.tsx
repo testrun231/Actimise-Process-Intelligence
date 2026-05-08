@@ -260,7 +260,7 @@ export function ProgrammeApproach({ phase, selectedApproach, onSelect, onRecomme
             ) : (
               <p className={cn("text-xs font-semibold flex items-center gap-1.5", focused.accentColor)}>
                 <CheckCircle2 className="h-3.5 w-3.5" />
-                {focused.label} is your selected approach — all AI content is calibrated to this.
+                {focused.label} is your selected approach — all phase content is calibrated to this.
               </p>
             )}
           </div>

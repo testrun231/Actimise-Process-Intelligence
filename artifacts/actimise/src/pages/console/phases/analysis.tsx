@@ -2025,7 +2025,7 @@ export default function AnalysisPage({ params }: Props) {
               Post-Diagnostic Proposal
             </DialogTitle>
             <DialogDescription>
-              AI-drafted proposal document for the client — review, edit in your word processor, then mark as sent.
+              Draft proposal document for the client — review, edit in your word processor, then mark as sent.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
@@ -2084,7 +2084,7 @@ export default function AnalysisPage({ params }: Props) {
               Follow-on Engagement Suggestion
             </DialogTitle>
             <DialogDescription>
-              AI-generated recommendation for a follow-on engagement based on findings from this programme.
+              Recommended follow-on engagement based on findings from this programme.
             </DialogDescription>
           </DialogHeader>
           <div className="rounded-lg border bg-muted/30 p-4 text-sm whitespace-pre-line leading-relaxed text-foreground">

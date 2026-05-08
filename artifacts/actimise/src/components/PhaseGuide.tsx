@@ -112,7 +112,7 @@ const PHASE_GUIDES: Record<string, {
     whatYouGet: "A clear list of root causes ranked by impact, with a solid evidence base for the recommendations that follow.",
     walkthrough: [
       {
-        action: "Review the AI-generated observations",
+        action: "Review the generated observations",
         detail: "The AI will produce a list of findings from your process map. Read each one and confirm whether it reflects your experience.",
       },
       {

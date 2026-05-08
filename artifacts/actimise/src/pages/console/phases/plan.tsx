@@ -359,7 +359,7 @@ export default function PlanPage({ params }: Props) {
           {generatedWithApproach && selectedApproach && generatedWithApproach !== selectedApproach && (
             <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-400">
               <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-              <p>Plan content was generated using the <strong className="capitalize">{generatedWithApproach}</strong> approach, but <strong className="capitalize">{selectedApproach}</strong> is now selected. Regenerate the roadmap and risk register to align with the updated approach.</p>
+              <p>Plan content currently uses the <strong className="capitalize">{generatedWithApproach}</strong> approach, but <strong className="capitalize">{selectedApproach}</strong> is now selected. Refresh the roadmap and risk register to align with the updated approach.</p>
             </div>
           )}
           <ProgrammeApproach phase="plan" selectedApproach={selectedApproach} onSelect={selectApproach} clientPreference={clientPreference} saving={savingApproach || generating || generatingRisks} />

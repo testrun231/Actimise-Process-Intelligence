@@ -157,7 +157,7 @@ export function EngagementHealthPanel({ engagementId, engagement }: Props) {
   const nextAction = (() => {
     if (engagement.status === "paused") return "Resume or update the engagement status.";
     if (phase === 1) return "Complete Discovery intake with the client.";
-    if (phase === 2) return "Capture process evidence — sessions, uploads, or AI extraction.";
+    if (phase === 2) return "Capture process evidence — sessions, uploads, or extraction.";
     if (phase === 3) return "Run diagnosis: review root causes and process analysis.";
     if (phase === 4) return "Produce the to-be process design and align with stakeholders.";
     if (phase === 5) return "Finalise the implementation plan with priorities and owners.";

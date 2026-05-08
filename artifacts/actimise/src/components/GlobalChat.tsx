@@ -606,7 +606,7 @@ export function GlobalChat({ engagementId }: GlobalChatProps) {
               </Button>
             </div>
             <p className="text-[10px] text-muted-foreground text-center pb-2 -mt-1">
-              AI-generated · verify critical information independently
+              Verify critical information independently
             </p>
           </div>
         </div>

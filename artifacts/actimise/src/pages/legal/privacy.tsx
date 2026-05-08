@@ -141,7 +141,7 @@ export default function PrivacyPolicyPage() {
           </div>
           <p className="mt-3">
             We do not use your personal data to make solely automated decisions with significant legal or similar
-            effects on you. AI-generated content produced by the platform is always reviewed and approved by a
+            effects on you. Draft content produced by the platform is always reviewed and approved by a
             qualified consultant before being presented as a deliverable.
           </p>
         </Section>
@@ -157,8 +157,8 @@ export default function PrivacyPolicyPage() {
             processing agreement, which includes commitments consistent with GDPR requirements.
           </p>
           <p>
-            All AI-generated content is clearly labelled within the platform as an AI draft. Final deliverables
-            are reviewed and approved by a human consultant before being released to clients.
+            Draft analysis and recommendations are reviewed and approved by a human consultant before being
+            released to clients as final deliverables.
           </p>
         </Section>
 

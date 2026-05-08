@@ -591,7 +591,7 @@ export default function ImplementPage({ params }: Props) {
             {(() => { const manualCount = roadmap.filter((r: any) => r.source === "manual").length; return manualCount > 0 ? (
               <div className="flex items-start gap-2.5 p-3 rounded-lg border border-violet-200 bg-violet-50 dark:border-violet-500/30 dark:bg-violet-500/10 text-sm text-violet-800 dark:text-violet-300">
                 <Info className="h-4 w-4 shrink-0 mt-0.5" />
-                <p><strong>{manualCount} manually-added task{manualCount === 1 ? "" : "s"}</strong> in this roadmap. These are protected — if the roadmap is regenerated from the Plan phase, only AI-generated tasks will be replaced. Your manual tasks will be kept.</p>
+                <p><strong>{manualCount} manually-added task{manualCount === 1 ? "" : "s"}</strong> in this roadmap. These are protected — if the roadmap is regenerated from the Plan phase, only system-generated tasks will be replaced. Your manual tasks will be kept.</p>
               </div>
             ) : null; })()}
             {byPhase.map(({ phase, config, items, complete }) => (
