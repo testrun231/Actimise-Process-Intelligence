@@ -381,19 +381,19 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
   const isPreviewMode = isConsultantRole && new URLSearchParams(window.location.search).get("preview") === "1";
   const isClientRole = isPreviewMode || ["client_owner", "client_viewer", "client"].includes(user?.role ?? "");
   const isFreeTrialEngagement = engagement?.isFreeTrialEngagement ?? false;
-
-  // Free trial clients may only access Discovery (phase 1). Redirect away from all others.
-  useEffect(() => {
-    if (isFreeTrialEngagement && isClientRole && phaseKey !== "discovery") {
-      setLocation(`/portal/engagement/${engagementId}/discovery`);
-    }
-  }, [isFreeTrialEngagement, isClientRole, phaseKey, engagementId]);
   const isReviewedMode = engagement?.deliveryMode === "reviewed" || engagement?.deliveryMode == null;
   // In reviewed mode, clients see up to clientVisiblePhase; otherwise up to consultantPhase
   const clientVisiblePhase = engagement?.clientVisiblePhase ?? 1;
   const currentPhase = isClientRole ? clientVisiblePhase : consultantPhase;
   const activePhaseIdx = PHASES.findIndex(p => p.key === phaseKey);
   const activePhaseNum = activePhaseIdx + 1;
+
+  // Free trial clients may see only phases that have been explicitly released.
+  useEffect(() => {
+    if (isFreeTrialEngagement && isClientRole && activePhaseNum > clientVisiblePhase) {
+      setLocation(`/portal/engagement/${engagementId}/discovery`);
+    }
+  }, [isFreeTrialEngagement, isClientRole, activePhaseNum, clientVisiblePhase, engagementId]);
   const progressPct = Math.round(((currentPhase - 1) / 7) * 100);
 
   const isCurrentPhase = activePhaseNum === currentPhase;

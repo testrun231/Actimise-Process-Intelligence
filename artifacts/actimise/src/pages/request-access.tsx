@@ -7,8 +7,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { CheckCircle2, Loader2, ArrowLeft, Zap } from "lucide-react";
 import { useLocation } from "wouter";
-
-const BASE = import.meta.env.BASE_URL?.replace(/\/$/, "") ?? "";
+import { apiUrl } from "@/lib/api";
 
 export default function RequestAccessPage() {
   const [, setLocation] = useLocation();
@@ -30,9 +29,10 @@ export default function RequestAccessPage() {
     }
     setSubmitting(true);
     try {
-      const res = await fetch(`${BASE}/api/access-requests`, {
+      const res = await fetch(apiUrl("/access-requests"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify({ name: name.trim(), email: email.trim().toLowerCase(), company: company.trim(), jobTitle: jobTitle.trim(), message: message.trim() || undefined }),
       });
       if (!res.ok) {

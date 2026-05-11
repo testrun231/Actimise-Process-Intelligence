@@ -370,17 +370,29 @@ export default function AnalysisPage({ params }: Props) {
   const { data, isLoading, refetch } = useGetAnalysis(engId);
   const { data: engagement } = useGetEngagement(engId);
   const [running, setRunning] = useState(false);
+  const [repairing, setRepairing] = useState(false);
   const [showTracePanel, setShowTracePanel] = useState<boolean | null>(null);
   const [advancing, setAdvancing] = useState(false);
   const [releasing, setReleasing] = useState(false);
   const [releasingReport, setReleasingReport] = useState(false);
   const [reportReleased, setReportReleased] = useState<boolean | null>(null);
+  const [visibilityStatus, setVisibilityStatus] = useState<any>(null);
   const [gateBlocked, setGateBlocked] = useState<{ reasons: string[]; actions: string[] } | null>(null);
   const [overriding, setOverriding] = useState(false);
   const [expandedIds, setExpandedIds] = useState<Set<number>>(new Set());
   const [editingField, setEditingField] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState("");
   const [savingField, setSavingField] = useState(false);
+
+  const refreshVisibilityStatus = async () => {
+    try {
+      const status = await apiFetch<any>(`/analysis/${engId}/visibility`, token);
+      setVisibilityStatus(status);
+      setReportReleased(!!status.reportReleased);
+    } catch {
+      setVisibilityStatus(null);
+    }
+  };
 
   // Proposal state (Part 10C)
   const [proposal, setProposal] = useState<any>(null);
@@ -515,6 +527,7 @@ export default function AnalysisPage({ params }: Props) {
         body: JSON.stringify({ hiddenSections: next }),
       });
       await refetch();
+      await refreshVisibilityStatus();
     } catch (err: any) {
       toast({ title: "Failed to update visibility", description: err.message, variant: "destructive" });
     } finally {
@@ -526,6 +539,15 @@ export default function AnalysisPage({ params }: Props) {
     const bo = typeof b.sortOrder === "number" ? b.sortOrder : 999;
     return ao - bo;
   });
+  const analysisIncomplete = !!result && (
+    visibilityStatus ? !visibilityStatus.analysisComplete : (
+      rootCauses.length === 0 ||
+      !result.whatWeFoundSummary ||
+      !result.keyObservations ||
+      !result.businessCaseEstimate ||
+      !result.benchmarkComparison
+    )
+  );
 
   const toggleExpand = (id: number) => {
     setExpandedIds(prev => {
@@ -582,6 +604,7 @@ export default function AnalysisPage({ params }: Props) {
     apiFetch<{ released: boolean }>(`/analysis/${engId}/release`, token)
       .then(r => setReportReleased(r.released))
       .catch(() => setReportReleased(false));
+    refreshVisibilityStatus();
   }, [engId, token]);
 
   const releaseReport = async (doRelease: boolean) => {
@@ -592,9 +615,11 @@ export default function AnalysisPage({ params }: Props) {
         body: JSON.stringify({ release: doRelease }),
       });
       setReportReleased(r.released);
+      await refreshVisibilityStatus();
       toast({ title: doRelease ? "Report released to client" : "Report pulled back from client" });
     } catch (err: any) {
-      toast({ title: "Could not update report visibility", description: err.message, variant: "destructive" });
+      const message = err instanceof ApiError ? (err.data?.message ?? err.message) : err.message;
+      toast({ title: "Could not update report visibility", description: message, variant: "destructive" });
     } finally { setReleasingReport(false); }
   };
 
@@ -616,6 +641,7 @@ export default function AnalysisPage({ params }: Props) {
       await apiFetch(`/analysis/${engId}/run`, token, { method: "POST" });
       toast({ title: "Analysis complete" });
       await refetch();
+      await refreshVisibilityStatus();
     } catch (err: any) {
       if (err.message === "insufficient_data") {
         toast({
@@ -625,9 +651,23 @@ export default function AnalysisPage({ params }: Props) {
           duration: 8000,
         });
       } else {
-        toast({ title: "Analysis failed", description: err.message, variant: "destructive" });
+        const message = err instanceof ApiError ? (err.data?.message ?? err.message) : err.message;
+        toast({ title: "Analysis failed", description: message, variant: "destructive" });
       }
     } finally { setRunning(false); }
+  };
+
+  const repairDiagnose = async () => {
+    setRepairing(true);
+    try {
+      await apiFetch(`/analysis/${engId}/repair`, token, { method: "POST" });
+      toast({ title: "Diagnose repaired", description: "Root causes and client report sections were rebuilt from captured evidence." });
+      await refetch();
+      await refreshVisibilityStatus();
+    } catch (err: any) {
+      const message = err instanceof ApiError ? (err.data?.message ?? err.message) : err.message;
+      toast({ title: "Repair failed", description: message, variant: "destructive" });
+    } finally { setRepairing(false); }
   };
 
   const advancePhase = async (override = false) => {
@@ -656,11 +696,20 @@ export default function AnalysisPage({ params }: Props) {
   const releaseToClient = async () => {
     setReleasing(true);
     try {
+      if (result && !reportReleased) {
+        await apiFetch(`/analysis/${engId}/release`, token, {
+          method: "POST",
+          body: JSON.stringify({ release: true }),
+        });
+        setReportReleased(true);
+      }
       await apiFetch(`/engagements/${engId}/release-phase-to-client`, token, { method: "POST" });
       toast({ title: "Phase released", description: "Diagnose phase is now visible to the client." });
       await refetch();
+      await refreshVisibilityStatus();
     } catch (err: any) {
-      toast({ title: err.message || "Already released", variant: "destructive" });
+      const message = err instanceof ApiError ? (err.data?.message ?? err.message) : err.message;
+      toast({ title: "Could not release Diagnose", description: message, variant: "destructive" });
     } finally { setReleasing(false); }
   };
 
@@ -673,6 +722,7 @@ export default function AnalysisPage({ params }: Props) {
       await apiFetch(`/engagements/${engId}/revoke-phase-from-client`, token, { method: "POST" });
       toast({ title: "Phase pulled back", description: "Diagnose phase is no longer visible to the client." });
       await refetch();
+      await refreshVisibilityStatus();
     } catch (err: any) {
       toast({ title: err.message || "Could not pull back", variant: "destructive" });
     } finally { setRevoking(false); }
@@ -732,6 +782,8 @@ export default function AnalysisPage({ params }: Props) {
   const daysAgoAnalysis = analysisRunAt
     ? Math.floor((Date.now() - analysisRunAt.getTime()) / (1000 * 60 * 60 * 24))
     : null;
+  const clientVisibilityBlockers: string[] = visibilityStatus?.blockers ?? [];
+  const clientDiagnosisVisible = !!visibilityStatus?.clientVisibleResult && clientVisibilityBlockers.length === 0;
 
   return (
     <EngagementLayout engagementId={engId} phaseName="Phase 3: Diagnose" phaseKey="analysis">
@@ -754,6 +806,45 @@ export default function AnalysisPage({ params }: Props) {
 
         <PhaseClientVisibilityPanel phase="analysis" engId={engId} compact />
 
+        {visibilityStatus && (
+          <div className={cn(
+            "rounded-lg border px-4 py-3 text-sm",
+            clientDiagnosisVisible
+              ? "border-green-500/30 bg-green-500/10 text-green-800 dark:text-green-300"
+              : "border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+          )}>
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="font-medium">
+                  {clientDiagnosisVisible ? "Client Diagnose is visible" : "Client Diagnose has visibility blockers"}
+                </p>
+                <p className="text-xs mt-0.5 opacity-90">
+                  Phase: {visibilityStatus.phaseReleased ? "released" : "not released"} · Report: {visibilityStatus.reportReleased ? "released" : "not released"} · Root causes visible: {visibilityStatus.visibleRootCauseCount ?? 0}/{visibilityStatus.rootCauseCount ?? 0}
+                </p>
+                {clientVisibilityBlockers.length > 0 && (
+                  <ul className="mt-2 space-y-1">
+                    {clientVisibilityBlockers.map((blocker, i) => (
+                      <li key={i} className="flex items-start gap-1.5 text-xs">
+                        <AlertTriangle className="h-3 w-3 mt-0.5 shrink-0" />
+                        <span>{blocker}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                className="shrink-0 h-8 text-xs gap-1.5"
+                onClick={() => window.open(`/portal/engagement/${engId}/analysis?preview=1`, "_blank")}
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                Preview filtered view
+              </Button>
+            </div>
+          </div>
+        )}
+
         <SmartNextStep
           phaseKey="analysis"
           steps={[
@@ -770,14 +861,16 @@ export default function AnalysisPage({ params }: Props) {
             },
             {
               id: "review-results",
-              condition: !!result && rootCauses.length === 0,
+              condition: analysisIncomplete,
               emoji: "🧐",
-              title: "Analysis complete — review your findings",
-              description: "Your process has been analysed. Review the findings below, check the confidence levels, and advance to Design when you're satisfied.",
+              title: "Analysis incomplete — re-run recommended",
+              description: "The previous run did not produce a complete diagnostic pack. Repair Diagnose to rebuild the missing client summary, root causes, business case, and benchmark context from captured evidence.",
+              actionLabel: "Repair Diagnose",
+              onAction: repairDiagnose,
             },
             {
               id: "all-done",
-              condition: !!result && rootCauses.length > 0,
+              condition: !!result && !analysisIncomplete && rootCauses.length > 0,
               emoji: "✅",
               title: "Analysis complete",
               description: `Found ${rootCauses.length} root cause${rootCauses.length === 1 ? "" : "s"}. Review each one, note any marked as 'Needs validation', and advance to Design when ready.`,
@@ -803,10 +896,18 @@ export default function AnalysisPage({ params }: Props) {
             )}
             {result ? (
               isAdmin && (
-                <Button onClick={runAnalysis} disabled={running}>
-                  <Play className={cn("h-4 w-4 mr-2", running && "animate-pulse")} />
-                  {running ? "Analysing…" : "Re-run Analysis"}
-                </Button>
+                <>
+                  {analysisIncomplete && (
+                    <Button variant="outline" onClick={repairDiagnose} disabled={repairing || running}>
+                      <RotateCcw className={cn("h-4 w-4 mr-2", repairing && "animate-spin")} />
+                      {repairing ? "Repairing…" : "Repair Diagnose"}
+                    </Button>
+                  )}
+                  <Button onClick={runAnalysis} disabled={running || repairing}>
+                    <Play className={cn("h-4 w-4 mr-2", running && "animate-pulse")} />
+                    {running ? "Analysing…" : "Re-run Analysis"}
+                  </Button>
+                </>
               )
             ) : (
               <Button onClick={runAnalysis} disabled={running}>
@@ -838,6 +939,24 @@ export default function AnalysisPage({ params }: Props) {
         {result && !running && (
           <div className="space-y-4">
             <AiDraftBanner />
+
+            {analysisIncomplete && (
+              <div className="flex items-start justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3">
+                <div className="flex items-start gap-2 text-sm text-amber-800 dark:text-amber-300">
+                  <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
+                  <div>
+                    <p className="font-medium">This diagnostic report is incomplete.</p>
+                    <p className="text-xs mt-0.5">The old run saved partial output without enough findings. Re-run analysis to regenerate a complete BA-grade report from the captured evidence.</p>
+                  </div>
+                </div>
+                {isAdmin && (
+                  <Button size="sm" variant="outline" onClick={repairDiagnose} disabled={repairing || running} className="shrink-0 border-amber-400/50 text-amber-700 dark:text-amber-400 hover:bg-amber-500/10">
+                    <RotateCcw className={cn("h-3.5 w-3.5 mr-1.5", repairing && "animate-spin")} />
+                    {repairing ? "Repairing…" : "Repair Diagnose"}
+                  </Button>
+                )}
+              </div>
+            )}
 
             {/* What We Found — Client Summary (Part 1D) */}
             {result.whatWeFoundSummary && (

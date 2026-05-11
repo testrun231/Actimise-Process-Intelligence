@@ -10,7 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, ApiError } from "@/lib/api";
 import {
   RefreshCw, BarChart2, AlertCircle, CheckCircle2,
   Zap, TrendingDown, DollarSign, BarChart, FlaskConical,
@@ -816,7 +816,8 @@ function TechnicalView({ result, rootCauses }: { result: any; rootCauses: any[] 
 export default function PortalAnalysisPage({ params }: Props) {
   const engId = parseInt(params.engId, 10);
   const { token, user } = useAuth();
-  const isClient = ["client_owner", "client_viewer", "client"].includes(user?.role ?? "");
+  const isPreviewMode = ["actimise_admin", "actimise_consultant"].includes(user?.role ?? "") && new URLSearchParams(window.location.search).get("preview") === "1";
+  const isClient = isPreviewMode || ["client_owner", "client_viewer", "client"].includes(user?.role ?? "");
   const { toast } = useToast();
 
   const [data, setData] = useState<any>(null);
@@ -824,22 +825,23 @@ export default function PortalAnalysisPage({ params }: Props) {
   const [analysing, setAnalysing] = useState(false);
   const [view, setView] = useState<View>("overview");
   const [clientSummary, setClientSummary] = useState<string | null>(null);
+  const clientApiSuffix = isPreviewMode ? "?preview=1" : "";
 
   const loadClientSummary = async () => {
     try {
-      const s = await apiFetch<{ summary: string | null }>(`/analysis/${engId}/client-summary`, token);
+      const s = await apiFetch<{ summary: string | null }>(`/analysis/${engId}/client-summary${clientApiSuffix}`, token);
       setClientSummary(s.summary ?? null);
     } catch { }
   };
 
   const load = async () => {
     try {
-      const d = await apiFetch<any>(`/analysis/${engId}`, token);
+      const d = await apiFetch<any>(`/analysis/${engId}${clientApiSuffix}`, token);
       setData(d);
     } catch { } finally { setLoading(false); }
   };
 
-  useEffect(() => { load(); loadClientSummary(); }, [engId, token]);
+  useEffect(() => { load(); loadClientSummary(); }, [engId, token, clientApiSuffix]);
 
   const runAnalysis = async () => {
     setAnalysing(true);
@@ -848,12 +850,25 @@ export default function PortalAnalysisPage({ params }: Props) {
       toast({ title: "Analysis complete", description: "Your diagnostic report is ready." });
       await Promise.all([load(), loadClientSummary()]);
     } catch (err: any) {
-      toast({ title: "Analysis failed", description: err.message, variant: "destructive" });
+      const message = err instanceof ApiError ? (err.data?.message ?? err.message) : err.message;
+      toast({ title: "Analysis failed", description: message, variant: "destructive" });
     } finally { setAnalysing(false); }
   };
 
   const result = data?.result;
   const rootCauses: any[] = data?.rootCauses ?? [];
+  const visibility = data?.visibility;
+  const visiblePayloadIncomplete =
+    rootCauses.length === 0 ||
+    !result?.whatWeFoundSummary ||
+    !result?.keyObservations ||
+    !result?.businessCaseEstimate ||
+    !result?.benchmarkComparison;
+  const analysisIncomplete = !!result && (
+    isClient
+      ? (visibility ? !visibility.clientVisibleComplete : visiblePayloadIncomplete)
+      : (visibility ? !visibility.analysisComplete : visiblePayloadIncomplete)
+  );
 
   const [exportingPdf, setExportingPdf] = useState(false);
   const handleExportPdf = async () => {
@@ -906,7 +921,7 @@ export default function PortalAnalysisPage({ params }: Props) {
             </p>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
-            {result && (
+            {result && !analysisIncomplete && (
               <Button
                 variant="outline"
                 className="shrink-0 gap-2"
@@ -968,6 +983,31 @@ export default function PortalAnalysisPage({ params }: Props) {
         ) : (
           <div className="space-y-6">
             <AiDraftBanner clientFacing />
+
+            {analysisIncomplete && (
+              <Card className="border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10">
+                <CardContent className="py-8 text-center">
+                  <AlertTriangle className="h-9 w-9 mx-auto mb-3 text-amber-600 dark:text-amber-400" />
+                  <p className="font-semibold text-lg mb-2 text-foreground">
+                    {isClient ? "Your report is being finalised" : "Diagnostic report incomplete"}
+                  </p>
+                  <p className="text-sm text-muted-foreground max-w-xl mx-auto">
+                    {isClient
+                      ? "Your consultant is refreshing the analysis so the findings, root causes and business case are complete before you review them."
+                      : "The previous analysis run saved partial output. Re-run the analysis to regenerate the full report from captured evidence."}
+                  </p>
+                  {!isClient && (
+                    <Button onClick={runAnalysis} disabled={analysing} className="mt-5">
+                      <RefreshCw className={cn("h-4 w-4 mr-2", analysing && "animate-spin")} />
+                      {analysing ? "Analysing..." : "Re-run Analysis"}
+                    </Button>
+                  )}
+                </CardContent>
+              </Card>
+            )}
+
+            {!analysisIncomplete && (
+              <>
 
             {/* What We Found — client-facing summary */}
             {(rootCauses.length > 0 || result?.inefficiencyScore != null) && (() => {
@@ -1078,6 +1118,8 @@ export default function PortalAnalysisPage({ params }: Props) {
 
             {/* Phase approval */}
             {result && <PhaseApprovalCard engId={engId} phase={3} className="mt-6" />}
+              </>
+            )}
           </div>
         )}
       </div>

@@ -34,6 +34,14 @@ export function SortableStepRow({
   const session = sessions.find(s => s.id === step.captureSessionId);
 
   const saveEdit = () => { onUpdate(draft); setEditing(false); };
+  const quickFacts = [
+    { label: "Path", value: (step as any).pathLabel },
+    { label: "Owner", value: step.ownerRole },
+    { label: "System", value: step.systemTool },
+    { label: "Swimlane", value: step.swimlane },
+    { label: "Handle time", value: step.handleTimeMinutes != null ? `${step.handleTimeMinutes} min` : null },
+    { label: "Frequency", value: step.frequency },
+  ].filter((fact): fact is { label: string; value: string } => Boolean(fact.value));
 
   return (
     <div ref={setNodeRef} style={style} className={cn(
@@ -73,11 +81,33 @@ export function SortableStepRow({
         </div>
 
         <div className="flex-1 min-w-0">
-          <div className="flex items-start gap-2 justify-between">
-            <div className="flex-1">
-              <p className="font-medium text-sm leading-tight">{step.stepName}</p>
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+            <div className="flex-1 min-w-0">
+              <p className="font-medium text-sm leading-tight break-words">{step.stepName}</p>
               {step.description && !isExpanded && (
-                <p className="text-xs text-muted-foreground mt-0.5 line-clamp-1">{step.description}</p>
+                <p className="text-xs text-muted-foreground mt-1 leading-relaxed whitespace-pre-wrap break-words">{step.description}</p>
+              )}
+              {!isExpanded && quickFacts.length > 0 && (
+                <div className="mt-2 grid gap-1.5 text-[11px] text-slate-600 dark:text-slate-300 sm:grid-cols-2 xl:grid-cols-4">
+                  {quickFacts.map(fact => (
+                    <div key={fact.label} className="min-w-0 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 dark:border-slate-700 dark:bg-muted/30">
+                      <span className="block text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{fact.label}</span>
+                      <span className="block truncate font-medium" title={fact.value}>{fact.value}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {!isExpanded && step.exceptions && (
+                <div className="mt-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
+                  <span className="font-semibold">Exceptions: </span>
+                  <span className="break-words">{step.exceptions}</span>
+                </div>
+              )}
+              {!isExpanded && step.painPoints && (
+                <div className="mt-2 rounded-md border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-400">
+                  <span className="font-semibold">Pain observed: </span>
+                  <span className="break-words">{step.painPoints}</span>
+                </div>
               )}
               <div className="flex flex-wrap gap-1.5 mt-1.5">
                 {/* Evidence status — always shown */}
@@ -173,7 +203,7 @@ export function SortableStepRow({
               </div>
             </div>
 
-            <div className="flex items-center gap-1 flex-shrink-0">
+            <div className="flex items-center justify-end gap-1 flex-shrink-0 flex-wrap sm:flex-nowrap">
               <button onClick={() => onRefine(step)} title="AI Refine" className="h-7 w-7 flex items-center justify-center rounded hover:bg-violet-100 text-violet-600">
                 <Sparkles className="h-3.5 w-3.5" />
               </button>

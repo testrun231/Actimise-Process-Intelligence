@@ -6,12 +6,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent } from "@/components/ui/card";
 import { CheckCircle2, Lock, Eye, EyeOff, Shield, Loader2 } from "lucide-react";
-import { cn } from "@/lib/utils";
 
 export default function AcceptInvitePage() {
   const [, setLocation] = useLocation();
   const search = useSearch();
-  const token = new URLSearchParams(search).get("token") ?? "";
+  const searchParams = new URLSearchParams(search);
+  const token = searchParams.get("token") ?? "";
+  const isPasswordReset = searchParams.get("reset") === "1";
 
   const [invite, setInvite] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -25,28 +26,28 @@ export default function AcceptInvitePage() {
   const [done, setDone] = useState(false);
 
   useEffect(() => {
-    if (!token) { setError("No invitation token found in the link."); setLoading(false); return; }
-    apiFetch<any>(`/invitations/${token}`, null)
+    if (!token) { setError(isPasswordReset ? "No reset token found in the link." : "No invitation token found in the link."); setLoading(false); return; }
+    apiFetch<any>(`/invitations/${token}${isPasswordReset ? "?reset=1" : ""}`, null)
       .then(setInvite)
-      .catch(() => setError("This invitation link is invalid or has expired. Please ask your consultant to resend it."))
+      .catch(() => setError(isPasswordReset ? "This reset link is invalid or has expired. Please request a new one." : "This invitation link is invalid or has expired. Please ask your consultant to resend it."))
       .finally(() => setLoading(false));
-  }, [token]);
+  }, [token, isPasswordReset]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) { setError("Please enter your full name."); return; }
+    if (!isPasswordReset && !name.trim()) { setError("Please enter your full name."); return; }
     if (password.length < 8) { setError("Password must be at least 8 characters."); return; }
     if (password !== confirm) { setError("Passwords do not match."); return; }
     setError(null);
     setSubmitting(true);
     try {
-      const result = await apiFetch<any>(`/invitations/${token}/accept`, null, {
+      const result = await apiFetch<any>(`/invitations/${token}/accept${isPasswordReset ? "?reset=1" : ""}`, null, {
         method: "POST",
-        body: JSON.stringify({ name: name.trim(), password }),
+        body: JSON.stringify(isPasswordReset ? { password } : { name: name.trim(), password }),
       });
       setDone(true);
-      // Whether new account or already existed, redirect to login
-      setTimeout(() => setLocation("/portal/login"), result?.alreadyExists ? 1500 : 2500);
+      const loginPath = result?.loginPath ?? invite?.loginPath ?? "/portal/login";
+      setTimeout(() => setLocation(loginPath), isPasswordReset || result?.alreadyExists ? 1500 : 2500);
     } catch (err: any) {
       setError(err.message ?? "Something went wrong. Please try again.");
     } finally {
@@ -69,7 +70,7 @@ export default function AcceptInvitePage() {
           <Card>
             <CardContent className="py-12 text-center">
               <Loader2 className="h-8 w-8 animate-spin mx-auto mb-3 text-muted-foreground" />
-              <p className="text-sm text-muted-foreground">Verifying your invitation…</p>
+              <p className="text-sm text-muted-foreground">{isPasswordReset ? "Verifying your reset link…" : "Verifying your invitation…"}</p>
             </CardContent>
           </Card>
         ) : error && !invite ? (
@@ -78,7 +79,7 @@ export default function AcceptInvitePage() {
               <div className="w-12 h-12 rounded-full bg-red-100 flex items-center justify-center mx-auto mb-4">
                 <Lock className="h-6 w-6 text-red-500" />
               </div>
-              <p className="font-semibold text-base mb-2">Invitation unavailable</p>
+              <p className="font-semibold text-base mb-2">{isPasswordReset ? "Reset link unavailable" : "Invitation unavailable"}</p>
               <p className="text-sm text-muted-foreground">{error}</p>
             </CardContent>
           </Card>
@@ -88,7 +89,7 @@ export default function AcceptInvitePage() {
               <div className="w-12 h-12 rounded-full bg-green-100 flex items-center justify-center mx-auto mb-4">
                 <CheckCircle2 className="h-6 w-6 text-green-600" />
               </div>
-              <p className="font-semibold text-base mb-2">Account created successfully</p>
+              <p className="font-semibold text-base mb-2">{isPasswordReset ? "Password updated successfully" : "Account created successfully"}</p>
               <p className="text-sm text-muted-foreground">Redirecting you to sign in…</p>
             </CardContent>
           </Card>
@@ -100,10 +101,11 @@ export default function AcceptInvitePage() {
                   <div className="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center mx-auto mb-3">
                     <CheckCircle2 className="h-6 w-6 text-primary" />
                   </div>
-                  <h1 className="text-xl font-bold mb-1">You've been invited</h1>
+                  <h1 className="text-xl font-bold mb-1">{isPasswordReset ? "Reset your password" : "You've been invited"}</h1>
                   <p className="text-sm text-muted-foreground">
-                    You've been invited to access an Actimise process improvement engagement.
-                    Set up your account below to get started.
+                    {isPasswordReset
+                      ? "Choose a new password for your Actimise account."
+                      : "You've been invited to access an Actimise process improvement engagement. Set up your account below to get started."}
                   </p>
                   {invite?.email && (
                     <div className="mt-3 inline-block bg-slate-100 rounded-full px-3 py-1 text-xs font-medium text-slate-700">
@@ -113,20 +115,22 @@ export default function AcceptInvitePage() {
                 </div>
 
                 <form onSubmit={handleSubmit} className="space-y-4">
-                  <div>
-                    <Label htmlFor="name">Your full name</Label>
-                    <Input
-                      id="name"
-                      placeholder="Jane Smith"
-                      value={name}
-                      onChange={e => setName(e.target.value)}
-                      required
-                      className="mt-1"
-                    />
-                  </div>
+                  {!isPasswordReset && (
+                    <div>
+                      <Label htmlFor="name">Your full name</Label>
+                      <Input
+                        id="name"
+                        placeholder="Jane Smith"
+                        value={name}
+                        onChange={e => setName(e.target.value)}
+                        required
+                        className="mt-1"
+                      />
+                    </div>
+                  )}
 
                   <div>
-                    <Label htmlFor="password">Create a password</Label>
+                    <Label htmlFor="password">{isPasswordReset ? "New password" : "Create a password"}</Label>
                     <div className="relative mt-1">
                       <Input
                         id="password"
@@ -162,7 +166,9 @@ export default function AcceptInvitePage() {
                   )}
 
                   <Button type="submit" className="w-full" disabled={submitting}>
-                    {submitting ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Creating account…</> : "Create my account"}
+                    {submitting
+                      ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />{isPasswordReset ? "Updating password…" : "Creating account…"}</>
+                      : isPasswordReset ? "Update password" : "Create my account"}
                   </Button>
                 </form>
               </CardContent>

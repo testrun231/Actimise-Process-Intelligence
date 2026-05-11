@@ -6,8 +6,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import { Loader2, CheckCircle2, ArrowRight, ArrowLeft, Sparkles, Shield, BarChart3, MessageSquare, AlertCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
-
-const API_BASE = import.meta.env.VITE_API_BASE ?? "";
+import { apiUrl } from "@/lib/api";
 
 interface FormData {
   name: string;
@@ -71,9 +70,10 @@ export default function StartFreePage() {
     setSubmitting(true);
     setFieldError(null);
     try {
-      const res = await fetch(`${API_BASE}/api/trial/start`, {
+      const res = await fetch(apiUrl("/trial/start"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify(form),
       });
       const body = await res.json().catch(() => ({}));

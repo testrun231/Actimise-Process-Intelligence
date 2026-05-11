@@ -5,7 +5,7 @@ import {
   passwordResetTokensTable,
 } from "@workspace/db";
 import { eq, and, desc, gt, isNull } from "drizzle-orm";
-import { requireConsultant, requireAuth, hashPassword } from "../lib/auth";
+import { requireConsultant, requireAuth, hashPassword, incrementTokenVersion } from "../lib/auth";
 import crypto from "crypto";
 import { z } from "zod";
 import { rateLimit } from "express-rate-limit";
@@ -125,6 +125,33 @@ router.delete("/invitations/:id", requireConsultant, async (req, res): Promise<v
 // ── Get invitation by token (public — for accept page) ─────────────────────
 router.get("/invitations/:token", publicLimiter, async (req, res): Promise<void> => {
   const token = req.params.token as string;
+  if (req.query.reset === "1") {
+    const now = new Date();
+    const [resetToken] = await db.select().from(passwordResetTokensTable)
+      .where(eq(passwordResetTokensTable.token, token));
+
+    if (!resetToken) { res.status(404).json({ error: "This reset link is invalid." }); return; }
+    if (resetToken.expiresAt < now) { res.status(400).json({ error: "This reset link has expired. Please request a new one." }); return; }
+    if (resetToken.usedAt !== null) { res.status(400).json({ error: "This reset link has already been used. Please request a new one." }); return; }
+
+    const [user] = await db.select({
+      id: usersTable.id,
+      email: usersTable.email,
+      name: usersTable.name,
+      role: usersTable.role,
+    }).from(usersTable).where(eq(usersTable.id, resetToken.userId));
+
+    if (!user) { res.status(404).json({ error: "This reset link is invalid." }); return; }
+
+    res.json({
+      isPasswordReset: true,
+      email: user.email,
+      name: user.name,
+      loginPath: user.role.startsWith("actimise_") ? "/console/login" : "/portal/login",
+    });
+    return;
+  }
+
   const [inv] = await db.select().from(invitationsTable).where(eq(invitationsTable.token, token));
   if (!inv) { res.status(404).json({ error: "Invitation not found" }); return; }
   if (inv.status !== "pending") { res.status(400).json({ error: "Invitation already used" }); return; }
@@ -145,17 +172,24 @@ router.post("/invitations/:token/accept", strictLimiter, async (req, res): Promi
         .where(eq(passwordResetTokensTable.token, token));
 
       if (!resetToken) { res.status(404).json({ error: "This reset link is invalid." }); return; }
-      if (resetToken.expiresAt < now) { res.status(400).json({ error: "This reset link has expired. Please ask your consultant to send a new one." }); return; }
+      if (resetToken.expiresAt < now) { res.status(400).json({ error: "This reset link has expired. Please request a new one." }); return; }
       if (resetToken.usedAt !== null) { res.status(400).json({ error: "This reset link has already been used. Please request a new one." }); return; }
 
       const { password } = req.body as { password: string };
       if (!password || password.length < 8) { res.status(400).json({ error: "Password must be at least 8 characters." }); return; }
 
+      const [user] = await db.select({ role: usersTable.role }).from(usersTable).where(eq(usersTable.id, resetToken.userId));
+      if (!user) { res.status(404).json({ error: "This reset link is invalid." }); return; }
+
       const passwordHash = await hashPassword(password);
       await db.update(usersTable).set({ passwordHash }).where(eq(usersTable.id, resetToken.userId));
       await db.update(passwordResetTokensTable).set({ usedAt: now }).where(eq(passwordResetTokensTable.id, resetToken.id));
+      await incrementTokenVersion(resetToken.userId);
 
-      res.json({ ok: true });
+      res.json({
+        ok: true,
+        loginPath: user.role.startsWith("actimise_") ? "/console/login" : "/portal/login",
+      });
       return;
     }
 

@@ -27,7 +27,7 @@ const GAP_FIELDS = ["gapDescription","questionsToAsk"] as const;
 import { eq, asc, and } from "drizzle-orm";
 import { requireAuth, requireEngagementAccess, requireConsultant } from "../lib/auth";
 import { isClientVisible } from "../lib/release-policy";
-import { generateText, extractJsonObject } from "../lib/ai";
+import { generateText, safeParseModelJson } from "../lib/ai";
 import { CreateRootCauseBody, UpdateRootCauseBody } from "@workspace/api-zod";
 import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
 import { checkAiRateLimit } from "../lib/ai-rate-limit";
@@ -55,58 +55,1026 @@ const METRIC_FIELDS = ["metricName","currentValue","notes"] as const;
 const RESEARCH_FIELDS = ["sectorBenchmarks","bestPractices","regulatoryContext","technologyLandscape","disclaimer"] as const;
 const STEP_FIELDS = ["stepName","description","painPoints","inputs","outputs"] as const;
 
-router.get("/analysis/:engId", requireAuth, async (req, res): Promise<void> => {
-  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
-  const isClient = !["actimise_admin", "actimise_consultant"].includes(req.user!.role);
+type StepLike = Record<string, any>;
+type AnalysisData = Record<string, any>;
+type GeneratedRootCause = Record<string, any>;
 
-  const [[result], rootCauses, [eng]] = await Promise.all([
+type AnalysisCandidate = {
+  analysisData: AnalysisData;
+  rootCauses: GeneratedRootCause[];
+  generationStatus: "model" | "model_repaired" | "model_with_fallback" | "fallback";
+  usedFallback: boolean;
+  repairedJson: boolean;
+};
+
+type AnalysisVisibilitySnapshot = {
+  result: typeof analysisResultsTable.$inferSelect | null;
+  rootCauses: (typeof rootCausesTable.$inferSelect)[];
+  visibleResult: typeof analysisResultsTable.$inferSelect | null;
+  visibleRootCauses: (typeof rootCausesTable.$inferSelect)[];
+  status: {
+    phaseReleased: boolean;
+    reportReleased: boolean;
+    hasResult: boolean;
+    analysisComplete: boolean;
+    hiddenSections: string[];
+    rootCauseCount: number;
+    visibleRootCauseCount: number;
+    clientVisibleResult: boolean;
+    clientVisibleComplete: boolean;
+    blockers: string[];
+  };
+};
+
+function text(value: unknown): string | null {
+  return typeof value === "string" && value.trim().length > 0 ? value.trim() : null;
+}
+
+function hasText(value: unknown): boolean {
+  return text(value) !== null;
+}
+
+function textArray(value: unknown): string[] {
+  if (Array.isArray(value)) return value.map(v => typeof v === "string" ? v.trim() : "").filter(Boolean);
+  const t = text(value);
+  return t ? [t] : [];
+}
+
+function unique(values: unknown[]): string[] {
+  return [...new Set(values.map(v => typeof v === "string" ? v.trim() : "").filter(Boolean))];
+}
+
+function sentenceJoin(parts: Array<string | null | undefined>): string {
+  return parts.filter((p): p is string => Boolean(p && p.trim())).join(" ");
+}
+
+function listJoin(values: string[], fallback = "not captured"): string {
+  if (values.length === 0) return fallback;
+  if (values.length === 1) return values[0];
+  return `${values.slice(0, -1).join(", ")} and ${values[values.length - 1]}`;
+}
+
+function formatPercent(value: number | null | undefined): string {
+  return value == null ? "not measured" : `${Math.round(value * 100)}%`;
+}
+
+function formatMinutes(minutes: number | null | undefined): string {
+  if (!minutes || minutes <= 0) return "not measured";
+  if (minutes >= 60 * 8) return `${Math.round((minutes / 60 / 8) * 10) / 10} working days`;
+  if (minutes >= 60) return `${Math.round((minutes / 60) * 10) / 10} hours`;
+  return `${Math.round(minutes)} minutes`;
+}
+
+function stepNames(steps: StepLike[], limit = 4): string[] {
+  return steps.map(s => text(s.stepName)).filter((v): v is string => Boolean(v)).slice(0, limit);
+}
+
+function stepList(steps: StepLike[], fallbackSteps: StepLike[]): string {
+  const names = stepNames(steps.length > 0 ? steps : fallbackSteps, 5);
+  return names.length > 0 ? names.join(", ") : "Captured process steps";
+}
+
+function normaliseRootCauses(rootCauses: unknown[], fallbackSteps: StepLike[]): GeneratedRootCause[] {
+  return rootCauses
+    .filter((rc): rc is GeneratedRootCause => !!rc && typeof rc === "object")
+    .map((rc, index) => {
+      const linked = Array.isArray(rc.linkedCanonicalStepKeys)
+        ? rc.linkedCanonicalStepKeys.map((v: unknown) => String(v)).filter(Boolean)
+        : stepNames(fallbackSteps, 3);
+      const linkedText = text(rc.linkedStepNames) ?? text(rc.linkedSteps) ?? (linked.join(", ") || stepList([], fallbackSteps));
+      return {
+        ...rc,
+        title: text(rc.title) ?? `Root cause ${index + 1}`,
+        description: text(rc.description) ?? "This issue is evidenced by the captured process data and should be validated with the process owner.",
+        linkedSteps: linkedText,
+        linkedStepNames: linkedText,
+        category: text(rc.category) ?? "process",
+        severity: text(rc.severity) ?? (index === 0 ? "high" : "medium"),
+        confidenceLevel: text(rc.confidenceLevel) ?? "likely",
+        impactedKpi: text(rc.impactedKpi) ?? "Cycle time",
+        opportunityEstimateType: ["directional_estimate", "assumption_based", "not_available"].includes(text(rc.opportunityEstimateType) ?? "")
+          ? text(rc.opportunityEstimateType)
+          : "directional_estimate",
+        opportunitySize: text(rc.opportunitySize) ?? "Likely material improvement if the root cause is addressed - magnitude not yet quantified.",
+        expectedKpiEffect: text(rc.expectedKpiEffect) ?? "Expected to improve throughput and reduce avoidable waiting once the underlying issue is resolved.",
+        symptomDescription: text(rc.symptomDescription) ?? "The captured process shows repeated delay, manual intervention or unclear ownership around the linked steps.",
+        rootCauseCategory: text(rc.rootCauseCategory) ?? "hidden_wait_states",
+        linkedCanonicalStepKeys: linked,
+        regulatoryImplication: text(rc.regulatoryImplication),
+        sortOrder: typeof rc.sortOrder === "number" ? rc.sortOrder : index,
+      };
+    })
+    .filter(rc => hasText(rc.title) && hasText(rc.description));
+}
+
+function buildRootCause(input: {
+  title: string;
+  description: string;
+  linkedSteps: StepLike[];
+  fallbackSteps: StepLike[];
+  category: string;
+  rootCauseCategory: string;
+  severity: string;
+  confidenceLevel: string;
+  impactedKpi: string;
+  symptomDescription: string;
+  opportunitySize: string;
+  expectedKpiEffect: string;
+  sortOrder: number;
+  regulatoryImplication?: string | null;
+}): GeneratedRootCause {
+  const linkedNames = stepList(input.linkedSteps, input.fallbackSteps);
+  const linkedKeys = stepNames(input.linkedSteps.length > 0 ? input.linkedSteps : input.fallbackSteps, 5);
+  return {
+    title: input.title,
+    description: input.description,
+    symptomDescription: input.symptomDescription,
+    linkedSteps: linkedNames,
+    linkedStepNames: linkedNames,
+    category: input.category,
+    rootCauseCategory: input.rootCauseCategory,
+    severity: input.severity,
+    confidenceLevel: input.confidenceLevel,
+    impactedKpi: input.impactedKpi,
+    opportunityEstimateType: "directional_estimate",
+    opportunitySize: input.opportunitySize,
+    expectedKpiEffect: input.expectedKpiEffect,
+    linkedCanonicalStepKeys: linkedKeys,
+    regulatoryImplication: input.regulatoryImplication ?? null,
+    sortOrder: input.sortOrder,
+  };
+}
+
+function buildDeterministicAnalysis(params: {
+  asisSteps: StepLike[];
+  context: any;
+  procCtx: any;
+  metrics: StepLike[];
+  research: any;
+  sectorBenchmark: any;
+  deterministicScore: number;
+  computedMetrics: Record<string, unknown>;
+  totalCycleTime: number;
+  totalHandleTime: number;
+  totalWaitTime: number;
+  valueAddRatio: number | null;
+  manualStepRatio: number | null;
+  bottleneckCount: number;
+  reworkCount: number;
+  uniqueInputs: string[];
+  missingInputs: string[];
+  canQuantify: boolean;
+  hasResearchData: boolean;
+}): { analysisData: AnalysisData; rootCauses: GeneratedRootCause[] } {
+  const {
+    asisSteps, context, procCtx, metrics, research, sectorBenchmark, deterministicScore,
+    computedMetrics, totalCycleTime, totalHandleTime, totalWaitTime, valueAddRatio,
+    manualStepRatio, bottleneckCount, reworkCount, uniqueInputs, missingInputs, canQuantify,
+    hasResearchData,
+  } = params;
+
+  const processName = text(procCtx?.processName) ?? text(context?.targetProcess) ?? text(context?.processObject) ?? "the captured process";
+  const problem = text(context?.problemStatement) ?? text(context?.painPoints);
+  const systems = unique([
+    ...asisSteps.map(s => s.systemTool),
+    ...(typeof procCtx?.systemsInUse === "string" ? procCtx.systemsInUse.split(/,|;|\n/) : []),
+  ]).filter(s => !/^none$/i.test(s));
+  const owners = unique(asisSteps.map(s => s.ownerRole ?? s.swimlane ?? s.teamName));
+  const bottleneckSteps = asisSteps.filter(s => s.isBottleneck || (s.waitTimeMinutes ?? 0) > 0);
+  const reworkSteps = asisSteps.filter(s => s.isRework || (s.reworkRate ?? 0) > 0 || /rework|redo|repeat|chase|return/i.test(`${s.stepName} ${s.description} ${s.painPoints}`));
+  const exceptionSteps = asisSteps.filter(s => /exception|drop|reject|missing|incomplete|declin|edd|escalat|chase|rework/i.test(`${s.pathType} ${s.pathLabel} ${s.exceptions} ${s.stepName} ${s.description} ${s.painPoints}`));
+  const documentSteps = asisSteps.filter(s => /document|pack|missing|incomplete|ubo|kyc|evidence|proof/i.test(`${s.stepName} ${s.description} ${s.painPoints} ${s.exceptions}`));
+  const automationSteps = asisSteps.filter(s => s.isAutomationCandidate || s.stepClass === "manual" || s.isBottleneck).slice(0, 5);
+  const fallbackSteps = asisSteps.length > 0 ? asisSteps : [{ stepName: processName }];
+  const topPainStep = bottleneckSteps[0] ?? reworkSteps[0] ?? exceptionSteps[0] ?? asisSteps[0];
+  const manualPct = manualStepRatio != null ? Math.round(manualStepRatio * 100) : null;
+  const valuePct = valueAddRatio != null ? Math.round(valueAddRatio * 100) : null;
+  const mainFinding = topPainStep
+    ? `The clearest pressure point is "${topPainStep.stepName}", where the captured evidence shows ${topPainStep.isBottleneck ? "a bottleneck" : topPainStep.isRework ? "rework" : "manual handling or delay"}.`
+    : `The available evidence describes ${processName}, but the process still needs more captured steps before every finding can be fully evidenced.`;
+
+  const keyObservations = [
+    asisSteps.length > 0 ? `${asisSteps.length} AS-IS steps have been captured for ${processName}, giving enough structure to produce an initial diagnostic view.` : null,
+    manualPct != null ? `${manualPct}% of captured steps are manual, which creates avoidable dependency on people, inboxes and handoffs.` : null,
+    bottleneckCount > 0 ? `${bottleneckCount} bottleneck step${bottleneckCount === 1 ? "" : "s"} ${bottleneckCount === 1 ? "is" : "are"} visible, led by ${listJoin(stepNames(bottleneckSteps, 3))}.` : null,
+    reworkCount > 0 || reworkSteps.length > 0 ? `${Math.max(reworkCount, reworkSteps.length)} rework signal${Math.max(reworkCount, reworkSteps.length) === 1 ? "" : "s"} appear in the process, mainly around ${listJoin(stepNames(reworkSteps, 3))}.` : null,
+    systems.length > 1 ? `Work crosses ${systems.length} systems (${listJoin(systems.slice(0, 4))}), increasing the risk of duplicate entry and missed handoffs.` : null,
+    totalCycleTime > 0 ? `The captured cycle time is ${formatMinutes(totalCycleTime)}, including ${formatMinutes(totalWaitTime)} of waiting time.` : null,
+    problem ? `The client-described issue is consistent with the captured process evidence: ${problem}` : null,
+  ].filter((v): v is string => Boolean(v)).slice(0, 6);
+
+  while (keyObservations.length < 3) {
+    keyObservations.push("The current evidence is sufficient for an initial diagnosis, but further timing, owner and volume data would strengthen confidence.");
+  }
+
+  const rootCauses: GeneratedRootCause[] = [];
+  let sortOrder = 0;
+  if (systems.length >= 2 || (manualPct ?? 0) >= 50) {
+    rootCauses.push(buildRootCause({
+      title: systems.length >= 2 ? "Fragmented system handoffs" : "Manual handling dominates the process",
+      description: systems.length >= 2
+        ? `The process crosses ${systems.length} systems without enough evidence of a single controlled workflow. This increases duplicate entry, missed handoffs and waiting between teams.`
+        : "The process depends heavily on manual handling rather than controlled workflow or automated triggers. This makes performance dependent on individual follow-up rather than process design.",
+      linkedSteps: asisSteps.filter(s => s.stepClass === "manual" || systems.includes(s.systemTool)).slice(0, 5),
+      fallbackSteps,
+      category: "technology",
+      rootCauseCategory: systems.length >= 2 ? "poor_system_integration" : "duplicate_data_entry",
+      severity: systems.length >= 3 || (manualPct ?? 0) >= 70 ? "high" : "medium",
+      confidenceLevel: asisSteps.length >= 5 ? "likely" : "hypothesis",
+      impactedKpi: "Cycle time",
+      symptomDescription: "Work moves through multiple manual steps and systems, creating repeated handoffs and avoidable coordination effort.",
+      opportunitySize: "Likely material reduction in cycle time if handoffs and duplicate data entry are removed - magnitude not yet quantified.",
+      expectedKpiEffect: "Expected to reduce waiting time and improve throughput once core handoffs are controlled through workflow or integration.",
+      sortOrder: sortOrder++,
+    }));
+  }
+  if (bottleneckSteps.length > 0 || totalWaitTime > totalHandleTime) {
+    rootCauses.push(buildRootCause({
+      title: "Uncontrolled wait states",
+      description: `Waiting time and bottleneck signals are concentrated around ${listJoin(stepNames(bottleneckSteps, 4))}. The process appears to pause because there is no strong trigger, SLA or queue ownership at these points.`,
+      linkedSteps: bottleneckSteps,
+      fallbackSteps,
+      category: "process",
+      rootCauseCategory: "hidden_wait_states",
+      severity: bottleneckSteps.length >= 3 || totalWaitTime > totalHandleTime ? "high" : "medium",
+      confidenceLevel: bottleneckSteps.some(s => s.isBottleneck) ? "proven" : "likely",
+      impactedKpi: "Customer wait time",
+      symptomDescription: "Cases sit at specific points in the flow rather than progressing continuously to the next activity.",
+      opportunitySize: "Likely material reduction in customer wait time if queues, ownership and escalation triggers are made explicit.",
+      expectedKpiEffect: "Expected to reduce elapsed cycle time by removing avoidable waiting between active work steps.",
+      sortOrder: sortOrder++,
+    }));
+  }
+  if (documentSteps.length > 0) {
+    rootCauses.push(buildRootCause({
+      title: "Upstream data quality gaps",
+      description: `Document, KYC or evidence checks appear repeatedly in the captured journey around ${listJoin(stepNames(documentSteps, 4))}. This suggests the process accepts incomplete inputs and then spends effort correcting them later.`,
+      linkedSteps: documentSteps,
+      fallbackSteps,
+      category: "process",
+      rootCauseCategory: "upstream_data_quality",
+      severity: documentSteps.length >= 3 ? "high" : "medium",
+      confidenceLevel: documentSteps.length >= 2 ? "likely" : "hypothesis",
+      impactedKpi: "First-time-right rate",
+      symptomDescription: "The journey includes missing, incomplete, rejected or additional document handling rather than a clean pass through checks.",
+      opportunitySize: "Likely material reduction in rework if input checks and client guidance are moved earlier in the process.",
+      expectedKpiEffect: "Expected to improve first-time-right completion and reduce avoidable chase activity.",
+      sortOrder: sortOrder++,
+    }));
+  }
+  if (exceptionSteps.length > 0 || reworkSteps.length > 0) {
+    rootCauses.push(buildRootCause({
+      title: "Weak exception handling",
+      description: `Exception and rework paths are visible around ${listJoin(stepNames([...exceptionSteps, ...reworkSteps], 4))}. These paths should be managed as designed routes, not informal detours that depend on someone noticing the case.`,
+      linkedSteps: [...exceptionSteps, ...reworkSteps],
+      fallbackSteps,
+      category: "governance",
+      rootCauseCategory: "poor_exception_handling",
+      severity: exceptionSteps.length + reworkSteps.length >= 3 ? "high" : "medium",
+      confidenceLevel: exceptionSteps.length + reworkSteps.length >= 2 ? "likely" : "hypothesis",
+      impactedKpi: "Rework rate",
+      symptomDescription: "Cases branch into missing-document, rejected, escalation or repeat paths without evidence of a consistently controlled route back to resolution.",
+      opportunitySize: "Likely material reduction in rework and case leakage if exception routes are formalised with owners, triggers and end states.",
+      expectedKpiEffect: "Expected to reduce rework loops and make exception cases easier to track through to closure.",
+      sortOrder: sortOrder++,
+    }));
+  }
+  if (owners.length <= 1 || asisSteps.some(s => !text(s.ownerRole) && !text(s.swimlane))) {
+    rootCauses.push(buildRootCause({
+      title: "Ownership is not explicit enough",
+      description: "Several captured steps lack clear ownership or all work appears to sit with a narrow group. That makes it difficult to manage handoffs, escalation and accountability across the journey.",
+      linkedSteps: asisSteps.filter(s => !text(s.ownerRole) && !text(s.swimlane)).slice(0, 5),
+      fallbackSteps,
+      category: "people",
+      rootCauseCategory: "ownership_ambiguity",
+      severity: "medium",
+      confidenceLevel: "hypothesis",
+      impactedKpi: "Throughput",
+      symptomDescription: "The process record does not consistently show who owns each activity or who is accountable when work stalls.",
+      opportunitySize: "Likely improvement in throughput if each step has a named role, service expectation and escalation route.",
+      expectedKpiEffect: "Expected to reduce handoff delay and improve governance over stuck cases.",
+      sortOrder: sortOrder++,
+    }));
+  }
+  if (rootCauses.length === 0) {
+    rootCauses.push(buildRootCause({
+      title: "Evidence is not yet deep enough",
+      description: "The captured data is sufficient to start diagnosis but not yet rich enough to isolate a specific systemic root cause with high confidence. The next best action is to add timing, ownership and exception evidence for the main journey.",
+      linkedSteps: fallbackSteps,
+      fallbackSteps,
+      category: "governance",
+      rootCauseCategory: "weak_standardisation",
+      severity: "medium",
+      confidenceLevel: "hypothesis",
+      impactedKpi: "Diagnostic confidence",
+      symptomDescription: "The report has too few confirmed timings, owners or evidence-backed path variants to separate symptoms from root causes.",
+      opportunitySize: "Not available until more process evidence is captured.",
+      expectedKpiEffect: "Expected to improve diagnostic confidence and recommendation quality once evidence gaps are closed.",
+      sortOrder: sortOrder++,
+    }));
+  }
+
+  const automationOpportunities = (automationSteps.length > 0 ? automationSteps : fallbackSteps).slice(0, 5).map((s: StepLike) => ({
+    step: text(s.stepName) ?? processName,
+    opportunity: s.isAutomationCandidate
+      ? `Automate the handoff, validation or notification logic around ${text(s.stepName) ?? "this step"} so cases progress without manual chasing.`
+      : `Review ${text(s.stepName) ?? "this step"} for workflow automation, standard prompts or system-triggered follow-up to reduce manual effort.`,
+  }));
+
+  const estimateType = canQuantify ? "quantified" : totalCycleTime > 0 || hasText(context?.estimatedCycleTime) ? "scenario" : "insufficient_data";
+  const businessCaseEstimate = {
+    estimateType,
+    confidence: canQuantify ? "medium" : totalCycleTime > 0 ? "low" : "low",
+    observedInputs: uniqueInputs.length > 0 ? uniqueInputs : [
+      `${asisSteps.length} captured AS-IS steps`,
+      `inefficiency score: ${deterministicScore}/100`,
+      `manual steps: ${formatPercent(manualStepRatio)}`,
+    ],
+    assumedInputs: estimateType === "quantified"
+      ? ["No improvement percentage has been assumed; savings should be validated against actual volumes before client commitment."]
+      : ["No cost saving has been assumed because volume and loaded cost inputs are not fully evidenced."],
+    missingInputs,
+    estimateSummary: estimateType === "insufficient_data"
+      ? "A reliable financial estimate cannot yet be produced. Capture case volumes, loaded hourly cost and rework frequency to quantify the opportunity."
+      : `The strongest business case is likely to come from reducing waiting, rework and manual handoffs in ${processName}. The current evidence supports prioritising those areas before committing a financial benefit figure.`,
+    workings: estimateType === "insufficient_data"
+      ? "Recommended formula once data is available: annual cases x avoidable minutes per case x loaded hourly cost, plus avoided rework or drop-off value where measured."
+      : `Use captured cycle time of ${formatMinutes(totalCycleTime)} and manual-step share of ${formatPercent(manualStepRatio)} as the baseline. Convert validated time removed per case into annual benefit using captured case volume and loaded cost.`,
+    validationNote: "Validate monthly or annual case volume, loaded hourly cost, rework frequency and the actual time removed by each recommended change.",
+  };
+
+  const benchmarkComparison = hasResearchData
+    ? `Verified research has been captured for this engagement and should be used alongside the process metrics. ${text(research?.sectorBenchmarks) ?? text(research?.bestPractices) ?? "Review the research record before presenting external comparisons."}`
+    : sectorBenchmark
+      ? `No external market benchmark has been verified for this engagement. Actimise internal benchmark data for ${sectorBenchmark.sector} is available from ${sectorBenchmark.sampleSize} engagement${sectorBenchmark.sampleSize === 1 ? "" : "s"} and should be labelled as internal comparison data.`
+      : "External benchmark data has not been provided for this engagement. The comparison below uses computed process metrics only - no external benchmarks have been verified.";
+
+  const clientVsBenchmark = [
+    {
+      kpi: "Inefficiency score",
+      clientValue: `${deterministicScore}/100`,
+      benchmark: sectorBenchmark?.avgInefficiencyScore != null ? `${sectorBenchmark.avgInefficiencyScore}/100` : "Not available - no verified benchmark data supplied",
+      benchmarkSource: sectorBenchmark ? `Actimise benchmark database (${sectorBenchmark.sampleSize} engagement${sectorBenchmark.sampleSize === 1 ? "" : "s"})` : "Unverified - no benchmark data supplied",
+      gap: sectorBenchmark?.avgInefficiencyScore != null ? `${Math.round(deterministicScore - sectorBenchmark.avgInefficiencyScore)} points` : "Cannot calculate - no verified benchmark",
+      interpretation: "The score reflects the captured mix of manual work, bottlenecks, rework and wait time.",
+    },
+    {
+      kpi: "Manual step share",
+      clientValue: formatPercent(manualStepRatio),
+      benchmark: "Not available - no verified benchmark data supplied",
+      benchmarkSource: "Process metrics only",
+      gap: "Cannot calculate - no verified benchmark",
+      interpretation: "A high manual share usually indicates avoidable handoffs, re-keying or queue dependency.",
+    },
+  ];
+
+  const technicalDetail = {
+    metricsBreakdown: `The deterministic score is ${deterministicScore}/100. It is based on ${asisSteps.length} captured steps, ${formatPercent(manualStepRatio)} manual work, ${bottleneckCount} bottleneck steps, ${reworkCount} rework loops and ${formatMinutes(totalWaitTime)} of waiting time.`,
+    observationEvidence: keyObservations.map(observation => ({
+      observation,
+      evidence: `Evidence comes from captured AS-IS steps, timing fields, owner/system fields and process flags. Key linked steps include ${listJoin(stepNames(fallbackSteps, 5))}.`,
+      methodology: "The finding combines deterministic process metrics with visible step-level evidence rather than relying on unsupported benchmark assumptions.",
+    })),
+    rootCauseDetail: rootCauses.map(rc => ({
+      title: rc.title,
+      whyChain: `1. The observable symptom is: ${rc.symptomDescription} 2. This creates delay, rework or manual coordination. 3. The underlying control is missing or weak. 4. The process therefore depends on individual follow-up rather than designed flow. 5. The systemic root cause is ${rc.title}.`,
+      dataEvidence: rc.linkedStepNames,
+      linkedSteps: rc.linkedStepNames,
+    })),
+    automationEvidence: automationOpportunities.map((op: any) => ({
+      step: op.step,
+      indicators: "Manual handling, handoff dependency, bottleneck status or repeated follow-up in the captured process.",
+      implementationApproach: "Start with workflow triggers and clear status updates before deeper integration. Integration complexity should be confirmed during Design.",
+      estimatedBenefit: "Expected to reduce manual follow-up and improve case throughput; exact benefit requires validated volume and effort data.",
+    })),
+    businessCaseWorkings: businessCaseEstimate.workings,
+    dataQualityAssessment: missingInputs.length > 0
+      ? `The diagnosis is suitable for prioritisation, but the financial case needs more evidence: ${missingInputs.join(", ")}.`
+      : "The analysis has enough baseline inputs for a first business case view, but benefits should still be validated with operational owners.",
+  };
+
+  const whatWeFoundSummary = [
+    `${mainFinding} This is the part of your process most likely to be driving the visible friction in ${processName}.`,
+    `The numbers point to a process health score of ${deterministicScore}/100. ${asisSteps.length > 0 ? `We reviewed ${asisSteps.length} captured steps, with ${formatPercent(manualStepRatio)} manual work and ${formatMinutes(totalCycleTime)} of captured cycle time.` : "The captured context gives enough signal for an initial view, but more step evidence will improve confidence."}`,
+    systems.length > 1
+      ? `A second important finding is that work crosses ${listJoin(systems.slice(0, 4))}. That creates a real risk of duplicated effort, missed updates and cases waiting between systems.`
+      : `A second important finding is that exception and rework handling needs clearer control, especially around ${listJoin(stepNames([...exceptionSteps, ...reworkSteps], 3), "the main journey")}.`,
+    "The Design phase should focus on removing the highest-friction handoffs first, then tightening exception routes and ownership so the improved process is easier to manage.",
+  ].join("\n\n");
+
+  return {
+    analysisData: {
+      whatWeFoundSummary,
+      inefficiencyScore: deterministicScore,
+      inefficiencyExplanation: sentenceJoin([
+        `The score is ${deterministicScore}/100 because the captured process contains ${formatPercent(manualStepRatio)} manual work, ${bottleneckCount} bottleneck step${bottleneckCount === 1 ? "" : "s"} and ${reworkCount} rework loop${reworkCount === 1 ? "" : "s"}.`,
+        totalCycleTime > 0 ? `Captured cycle time is ${formatMinutes(totalCycleTime)}, with ${formatMinutes(totalWaitTime)} spent waiting.` : "Timing data is still incomplete, so the score is weighted more heavily towards structure, manual work and visible exceptions.",
+      ]),
+      keyObservations,
+      automationOpportunities,
+      businessCaseEstimate,
+      benchmarkComparison,
+      clientVsBenchmark,
+      technicalDetail,
+      topOpportunities: automationOpportunities.map((op: any) => `${op.step}: ${op.opportunity}`).join("\n"),
+      computedMetrics,
+      totalHandleTime,
+      totalWaitTime,
+      valuePct,
+      owners,
+      metricsCaptured: metrics.length,
+    },
+    rootCauses: normaliseRootCauses(rootCauses, fallbackSteps),
+  };
+}
+
+async function parseAnalysisJsonWithRepair(raw: string): Promise<{ value: AnalysisData | null; repairedJson: boolean; error?: string }> {
+  const parsed = safeParseModelJson<AnalysisData>(raw, { expectedRoot: "object", contextLabel: "analysis generation" });
+  if (parsed.ok) return { value: parsed.value, repairedJson: false };
+
+  try {
+    const repairedRaw = await generateText(
+      "You repair malformed model JSON. Return only one valid JSON object and no commentary.",
+      `Repair this output into valid JSON. Preserve all fields and values where possible. Do not invent new findings.\n\n${parsed.cleaned || parsed.preview}`,
+      4096,
+    );
+    const repaired = safeParseModelJson<AnalysisData>(repairedRaw, { expectedRoot: "object", contextLabel: "analysis JSON repair" });
+    if (repaired.ok) return { value: repaired.value, repairedJson: true };
+    return { value: null, repairedJson: false, error: repaired.error };
+  } catch (err) {
+    return { value: null, repairedJson: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+function mergeAnalysisWithFallback(parsed: AnalysisData | null, fallback: { analysisData: AnalysisData; rootCauses: GeneratedRootCause[] }, repairedJson: boolean, fallbackSteps: StepLike[]): AnalysisCandidate {
+  if (!parsed) {
+    return { ...fallback, generationStatus: "fallback", usedFallback: true, repairedJson };
+  }
+  const parsedRootCauses = normaliseRootCauses(Array.isArray(parsed.rootCauses) ? parsed.rootCauses : [], fallbackSteps);
+  const data: AnalysisData = { ...fallback.analysisData };
+  const fields = [
+    "whatWeFoundSummary",
+    "inefficiencyExplanation",
+    "benchmarkComparison",
+    "businessCaseEstimate",
+    "technicalDetail",
+    "clientVsBenchmark",
+    "automationOpportunities",
+    "keyObservations",
+  ];
+  let usedFallback = parsedRootCauses.length === 0;
+  for (const field of fields) {
+    const value = parsed[field];
+    const valid =
+      Array.isArray(value) ? value.length > 0 :
+      typeof value === "object" && value !== null ? Object.keys(value).length > 0 :
+      hasText(value);
+    if (valid) data[field] = value;
+    else usedFallback = true;
+  }
+  data.inefficiencyScore = parsed.inefficiencyScore ?? fallback.analysisData.inefficiencyScore;
+  return {
+    analysisData: data,
+    rootCauses: parsedRootCauses.length > 0 ? parsedRootCauses : fallback.rootCauses,
+    generationStatus: usedFallback ? "model_with_fallback" : repairedJson ? "model_repaired" : "model",
+    usedFallback,
+    repairedJson,
+  };
+}
+
+function validateAnalysisCandidate(candidate: AnalysisCandidate, processEvidenceCount: number): string[] {
+  const issues: string[] = [];
+  const data = candidate.analysisData;
+  if (!hasText(data.whatWeFoundSummary)) issues.push("missing client summary");
+  if (!hasText(data.inefficiencyExplanation)) issues.push("missing score explanation");
+  if (textArray(data.keyObservations).length === 0) issues.push("missing key observations");
+  if (textArray(data.automationOpportunities).length === 0 && !(Array.isArray(data.automationOpportunities) && data.automationOpportunities.length > 0)) issues.push("missing automation opportunities");
+  if (!hasText(data.businessCaseEstimate) && !(data.businessCaseEstimate && typeof data.businessCaseEstimate === "object")) issues.push("missing business case estimate");
+  if (!hasText(data.benchmarkComparison)) issues.push("missing benchmark/context comparison");
+  if (processEvidenceCount > 0 && candidate.rootCauses.length === 0) issues.push("missing root causes");
+  return issues;
+}
+
+function prepareAnalysisResultValues(params: {
+  engId: number;
+  analysisData: AnalysisData;
+  rootCauses: GeneratedRootCause[];
+  deterministicScore: number;
+  totalCycleTime: number;
+  totalHandleTime: number;
+  totalWaitTime: number;
+  valueAddRatio: number | null;
+  manualStepRatio: number | null;
+  bottleneckCount: number;
+  reworkCount: number;
+  dataQualityWarning: string | null;
+  asisSteps: StepLike[];
+}) {
+  const {
+    engId,
+    analysisData,
+    rootCauses,
+    deterministicScore,
+    totalCycleTime,
+    totalHandleTime,
+    totalWaitTime,
+    valueAddRatio,
+    manualStepRatio,
+    bottleneckCount,
+    reworkCount,
+    dataQualityWarning,
+    asisSteps,
+  } = params;
+  const rawObservations = analysisData.keyObservations;
+  const keyObservationsStr = Array.isArray(rawObservations)
+    ? JSON.stringify(rawObservations)
+    : typeof rawObservations === "string" ? rawObservations : null;
+
+  const rawAuto = analysisData.automationOpportunities;
+  const automationOpportunitiesStr = Array.isArray(rawAuto)
+    ? JSON.stringify(rawAuto)
+    : typeof rawAuto === "string" ? rawAuto : null;
+
+  const technicalDetailObj = analysisData.technicalDetail ?? null;
+  const technicalDetailStr = technicalDetailObj ? JSON.stringify(technicalDetailObj) : null;
+
+  return {
+    engagementId: engId,
+    inefficiencyScore: deterministicScore,
+    inefficiencyExplanation: (analysisData.inefficiencyExplanation as string) ?? null,
+    keyObservations: keyObservationsStr,
+    automationOpportunities: automationOpportunitiesStr,
+    businessCaseEstimate: analysisData.businessCaseEstimate
+      ? (typeof analysisData.businessCaseEstimate === "object"
+          ? JSON.stringify(analysisData.businessCaseEstimate)
+          : (analysisData.businessCaseEstimate as string))
+      : null,
+    benchmarkComparison: (analysisData.benchmarkComparison as string) ?? null,
+    clientVsBenchmark: Array.isArray(analysisData.clientVsBenchmark)
+      ? JSON.stringify(analysisData.clientVsBenchmark)
+      : typeof analysisData.clientVsBenchmark === "string" ? analysisData.clientVsBenchmark : null,
+    totalCycleTimeMinutes: totalCycleTime || null,
+    totalHandleTimeMinutes: totalHandleTime || null,
+    totalWaitTimeMinutes: totalWaitTime || null,
+    valueAddRatio,
+    manualStepRatio,
+    bottleneckCount,
+    reworkCount,
+    dataQualityWarning,
+    technicalDetail: technicalDetailStr,
+    whatWeFoundSummary: (analysisData.whatWeFoundSummary as string) ?? null,
+    isDraft: true,
+    dataQualityGaps: computeAnalysisGaps(rootCauses, asisSteps),
+  };
+}
+
+async function persistAnalysisReplacement(params: {
+  engId: number;
+  plainValues: Record<string, any>;
+  rootCauses: GeneratedRootCause[];
+  asisSteps: StepLike[];
+  analysisData: AnalysisData;
+}) {
+  const { engId, plainValues, rootCauses, asisSteps, analysisData } = params;
+  const resultValues = encryptFields(plainValues as any, ANALYSIS_FIELDS);
+
+  const { result, insertedRCs } = await db.transaction(async (tx) => {
+    const existing = await tx.select().from(analysisResultsTable).where(eq(analysisResultsTable.engagementId, engId));
+    let savedResult;
+    if (existing[0]) {
+      [savedResult] = await tx.update(analysisResultsTable).set(resultValues).where(eq(analysisResultsTable.engagementId, engId)).returning();
+    } else {
+      [savedResult] = await tx.insert(analysisResultsTable).values(resultValues).returning();
+    }
+
+    await tx.update(recommendationsTable)
+      .set({ linkedRootCauseId: null } as any)
+      .where(eq(recommendationsTable.engagementId, engId));
+    await tx.update(techRecommendationsTable)
+      .set({ linkedRootCauseId: null } as any)
+      .where(eq(techRecommendationsTable.engagementId, engId));
+    await tx.delete(rootCausesTable).where(eq(rootCausesTable.engagementId, engId));
+    for (let i = 0; i < rootCauses.length; i++) {
+      const rc = rootCauses[i];
+      const linkedCanonicalStepKeys = Array.isArray(rc.linkedCanonicalStepKeys) ? rc.linkedCanonicalStepKeys : null;
+      await tx.insert(rootCausesTable).values(encryptFields({
+        engagementId: engId,
+        title: rc.title ?? "Root Cause",
+        description: rc.description ?? "",
+        whyChain: rc.whyChain ?? null,
+        linkedSteps: rc.linkedSteps ?? null,
+        linkedStepNames: rc.linkedStepNames ?? rc.linkedSteps ?? null,
+        category: rc.category ?? null,
+        severity: rc.severity ?? null,
+        confidenceLevel: rc.confidenceLevel ?? null,
+        impactedKpi: rc.impactedKpi ?? null,
+        opportunitySize: rc.opportunitySize ?? null,
+        opportunityEstimateType: (["directional_estimate","assumption_based","not_available"].includes(rc.opportunityEstimateType ?? "") ? rc.opportunityEstimateType : "directional_estimate") as any,
+        symptomDescription: rc.symptomDescription ?? null,
+        rootCauseCategory: rc.rootCauseCategory ?? null,
+        expectedKpiEffect: rc.expectedKpiEffect ?? null,
+        linkedCanonicalStepKeys: linkedCanonicalStepKeys as any,
+        regulatoryImplication: rc.regulatoryImplication ?? null,
+        sortOrder: typeof rc.sortOrder === "number" ? rc.sortOrder : i,
+      } as any, RC_FIELDS as any));
+    }
+    const inserted = await tx.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId));
+    return { result: savedResult, insertedRCs: inserted };
+  });
+
+  await refreshAsisSnapshotAfterAnalysis(engId, asisSteps, rootCauses, analysisData).catch(() => {});
+  return { result, insertedRCs };
+}
+
+async function buildDeterministicRepairCandidate(engId: number) {
+  const rawSteps = await db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId));
+  const steps = decryptMany(rawSteps, STEP_FIELDS);
+  const asisSteps = steps.filter(s => s.layer === "asis");
+
+  const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
+  const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
+
+  const rawMetrics = await db.select().from(baselineMetricsTable).where(eq(baselineMetricsTable.engagementId, engId));
+  const metrics = decryptMany(rawMetrics, METRIC_FIELDS);
+
+  const rawResearch = await db.select().from(marketResearchTable).where(eq(marketResearchTable.engagementId, engId));
+  const research = rawResearch[0] ? decryptFields(rawResearch[0], RESEARCH_FIELDS) : null;
+
+  const rawProcCtx = await db.select().from(processContextTable).where(eq(processContextTable.engagementId, engId));
+  const procCtx = rawProcCtx[0] ? decryptFields(rawProcCtx[0], PROC_CTX_FIELDS) : null;
+
+  const benchmarkRows = (context as any)?.sector
+    ? await db.select().from(benchmarkDataTable).where(eq(benchmarkDataTable.sector, (context as any).sector)).limit(3)
+    : [];
+  const sectorBenchmark = benchmarkRows[0] ?? null;
+
+  let totalHandleTime = 0;
+  let totalWaitTime = 0;
+  let valueAddCount = 0;
+  let manualCount = 0;
+  let bottleneckCount = 0;
+  let reworkCount = 0;
+  asisSteps.forEach(s => {
+    totalHandleTime += s.handleTimeMinutes ?? 0;
+    totalWaitTime += s.waitTimeMinutes ?? 0;
+    if (s.isValueAdd) valueAddCount++;
+    if (s.stepClass === "manual") manualCount++;
+    if (s.isBottleneck) bottleneckCount++;
+    if (s.isRework) reworkCount++;
+  });
+  const totalCycleTime = totalHandleTime + totalWaitTime;
+  const valueAddRatio = asisSteps.length > 0 ? valueAddCount / asisSteps.length : null;
+  const manualStepRatio = asisSteps.length > 0 ? manualCount / asisSteps.length : null;
+
+  const warnings: string[] = [];
+  if (!context) warnings.push("No discovery context extracted");
+  if (asisSteps.length === 0) warnings.push("No As-Is process steps captured");
+  if (metrics.length === 0) warnings.push("No baseline metrics recorded");
+  const dataQualityWarning = warnings.length > 0 ? `Data quality issues: ${warnings.join("; ")}` : null;
+
+  const hasSubstantiveData = asisSteps.length > 0 || !!context || !!procCtx;
+  if (!hasSubstantiveData) {
+    return {
+      ok: false as const,
+      status: 422,
+      error: "insufficient_data",
+      message: "Diagnose cannot be repaired because no process, discovery, or process-context evidence has been captured yet.",
+    };
+  }
+
+  const computedMetrics = {
+    totalCycleTimeMinutes: totalCycleTime,
+    totalHandleTimeMinutes: totalHandleTime,
+    totalWaitTimeMinutes: totalWaitTime,
+    valueAddRatio,
+    manualStepRatio,
+    bottleneckCount,
+    reworkCount,
+    stepCount: asisSteps.length,
+  };
+  const scoreComponents = {
+    manualStepPenalty: manualStepRatio != null ? Math.round(manualStepRatio * 30) : 0,
+    bottleneckPenalty: Math.min(bottleneckCount * 8, 24),
+    reworkPenalty: Math.min(reworkCount * 6, 18),
+    valueAddBonus: valueAddRatio != null ? Math.round((1 - valueAddRatio) * 18) : 9,
+    waitTimePenalty: (totalWaitTime > 0 && totalHandleTime > 0)
+      ? Math.min(Math.round((totalWaitTime / (totalWaitTime + totalHandleTime)) * 10), 10) : 0,
+  };
+  const deterministicScore = Math.min(
+    scoreComponents.manualStepPenalty +
+    scoreComponents.bottleneckPenalty +
+    scoreComponents.reworkPenalty +
+    scoreComponents.valueAddBonus +
+    scoreComponents.waitTimePenalty,
+    100
+  );
+
+  const hasResearchData = !!(research && (research.sectorBenchmarks || research.bestPractices || research.regulatoryContext || research.technologyLandscape));
+  const availableInputs: string[] = [];
+  const missingInputs: string[] = [];
+  asisSteps.forEach(s => { if ((s.handleTimeMinutes ?? 0) > 0) availableInputs.push("step handle-time data"); });
+  asisSteps.forEach(s => { if ((s.waitTimeMinutes ?? 0) > 0) availableInputs.push("step wait-time data"); });
+  if (totalCycleTime > 0) availableInputs.push(`total cycle time (${totalCycleTime} minutes)`);
+  if (bottleneckCount > 0) availableInputs.push(`${bottleneckCount} bottleneck steps identified`);
+  if (reworkCount > 0) availableInputs.push(`${reworkCount} rework loops identified`);
+  metrics.forEach(m => availableInputs.push(`baseline metric: ${m.metricName} = ${m.currentValue}`));
+  const hasDiscoveryVolume = !!(context as any)?.processVolume;
+  const hasDiscoveryCycleTime = !!(context as any)?.estimatedCycleTime;
+  const hasDiscoveryCost = !!(context as any)?.errorOrReworkRate || !!(context as any)?.estimatedCostImpact;
+  if (hasDiscoveryVolume) availableInputs.push(`process volume from discovery: ${(context as any).processVolume}`);
+  if (hasDiscoveryCycleTime) availableInputs.push(`estimated cycle time from discovery: ${(context as any).estimatedCycleTime}`);
+  if (hasDiscoveryCost) availableInputs.push(`cost/rework indicator from discovery: ${(context as any).errorOrReworkRate || (context as any).estimatedCostImpact}`);
+  const uniqueInputs = [...new Set(availableInputs)];
+  const hasVolumeData = metrics.some((m: any) => /volume|count|case|transaction|per.*(month|week|year)/i.test(m.metricName ?? ""));
+  const hasCostData = metrics.some((m: any) => /cost|rate|hourly|salary|spend/i.test(m.metricName ?? ""));
+  if (!hasVolumeData && !hasDiscoveryVolume) missingInputs.push("annual/monthly transaction or case volume");
+  if (!hasCostData && !hasDiscoveryCost) missingInputs.push("loaded hourly cost or FTE cost rate");
+  if (!hasCostData && !hasVolumeData && !hasDiscoveryCost && !hasDiscoveryVolume) missingInputs.push("error or rework frequency with associated cost");
+  const canQuantify = (hasVolumeData || hasDiscoveryVolume) && (hasCostData || hasDiscoveryCost) && (totalCycleTime > 0 || hasDiscoveryCycleTime);
+
+  const fallback = buildDeterministicAnalysis({
+    asisSteps,
+    context,
+    procCtx,
+    metrics,
+    research,
+    sectorBenchmark,
+    deterministicScore,
+    computedMetrics,
+    totalCycleTime,
+    totalHandleTime,
+    totalWaitTime,
+    valueAddRatio,
+    manualStepRatio,
+    bottleneckCount,
+    reworkCount,
+    uniqueInputs,
+    missingInputs,
+    canQuantify,
+    hasResearchData,
+  });
+  const candidate: AnalysisCandidate = {
+    analysisData: fallback.analysisData,
+    rootCauses: fallback.rootCauses,
+    generationStatus: "fallback",
+    usedFallback: true,
+    repairedJson: false,
+  };
+  const validationIssues = validateAnalysisCandidate(candidate, asisSteps.length);
+  if (validationIssues.length > 0) {
+    return {
+      ok: false as const,
+      status: 502,
+      error: "analysis_repair_incomplete",
+      message: `The deterministic repair did not produce enough usable content (${validationIssues.join(", ")}). No existing findings were overwritten.`,
+      details: { validationIssues },
+    };
+  }
+
+  const plainValues = prepareAnalysisResultValues({
+    engId,
+    analysisData: candidate.analysisData,
+    rootCauses: candidate.rootCauses,
+    deterministicScore,
+    totalCycleTime,
+    totalHandleTime,
+    totalWaitTime,
+    valueAddRatio,
+    manualStepRatio,
+    bottleneckCount,
+    reworkCount,
+    dataQualityWarning,
+    asisSteps,
+  });
+
+  return {
+    ok: true as const,
+    candidate,
+    asisSteps,
+    plainValues,
+  };
+}
+
+function computeAnalysisGaps(rootCauses: GeneratedRootCause[], asisSteps: StepLike[]): string | null {
+  const hypothesisRCs = rootCauses.filter((rc: any) => rc.confidenceLevel === "hypothesis");
+  const stepsNoTiming = asisSteps.filter(s => !s.handleTimeMinutes && !s.waitTimeMinutes);
+  const stepsNoOwner = asisSteps.filter(s => !(s as any).ownerRole && !(s as any).swimlane);
+  const analysisGaps: string[] = [];
+  if (hypothesisRCs.length > 0) {
+    const affectedSteps = [...new Set(
+      hypothesisRCs.flatMap((rc: any) => (rc.linkedStepNames ?? "").split(",").map((s: string) => s.trim()).filter(Boolean))
+    )].slice(0, 4);
+    analysisGaps.push(`${hypothesisRCs.length} root cause${hypothesisRCs.length > 1 ? "s are" : " is"} hypothesis-grade - additional evidence needed${affectedSteps.length > 0 ? ` for: ${affectedSteps.join(", ")}` : ""}`);
+  }
+  if (stepsNoTiming.length > 3) {
+    analysisGaps.push(`${stepsNoTiming.length} steps have no timing data - adding handle/wait time estimates would enable a quantified business case`);
+  }
+  if (stepsNoOwner.length > 2) {
+    analysisGaps.push(`${stepsNoOwner.length} steps have no owner or swimlane - assigning ownership strengthens governance recommendations`);
+  }
+  return analysisGaps.length > 0 ? JSON.stringify(analysisGaps) : null;
+}
+
+async function refreshAsisSnapshotAfterAnalysis(engId: number, asisSteps: StepLike[], rootCauses: GeneratedRootCause[], analysisData: AnalysisData): Promise<void> {
+  if (asisSteps.length === 0) return;
+  const totalSteps = asisSteps.length;
+  const manualSteps = asisSteps.filter((s: any) => s.stepClass === "manual").length;
+  const automatedSteps = asisSteps.filter((s: any) => s.stepClass === "automated").length;
+  const decisionPoints = asisSteps.filter((s: any) => s.stepType === "decision" || s.stepClass === "decision").length;
+  const totalCycleTime = asisSteps.reduce((sum, s) => sum + ((s.handleTimeMinutes ?? 0) + (s.waitTimeMinutes ?? 0)), 0);
+  const totalWaitTime = asisSteps.reduce((sum, s) => sum + (s.waitTimeMinutes ?? 0), 0);
+  const bottleneckSteps = asisSteps.filter((s: any) => s.isBottleneck);
+  const reworkSteps = asisSteps.filter((s: any) => s.isRework);
+  const swimlaneOrder = unique(asisSteps.map((s: any) => s.swimlane ?? s.ownerRole));
+  const operationalSteps = asisSteps.map((s: any) => ({
+    id: s.id,
+    stepName: s.stepName,
+    ownerRole: s.ownerRole,
+    systemTool: s.systemTool,
+    handleTimeMinutes: s.handleTimeMinutes,
+    waitTimeMinutes: s.waitTimeMinutes,
+    isBottleneck: s.isBottleneck,
+    isRework: s.isRework,
+    stepClass: s.stepClass,
+    pathType: s.pathType,
+    evidenceStatus: s.evidenceStatus,
+    stage: s.stage,
+  }));
+  const evidenceMatrix = asisSteps.map((s: any) => ({
+    stepId: s.id,
+    label: s.stepName,
+    evidenceStatus: s.evidenceStatus ?? "inferred",
+    observedVsInferred: ["observed", "confirmed", "transcript_supported"].includes(s.evidenceStatus) ? "observed" : "partially_evidenced",
+    confidence: s.confidenceScore != null ? (s.confidenceScore >= 0.8 ? "high" : s.confidenceScore >= 0.5 ? "medium" : "low") : "medium",
+    sourceCount: Array.isArray(s.linkedSourceIds) ? s.linkedSourceIds.length : 0,
+    isBottleneck: s.isBottleneck,
+    isRework: s.isRework,
+    pathType: s.pathType ?? "normal",
+    lastConfirmedDate: s.updatedAt ? new Date(s.updatedAt).toISOString().split("T")[0] : null,
+    provenanceNote: s.evidenceSource ? `Sourced from: ${s.evidenceSource}` : "Derived from captured process evidence",
+  }));
+  const diagnosticHighlights = [
+    ...rootCauses.slice(0, 5).map((rc: any) => ({
+      type: "root_cause",
+      label: rc.title,
+      description: rc.description,
+      severity: rc.severity ?? "medium",
+      linkedStepNames: rc.linkedStepNames,
+    })),
+  ];
+  const executiveSteps = asisSteps.slice(0, 12).map((s: any, index: number) => ({
+    stage: s.stage ?? `Stage ${index + 1}`,
+    label: s.stepName,
+    notes: s.isBottleneck ? "Bottleneck" : s.isRework ? "Rework" : s.ownerRole ?? s.systemTool ?? null,
+  }));
+  const snapshotData = {
+    engagementId: engId,
+    executiveSummary: text(analysisData.whatWeFoundSummary)?.split(/\n{2,}/)[0] ?? text(analysisData.inefficiencyExplanation),
+    executiveSteps,
+    processCharacteristics: {
+      cycleTime: formatMinutes(totalCycleTime),
+      handoffs: `${Math.max(swimlaneOrder.length - 1, 0)} team handoff${swimlaneOrder.length === 2 ? "" : "s"}`,
+      touchpoints: `${totalSteps} active touchpoint${totalSteps === 1 ? "" : "s"}`,
+      automationLevel: manualSteps > automatedSteps ? `Low - ${Math.round((manualSteps / totalSteps) * 100)}% manual` : "Mixed automation",
+    },
+    keyDysfunctions: rootCauses.slice(0, 5).map((rc: any) => ({
+      label: rc.title,
+      severity: rc.severity ?? "medium",
+      description: rc.description,
+    })),
+    operationalSteps,
+    swimlaneOrder,
+    evidenceMatrix,
+    evidenceSummary: `${evidenceMatrix.length} captured steps available for review. ${bottleneckSteps.length} bottlenecks and ${reworkSteps.length} rework loops are flagged.`,
+    diagnosticHighlights,
+    variantSummary: "Path variants are inferred from captured process steps and exception or rework flags. Add event-log traces to quantify variant frequency.",
+    totalSteps,
+    manualSteps,
+    automatedSteps,
+    decisionPoints,
+    handoffCount: Math.max(swimlaneOrder.length - 1, 0),
+    bottleneckCount: bottleneckSteps.length,
+    reworkLoopCount: reworkSteps.length,
+    estimatedCycleTimeMinutes: totalCycleTime > 0 ? totalCycleTime : null,
+    estimatedWaitTimeMinutes: totalWaitTime > 0 ? totalWaitTime : null,
+    isDraft: false,
+  } as any;
+  const existing = await db.select().from(asisSnapshotTable).where(eq(asisSnapshotTable.engagementId, engId));
+  if (existing.length) {
+    await db.update(asisSnapshotTable).set({ ...snapshotData, generatedAt: new Date() }).where(eq(asisSnapshotTable.engagementId, engId));
+  } else {
+    await db.insert(asisSnapshotTable).values(snapshotData);
+  }
+}
+
+function consultantRequestedClientPreview(req: any): boolean {
+  const role = req.user?.role;
+  const isConsultant = ["actimise_admin", "actimise_consultant"].includes(role);
+  const raw = Array.isArray(req.query?.preview) ? req.query.preview[0] : req.query?.preview;
+  return isConsultant && (raw === "1" || raw === "true");
+}
+
+function shouldReadAsClient(req: any): boolean {
+  return !["actimise_admin", "actimise_consultant"].includes(req.user?.role) || consultantRequestedClientPreview(req);
+}
+
+function isAnalysisResultComplete(result: typeof analysisResultsTable.$inferSelect | null | undefined, rootCauseCount: number): boolean {
+  return !!result &&
+    rootCauseCount > 0 &&
+    hasText(result.whatWeFoundSummary) &&
+    hasText(result.inefficiencyExplanation) &&
+    hasText(result.keyObservations) &&
+    hasText(result.businessCaseEstimate) &&
+    hasText(result.benchmarkComparison);
+}
+
+async function getAnalysisVisibilitySnapshot(engId: number, asClient: boolean): Promise<AnalysisVisibilitySnapshot> {
+  const [[result], rootCauses, [eng], releases] = await Promise.all([
     db.select().from(analysisResultsTable).where(eq(analysisResultsTable.engagementId, engId)),
     db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId)).orderBy(asc(rootCausesTable.createdAt)),
     db.select({ clientVisiblePhase: engagementsTable.clientVisiblePhase }).from(engagementsTable).where(eq(engagementsTable.id, engId)),
+    db.select().from(artefactReleasesTable).where(eq(artefactReleasesTable.engagementId, engId)),
   ]);
-  // If the Analysis phase (3) has been released to the client, bypass per-artefact isDraft gating
-  const analysisPhaseReleased = (eng?.clientVisiblePhase ?? 0) >= 3;
-  const releases = isClient
-    ? await db.select().from(artefactReleasesTable).where(eq(artefactReleasesTable.engagementId, engId))
-    : ([] as (typeof artefactReleasesTable.$inferSelect)[]);
 
-  // For portal clients: filter artefacts by release state
-  let visibleResult = result ?? null;
+  const phaseReleased = (eng?.clientVisiblePhase ?? 0) >= 3;
+  const hiddenSections: string[] = (result?.hiddenSections as string[]) ?? [];
+  const reportRelease = result
+    ? releases.find(r => r.artefactType === "analysis" && r.artefactId === result.id) ??
+      releases.find(r => r.artefactType === "analysis")
+    : null;
+  const reportReleased = result ? isClientVisible(result.isDraft, reportRelease ?? null) : false;
+  const analysisComplete = isAnalysisResultComplete(result ?? null, rootCauses.length);
+
+  let visibleResult: typeof result | null = result ?? null;
   let visibleRootCauses = rootCauses;
-  if (isClient) {
-    if (analysisPhaseReleased) {
-      // Phase released — show everything, only respect excludedFromReport
-      visibleRootCauses = rootCauses.filter(rc => !rc.excludedFromReport);
+  const blockers: string[] = [];
+
+  if (!result) blockers.push("No diagnostic report has been generated yet.");
+  if (!phaseReleased) blockers.push("Phase not released to client.");
+  if (result && !reportReleased) blockers.push("Report not released to client.");
+  if (result && !analysisComplete) blockers.push("Analysis incomplete - re-run or repair Diagnose to generate root causes and report sections.");
+  if (result && hiddenSections.includes("root_causes")) blockers.push("Root causes are hidden from the client.");
+
+  if (asClient) {
+    if (!phaseReleased || !reportReleased || !result) {
+      visibleResult = null;
+      visibleRootCauses = [];
     } else {
-      const releaseMap = new Map(releases.map(r => [`${r.artefactType}:${r.artefactId}`, r]));
-      if (result && !isClientVisible(result.isDraft, releaseMap.get(`analysis:${result.id}`) ?? null)) {
-        visibleResult = null;
-      }
-      visibleRootCauses = rootCauses.filter(rc => {
-        if (rc.excludedFromReport) return false;
-        const rcRelease = releaseMap.get(`root_cause:${rc.id}`) ?? null;
-        if (rcRelease) return isClientVisible(null, rcRelease);
-        return visibleResult !== null;
-      });
-    }
-    // Hidden sections: null out fields for sections the consultant has hidden
-    if (visibleResult) {
-      const hidden: string[] = (visibleResult.hiddenSections as string[]) ?? [];
-      if (hidden.includes("root_causes")) visibleRootCauses = [];
-      if (hidden.length > 0) {
+      visibleRootCauses = rootCauses.filter(rc => !rc.excludedFromReport);
+      if (hiddenSections.includes("root_causes")) visibleRootCauses = [];
+      if (hiddenSections.length > 0 && visibleResult) {
         const masked: Record<string, null> = {};
-        if (hidden.includes("assessment")) Object.assign(masked, { inefficiencyScore: null, inefficiencyExplanation: null, whatWeFoundSummary: null, keyObservations: null });
-        if (hidden.includes("automation")) masked.automationOpportunities = null;
-        if (hidden.includes("bizcase")) masked.businessCaseEstimate = null;
-        if (hidden.includes("context")) masked.benchmarkComparison = null;
+        if (hiddenSections.includes("assessment")) Object.assign(masked, { inefficiencyScore: null, inefficiencyExplanation: null });
+        if (hiddenSections.includes("findings")) Object.assign(masked, { whatWeFoundSummary: null, keyObservations: null });
+        if (hiddenSections.includes("automation")) masked.automationOpportunities = null;
+        if (hiddenSections.includes("bizcase")) masked.businessCaseEstimate = null;
+        if (hiddenSections.includes("context")) masked.benchmarkComparison = null;
         if (Object.keys(masked).length > 0) visibleResult = { ...visibleResult, ...masked };
       }
     }
   }
 
+  if (result && rootCauses.length > 0 && rootCauses.every(rc => rc.excludedFromReport)) {
+    blockers.push("All root causes are excluded from the client report.");
+  }
+
+  const clientVisibleResult = !!visibleResult;
+  const clientVisibleComplete = isAnalysisResultComplete(visibleResult ?? null, visibleRootCauses.length);
+  if (asClient && phaseReleased && reportReleased && result && !clientVisibleResult) {
+    blockers.push("No client-visible diagnostic content is available.");
+  }
+  if (asClient && phaseReleased && reportReleased && result && clientVisibleResult && !clientVisibleComplete) {
+    blockers.push("Client-visible diagnostic content is incomplete.");
+  }
+
+  return {
+    result: result ?? null,
+    rootCauses,
+    visibleResult,
+    visibleRootCauses,
+    status: {
+      phaseReleased,
+      reportReleased,
+      hasResult: !!result,
+      analysisComplete,
+      hiddenSections,
+      rootCauseCount: rootCauses.length,
+      visibleRootCauseCount: visibleRootCauses.length,
+      clientVisibleResult,
+      clientVisibleComplete,
+      blockers: [...new Set(blockers)],
+    },
+  };
+}
+
+router.get("/analysis/:engId", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const snapshot = await getAnalysisVisibilitySnapshot(engId, shouldReadAsClient(req));
+
   res.json({
-    result: visibleResult ? decryptFields(visibleResult, ANALYSIS_FIELDS) : null,
-    rootCauses: decryptMany(visibleRootCauses, RC_FIELDS),
+    result: snapshot.visibleResult ? decryptFields(snapshot.visibleResult, ANALYSIS_FIELDS) : null,
+    rootCauses: decryptMany(snapshot.visibleRootCauses, RC_FIELDS),
+    visibility: snapshot.status,
   });
 });
 
@@ -493,19 +1461,42 @@ Return valid JSON with this exact structure. All text must be clean British busi
 }`;
 
   const raw = await generateText("You are a management consultant AI. Produce grounded, evidence-based analysis.", prompt);
+  const parsed = await parseAnalysisJsonWithRepair(raw);
+  const fallback = buildDeterministicAnalysis({
+    asisSteps,
+    context,
+    procCtx,
+    metrics,
+    research,
+    sectorBenchmark,
+    deterministicScore,
+    computedMetrics,
+    totalCycleTime,
+    totalHandleTime,
+    totalWaitTime,
+    valueAddRatio,
+    manualStepRatio,
+    bottleneckCount,
+    reworkCount,
+    uniqueInputs,
+    missingInputs,
+    canQuantify,
+    hasResearchData,
+  });
+  const candidate = mergeAnalysisWithFallback(parsed.value, fallback, parsed.repairedJson, asisSteps);
+  const validationIssues = validateAnalysisCandidate(candidate, asisSteps.length);
 
-  let analysisData: Record<string, unknown> = {};
-  let rootCauses: Array<Record<string, string>> = [];
-  try {
-    const jsonStr = extractJsonObject(raw);
-    if (jsonStr) {
-      analysisData = JSON.parse(jsonStr);
-      rootCauses = (analysisData.rootCauses as Array<Record<string, string>>) ?? [];
-      delete analysisData.rootCauses;
-    }
-  } catch {
-    // Leave analysisData empty — individual fields will be null
+  if (validationIssues.length > 0) {
+    res.status(502).json({
+      error: "analysis_generation_incomplete",
+      message: `The diagnostic analysis did not produce enough usable content (${validationIssues.join(", ")}). No existing findings were overwritten. Please retry after checking the Capture evidence.`,
+      details: { validationIssues, parseError: parsed.error ?? null },
+    });
+    return;
   }
+
+  const analysisData = candidate.analysisData;
+  const rootCauses = candidate.rootCauses;
 
   const rawObservations = analysisData.keyObservations;
   const keyObservationsStr = Array.isArray(rawObservations)
@@ -520,6 +1511,7 @@ Return valid JSON with this exact structure. All text must be clean British busi
   const technicalDetailObj = analysisData.technicalDetail ?? null;
   const technicalDetailStr = technicalDetailObj ? JSON.stringify(technicalDetailObj) : null;
 
+  const dataQualityGapsStr = computeAnalysisGaps(rootCauses, asisSteps);
   const plainValues = {
     engagementId: engId,
     inefficiencyScore: deterministicScore,
@@ -544,77 +1536,57 @@ Return valid JSON with this exact structure. All text must be clean British busi
     technicalDetail: technicalDetailStr,
     whatWeFoundSummary: (analysisData.whatWeFoundSummary as string) ?? null,
     isDraft: true,
-    dataQualityGaps: null, // populated after root causes saved below
+    dataQualityGaps: dataQualityGapsStr,
   };
 
   const resultValues = encryptFields(plainValues as any, ANALYSIS_FIELDS);
 
-  const existing = await db.select().from(analysisResultsTable).where(eq(analysisResultsTable.engagementId, engId));
-  let result;
-  if (existing[0]) {
-    [result] = await db.update(analysisResultsTable).set(resultValues).where(eq(analysisResultsTable.engagementId, engId)).returning();
-  } else {
-    [result] = await db.insert(analysisResultsTable).values(resultValues).returning();
-  }
+  const { result, insertedRCs } = await db.transaction(async (tx) => {
+    const existing = await tx.select().from(analysisResultsTable).where(eq(analysisResultsTable.engagementId, engId));
+    let savedResult;
+    if (existing[0]) {
+      [savedResult] = await tx.update(analysisResultsTable).set(resultValues).where(eq(analysisResultsTable.engagementId, engId)).returning();
+    } else {
+      [savedResult] = await tx.insert(analysisResultsTable).values(resultValues).returning();
+    }
 
-  // Null out FK references in design tables before deleting root causes
-  await db.update(recommendationsTable)
-    .set({ linkedRootCauseId: null } as any)
-    .where(eq(recommendationsTable.engagementId, engId));
-  await db.update(techRecommendationsTable)
-    .set({ linkedRootCauseId: null } as any)
-    .where(eq(techRecommendationsTable.engagementId, engId));
-  await db.delete(rootCausesTable).where(eq(rootCausesTable.engagementId, engId));
-  for (let i = 0; i < rootCauses.length; i++) {
-    const rc = rootCauses[i];
-    const linkedCanonicalStepKeys = Array.isArray(rc.linkedCanonicalStepKeys) ? rc.linkedCanonicalStepKeys : null;
-    await db.insert(rootCausesTable).values(encryptFields({
-      engagementId: engId,
-      title: rc.title ?? "Root Cause",
-      description: rc.description ?? "",
-      whyChain: rc.whyChain ?? null,
-      linkedSteps: rc.linkedSteps ?? null,
-      linkedStepNames: rc.linkedStepNames ?? rc.linkedSteps ?? null,
-      category: rc.category ?? null,
-      severity: rc.severity ?? null,
-      confidenceLevel: rc.confidenceLevel ?? null,
-      impactedKpi: rc.impactedKpi ?? null,
-      opportunitySize: rc.opportunitySize ?? null,
-      opportunityEstimateType: (["directional_estimate","assumption_based","not_available"].includes(rc.opportunityEstimateType ?? "") ? rc.opportunityEstimateType : "directional_estimate") as any,
-      symptomDescription: rc.symptomDescription ?? null,
-      rootCauseCategory: rc.rootCauseCategory ?? null,
-      expectedKpiEffect: rc.expectedKpiEffect ?? null,
-      linkedCanonicalStepKeys: linkedCanonicalStepKeys as any,
-      regulatoryImplication: rc.regulatoryImplication ?? null,
-      sortOrder: typeof rc.sortOrder === "number" ? rc.sortOrder : i,
-    }, RC_FIELDS));
-  }
+    // Null out FK references in design tables before replacing root causes.
+    await tx.update(recommendationsTable)
+      .set({ linkedRootCauseId: null } as any)
+      .where(eq(recommendationsTable.engagementId, engId));
+    await tx.update(techRecommendationsTable)
+      .set({ linkedRootCauseId: null } as any)
+      .where(eq(techRecommendationsTable.engagementId, engId));
+    await tx.delete(rootCausesTable).where(eq(rootCausesTable.engagementId, engId));
+    for (let i = 0; i < rootCauses.length; i++) {
+      const rc = rootCauses[i];
+      const linkedCanonicalStepKeys = Array.isArray(rc.linkedCanonicalStepKeys) ? rc.linkedCanonicalStepKeys : null;
+      await tx.insert(rootCausesTable).values(encryptFields({
+        engagementId: engId,
+        title: rc.title ?? "Root Cause",
+        description: rc.description ?? "",
+        whyChain: rc.whyChain ?? null,
+        linkedSteps: rc.linkedSteps ?? null,
+        linkedStepNames: rc.linkedStepNames ?? rc.linkedSteps ?? null,
+        category: rc.category ?? null,
+        severity: rc.severity ?? null,
+        confidenceLevel: rc.confidenceLevel ?? null,
+        impactedKpi: rc.impactedKpi ?? null,
+        opportunitySize: rc.opportunitySize ?? null,
+        opportunityEstimateType: (["directional_estimate","assumption_based","not_available"].includes(rc.opportunityEstimateType ?? "") ? rc.opportunityEstimateType : "directional_estimate") as any,
+        symptomDescription: rc.symptomDescription ?? null,
+        rootCauseCategory: rc.rootCauseCategory ?? null,
+        expectedKpiEffect: rc.expectedKpiEffect ?? null,
+        linkedCanonicalStepKeys: linkedCanonicalStepKeys as any,
+        regulatoryImplication: rc.regulatoryImplication ?? null,
+        sortOrder: typeof rc.sortOrder === "number" ? rc.sortOrder : i,
+      } as any, RC_FIELDS as any));
+    }
+    const inserted = await tx.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId));
+    return { result: savedResult, insertedRCs: inserted };
+  });
 
-  // Compute data quality gaps from saved root causes
-  const insertedRCs = await db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId));
-  const decryptedInsertedRCs = decryptMany(insertedRCs, RC_FIELDS);
-  const hypothesisRCs = decryptedInsertedRCs.filter((rc: any) => rc.confidenceLevel === "hypothesis");
-  const stepsNoTiming = asisSteps.filter(s => !s.handleTimeMinutes && !s.waitTimeMinutes);
-  const stepsNoOwner = asisSteps.filter(s => !(s as any).ownerRole && !(s as any).swimlane);
-  const analysisGaps: string[] = [];
-  if (hypothesisRCs.length > 0) {
-    const affectedSteps = [...new Set(
-      hypothesisRCs.flatMap((rc: any) => (rc.linkedStepNames ?? "").split(",").map((s: string) => s.trim()).filter(Boolean))
-    )].slice(0, 4);
-    analysisGaps.push(`${hypothesisRCs.length} root cause${hypothesisRCs.length > 1 ? "s are" : " is"} hypothesis-grade — additional evidence needed${affectedSteps.length > 0 ? ` for: ${affectedSteps.join(", ")}` : ""}`);
-  }
-  if (stepsNoTiming.length > 3) {
-    analysisGaps.push(`${stepsNoTiming.length} steps have no timing data — adding handle/wait time estimates would enable a quantified business case`);
-  }
-  if (stepsNoOwner.length > 2) {
-    analysisGaps.push(`${stepsNoOwner.length} steps have no owner or swimlane — assigning ownership strengthens governance recommendations`);
-  }
-  const dataQualityGapsStr = analysisGaps.length > 0 ? JSON.stringify(analysisGaps) : null;
-  if (dataQualityGapsStr !== null) {
-    const gapEncrypted = encryptFields({ dataQualityGaps: dataQualityGapsStr } as any, ["dataQualityGaps"] as any);
-    await db.update(analysisResultsTable).set(gapEncrypted).where(eq(analysisResultsTable.engagementId, engId));
-    result = { ...result, dataQualityGaps: dataQualityGapsStr } as any;
-  }
+  await refreshAsisSnapshotAfterAnalysis(engId, asisSteps, rootCauses, analysisData).catch(() => {});
 
   // Generate hypothesis questions (2C) — fire async after response is sent
   const hypothesisRCsForQs = insertedRCs.filter((rc: any) => rc.confidenceLevel === "hypothesis");
@@ -636,7 +1608,43 @@ Return valid JSON with this exact structure. All text must be clean British busi
     }
   })();
 
-  res.json(decryptFields(result, ANALYSIS_FIELDS));
+  res.json({
+    ...decryptFields(result, ANALYSIS_FIELDS),
+    generationStatus: candidate.generationStatus,
+    usedFallback: candidate.usedFallback,
+    repairedJson: candidate.repairedJson,
+  });
+});
+
+router.post("/analysis/:engId/repair", requireConsultant, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const prepared = await buildDeterministicRepairCandidate(engId);
+  if (!prepared.ok) {
+    res.status(prepared.status).json({
+      error: prepared.error,
+      message: prepared.message,
+      details: "details" in prepared ? prepared.details : undefined,
+    });
+    return;
+  }
+
+  const { result, insertedRCs } = await persistAnalysisReplacement({
+    engId,
+    plainValues: prepared.plainValues,
+    rootCauses: prepared.candidate.rootCauses,
+    asisSteps: prepared.asisSteps,
+    analysisData: prepared.candidate.analysisData,
+  });
+  const snapshot = await getAnalysisVisibilitySnapshot(engId, true);
+
+  res.json({
+    result: decryptFields(result, ANALYSIS_FIELDS),
+    rootCauses: decryptMany(insertedRCs, RC_FIELDS),
+    visibility: snapshot.status,
+    generationStatus: prepared.candidate.generationStatus,
+    usedFallback: true,
+    repaired: true,
+  });
 });
 
 router.get("/analysis/:engId/root-causes", requireAuth, async (req, res): Promise<void> => {
@@ -896,7 +1904,8 @@ Rules:
   const rawJson = await generateText(systemPrompt, userPrompt, 1500);
   let aiData: any = {};
   try {
-    aiData = extractJsonObject(rawJson) ?? {};
+    const parsedSnapshot = safeParseModelJson<any>(rawJson, { expectedRoot: "object", contextLabel: "AS-IS snapshot" });
+    aiData = parsedSnapshot.ok ? parsedSnapshot.value : {};
   } catch {}
 
   // ── Variant summary narrative ─────────────────────────────────────────────────
@@ -945,16 +1954,36 @@ Rules:
   res.json({ snapshot });
 });
 
+router.get("/analysis/:engId/visibility", requireConsultant, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const snapshot = await getAnalysisVisibilitySnapshot(engId, true);
+  res.json(snapshot.status);
+});
+
 // ── Client "What We Found" summary ────────────────────────────────────────────
 router.get("/analysis/:engId/client-summary", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
 
-  const [rawAnalysis] = await db.select().from(analysisResultsTable).where(eq(analysisResultsTable.engagementId, engId));
+  const snapshot = await getAnalysisVisibilitySnapshot(engId, shouldReadAsClient(req));
+  const rawAnalysis = shouldReadAsClient(req) ? snapshot.visibleResult : snapshot.result;
   const analysis = rawAnalysis ? decryptFields(rawAnalysis, ANALYSIS_FIELDS) : null;
   if (!analysis) { res.json({ summary: null }); return; }
 
-  const rawRootCauses = await db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId)).orderBy(asc(rootCausesTable.createdAt));
+  const rawRootCauses = shouldReadAsClient(req) ? snapshot.visibleRootCauses : snapshot.rootCauses;
   const rootCauses = decryptMany(rawRootCauses, RC_FIELDS);
+  const hasCompleteStoredSummary =
+    rootCauses.length > 0 &&
+    hasText((analysis as any).whatWeFoundSummary) &&
+    hasText((analysis as any).inefficiencyExplanation) &&
+    hasText((analysis as any).keyObservations);
+  if (hasCompleteStoredSummary) {
+    res.json({ summary: (analysis as any).whatWeFoundSummary });
+    return;
+  }
+  if (rootCauses.length === 0) {
+    res.json({ summary: null, status: "incomplete" });
+    return;
+  }
 
   const rawContext = await db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId));
   const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
@@ -1022,6 +2051,17 @@ router.post("/analysis/:engId/release", requireConsultant, async (req, res): Pro
     .from(analysisResultsTable)
     .where(eq(analysisResultsTable.engagementId, engId));
   if (!result) { res.status(404).json({ error: "No analysis result found — run analysis first" }); return; }
+  if (doRelease) {
+    const snapshot = await getAnalysisVisibilitySnapshot(engId, false);
+    if (!snapshot.status.analysisComplete) {
+      res.status(422).json({
+        error: "analysis_incomplete",
+        message: "The diagnostic report cannot be released until it has client summary, key observations, business case, benchmark/context and at least one root cause. Re-run or repair Diagnose first.",
+        blockers: snapshot.status.blockers,
+      });
+      return;
+    }
+  }
 
   const newStatus = doRelease ? "released" : "reviewed";
   const newVisibility = doRelease ? "client" : "internal";
