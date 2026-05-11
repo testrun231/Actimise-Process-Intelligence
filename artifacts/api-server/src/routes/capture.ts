@@ -378,6 +378,11 @@ function buildClassifiedStepInsert(
     reworkRate: (classified as any).reworkRate ?? null,
     ownerConcentration: (classified as any).ownerConcentration ?? null,
     branchLabels: (classified as any).branchLabels ?? null,
+    sourceStepId: classified.sourceStepId ?? null,
+    gatewayType: classified.gatewayType ?? null,
+    pathLabel: classified.pathLabel ?? null,
+    isParallelTrack: classified.isParallelTrack === true,
+    terminatesPath: classified.terminatesPath === true,
   } as any, STEP_FIELDS);
 }
 
@@ -446,6 +451,7 @@ function parseExtractionOutputToItems(
         ownershipBottleneck: s.flags?.ownership_bottleneck === true,
         evidenceGapFlag: s.flags?.evidence_gap === true,
         isAutomationCandidate: s.flags?.automation_candidate === true,
+        bpmnElementType: s.bpmn_element_type ?? s.bpmnElementType ?? (s.type === "gateway" ? "gatewayExclusive" : null),
         reworkRate: s.metrics?.rework_rate ?? null,
         ownerConcentration: s.owner_concentration ?? null,
         actionType: s.action_type ?? null,
@@ -3304,6 +3310,365 @@ After processing ALL sources and gateways above, verify your steps[] count is at
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`;
 }
 
+type MessyCsvFallbackResult = {
+  payload: Record<string, unknown>;
+  warnings: string[];
+};
+
+function cleanProcessPhrase(input: string | null | undefined, fallbackFileName: string): string {
+  const source = (input?.trim() || fallbackFileName.replace(/\.[^.]+$/, ""))
+    .replace(/[_-]+/g, " ")
+    .replace(/\b\d{6,}\b/g, " ");
+  const words = source
+    .toLowerCase()
+    .split(/\s+/)
+    .map((w) => w.replace(/[^a-z0-9]/g, ""))
+    .filter((w) =>
+      w.length > 1 &&
+      ![
+        "actimise", "csv", "tsv", "json", "txt", "messy", "swimlane", "exception",
+        "exceptions", "export", "source", "data", "file", "test", "log", "rows",
+      ].includes(w)
+    );
+  if (words.length === 0) return "business case";
+  return words.slice(0, 3).join(" ");
+}
+
+function titleCasePhrase(input: string): string {
+  return input
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => `${w.charAt(0).toUpperCase()}${w.slice(1)}`)
+    .join(" ");
+}
+
+function findHeaderIndex(headers: string[], patterns: RegExp[]): number {
+  return headers.findIndex((h) => patterns.some((p) => p.test(h.toLowerCase())));
+}
+
+function countColumnValues(rows: string[][], columnIndex: number): Map<string, number> {
+  const counts = new Map<string, number>();
+  if (columnIndex < 0) return counts;
+  for (const row of rows) {
+    const value = (row[columnIndex] ?? "").trim();
+    if (!value || /^(n\/a|na|null|none|unknown|tbd|\?)$/i.test(value)) continue;
+    counts.set(value, (counts.get(value) ?? 0) + 1);
+  }
+  return counts;
+}
+
+function sortedCounts(counts: Map<string, number>, limit: number): Array<[string, number]> {
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, limit);
+}
+
+function sampleEvidenceIds(fileName: string, rows: string[][], columnIndex: number, value?: string, limit = 8): string[] {
+  const ids: string[] = [];
+  for (let i = 0; i < rows.length && ids.length < limit; i += 1) {
+    if (columnIndex >= 0 && value !== undefined && (rows[i][columnIndex] ?? "").trim() !== value) continue;
+    ids.push(`${fileName}:row_${i + 2}`);
+  }
+  return ids.length > 0 ? ids : [`${fileName}:row_sample`];
+}
+
+function outcomeStepName(label: string, processPhrase: string): string {
+  const lower = label.toLowerCase();
+  if (/\b(missing|incomplete|docs?|document|info|information)\b/.test(lower)) return `Chase missing ${processPhrase} details`;
+  if (/\b(reject|rejected|decline|declined|fail|failed|invalid)\b/.test(lower)) return `Reject failed ${processPhrase} case`;
+  if (/\b(hold|pending|wait|waiting|blocked|stalled)\b/.test(lower)) return `Wait for ${processPhrase} resolution`;
+  if (/\b(escalat|exception|risk|review|manual)\b/.test(lower)) return `Escalate ${processPhrase} exception`;
+  if (/\b(no response|dropped|abandon|timeout|unanswered)\b/.test(lower)) return `Close dormant ${processPhrase} case`;
+  if (/\b(approve|approved|complete|completed|success|passed|ready|active)\b/.test(lower)) return `Progress approved ${processPhrase} case`;
+  if (/\b(open|new|started|submitted)\b/.test(lower)) return `Route open ${processPhrase} case`;
+  return `Route ${processPhrase} by outcome`;
+}
+
+function activityStepName(label: string, processPhrase: string): string {
+  const cleaned = label
+    .replace(/[_-]+/g, " ")
+    .replace(/[^a-zA-Z0-9 ]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+  const first = cleaned.split(/\s+/)[0] ?? "";
+  const imperative = new Set(["receive", "review", "check", "verify", "validate", "approve", "reject", "send", "request", "chase", "escalate", "update", "create", "complete", "submit", "record", "log", "route", "assign"]);
+  if (imperative.has(first)) {
+    return titleCasePhrase(cleaned).replace(/^(.)/, (m) => m.toUpperCase()).slice(0, 70);
+  }
+  if (/\b(kyc|aml|compliance|id|identity)\b/.test(cleaned)) return `Verify ${processPhrase} compliance evidence`;
+  if (/\b(email|message|whatsapp|call|contact|reply)\b/.test(cleaned)) return `Send ${processPhrase} communication update`;
+  if (/\b(document|form|file|upload)\b/.test(cleaned)) return `Review ${processPhrase} documents`;
+  return `Handle ${processPhrase} ${cleaned.split(/\s+/).slice(0, 2).join(" ")}`.trim();
+}
+
+function isLikelyExceptionValue(label: string): boolean {
+  return /\b(no response|missing|incomplete|reject|rejected|decline|failed|fail|hold|pending|blocked|stalled|exception|escalat|manual|risk|timeout|dropped|unanswered|chase)\b/i.test(label);
+}
+
+function buildDeterministicMessyCsvExtraction(opts: {
+  fileName: string;
+  csvText: string;
+  targetProcessName?: string | null;
+  contextStr?: string;
+}): MessyCsvFallbackResult | null {
+  const lines = opts.csvText.split(/\r?\n/).filter((l) => l.trim());
+  if (lines.length < 2) return null;
+
+  const headers = parseCSVRow(lines[0] ?? "");
+  const rows = lines
+    .slice(1)
+    .map(parseCSVRow)
+    .filter((row) => row.some((cell) => String(cell ?? "").trim()));
+  if (rows.length === 0) return null;
+
+  const processPhrase = cleanProcessPhrase(opts.targetProcessName, opts.fileName);
+  const targetProcessName = opts.targetProcessName?.trim() || titleCasePhrase(processPhrase);
+
+  const activityIdx = findHeaderIndex(headers, [/activity/, /event/, /action/, /task/, /step/, /stage/, /phase/]);
+  const statusIdx = findHeaderIndex(headers, [/status/, /state/, /outcome/, /result/, /resolution/, /decision/, /disposition/, /verdict/]);
+  const actorIdx = findHeaderIndex(headers, [/owner/, /agent/, /assignee/, /actor/, /user/, /team/, /role/, /advisor/, /consultant/, /performer/]);
+  const channelIdx = findHeaderIndex(headers, [/channel/, /source/, /platform/, /system/, /tool/, /app/]);
+  const notesIdx = findHeaderIndex(headers, [/note/, /comment/, /description/, /message/, /detail/, /issue/, /exception/, /reason/]);
+
+  const hasComplianceSignal = headers.join(" ").match(/\b(kyc|aml|compliance|risk|identity|id)\b/i) ||
+    rows.some((row) => row.join(" ").match(/\b(kyc|aml|compliance|risk|identity|passport|document)\b/i));
+  const hasClientSignal = opts.contextStr?.match(/\b(client|customer|guest|student|patient|tenant|applicant)\b/i) ||
+    headers.join(" ").match(/\b(client|customer|guest|student|patient|tenant|applicant)\b/i);
+
+  const swimlanes: Array<{ id: string; name: string; description: string | null; actor_type?: string }> = [
+    { id: "sl_client", name: hasClientSignal ? "Client / Customer" : "Requester", description: null, actor_type: "customer" },
+    { id: "sl_ops", name: "Operations Team", description: null },
+  ];
+  if (hasComplianceSignal) swimlanes.push({ id: "sl_compliance", name: "Compliance / Review", description: null });
+
+  const topActors = sortedCounts(countColumnValues(rows, actorIdx), 2).map(([actor]) => actor).filter(Boolean);
+  if (!hasComplianceSignal && topActors.length > 0) {
+    swimlanes[1] = { id: "sl_ops", name: topActors.length === 1 ? `${topActors[0]} / Operations` : "Internal Operations", description: null };
+  }
+
+  const systemValues = sortedCounts(countColumnValues(rows, channelIdx), 4).map(([v]) => v);
+  const systemsUsed = systemValues.length > 0 ? systemValues : [];
+  const steps: any[] = [];
+  const gateways: any[] = [];
+  const loops: any[] = [];
+
+  const addStep = (step: any) => {
+    steps.push({
+      description: null,
+      action_type: "manual",
+      systems_used: systemsUsed,
+      evidence_status: "observed",
+      evidence_source_ids: sampleEvidenceIds(opts.fileName, rows, -1, undefined, 6),
+      confidence: 0.72,
+      flags: {
+        volume_bottleneck: false,
+        ownership_bottleneck: false,
+        automation_candidate: false,
+        evidence_gap: false,
+        manual: true,
+      },
+      metrics: { event_count: rows.length, median_time_to_complete_mins: null, rework_rate: 0 },
+      owner_concentration: { top_actor: topActors[0] ?? "", top_actor_share: topActors.length === 1 ? 1 : 0 },
+      gateway_type: null,
+      path_label: null,
+      is_parallel_track: false,
+      terminates_path: false,
+      ...step,
+      number: steps.length + 1,
+    });
+  };
+
+  addStep({
+    id: "s_1",
+    lane_id: "sl_client",
+    type: "start",
+    name: `Receive ${processPhrase} request`,
+    description: `Rows in ${opts.fileName} show ${processPhrase} work entering the process.`,
+  });
+  addStep({
+    id: "s_2",
+    lane_id: "sl_ops",
+    type: "task",
+    name: `Record ${processPhrase} details`,
+    description: "Capture the row-level case, owner, channel, and notes fields before routing the work.",
+    flags: { volume_bottleneck: rows.length >= 50, ownership_bottleneck: false, automation_candidate: true, evidence_gap: false, manual: true },
+  });
+
+  const activityCounts = countColumnValues(rows, activityIdx);
+  const activityHeader = headers[activityIdx]?.toLowerCase() ?? "";
+  const activityLooksLikeStatus = /status|state|outcome|result|decision|resolution/.test(activityHeader);
+  for (const [activity, count] of sortedCounts(activityCounts, 5)) {
+    if (activityLooksLikeStatus || count < 2) continue;
+    const id = `s_activity_${slugify(activity) || steps.length + 1}`;
+    addStep({
+      id,
+      lane_id: /system|automation|platform/i.test(activity) ? "sl_ops" : "sl_ops",
+      type: "task",
+      name: activityStepName(activity, processPhrase),
+      description: `Observed ${count} row(s) with activity value "${activity}".`,
+      evidence_source_ids: sampleEvidenceIds(opts.fileName, rows, activityIdx, activity),
+      metrics: { event_count: count, median_time_to_complete_mins: null, rework_rate: 0 },
+      flags: { volume_bottleneck: count / rows.length >= 0.25, ownership_bottleneck: false, automation_candidate: count >= 5, evidence_gap: false, manual: true },
+    });
+  }
+
+  const branchAnalyses = analyseCSVBranches([{ fileName: opts.fileName, csvText: opts.csvText }]);
+  let branchCols = branchAnalyses[0]?.categoricalCols ?? [];
+  if (branchCols.length === 0 && statusIdx >= 0) {
+    const valueCounts = Object.fromEntries(sortedCounts(countColumnValues(rows, statusIdx), 10));
+    if (Object.keys(valueCounts).length >= 2) {
+      branchCols = [{ colName: headers[statusIdx] ?? "status", valueCounts, totalNonEmpty: Object.values(valueCounts).reduce((a, b) => a + b, 0) }];
+    }
+  }
+
+  const selectedBranchCols = branchCols.slice(0, 2);
+  let previousMainStepId = steps[steps.length - 1]?.id ?? "s_2";
+  for (const col of selectedBranchCols) {
+    const colSlug = slugify(col.colName) || `outcome_${gateways.length + 1}`;
+    const gatewayId = `gw_${colSlug}`;
+    addStep({
+      id: gatewayId,
+      lane_id: "sl_ops",
+      type: "gateway",
+      name: `Assess ${processPhrase} outcome`,
+      description: `Branch by "${col.colName}" values found in ${opts.fileName}.`,
+      evidence_source_ids: sampleEvidenceIds(opts.fileName, rows, statusIdx),
+      gateway_type: "XOR",
+      bpmn_element_type: "gatewayExclusive",
+    });
+
+    const paths: Array<{ label: string; to_step_id: string; evidence_source_ids: string[] }> = [];
+    for (const [label, count] of Object.entries(col.valueCounts).sort((a, b) => b[1] - a[1]).slice(0, 8)) {
+      const branchStepId = `s_${colSlug}_${slugify(label) || paths.length + 1}`;
+      const exception = isLikelyExceptionValue(label);
+      addStep({
+        id: branchStepId,
+        lane_id: exception && hasComplianceSignal ? "sl_compliance" : "sl_ops",
+        type: "task",
+        name: outcomeStepName(label, processPhrase),
+        description: `Exception/status path for ${col.colName}="${label}" (${count} row(s)).`,
+        evidence_source_ids: sampleEvidenceIds(opts.fileName, rows, headers.indexOf(col.colName), label),
+        confidence: 0.76,
+        path_label: label,
+        terminates_path: exception,
+        flags: {
+          volume_bottleneck: count / rows.length >= 0.25,
+          ownership_bottleneck: false,
+          automation_candidate: !exception && count >= 5,
+          evidence_gap: false,
+          manual: true,
+        },
+        metrics: { event_count: count, median_time_to_complete_mins: null, rework_rate: exception ? Math.min(1, count / rows.length) : 0 },
+      });
+      paths.push({ label, to_step_id: branchStepId, evidence_source_ids: sampleEvidenceIds(opts.fileName, rows, headers.indexOf(col.colName), label, 4) });
+    }
+
+    gateways.push({
+      id: gatewayId,
+      type: "XOR",
+      description: `Decision branches created from categorical column "${col.colName}".`,
+      after_step_id: gatewayId,
+      evidence_status: "observed",
+      confidence: 0.74,
+      paths,
+    });
+    previousMainStepId = gatewayId;
+  }
+
+  const notesCounts = notesIdx >= 0
+    ? rows.filter((row) => isLikelyExceptionValue(row[notesIdx] ?? "")).length
+    : rows.filter((row) => isLikelyExceptionValue(row.join(" "))).length;
+  if (notesCounts > 0) {
+    const reworkId = "s_rework_chase";
+    addStep({
+      id: reworkId,
+      lane_id: "sl_ops",
+      type: "task",
+      name: `Chase delayed ${processPhrase} response`,
+      description: `${notesCounts} row(s) contain exception, delay, missing-information, or chase language.`,
+      evidence_source_ids: sampleEvidenceIds(opts.fileName, rows, notesIdx >= 0 ? notesIdx : -1, undefined, 8),
+      path_label: "Exception / rework",
+      flags: { volume_bottleneck: notesCounts / rows.length >= 0.2, ownership_bottleneck: false, automation_candidate: notesCounts >= 5, evidence_gap: false, manual: true },
+      metrics: { event_count: notesCounts, median_time_to_complete_mins: null, rework_rate: Math.min(1, notesCounts / rows.length) },
+    });
+    loops.push({
+      id: "loop_rework_1",
+      from_step_id: reworkId,
+      back_to_step_id: previousMainStepId,
+      trigger_condition: "Missing information, no response, rejected outcome, or stalled case requires re-check.",
+      observed_frequency: notesCounts / rows.length > 0.3 ? "often" : "sometimes",
+      evidence_source_ids: sampleEvidenceIds(opts.fileName, rows, notesIdx >= 0 ? notesIdx : -1, undefined, 6),
+    });
+  }
+
+  addStep({
+    id: "s_end",
+    lane_id: "sl_ops",
+    type: "end",
+    name: `Complete ${processPhrase} outcome`,
+    description: "The case leaves the captured AS-IS process once the normal or exception path has been resolved.",
+    evidence_status: "inferred",
+    evidence_source_ids: ["inferred_no_source"],
+    confidence: 0.62,
+  });
+
+  return {
+    payload: {
+      target_process_name: targetProcessName,
+      swimlanes,
+      steps,
+      gateways,
+      loops,
+      end_events: [{
+        id: "ee_complete",
+        name: `${titleCasePhrase(processPhrase)} complete`,
+        description: null,
+        desirable: true,
+        after_step_id: "s_end",
+        evidence_source_ids: ["inferred_no_source"],
+      }],
+      dataType: "mixed",
+      summary: `Deterministic fallback extracted a draft AS-IS model from ${rows.length} messy row(s), preserving status/outcome branches and exception/rework signals for consultant review.`,
+      scope_summary: {
+        in_scope: [`Rows that describe ${processPhrase} intake, routing, status, outcomes, exceptions, and completion.`],
+        out_of_scope: ["Rows with unrelated notes or empty operational content should be reviewed manually."],
+        scope_confidence: opts.targetProcessName ? "medium" : "low",
+      },
+      alias_resolutions: topActors.length > 0 ? topActors.map((actor) => ({
+        canonical: actor,
+        surface_forms: [actor],
+        merge_rule: "Single actor value observed in messy CSV fallback.",
+        confidence: 0.7,
+      })) : [],
+      column_semantics: headers.map((column) => ({
+        source_file: opts.fileName,
+        column,
+        inferred_meaning: column,
+        content_type: /status|outcome|result|decision|resolution/i.test(column) ? "status" : /note|message|description|comment/i.test(column) ? "free_text" : "data",
+        used_in_extraction: true,
+      })),
+      out_of_scope_events: [],
+      unplaced_events: [],
+      unused_inputs: [],
+      evidence_gaps: [{
+        where: opts.fileName,
+        gap_description: "AI extractor returned no direct steps, so a deterministic fallback produced a conservative draft.",
+        remediation: "Consultant should review branch labels, swimlanes, and any inferred completion step before client release.",
+      }],
+      capture_readiness: { score_0_100: selectedBranchCols.length > 0 ? 65 : 50, reasons: ["Messy CSV parsed with deterministic fallback", `${rows.length} source rows available`] },
+      low_evidence_warning: true,
+      self_check_notes: "Deterministic fallback emitted steps, branch labels, exception/rework loop metadata, and source row references because the model returned no usable steps.",
+    },
+    warnings: [
+      "AI returned no direct process steps; deterministic messy-CSV fallback created a conservative draft for consultant review.",
+      selectedBranchCols.length > 0
+        ? `Detected ${selectedBranchCols.length} categorical branch column(s): ${selectedBranchCols.map((c) => c.colName).join(", ")}.`
+        : "No strong categorical branch column detected; fallback used generic intake/review/completion steps.",
+    ],
+  };
+}
+
 // ── Branch skeleton generator ─────────────────────────────────────────────────
 // Produces a pre-structured JSON skeleton with ALL branch step IDs pre-filled
 // so the AI cannot skip any mandatory branch. It only needs to fill in
@@ -3701,7 +4066,30 @@ router.post("/capture/:engId/import-sessions/:sessionId/complete", requireAuth, 
 
     for (const source of sourcesWithContent) {
       const sourceSummary = buildCsvIntelligenceSummary(source.fileName, source.csvText);
-      const sourcePrompt = `${contextStr ? `ENGAGEMENT CONTEXT:\n${contextStr}\n\n` : ""}${systemPromptPrefix}\n\nSOURCE-SPECIFIC EXTRACTION\nProcess this one file independently. Do not fail other sources if this file has issues.\n\n${sourceSummary.promptContent}\n\nRules:\n- Return ONLY valid JSON. No markdown fences, no prose.\n- Distinguish object_type values: process_step, evidence_fragment, issue_signal, change_observation, stakeholder_note, metric, system_reference.\n- Do NOT turn every row/event into a process step. Convert repeated activity/event rows into a smaller set of business activities with frequency and timing evidence.\n- For event logs, activity rows support/measure process steps; do not create hundreds of process nodes.\n- Use wait_time_minutes for waiting/delay/dormancy; use handle_time_minutes only for active work.\n- Preserve source evidence by referencing source file name and row/activity summaries in descriptions or evidence fields.\n\nExpected JSON shape:\n${CAPTURE_ASIS_OUTPUT_SHAPE_V2.replace('"rowCount": 0', `"rowCount": ${source.rowCount}`)}`;
+      const sourceBranchMandateBlock = buildBranchMandateBlock(
+        analyseCSVBranches([{ fileName: source.fileName, csvText: source.csvText }]),
+      );
+      let sourceWarnings = [...sourceSummary.warnings];
+      const sourcePrompt = `${contextStr ? `ENGAGEMENT CONTEXT:\n${contextStr}\n\n` : ""}${systemPromptPrefix}
+${sourceBranchMandateBlock}
+
+SOURCE-SPECIFIC EXTRACTION
+Process this one file independently. Do not fail other sources if this file has issues.
+
+${sourceSummary.promptContent}
+
+Rules:
+- Return ONLY valid JSON. No markdown fences, no prose.
+- Distinguish object_type values: process_step, evidence_fragment, issue_signal, change_observation, stakeholder_note, metric, system_reference.
+- Do NOT turn every row/event into a process step. Convert repeated activity/event rows into a smaller set of business activities with frequency and timing evidence.
+- For messy spreadsheets with no activity column, infer the workflow from status/outcome/notes/free-text patterns and still emit a conservative draft process.
+- Preserve exception paths by setting path_label on branch steps, gateway_type="XOR" on decision steps, and terminates_path=true where a case drops, stalls, rejects, or routes to manual exception handling.
+- For event logs, activity rows support/measure process steps; do not create hundreds of process nodes.
+- Use wait_time_minutes for waiting/delay/dormancy; use handle_time_minutes only for active work.
+- Preserve source evidence by referencing source file name and row/activity summaries in descriptions or evidence fields.
+
+Expected JSON shape:
+${CAPTURE_ASIS_OUTPUT_SHAPE_V2.replace('"rowCount": 0', `"rowCount": ${source.rowCount}`)}`;
 
       const baseResult = {
         dataSourceId: source.id,
@@ -3752,7 +4140,7 @@ router.post("/capture/:engId/import-sessions/:sessionId/complete", requireAuth, 
             ...baseResult,
             status: "failed",
             extractedSteps: 0,
-            warnings: sourceSummary.warnings,
+            warnings: sourceWarnings,
             errorCode: "MODEL_JSON_PARSE_FAILED",
             errorMessage: `AI returned invalid JSON after repair: ${parsed.error}`,
             error: `AI returned invalid JSON after repair: ${parsed.error}`,
@@ -3776,7 +4164,18 @@ router.post("/capture/:engId/import-sessions/:sessionId/complete", requireAuth, 
 
         // One conservative extraction retry for this source only; never fail the whole batch.
         if (parsedItems.length === 0) {
-          const recoveryPrompt = `Extract a minimal set of business process steps or supporting observations from this source summary. Return only JSON with {"steps": [...], "target_process_name": "...", "swimlanes": [...]}. Do not make one step per row.\n\n${sourceSummary.promptContent}`;
+          const recoveryPrompt = `Extract a minimal AS-IS process model from this messy source. Return only valid JSON with {"target_process_name":"...","swimlanes":[...],"steps":[...],"gateways":[...],"loops":[...],"end_events":[...]}. Do not make one step per row.
+
+Hard requirements:
+- Emit at least 4 steps if the source has non-empty rows.
+- Include one decision/gateway if status, outcome, result, decision, resolution, escalation, or response columns have multiple values.
+- Put the raw branch value on steps[].path_label for each branch.
+- Mark exception/drop/rework/no-response branches with terminates_path=true when they do not return to the normal flow.
+- Use row counts and representative row references in metrics/evidence_source_ids.
+
+${sourceBranchMandateBlock}
+
+${sourceSummary.promptContent}`;
           const recoveryRaw = await generateText(
             "Return only strict JSON. Extract observable business activities, metrics, evidence fragments, and issues; not every row.",
             recoveryPrompt,
@@ -3807,11 +4206,34 @@ router.post("/capture/:engId/import-sessions/:sessionId/complete", requireAuth, 
         }
 
         if (parsedItems.length === 0) {
+          const fallback = buildDeterministicMessyCsvExtraction({
+            fileName: source.fileName,
+            csvText: source.csvText,
+            targetProcessName: context?.targetProcess ?? null,
+            contextStr,
+          });
+          if (fallback) {
+            sourceWarnings = [...sourceWarnings, ...fallback.warnings];
+            payload = fallback.payload;
+            const deterministic = parseExtractionOutputToItems(payload, batchIdForSource);
+            parsedItems = deterministic.rawItems;
+            parsedMeta = deterministic.extractionMeta;
+            req.log.info({
+              engId,
+              importSessionId: sessionId,
+              dataSourceId: source.id,
+              fileName: source.fileName,
+              fallbackSteps: parsedItems.length,
+            }, "[Import Session] deterministic messy CSV fallback emitted steps");
+          }
+        }
+
+        if (parsedItems.length === 0) {
           sourceResults.push({
             ...baseResult,
             status: "partial",
             extractedSteps: 0,
-            warnings: [...sourceSummary.warnings, "No direct process steps extracted; source kept as supporting evidence."],
+            warnings: [...sourceWarnings, "No direct process steps extracted; source kept as supporting evidence."],
             errorCode: null,
             errorMessage: null,
             error: null,
@@ -3833,7 +4255,7 @@ router.post("/capture/:engId/import-sessions/:sessionId/complete", requireAuth, 
             ...baseResult,
             status: "failed",
             extractedSteps: 0,
-            warnings: [...sourceSummary.warnings, ...sourceValidation.blockingIssues.map((issue) => issue.message)],
+            warnings: [...sourceWarnings, ...sourceValidation.blockingIssues.map((issue) => issue.message)],
             errorCode: "VALIDATION_BLOCKED",
             errorMessage: sourceValidation.summary,
             error: sourceValidation.summary,
@@ -3847,7 +4269,7 @@ router.post("/capture/:engId/import-sessions/:sessionId/complete", requireAuth, 
         if (parsedMeta) extractionMetas.push(parsedMeta);
         const processStepCount = classifyItems(parsedItems).filter((c) => c.objectType === "process_step").length;
         const warnings = [
-          ...sourceSummary.warnings,
+          ...sourceWarnings,
           ...(sourceValidation.status === "warn" ? [sourceValidation.summary] : []),
         ];
         const sourceStatus: SourceExtractionStatus = warnings.length > 0 || processStepCount === 0 ? "partial" : "success";
@@ -3890,7 +4312,7 @@ router.post("/capture/:engId/import-sessions/:sessionId/complete", requireAuth, 
           ...baseResult,
           status: "failed",
           extractedSteps: 0,
-          warnings: sourceSummary.warnings,
+          warnings: sourceWarnings,
           errorCode: "SOURCE_EXTRACTION_FAILED",
           errorMessage,
           error: errorMessage,
@@ -4657,6 +5079,10 @@ router.post("/capture/:engId/data-sources/:dataSourceId/extract", requireAuth, a
   ].filter(Boolean).join("\n") : "";
 
   const sourceSummary = buildCsvIntelligenceSummary(sourceRecord.fileName, csvText);
+  const sourceBranchMandateBlock = buildBranchMandateBlock(
+    analyseCSVBranches([{ fileName: sourceRecord.fileName, csvText }]),
+  );
+  let sourceWarnings = [...sourceSummary.warnings];
   const modelUsed = process.env.AI_MODEL_PRIMARY ?? "claude-sonnet-4-5-20250929";
   const baseResult = {
     dataSourceId,
@@ -4668,7 +5094,17 @@ router.post("/capture/:engId/data-sources/:dataSourceId/extract", requireAuth, a
   };
 
   try {
-    const prompt = `${contextStr ? `ENGAGEMENT CONTEXT:\n${contextStr}\n\n` : ""}${CAPTURE_ASIS_SYSTEM_PROMPT_V2}\n\nSINGLE SOURCE RETRY EXTRACTION\n${sourceSummary.promptContent}\n\nReturn ONLY valid JSON. Distinguish process_step, evidence_fragment, issue_signal, change_observation, stakeholder_note, metric, and system_reference. Do not create one step per row.\n\n${CAPTURE_ASIS_OUTPUT_SHAPE_V2.replace('"rowCount": 0', `"rowCount": ${sourceSummary.rowCount}`)}`;
+    const prompt = `${contextStr ? `ENGAGEMENT CONTEXT:\n${contextStr}\n\n` : ""}${CAPTURE_ASIS_SYSTEM_PROMPT_V2}
+${sourceBranchMandateBlock}
+
+SINGLE SOURCE RETRY EXTRACTION
+${sourceSummary.promptContent}
+
+Return ONLY valid JSON. Distinguish process_step, evidence_fragment, issue_signal, change_observation, stakeholder_note, metric, and system_reference. Do not create one step per row.
+For messy spreadsheets with no activity column, infer the workflow from status/outcome/notes/free-text patterns and still emit a conservative draft process.
+Preserve exception paths by setting path_label on branch steps, gateway_type="XOR" on decision steps, and terminates_path=true where a case drops, stalls, rejects, or routes to manual exception handling.
+
+${CAPTURE_ASIS_OUTPUT_SHAPE_V2.replace('"rowCount": 0', `"rowCount": ${sourceSummary.rowCount}`)}`;
     const raw = await generateText(
       "You are a senior process analyst. Return only strict JSON for the requested extraction. No markdown, no commentary, no preamble.",
       prompt,
@@ -4697,7 +5133,7 @@ router.post("/capture/:engId/data-sources/:dataSourceId/extract", requireAuth, a
         ...baseResult,
         status: "failed",
         extractedSteps: 0,
-        warnings: sourceSummary.warnings,
+        warnings: sourceWarnings,
         errorCode: "MODEL_JSON_PARSE_FAILED",
         errorMessage: `AI returned invalid JSON after repair: ${parsed.error}`,
         error: `AI returned invalid JSON after repair: ${parsed.error}`,
@@ -4709,10 +5145,34 @@ router.post("/capture/:engId/data-sources/:dataSourceId/extract", requireAuth, a
     }
 
     const batchId = `batch_${engId}_${importSession.id}_${dataSourceId}_${Date.now()}`;
-    const parsedOutput = Array.isArray(parsed.value.steps) && (parsed.value.steps as any[]).length > 0
+    let payload = parsed.value;
+    let parsedOutput = Array.isArray(payload.steps) && (payload.steps as any[]).length > 0
       ? parseExtractionOutputToItems(parsed.value, batchId)
-      : { rawItems: ((parsed.value.items ?? []) as RawExtractedItem[]).map((item) => ({ ...item, importBatchId: batchId })), extractionMeta: undefined as ExtractionMeta | undefined };
-    const rawItems = parsedOutput.rawItems;
+      : { rawItems: ((payload.items ?? []) as RawExtractedItem[]).map((item) => ({ ...item, importBatchId: batchId })), extractionMeta: undefined as ExtractionMeta | undefined };
+    let rawItems = parsedOutput.rawItems;
+
+    if (rawItems.length === 0) {
+      const fallback = buildDeterministicMessyCsvExtraction({
+        fileName: sourceRecord.fileName,
+        csvText,
+        targetProcessName: context?.targetProcess ?? null,
+        contextStr,
+      });
+      if (fallback) {
+        sourceWarnings = [...sourceWarnings, ...fallback.warnings];
+        payload = fallback.payload;
+        parsedOutput = parseExtractionOutputToItems(payload, batchId);
+        rawItems = parsedOutput.rawItems;
+        req.log.info({
+          engId,
+          importSessionId: importSession.id,
+          dataSourceId,
+          fileName: sourceRecord.fileName,
+          fallbackSteps: rawItems.length,
+        }, "[Data Source Retry] deterministic messy CSV fallback emitted steps");
+      }
+    }
+
     const classified = classifyItems(rawItems);
     const processStepCount = classified.filter((c) => c.objectType === "process_step").length;
 
@@ -4721,7 +5181,7 @@ router.post("/capture/:engId/data-sources/:dataSourceId/extract", requireAuth, a
         ...baseResult,
         status: "partial",
         extractedSteps: 0,
-        warnings: [...sourceSummary.warnings, "No direct process steps extracted; source kept as supporting evidence."],
+        warnings: [...sourceWarnings, "No direct process steps extracted; source kept as supporting evidence."],
         errorCode: null,
         errorMessage: null,
         error: null,
@@ -4762,10 +5222,10 @@ router.post("/capture/:engId/data-sources/:dataSourceId/extract", requireAuth, a
       newItemsSortHints: mergeResult.newItemsSortHints,
       matches: mergeResult.matches,
       meta: {
-        processName: (parsed.value.target_process_name as string) ?? context?.targetProcess ?? "",
-        summary: (parsed.value.summary as string) ?? "Single-source retry extraction",
+        processName: (payload.target_process_name as string) ?? context?.targetProcess ?? "",
+        summary: (payload.summary as string) ?? "Single-source retry extraction",
         keyInsights: [],
-        warnings: sourceSummary.warnings,
+        warnings: sourceWarnings,
         rowStats: `${sourceSummary.rowCount.toLocaleString()} rows in ${sourceRecord.fileName}`,
         truncated: sourceSummary.rowCount > sourceSummary.rowsAnalysed,
         totalRowsInFile: sourceSummary.rowCount,
@@ -4778,15 +5238,15 @@ router.post("/capture/:engId/data-sources/:dataSourceId/extract", requireAuth, a
 
     const result: SourceExtractionResult = {
       ...baseResult,
-      status: sourceSummary.warnings.length > 0 || processStepCount === 0 ? "partial" : "success",
+      status: sourceWarnings.length > 0 || processStepCount === 0 ? "partial" : "success",
       extractedSteps: processStepCount,
-      warnings: sourceSummary.warnings,
+      warnings: sourceWarnings,
       errorCode: null,
       errorMessage: null,
       error: null,
     };
     await db.update(captureDataSourcesTable).set({ status: "ready", stepsExtracted: processStepCount }).where(eq(captureDataSourcesTable.id, dataSourceId));
-    await db.update(captureImportSessionsTable).set({ status: result.status === "success" ? "completed" : "partial", extractionResult: parsed.value as any, completedAt: new Date() }).where(eq(captureImportSessionsTable.id, importSession.id));
+    await db.update(captureImportSessionsTable).set({ status: result.status === "success" ? "completed" : "partial", extractionResult: payload as any, completedAt: new Date() }).where(eq(captureImportSessionsTable.id, importSession.id));
     res.json({
       ok: true,
       batchStatus: result.status,
@@ -4817,7 +5277,7 @@ router.post("/capture/:engId/data-sources/:dataSourceId/extract", requireAuth, a
       ...baseResult,
       status: "failed",
       extractedSteps: 0,
-      warnings: sourceSummary.warnings,
+      warnings: sourceWarnings,
       errorCode: "SOURCE_EXTRACTION_FAILED",
       errorMessage,
       error: errorMessage,
