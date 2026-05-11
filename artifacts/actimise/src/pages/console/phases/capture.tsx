@@ -4215,7 +4215,7 @@ export default function CapturePage({ params }: Props) {
 
                   <ProcessMapDiagram
                     steps={steps.filter((s: any) => s.layer === "asis")}
-                    edges={generatedFallbackEdges ? [] : processGraphEdges}
+                    edges={processGraphEdges}
                     title="AS-IS Process Map"
                     layer="asis"
                     gateways={metaSummary?.gateways ?? []}

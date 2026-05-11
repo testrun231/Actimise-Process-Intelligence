@@ -47,6 +47,12 @@ import {
   type ExistingStepSummary,
   type MergeMatch,
 } from "../lib/pipeline";
+import {
+  buildGraphEdgeDraftsFromPayload,
+  buildTraceBasedMessyCsvExtraction,
+  detectMessyCsvColumnRoles,
+  type ProcessGraphEdgeDraft,
+} from "../lib/messy-csv-process";
 import { CAPTURE_ASIS_SYSTEM_PROMPT_V2, CAPTURE_ASIS_OUTPUT_SHAPE_V2 } from "../lib/prompts/capture-asis-v2";
 import { validateCaptureExtraction, type CaptureExtractionPayload } from "../lib/capture-validator";
 
@@ -173,6 +179,7 @@ interface ImportPreview {
     rowsAnalysed: number;
   };
   extractionMeta?: ExtractionMeta;
+  graphEdgeDrafts?: ProcessGraphEdgeDraft[];
   expiresAt: number;
 }
 
@@ -593,14 +600,18 @@ function buildCsvIntelligenceSummary(fileName: string, csvText: string): {
   const rows = lines.slice(1).map(parseCSVRow);
   const rowCount = rows.length;
   const warnings: string[] = [];
+  const roles = detectMessyCsvColumnRoles(headers);
 
-  const caseIdx = guessColumn(headers, [/case/, /ticket/, /claim/, /application/, /client.*id/, /^id$/]);
-  const activityIdx = guessColumn(headers, [/activity/, /event/, /action/, /stage/, /status/, /task/, /step/]);
-  const performerIdx = guessColumn(headers, [/performer/, /actor/, /owner/, /user/, /agent/, /team/, /role/]);
-  const systemIdx = guessColumn(headers, [/system/, /tool/, /application/, /app/, /platform/]);
-  const outcomeIdx = guessColumn(headers, [/outcome/, /result/, /decision/, /status/, /resolution/]);
-  const durationIdx = guessColumn(headers, [/duration/, /handle.*time/, /elapsed/, /minutes/, /mins/, /time.*spent/]);
-  const timestampIdx = guessColumn(headers, [/timestamp/, /created/, /completed/, /date/, /time/]);
+  const caseIdx = roles.caseIdx >= 0 ? roles.caseIdx : guessColumn(headers, [/case/, /ticket/, /claim/, /application/, /client.*id/, /^id$/]);
+  const activityIdx = roles.activityIdx;
+  const performerIdx = roles.actorRoleIdx >= 0 ? roles.actorRoleIdx : guessColumn(headers, [/performer/, /actor/, /owner/, /user/, /agent/, /team/, /role/]);
+  const systemIdx = roles.systemIdx >= 0 ? roles.systemIdx : guessColumn(headers, [/system/, /tool/, /application/, /app/, /platform/]);
+  const outcomeIdx = roles.statusIdx >= 0 ? roles.statusIdx : guessColumn(headers, [/outcome/, /result/, /decision/, /status/, /resolution/]);
+  const durationIdx = roles.touchTimeIdx >= 0 ? roles.touchTimeIdx : guessColumn(headers, [/duration/, /handle.*time/, /elapsed/, /minutes/, /mins/, /time.*spent/]);
+  const timestampIdx = roles.timestampIdx >= 0 ? roles.timestampIdx : guessColumn(headers, [/timestamp/, /created/, /completed/, /date/, /time/]);
+  if (roles.ignoredActivityCandidates.length > 0) {
+    warnings.push(`Ignored ordinal/control column(s) as activity candidates: ${roles.ignoredActivityCandidates.join(", ")}.`);
+  }
 
   const activityCounts = new Map<string, number>();
   const activityDurations = new Map<string, number[]>();
@@ -1156,6 +1167,171 @@ if (
   return edges;
 }
 
+function processEdgeInsertKey(edge: {
+  fromStepId: number | null;
+  toStepId: number | null;
+  label?: string | null;
+  pathType?: string | null;
+  edgeType?: string | null;
+}): string {
+  return [
+    edge.fromStepId ?? "null",
+    edge.toStepId ?? "null",
+    edge.label ?? "",
+    edge.pathType ?? "main",
+    edge.edgeType ?? "sequence",
+  ].join("|");
+}
+
+function normaliseProcessEdgeInsertRow(edge: ProcessGraphEdgeInsert): typeof processEdgesTable.$inferInsert | null {
+  const fromStepId = Number(edge.fromStepId);
+  const toStepId = Number(edge.toStepId);
+  if (!Number.isInteger(fromStepId) || !Number.isInteger(toStepId) || fromStepId <= 0 || toStepId <= 0 || fromStepId === toStepId) {
+    return null;
+  }
+  const confidenceValue = Number(edge.confidence);
+  const confidence = Number.isFinite(confidenceValue) ? confidenceValue : null;
+  const linkedSourceIds =
+    edge.linkedSourceIds == null
+      ? []
+      : Array.isArray(edge.linkedSourceIds)
+        ? edge.linkedSourceIds
+        : [edge.linkedSourceIds];
+
+  return {
+    engagementId: edge.engagementId,
+    layer: edge.layer,
+    fromStepId,
+    toStepId,
+    label: edge.label ?? null,
+    condition: edge.condition ?? null,
+    pathType: edge.pathType ?? "main",
+    edgeType: edge.edgeType ?? "sequence",
+    confidence,
+    evidenceStatus: edge.evidenceStatus ?? "inferred",
+    linkedSourceIds,
+    sourceGatewayId: edge.sourceGatewayId == null ? null : String(edge.sourceGatewayId),
+    sourceLoopId: edge.sourceLoopId == null ? null : String(edge.sourceLoopId),
+    notes: edge.notes ?? null,
+  };
+}
+
+function draftEdgesToInserts(
+  engId: number,
+  layer: ProcessGraphLayer,
+  drafts: ProcessGraphEdgeDraft[],
+  sourceStepIdToDbId: Map<string, number>,
+): ProcessGraphEdgeInsert[] {
+  const rows: ProcessGraphEdgeInsert[] = [];
+  const seen = new Set<string>();
+  for (const draft of drafts) {
+    const fromStepId = sourceStepIdToDbId.get(draft.fromSourceStepId);
+    const toStepId = sourceStepIdToDbId.get(draft.toSourceStepId);
+    if (!fromStepId || !toStepId || fromStepId === toStepId) continue;
+    const edge: ProcessGraphEdgeInsert = {
+      engagementId: engId,
+      layer,
+      fromStepId,
+      toStepId,
+      label: draft.label ?? null,
+      condition: draft.condition ?? draft.label ?? null,
+      pathType: draft.pathType ?? "main",
+      edgeType: draft.edgeType ?? "sequence",
+      confidence: draft.confidence ?? 0.8,
+      evidenceStatus: draft.evidenceStatus ?? "inferred",
+      linkedSourceIds: draft.linkedSourceIds ?? [],
+      sourceGatewayId: draft.sourceGatewayId ?? null,
+      sourceLoopId: draft.sourceLoopId ?? null,
+      notes: draft.notes ?? "Persisted from trace-derived import graph edge draft.",
+    };
+    const key = processEdgeInsertKey(edge);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    rows.push(edge);
+  }
+  return rows;
+}
+
+async function deleteNonConfirmedProcessEdges(engId: number, layer: ProcessGraphLayer): Promise<Set<string>> {
+  const confirmed = await db
+    .select()
+    .from(processEdgesTable)
+    .where(and(
+      eq(processEdgesTable.engagementId, engId),
+      eq(processEdgesTable.layer, layer),
+      eq(processEdgesTable.evidenceStatus, "confirmed"),
+    ));
+  const confirmedKeys = new Set(confirmed.map((edge) => processEdgeInsertKey({
+    fromStepId: edge.fromStepId,
+    toStepId: edge.toStepId,
+    label: edge.label,
+    pathType: edge.pathType,
+    edgeType: edge.edgeType,
+  })));
+
+  await db
+    .delete(processEdgesTable)
+    .where(and(
+      eq(processEdgesTable.engagementId, engId),
+      eq(processEdgesTable.layer, layer),
+      sql`${processEdgesTable.evidenceStatus} <> 'confirmed'`,
+    ));
+
+  return confirmedKeys;
+}
+
+async function insertProcessEdgesPreservingConfirmed(
+  engId: number,
+  layer: ProcessGraphLayer,
+  edges: ProcessGraphEdgeInsert[],
+): Promise<number> {
+  const confirmedKeys = await deleteNonConfirmedProcessEdges(engId, layer);
+  const rows = edges
+    .map(normaliseProcessEdgeInsertRow)
+    .filter((row): row is typeof processEdgesTable.$inferInsert => row != null)
+    .filter((row) => !confirmedKeys.has(processEdgeInsertKey({
+      fromStepId: row.fromStepId ?? null,
+      toStepId: row.toStepId ?? null,
+      label: row.label ?? null,
+      pathType: row.pathType ?? "main",
+      edgeType: row.edgeType ?? "sequence",
+    })));
+  if (rows.length > 0) {
+    await db.insert(processEdgesTable).values(rows);
+  }
+  return rows.length;
+}
+
+async function rebuildInferredProcessEdges(
+  engId: number,
+  layer: ProcessGraphLayer,
+  stepsInput?: any[],
+): Promise<number> {
+  const steps = stepsInput ?? decryptMany(
+    await db
+      .select()
+      .from(processStepsTable)
+      .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, layer)))
+      .orderBy(asc(processStepsTable.sortOrder)),
+    STEP_FIELDS,
+  );
+  const inferredEdges = buildHeuristicProcessEdges(steps, engId, layer);
+  return insertProcessEdgesPreservingConfirmed(engId, layer, inferredEdges);
+}
+
+async function replaceProcessEdgesFromDrafts(
+  engId: number,
+  layer: ProcessGraphLayer,
+  drafts: ProcessGraphEdgeDraft[] | undefined,
+  sourceStepIdToDbId: Map<string, number>,
+): Promise<number> {
+  const draftedEdges = draftEdgesToInserts(engId, layer, drafts ?? [], sourceStepIdToDbId);
+  if (draftedEdges.length === 0) {
+    return rebuildInferredProcessEdges(engId, layer);
+  }
+  return insertProcessEdgesPreservingConfirmed(engId, layer, draftedEdges);
+}
+
 function normaliseProcessEdgeResponse(edge: any) {
   return {
     id: edge.id,
@@ -1279,11 +1455,6 @@ router.post("/capture/:engId/process-graph/infer-edges", async (req, res): Promi
       .orderBy(asc(processStepsTable.sortOrder));
 
     const steps = decryptMany(rawSteps, STEP_FIELDS);
-    const validStepIds = new Set(
-      steps
-        .map((step) => Number(step.id))
-        .filter((id) => Number.isInteger(id) && id > 0),
-    );
     const inferredEdges = buildHeuristicProcessEdges(steps, engId, layer);
 
     console.info("[capture.process-graph.infer-edges] inferred", {
@@ -1293,63 +1464,7 @@ router.post("/capture/:engId/process-graph/infer-edges", async (req, res): Promi
       inferredEdgeCount: inferredEdges.length,
     });
 
-    await db
-      .delete(processEdgesTable)
-      .where(
-        and(
-          eq(processEdgesTable.engagementId, engId),
-          eq(processEdgesTable.layer, layer),
-        ),
-      );
-
-    if (inferredEdges.length > 0) {
-      const rows = inferredEdges
-        .map((edge) => {
-          const fromStepId = Number(edge.fromStepId);
-          const toStepId = Number(edge.toStepId);
-          const confidenceValue = Number(edge.confidence);
-          const confidence = Number.isFinite(confidenceValue) ? confidenceValue : null;
-
-          const linkedSourceIds =
-            edge.linkedSourceIds == null
-              ? []
-              : Array.isArray(edge.linkedSourceIds)
-                ? edge.linkedSourceIds
-                : [edge.linkedSourceIds];
-
-          return {
-            engagementId: engId,
-            layer,
-            fromStepId:
-              Number.isInteger(fromStepId) && validStepIds.has(fromStepId)
-                ? fromStepId
-                : null,
-            toStepId:
-              Number.isInteger(toStepId) && validStepIds.has(toStepId)
-                ? toStepId
-                : null,
-            label: edge.label ?? null,
-            condition: edge.condition ?? null,
-            pathType: edge.pathType,
-            edgeType: edge.edgeType,
-            confidence,
-            evidenceStatus: edge.evidenceStatus,
-            linkedSourceIds,
-            sourceGatewayId:
-              edge.sourceGatewayId == null ? null : String(edge.sourceGatewayId),
-            sourceLoopId: edge.sourceLoopId == null ? null : String(edge.sourceLoopId),
-            notes: edge.notes ?? null,
-          };
-        })
-        .filter(
-          (row) =>
-            row.fromStepId != null &&
-            row.toStepId != null &&
-            row.fromStepId !== row.toStepId,
-        );
-
-      await db.insert(processEdgesTable).values(rows);
-    }
+    await insertProcessEdgesPreservingConfirmed(engId, layer, inferredEdges);
 
     const savedEdges = await db
       .select()
@@ -2878,17 +2993,41 @@ ${CAPTURE_ASIS_OUTPUT_SHAPE_V2}`;
 
   // Parse new Phase A-E structured output → RawExtractedItem[] + ExtractionMeta
   let evtExtractionMeta: ExtractionMeta | undefined;
+  let evtGraphEdgeDrafts: ProcessGraphEdgeDraft[] = [];
   let rawItems: RawExtractedItem[];
   if (Array.isArray(extractedRaw.steps) && (extractedRaw.steps as any[]).length > 0) {
     const parsed = parseExtractionOutputToItems(extractedRaw, batchId);
     rawItems = parsed.rawItems;
     evtExtractionMeta = parsed.extractionMeta;
+    evtGraphEdgeDrafts = buildGraphEdgeDraftsFromPayload(extractedRaw);
   } else {
     // Fallback: legacy items[] format
     rawItems = ((extractedRaw.items ?? []) as RawExtractedItem[]).map(item => ({
       ...item,
       importBatchId: batchId,
     }));
+  }
+
+  if (rawItems.length === 0) {
+    const fallback = buildDeterministicMessyCsvExtraction({
+      fileName: sourceSystem ?? `event-log-${batchId}.csv`,
+      csvText,
+      targetProcessName: context?.targetProcess ?? null,
+      contextStr,
+    });
+    if (fallback) {
+      extractedRaw = fallback.payload;
+      extracted = {
+        ...extracted,
+        processName: (fallback.payload.target_process_name as string) ?? extracted.processName,
+        summary: (fallback.payload.summary as string) ?? extracted.summary,
+        warnings: [...toArray(extracted.warnings), ...fallback.warnings],
+      };
+      const parsed = parseExtractionOutputToItems(fallback.payload, batchId);
+      rawItems = parsed.rawItems;
+      evtExtractionMeta = parsed.extractionMeta;
+      evtGraphEdgeDrafts = buildGraphEdgeDraftsFromPayload(fallback.payload);
+    }
   }
 
   // ── Validator: gate before pipeline ──────────────────────────────────────────
@@ -2979,6 +3118,7 @@ ${CAPTURE_ASIS_OUTPUT_SHAPE_V2}`;
       rowsAnalysed: sampledLines.length,
     },
     extractionMeta: evtExtractionMeta,
+    graphEdgeDrafts: evtGraphEdgeDrafts,
     expiresAt: Date.now() + 4 * 60 * 60 * 1000,
   });
   const _evtPreview = importPreviews.get(previewId)!;
@@ -3087,6 +3227,10 @@ router.post("/capture/:engId/import-event-log/apply", requireAuth, async (req, r
   const inserted = [];
   const updated = [];
   const sortOrderUpdates: Array<{ id: number; sortOrder: number }> = [];
+  const sourceStepIdToDbId = new Map<string, number>();
+  for (const match of matchesToUpdate) {
+    if (match.incoming.sourceStepId) sourceStepIdToDbId.set(match.incoming.sourceStepId, match.existingId);
+  }
 
   for (let seqIdx = 0; seqIdx < mergedSeq.length; seqIdx++) {
     const entry = mergedSeq[seqIdx];
@@ -3094,7 +3238,9 @@ router.post("/capture/:engId/import-event-log/apply", requireAuth, async (req, r
       const [s] = await db.insert(processStepsTable).values(
         buildClassifiedStepInsert(entry.item, engId, preview.sessionId, seqIdx, "asis", null, preview.batchId)
       ).returning();
-      inserted.push(decryptFields(s, STEP_FIELDS));
+      const insertedStep = decryptFields(s, STEP_FIELDS);
+      inserted.push(insertedStep);
+      if (entry.item.sourceStepId) sourceStepIdToDbId.set(entry.item.sourceStepId, insertedStep.id);
     } else {
       const orig = allExistingSteps.find(e => e.id === entry.id);
       if (orig && orig.sortOrder !== seqIdx) sortOrderUpdates.push({ id: entry.id, sortOrder: seqIdx });
@@ -3174,13 +3320,20 @@ router.post("/capture/:engId/import-event-log/apply", requireAuth, async (req, r
     }
   }
 
-  req.log.info({ engId, inserted: inserted.length, updated: updated.length, batchId: preview.batchId }, "Import applied");
+  let edgesCreated = 0;
+  try {
+    edgesCreated = await replaceProcessEdgesFromDrafts(engId, "asis", preview.graphEdgeDrafts, sourceStepIdToDbId);
+  } catch (e) {
+    req.log.warn({ err: e, engId, batchId: preview.batchId }, "Failed to persist process graph edges after import apply");
+  }
+
+  req.log.info({ engId, inserted: inserted.length, updated: updated.length, edgesCreated, batchId: preview.batchId }, "Import applied");
 
   res.json({
     steps: inserted,
     updatedSteps: updated,
     batchId: preview.batchId,
-    applied: { inserted: inserted.length, updated: updated.length },
+    applied: { inserted: inserted.length, updated: updated.length, edgesCreated },
     ...preview.meta,
   });
 });
@@ -3412,6 +3565,9 @@ function buildDeterministicMessyCsvExtraction(opts: {
   targetProcessName?: string | null;
   contextStr?: string;
 }): MessyCsvFallbackResult | null {
+  const traceBased = buildTraceBasedMessyCsvExtraction(opts);
+  if (traceBased) return traceBased;
+
   const lines = opts.csvText.split(/\r?\n/).filter((l) => l.trim());
   if (lines.length < 2) return null;
 
@@ -4063,6 +4219,7 @@ router.post("/capture/:engId/import-sessions/:sessionId/complete", requireAuth, 
     const successfulPayloads: Record<string, unknown>[] = [];
     const successfulRawItems: RawExtractedItem[] = [];
     const extractionMetas: ExtractionMeta[] = [];
+    const graphEdgeDrafts: ProcessGraphEdgeDraft[] = [];
 
     for (const source of sourcesWithContent) {
       const sourceSummary = buildCsvIntelligenceSummary(source.fileName, source.csvText);
@@ -4267,6 +4424,7 @@ ${sourceSummary.promptContent}`;
         successfulPayloads.push(payload);
         successfulRawItems.push(...parsedItems);
         if (parsedMeta) extractionMetas.push(parsedMeta);
+        graphEdgeDrafts.push(...buildGraphEdgeDraftsFromPayload(payload));
         const processStepCount = classifyItems(parsedItems).filter((c) => c.objectType === "process_step").length;
         const warnings = [
           ...sourceWarnings,
@@ -4352,6 +4510,7 @@ ${sourceSummary.promptContent}`;
       swimlanes: successfulPayloads.flatMap((p) => Array.isArray(p.swimlanes) ? (p.swimlanes as any[]) : []),
       gateways: successfulPayloads.flatMap((p) => Array.isArray(p.gateways) ? (p.gateways as any[]) : []),
       loops: successfulPayloads.flatMap((p) => Array.isArray(p.loops) ? (p.loops as any[]) : []),
+      graph_edges: successfulPayloads.flatMap((p) => Array.isArray(p.graph_edges) ? (p.graph_edges as any[]) : []),
       source_results: sourceResults,
     };
     const extractionMeta: ExtractionMeta | undefined = extractionMetas.length > 0 ? {
@@ -4470,6 +4629,7 @@ ${sourceSummary.promptContent}`;
         rowsAnalysed: totalRows,
       },
       extractionMeta,
+      graphEdgeDrafts,
       expiresAt: Date.now() + 4 * 60 * 60 * 1000,
     });
     savePreviewToDB(previewId, importPreviews.get(previewId)!);
@@ -5232,6 +5392,7 @@ ${CAPTURE_ASIS_OUTPUT_SHAPE_V2.replace('"rowCount": 0', `"rowCount": ${sourceSum
         rowsAnalysed: sourceSummary.rowsAnalysed,
       },
       extractionMeta: parsedOutput.extractionMeta,
+      graphEdgeDrafts: buildGraphEdgeDraftsFromPayload(payload),
       expiresAt: Date.now() + 4 * 60 * 60 * 1000,
     });
     savePreviewToDB(previewId, importPreviews.get(previewId)!);
@@ -5324,6 +5485,10 @@ router.post("/capture/:engId/data-sources/import/apply", requireAuth, async (req
   const inserted = [];
   const updated = [];
   const dsSortOrderUpdates: Array<{ id: number; sortOrder: number }> = [];
+  const sourceStepIdToDbId = new Map<string, number>();
+  for (const match of preview.matches) {
+    if (match.incoming.sourceStepId) sourceStepIdToDbId.set(match.incoming.sourceStepId, match.existingId);
+  }
 
   for (let seqIdx = 0; seqIdx < dsMergedSeq.length; seqIdx++) {
     const entry = dsMergedSeq[seqIdx];
@@ -5331,7 +5496,9 @@ router.post("/capture/:engId/data-sources/import/apply", requireAuth, async (req
       const [s] = await db.insert(processStepsTable).values(
         buildClassifiedStepInsert(entry.item, engId, preview.sessionId, seqIdx, "asis", preview.dsId ?? null, preview.batchId)
       ).returning();
-      inserted.push(decryptFields(s, STEP_FIELDS));
+      const insertedStep = decryptFields(s, STEP_FIELDS);
+      inserted.push(insertedStep);
+      if (entry.item.sourceStepId) sourceStepIdToDbId.set(entry.item.sourceStepId, insertedStep.id);
     } else {
       const orig = dsAllExisting.find(e => e.id === entry.id);
       if (orig && orig.sortOrder !== seqIdx) dsSortOrderUpdates.push({ id: entry.id, sortOrder: seqIdx });
@@ -5416,13 +5583,20 @@ router.post("/capture/:engId/data-sources/import/apply", requireAuth, async (req
     }
   }
 
-  req.log.info({ engId, inserted: inserted.length, updated: updated.length, batchId: preview.batchId }, "Data source import applied");
+  let edgesCreated = 0;
+  try {
+    edgesCreated = await replaceProcessEdgesFromDrafts(engId, "asis", preview.graphEdgeDrafts, sourceStepIdToDbId);
+  } catch (e) {
+    req.log.warn({ err: e, engId, batchId: preview.batchId }, "Failed to persist process graph edges after data source import apply");
+  }
+
+  req.log.info({ engId, inserted: inserted.length, updated: updated.length, edgesCreated, batchId: preview.batchId }, "Data source import applied");
 
   res.json({
     steps: inserted,
     updatedSteps: updated,
     batchId: preview.batchId,
-    applied: { inserted: inserted.length, updated: updated.length },
+    applied: { inserted: inserted.length, updated: updated.length, edgesCreated },
   });
 });
 
@@ -5485,9 +5659,11 @@ Return valid JSON ONLY:
 
 async function upsertTobeSteps(engId: number, tobeStepDefs: any[]) {
   await db.delete(sopEntriesTable).where(eq(sopEntriesTable.engagementId, engId));
+  await db.delete(processEdgesTable)
+    .where(and(eq(processEdgesTable.engagementId, engId), eq(processEdgesTable.layer, "tobe")));
   await db.delete(processStepsTable)
     .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "tobe")));
-  return db.insert(processStepsTable).values(
+  const inserted = await db.insert(processStepsTable).values(
     tobeStepDefs.map((s: any, i: number) => encryptFields({
       engagementId: engId,
       layer: "tobe" as const,
@@ -5507,6 +5683,8 @@ async function upsertTobeSteps(engId: number, tobeStepDefs: any[]) {
       sortOrder: i,
     } as any, STEP_FIELDS))
   ).returning();
+  await rebuildInferredProcessEdges(engId, "tobe", decryptMany(inserted, STEP_FIELDS));
+  return inserted;
 }
 
 interface DeltaPayload {
@@ -5742,14 +5920,17 @@ router.post("/design/:engId/tobe-map/steps", requireAuth, async (req, res): Prom
     stepType: "task",
     sortOrder,
   } as any, STEP_FIELDS)).returning();
+  await rebuildInferredProcessEdges(engId, "tobe");
   res.status(201).json(decryptFields(step, STEP_FIELDS));
 });
 
 // ── DELETE a TO-BE step manually ────────────────────────────────────────────────
 
 router.delete("/design/:engId/tobe-map/steps/:stepId", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
   const stepId = parseInt(Array.isArray(req.params.stepId) ? req.params.stepId[0] : req.params.stepId, 10);
   await db.delete(processStepsTable).where(eq(processStepsTable.id, stepId));
+  await rebuildInferredProcessEdges(engId, "tobe");
   res.sendStatus(204);
 });
 
@@ -7332,6 +7513,7 @@ router.patch("/capture/:engId/steps/:stepId", requireAuth, express.json({ limit:
   if (Object.keys(patch).length === 0) { res.status(400).json({ error: "No valid fields provided" }); return; }
 
   const [updated] = await db.update(processStepsTable).set(encryptFields(patch, STEP_FIELDS) as any).where(eq(processStepsTable.id, stepId)).returning();
+  await rebuildInferredProcessEdges(engId, normaliseProcessGraphLayer(existing.layer));
   res.json({ step: decryptFields(updated, STEP_FIELDS) });
 });
 
@@ -7364,6 +7546,7 @@ router.post("/capture/:engId/steps", requireAuth, express.json({ limit: "1mb" })
     evidenceStatus: "observed",
   } as any, STEP_FIELDS) as any).returning();
 
+  await rebuildInferredProcessEdges(engId, normaliseProcessGraphLayer(layer));
   res.status(201).json({ step: decryptFields(created, STEP_FIELDS) });
 });
 
@@ -7375,6 +7558,7 @@ router.delete("/capture/:engId/steps/:stepId", requireAuth, async (req, res): Pr
 
   const deleted = await db.delete(processStepsTable).where(and(eq(processStepsTable.id, stepId), eq(processStepsTable.engagementId, engId))).returning();
   if (!deleted.length) { res.status(404).json({ error: "Step not found" }); return; }
+  await rebuildInferredProcessEdges(engId, normaliseProcessGraphLayer(deleted[0]?.layer));
   res.status(204).end();
 });
 

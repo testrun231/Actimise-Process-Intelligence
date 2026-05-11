@@ -6,7 +6,7 @@ import { SmartNextStep } from "@/components/SmartNextStep";
 import { AiDraftBanner } from "@/components/AiDraftBanner";
 import { StalenessAlert } from "@/components/StalenessAlert";
 import { MarkdownContent } from "@/components/MarkdownContent";
-import { ProcessMapDiagram } from "@/components/ProcessMapDiagram";
+import { ProcessMapDiagram, type ProcessGraphEdge } from "@/components/ProcessMapDiagram";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -106,6 +106,7 @@ export default function DesignPage({ params }: Props) {
   const [overriding, setOverriding] = useState(false);
   const [asiSteps, setAsiSteps] = useState<any[]>([]);
   const [tobeSteps, setTobeSteps] = useState<any[]>([]);
+  const [tobeGraphEdges, setTobeGraphEdges] = useState<ProcessGraphEdge[]>([]);
   const [iterations, setIterations] = useState<any[]>([]);
   const [showHistory, setShowHistory] = useState(false);
   const [instruction, setInstruction] = useState("");
@@ -173,9 +174,18 @@ export default function DesignPage({ params }: Props) {
     } finally { setSavingRec(false); }
   };
 
+  const loadTobeGraph = async () => {
+    try {
+      const graph = await apiFetch<{ edges: ProcessGraphEdge[] }>(`/capture/${engId}/process-graph?layer=tobe`, token);
+      setTobeGraphEdges(graph?.edges ?? []);
+    } catch {
+      setTobeGraphEdges([]);
+    }
+  };
+
   const loadAll = async () => {
     try {
-      const [d, mapData, eng, opts, stepsData, rcData, approachData, sopData] = await Promise.all([
+      const [d, mapData, eng, opts, stepsData, rcData, approachData, sopData, graphData] = await Promise.all([
         apiFetch<any>(`/design/${engId}`, token),
         apiFetch<any>(`/design/${engId}/tobe-map`, token).catch(() => ({ steps: [], iterations: [] })),
         apiFetch<any>(`/engagements/${engId}`, token).catch(() => null),
@@ -184,6 +194,7 @@ export default function DesignPage({ params }: Props) {
         apiFetch<any>(`/analysis/${engId}/root-causes`, token).catch(() => []),
         apiFetch<any>(`/design/${engId}/selected-approach`, token).catch(() => null),
         apiFetch<any>(`/design/${engId}/sop`, token).catch(() => null),
+        apiFetch<{ edges: ProcessGraphEdge[] }>(`/capture/${engId}/process-graph?layer=tobe`, token).catch(() => ({ edges: [] })),
       ]);
       setData(d);
       setTobeSteps(mapData?.steps ?? []);
@@ -197,6 +208,7 @@ export default function DesignPage({ params }: Props) {
       if (d?.generatedWithApproach) setGeneratedWithApproach(d.generatedWithApproach as ApproachType);
       if (approachData?.clientApproachPreference) setClientPreference(approachData.clientApproachPreference as ApproachType);
       setSop(sopData);
+      setTobeGraphEdges(graphData?.edges ?? []);
     } finally { setLoading(false); }
   };
 
@@ -252,6 +264,7 @@ export default function DesignPage({ params }: Props) {
       const result = await apiFetch<any>(`/design/${engId}/tobe-map/generate`, token, { method: "POST" });
       setTobeSteps(result?.steps ?? []);
       setIterations(result?.iterations ?? []);
+      await loadTobeGraph();
       toast({ title: "TO-BE map generated" });
     } catch (err: any) {
       toast({ title: "TO-BE map failed", description: err.message, variant: "destructive" });
@@ -285,6 +298,7 @@ export default function DesignPage({ params }: Props) {
       setIterations(result?.iterations ?? []);
       setInstruction("");
       setTobeManuallyModified(false);
+      await loadTobeGraph();
       toast({ title: "Map refined" });
     } catch (err: any) {
       toast({ title: "Refinement failed", description: err.message, variant: "destructive" });
@@ -297,6 +311,7 @@ export default function DesignPage({ params }: Props) {
       setTobeSteps(result?.steps ?? []);
       setIterations(result?.iterations ?? []);
       setShowHistory(false);
+      await loadTobeGraph();
       toast({ title: "Version restored", description: label });
     } catch (err: any) {
       toast({ title: "Restore failed", description: err.message, variant: "destructive" });
@@ -313,6 +328,7 @@ export default function DesignPage({ params }: Props) {
       setTobeSteps(prev => prev.map(s => s.id === stepId ? { ...s, stepName: tobeStepDraft.stepName, description: tobeStepDraft.description } : s));
       setEditingTobeStep(null);
       setTobeManuallyModified(true);
+      await loadTobeGraph();
       toast({ title: "Step saved" });
     } catch (err: any) {
       toast({ title: "Failed to save step", description: err.message, variant: "destructive" });
@@ -330,6 +346,7 @@ export default function DesignPage({ params }: Props) {
       setTobeManuallyModified(true);
       setEditingTobeStep(newStep.id);
       setTobeStepDraft({ stepName: "New Step", description: "" });
+      await loadTobeGraph();
       toast({ title: "Step added", description: "Rename it and save, then sync AI when done." });
     } catch (err: any) {
       toast({ title: "Failed to add step", description: err.message, variant: "destructive" });
@@ -342,6 +359,7 @@ export default function DesignPage({ params }: Props) {
       await apiFetch(`/design/${engId}/tobe-map/steps/${stepId}`, token, { method: "DELETE" });
       setTobeSteps(prev => prev.filter(s => s.id !== stepId));
       setTobeManuallyModified(true);
+      await loadTobeGraph();
       toast({ title: "Step removed" });
     } catch (err: any) {
       toast({ title: "Failed to remove step", description: err.message, variant: "destructive" });
@@ -362,6 +380,7 @@ export default function DesignPage({ params }: Props) {
       if (result?.iteration) setIterations(prev => [...prev, result.iteration]);
       setTobeManuallyModified(false);
       setInstruction("");
+      await loadTobeGraph();
       toast({ title: "AI synced", description: "Recommendations and map updated to reflect your manual changes." });
     } catch (err: any) {
       toast({ title: "AI sync failed", description: err.message, variant: "destructive" });
@@ -1525,7 +1544,7 @@ export default function DesignPage({ params }: Props) {
 
                 <div className="flex gap-4">
                   <div className="flex-1 min-w-0 space-y-4">
-                    <ProcessMapDiagram steps={tobeSteps} title="TO-BE Process Map" layer="tobe" />
+                    <ProcessMapDiagram steps={tobeSteps} edges={tobeGraphEdges} title="TO-BE Process Map" layer="tobe" />
 
                     {/* TO-BE Step Editor */}
                     <Card>
