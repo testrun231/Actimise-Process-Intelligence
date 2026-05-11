@@ -113,6 +113,68 @@ const BC_TYPE_CONFIG: Record<string, { label: string; colour: string; icon: type
   insufficient_data: { label: "Insufficient data",  colour: "bg-slate-100 dark:bg-muted/40 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-400", icon: AlertCircle },
 };
 
+const INPUT_LABELS: Record<string, string> = {
+  "step handle-time data": "Step handle-time data",
+  "step wait-time data": "Step wait-time data",
+  "total cycle time": "Total cycle time",
+  "process volume from discovery": "Process volume",
+  "estimated cycle time from discovery": "Estimated cycle time",
+  "cost/rework indicator from discovery": "Cost/rework indicator",
+  "annual/monthly transaction or case volume": "Case volume",
+  "loaded hourly cost or fte cost rate": "Loaded cost rate",
+  "error or rework frequency with associated cost": "Rework cost",
+};
+
+function cleanInputText(value: unknown): string {
+  return String(value ?? "").replace(/\s+/g, " ").trim();
+}
+
+function titleiseInputLabel(label: string): string {
+  const cleaned = cleanInputText(label).replace(/[-_]/g, " ").replace(/\bfte\b/gi, "FTE");
+  const known = INPUT_LABELS[cleaned.toLowerCase()];
+  if (known) return known;
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+}
+
+function parseBusinessInput(input: unknown): { label: string; value?: string } {
+  const raw = cleanInputText(input);
+  if (!raw) return { label: "" };
+  const colon = raw.match(/^([^:]{3,70}):\s*(.+)$/);
+  if (colon) return { label: titleiseInputLabel(colon[1]), value: colon[2] };
+  const bracket = raw.match(/^(.+?)\s*\(([^)]+)\)$/);
+  if (bracket) return { label: titleiseInputLabel(bracket[1]), value: bracket[2] };
+  const counted = raw.match(/^(\d+(?:\.\d+)?)\s+(.+)$/);
+  if (counted) return { label: titleiseInputLabel(counted[2]), value: counted[1] };
+  return { label: titleiseInputLabel(raw) };
+}
+
+function BusinessInputGrid({ title, items, tone }: { title: string; items: unknown[]; tone: "observed" | "assumed" }) {
+  const parsed = items.map(parseBusinessInput).filter(item => item.label);
+  if (parsed.length === 0) return null;
+  const isObserved = tone === "observed";
+  const Icon = isObserved ? CheckCircle2 : HelpCircle;
+  const accent = isObserved
+    ? "border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+    : "border-amber-200 dark:border-amber-500/30 bg-amber-50/70 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300";
+
+  return (
+    <div className="rounded-xl border bg-card/60 p-3.5 space-y-3">
+      <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground flex items-center gap-1.5">
+        <Icon className={cn("h-3.5 w-3.5", isObserved ? "text-emerald-600" : "text-amber-600")} />
+        {title}
+      </p>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        {parsed.map((item, i) => (
+          <div key={`${item.label}-${i}`} className={cn("rounded-lg border px-3 py-2", accent)}>
+            <p className="text-[11px] font-semibold uppercase tracking-wide opacity-80">{item.label}</p>
+            <p className="text-sm leading-snug text-foreground dark:text-slate-100 mt-0.5">{item.value ?? "Captured"}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function BusinessCaseCard({ raw }: { raw: string | null }) {
   if (!raw) return null;
 
@@ -175,30 +237,14 @@ function BusinessCaseCard({ raw }: { raw: string | null }) {
         </div>
       )}
 
-      {!isInsufficient && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {Array.isArray(parsed.observedInputs) && parsed.observedInputs.length > 0 && (
-            <div className="rounded-lg border p-3 space-y-1">
-              <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground flex items-center gap-1">
-                <CheckCircle2 className="h-3 w-3 text-green-600" /> Observed inputs
-              </p>
-              {(parsed.observedInputs as string[]).map((inp: string, i: number) => (
-                <p key={i} className="text-xs text-muted-foreground">{inp}</p>
-              ))}
-            </div>
-          )}
-          {Array.isArray(parsed.assumedInputs) && parsed.assumedInputs.length > 0 && (
-            <div className="rounded-lg border p-3 space-y-1">
-              <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground flex items-center gap-1">
-                <HelpCircle className="h-3 w-3 text-amber-600" /> Assumed inputs
-              </p>
-              {(parsed.assumedInputs as string[]).map((inp: string, i: number) => (
-                <p key={i} className="text-xs text-muted-foreground">{inp}</p>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
+        {Array.isArray(parsed.observedInputs) && parsed.observedInputs.length > 0 && (
+          <BusinessInputGrid title="Observed inputs" items={parsed.observedInputs} tone="observed" />
+        )}
+        {Array.isArray(parsed.assumedInputs) && parsed.assumedInputs.length > 0 && (
+          <BusinessInputGrid title="Assumed inputs" items={parsed.assumedInputs} tone="assumed" />
+        )}
+      </div>
 
       {parsed.workings && !isInsufficient && (
         <details className="group">
@@ -222,25 +268,107 @@ function splitSentences(text: string): string[] {
   return text.split(/(?<=[.!?])\s+(?=[A-Z])/).map(s => s.trim()).filter(Boolean);
 }
 
+function tryParseIndustryJson(raw: string): any | null {
+  const cleaned = raw
+    .replace(/```json/gi, "")
+    .replace(/```/g, "")
+    .replace(/^[\s"']+|[\s"']+$/g, "")
+    .trim();
+  const direct = (() => {
+    try { return JSON.parse(cleaned); } catch { return null; }
+  })();
+  if (direct) return direct;
+  const start = cleaned.indexOf("{");
+  const end = cleaned.lastIndexOf("}");
+  if (start === -1 || end <= start) return null;
+  try { return JSON.parse(cleaned.slice(start, end + 1)); } catch { return null; }
+}
+
+function flattenIndustryStrings(value: unknown, parentKey = ""): Array<{ key: string; text: string }> {
+  if (typeof value === "string") {
+    const text = value.replace(/\s+/g, " ").trim();
+    return text ? [{ key: parentKey, text }] : [];
+  }
+  if (Array.isArray(value)) return value.flatMap(item => flattenIndustryStrings(item, parentKey));
+  if (value && typeof value === "object") {
+    return Object.entries(value as Record<string, unknown>).flatMap(([key, child]) =>
+      flattenIndustryStrings(child, key)
+    );
+  }
+  return [];
+}
+
+const INDUSTRY_RELEVANCE_TERMS = [
+  "your", "current", "onboarding", "client", "customer", "kyc", "aml", "ubo", "edd",
+  "document", "exception", "drop-off", "cycle", "days", "wait", "manual", "automation",
+  "cost", "fte", "compliance", "regulatory",
+];
+
+function scoreIndustryItem(item: { key: string; text: string }): number {
+  const haystack = `${item.key} ${item.text}`.toLowerCase();
+  let score = 0;
+  for (const term of INDUSTRY_RELEVANCE_TERMS) if (haystack.includes(term)) score += 2;
+  if (/your|current|client|onboarding|exception|document|kyc|edd/i.test(item.text)) score += 4;
+  if (/\d/.test(item.text)) score += 1;
+  if (/vendor|vendors|platforms|reported|studies|penalties/i.test(haystack)) score -= 2;
+  if (item.text.length > 260) score -= 2;
+  return score;
+}
+
+function cleanIndustryItem(text: string): string {
+  return text
+    .replace(/\s+/g, " ")
+    .replace(/^[,;:.\s]+|[,;:\s]+$/g, "")
+    .replace(/^"+|"+$/g, "")
+    .trim();
+}
+
+function curateIndustryContext(raw: string): { headline: string; items: string[] } {
+  const parsed = tryParseIndustryJson(raw);
+  const intro = raw.slice(0, raw.indexOf("{") > 0 ? raw.indexOf("{") : raw.length)
+    .replace(/```json/gi, "")
+    .replace(/[`"{}]/g, "")
+    .trim();
+  const candidates = parsed
+    ? flattenIndustryStrings(parsed)
+    : splitSentences(raw).map(text => ({ key: "", text }));
+
+  const seen = new Set<string>();
+  const items = candidates
+    .map(item => ({ ...item, text: cleanIndustryItem(item.text), score: scoreIndustryItem(item) }))
+    .filter(item => item.text.length > 24 && item.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .filter(item => {
+      const key = item.text.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .slice(0, 6)
+    .map(item => item.text);
+
+  const fallbackItems = items.length > 0 ? items : splitSentences(raw).map(cleanIndustryItem).filter(s => s.length > 24).slice(0, 4);
+  return {
+    headline: intro || "Relevant industry context for this process.",
+    items: fallbackItems,
+  };
+}
+
 function IndustryContextCard({ text }: { text: string }) {
-  const sentences = splitSentences(text);
-  const bullets = sentences.filter(s => s.length > 20);
+  const { headline, items } = curateIndustryContext(text);
 
   return (
     <div className="space-y-3">
-      {/* Pull-quote of first sentence */}
-      {bullets.length > 0 && (
-        <div className="rounded-xl border-l-4 border-primary bg-primary/5 px-5 py-4">
-          <p className="text-sm font-medium text-foreground leading-relaxed italic">
-            "{bullets[0]}"
-          </p>
-        </div>
-      )}
-      {bullets.length > 1 && (
+      <div className="rounded-xl border-l-4 border-primary bg-primary/5 px-5 py-4">
+        <p className="text-sm font-medium text-foreground leading-relaxed">
+          {headline}
+        </p>
+      </div>
+      {items.length > 0 && (
         <Card>
           <CardContent className="pt-5">
             <ul className="space-y-3">
-              {bullets.slice(1).map((b, i) => (
+              {items.map((b, i) => (
                 <li key={i} className="flex items-start gap-3">
                   <BarChart2 className="h-4 w-4 text-primary shrink-0 mt-0.5" />
                   <p className="text-sm leading-relaxed text-foreground/90">{b}</p>
