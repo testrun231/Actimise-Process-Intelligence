@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import { useLocation } from "wouter";
 import { LegalFooter } from "@/components/LegalFooter";
 import { useAuth } from "@/hooks/use-auth";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, apiUrl, fetchWithTimeout, isAbortError, PUBLIC_FORM_TIMEOUT_MESSAGE } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -32,6 +32,7 @@ export default function PortalLogin() {
   const [forgotEmail, setForgotEmail] = useState("");
   const [forgotLoading, setForgotLoading] = useState(false);
   const [forgotDone, setForgotDone] = useState(false);
+  const [forgotError, setForgotError] = useState<string | null>(null);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -97,15 +98,27 @@ export default function PortalLogin() {
   const onForgotSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setForgotLoading(true);
+    setForgotError(null);
     try {
-      await apiFetch("/auth/forgot-password", null, {
+      const res = await fetchWithTimeout(apiUrl("/auth/forgot-password"), {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify({ email: forgotEmail.trim() }),
       });
-    } catch {
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error ?? "We couldn't send the reset request. Please try again shortly.");
+      }
+      setForgotDone(true);
+    } catch (err: any) {
+      setForgotError(
+        isAbortError(err)
+          ? PUBLIC_FORM_TIMEOUT_MESSAGE
+          : err.message ?? "We couldn't send the reset request. Please try again shortly.",
+      );
     } finally {
       setForgotLoading(false);
-      setForgotDone(true);
     }
   };
 
@@ -202,7 +215,7 @@ export default function PortalLogin() {
             /* ── Forgot password panel ── */
             <div>
               <button
-                onClick={() => { setForgotMode(false); setForgotDone(false); setForgotEmail(""); }}
+                onClick={() => { setForgotMode(false); setForgotDone(false); setForgotEmail(""); setForgotError(null); }}
                 className="flex items-center gap-1.5 text-white/40 hover:text-white/70 text-sm mb-8 transition-colors"
               >
                 <ChevronLeft className="h-4 w-4" /> Back to sign in
@@ -218,7 +231,7 @@ export default function PortalLogin() {
                     If an account exists for <span className="text-white/70">{forgotEmail}</span>, you'll receive a password reset link shortly. It may take a few minutes to arrive.
                   </p>
                   <button
-                    onClick={() => { setForgotMode(false); setForgotDone(false); setForgotEmail(""); }}
+                    onClick={() => { setForgotMode(false); setForgotDone(false); setForgotEmail(""); setForgotError(null); }}
                     className="mt-4 text-sm font-semibold transition-colors"
                     style={{ color: BRAND_YELLOW }}
                   >
@@ -240,7 +253,7 @@ export default function PortalLogin() {
                         <Input
                           type="email"
                           value={forgotEmail}
-                          onChange={e => setForgotEmail(e.target.value)}
+                          onChange={e => { setForgotEmail(e.target.value); setForgotError(null); }}
                           placeholder="client@company.com"
                           className="pl-10 h-11 bg-white/[0.06] border-white/10 text-white placeholder:text-white/20 focus-visible:border-white/30 focus-visible:ring-0 rounded-xl"
                           required
@@ -248,6 +261,12 @@ export default function PortalLogin() {
                         />
                       </div>
                     </div>
+
+                    {forgotError && (
+                      <p className="text-red-300 text-sm bg-red-500/10 border border-red-500/20 rounded-xl px-3 py-2">
+                        {forgotError}
+                      </p>
+                    )}
 
                     <div className="pt-1">
                       <Button
@@ -328,7 +347,7 @@ export default function PortalLogin() {
                     <Label className="text-white/60 text-xs font-medium tracking-wide uppercase">Password</Label>
                     <button
                       type="button"
-                      onClick={() => { setForgotMode(true); setForgotEmail(email); }}
+                      onClick={() => { setForgotMode(true); setForgotEmail(email); setForgotError(null); }}
                       className="text-[11px] transition-colors"
                       style={{ color: BRAND_YELLOW + "99" }}
                       onMouseOver={e => (e.currentTarget.style.color = BRAND_YELLOW)}

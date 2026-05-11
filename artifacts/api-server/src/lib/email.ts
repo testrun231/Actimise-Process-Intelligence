@@ -1,45 +1,235 @@
 import nodemailer from "nodemailer";
 
 /**
- * Zoho Mail SMTP transport.
+ * SMTP transport.
  *
- * Required env vars:
- *   ZOHO_SMTP_USER  — your Zoho email address, e.g. info@actimise.co.uk
- *   ZOHO_SMTP_PASS  — Zoho account password (or App Password if MFA is on)
+ * Canonical Railway env vars:
+ *   SMTP_HOST / SMTP_PORT / SMTP_USER / SMTP_PASS
+ *   PUBLIC_APP_URL - frontend URL used for links
  *
- * Optional:
- *   EMAIL_FROM      — override the "From" display name/address
- *   APP_URL         — base URL for invite links (e.g. https://actimise.co.uk)
- *   ZOHO_SMTP_HOST  — override SMTP host (default: smtp.zoho.eu)
- *   ZOHO_SMTP_PORT  — override SMTP port (default: 465)
+ * Zoho aliases are still supported for existing deployments.
  */
 
-const ZOHO_USER = process.env.ZOHO_SMTP_USER;
-const ZOHO_PASS = process.env.ZOHO_SMTP_PASS;
-const SMTP_HOST = process.env.ZOHO_SMTP_HOST ?? "smtp.zoho.eu";
-const SMTP_PORT = parseInt(process.env.ZOHO_SMTP_PORT ?? "465", 10);
-const FROM      = process.env.EMAIL_FROM ?? (ZOHO_USER ? `Actimise <${ZOHO_USER}>` : "Actimise <info@actimise.co.uk>");
+const SMTP_USER_KEYS = ["ZOHO_SMTP_USER", "SMTP_USER", "SMTP_USERNAME", "EMAIL_USER", "MAIL_USER"] as const;
+const SMTP_PASS_KEYS = ["ZOHO_SMTP_PASS", "SMTP_PASS", "SMTP_PASSWORD", "EMAIL_PASSWORD", "EMAIL_PASS", "MAIL_PASS"] as const;
+const SMTP_HOST_KEYS = ["ZOHO_SMTP_HOST", "SMTP_HOST", "EMAIL_HOST", "MAIL_HOST"] as const;
+const SMTP_PORT_KEYS = ["ZOHO_SMTP_PORT", "SMTP_PORT", "EMAIL_PORT", "MAIL_PORT"] as const;
+const SMTP_FROM_KEYS = ["EMAIL_FROM", "SMTP_FROM", "MAIL_FROM"] as const;
+const SMTP_SECURE_KEYS = ["ZOHO_SMTP_SECURE", "SMTP_SECURE", "EMAIL_SECURE", "MAIL_SECURE"] as const;
+
+type EnvKey =
+  | typeof SMTP_USER_KEYS[number]
+  | typeof SMTP_PASS_KEYS[number]
+  | typeof SMTP_HOST_KEYS[number]
+  | typeof SMTP_PORT_KEYS[number]
+  | typeof SMTP_FROM_KEYS[number]
+  | typeof SMTP_SECURE_KEYS[number];
+
+export type EmailFailureCode =
+  | "smtp_not_configured"
+  | "smtp_timeout"
+  | "smtp_verify_failed"
+  | "smtp_send_failed";
+
+export type EmailResult = {
+  sent: boolean;
+  url?: string;
+  code?: EmailFailureCode;
+  error?: string;
+  accepted?: number;
+  rejected?: number;
+  response?: string;
+};
+
+export type EmailDiagnostics = {
+  configured: boolean;
+  host: string;
+  port: number;
+  secure: boolean;
+  from: string;
+  replyTo: string | null;
+  smtpUser: string | null;
+  appUrl: string;
+  timeoutMs: number;
+  resolvedFrom: Partial<Record<"user" | "password" | "host" | "port" | "from" | "secure", string>>;
+  missing: string[];
+};
+
+class EmailDeliveryError extends Error {
+  result: EmailResult;
+
+  constructor(result: EmailResult) {
+    super(result.error ?? "Email delivery failed");
+    this.name = "EmailDeliveryError";
+    this.result = result;
+  }
+}
+
+function envFirst(keys: readonly string[]): { value?: string; key?: string } {
+  for (const key of keys) {
+    const value = normalizeEnvValue(process.env[key]);
+    if (value) return { value, key };
+  }
+  return {};
+}
+
+function normalizeEnvValue(value: string | undefined): string | undefined {
+  if (value == null) return undefined;
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  const first = trimmed[0];
+  const last = trimmed[trimmed.length - 1];
+  if ((first === `"` && last === `"`) || (first === `'` && last === `'`)) {
+    return trimmed.slice(1, -1).trim() || undefined;
+  }
+  return trimmed;
+}
+
+function parsePort(value: string | undefined): number {
+  const parsed = Number.parseInt(value ?? "", 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 465;
+}
+
+function parseTimeoutMs(value: string | undefined): number {
+  const parsed = Number.parseInt(value ?? "", 10);
+  return Number.isFinite(parsed) && parsed >= 1000 ? parsed : 10_000;
+}
+
+function boolFromEnv(value: string | undefined, fallback: boolean): boolean {
+  if (!value) return fallback;
+  return ["1", "true", "yes", "on"].includes(value.trim().toLowerCase());
+}
+
+function maskEmail(value: string | undefined): string | null {
+  if (!value) return null;
+  const [name, domain] = value.split("@");
+  if (!domain) return "configured";
+  const visible = name.length <= 2 ? `${name[0] ?? "*"}*` : `${name.slice(0, 2)}***`;
+  return `${visible}@${domain}`;
+}
+
+function sanitizeError(err: unknown, fallback: EmailFailureCode): { code: EmailFailureCode; error: string } {
+  const anyErr = err as { code?: string; command?: string; responseCode?: number; message?: string };
+  const messageText = anyErr?.message || "SMTP delivery failed";
+  if (anyErr?.code === "SMTP_TIMEOUT" || anyErr?.code === "ETIMEDOUT" || /timed out|timeout/i.test(messageText)) {
+    return { code: "smtp_timeout", error: messageText };
+  }
+  const providerCode = anyErr?.code ? ` (${anyErr.code})` : "";
+  const response = anyErr?.responseCode ? `SMTP ${anyErr.responseCode}` : null;
+  const command = anyErr?.command ? ` during ${anyErr.command}` : "";
+  const message = response ? `${response}${providerCode}${command}` : messageText;
+  return { code: fallback, error: message };
+}
+
+async function withSmtpTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timeoutId = setTimeout(() => {
+      const err = new Error(`SMTP ${label} timed out after ${timeoutMs}ms`) as Error & { code?: string };
+      err.code = "SMTP_TIMEOUT";
+      reject(err);
+    }, timeoutMs);
+  });
+
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
+}
+
+function resolveEmailConfig() {
+  const user = envFirst(SMTP_USER_KEYS);
+  const pass = envFirst(SMTP_PASS_KEYS);
+  const host = envFirst(SMTP_HOST_KEYS);
+  const port = envFirst(SMTP_PORT_KEYS);
+  const from = envFirst(SMTP_FROM_KEYS);
+  const secureValue = envFirst(SMTP_SECURE_KEYS);
+  const smtpHost = host.value ?? "smtp.zoho.eu";
+  const smtpPort = parsePort(port.value);
+  const secure = smtpPort === 465 ? true : boolFromEnv(secureValue.value, false);
+  const timeoutMs = parseTimeoutMs(process.env.SMTP_TIMEOUT_MS);
+  const appUrl = (process.env.PUBLIC_APP_URL ?? process.env.APP_URL ?? "http://localhost:5173").replace(/\/$/, "");
+  const fromAddress = from.value ?? (user.value ? `Actimise <${user.value}>` : "Actimise <info@actimise.co.uk>");
+  return {
+    user: user.value,
+    pass: pass.value,
+    host: smtpHost,
+    port: smtpPort,
+    secure,
+    timeoutMs,
+    from: fromAddress,
+    replyTo: user.value ?? undefined,
+    appUrl,
+    sources: {
+      user: user.key,
+      password: pass.key,
+      host: host.key,
+      port: port.key,
+      from: from.key,
+      secure: secureValue.key,
+    },
+  };
+}
 
 // In production, set PUBLIC_APP_URL to the deployed portal domain.
 // In local development, use http://localhost:5173.
-const APP_URL = (process.env.PUBLIC_APP_URL ?? process.env.APP_URL ?? "http://localhost:5173").replace(/\/$/, "");
+const APP_URL = resolveEmailConfig().appUrl;
 
 console.info(`[email] Links will use base URL: ${APP_URL}`);
 
 let transporter: nodemailer.Transporter | null = null;
+let transporterKey = "";
 
 function getTransporter(): nodemailer.Transporter | null {
-  if (!ZOHO_USER || !ZOHO_PASS) return null;
-  if (!transporter) {
+  const config = resolveEmailConfig();
+  if (!config.user || !config.pass) return null;
+  const key = `${config.host}:${config.port}:${config.secure}:${config.user}`;
+  if (!transporter || transporterKey !== key) {
     transporter = nodemailer.createTransport({
-      host: SMTP_HOST,
-      port: SMTP_PORT,
-      secure: SMTP_PORT === 465,
-      auth: { user: ZOHO_USER, pass: ZOHO_PASS },
+      host: config.host,
+      port: config.port,
+      secure: config.secure,
+      auth: { user: config.user, pass: config.pass },
       tls: { rejectUnauthorized: true },
+      requireTLS: !config.secure,
+      connectionTimeout: config.timeoutMs,
+      greetingTimeout: config.timeoutMs,
+      socketTimeout: config.timeoutMs,
     });
+    transporterKey = key;
   }
   return transporter;
+}
+
+export function getEmailDiagnostics(): EmailDiagnostics {
+  const config = resolveEmailConfig();
+  const missing: string[] = [];
+  if (!config.user) missing.push(`one of ${SMTP_USER_KEYS.join("/")}`);
+  if (!config.pass) missing.push(`one of ${SMTP_PASS_KEYS.join("/")}`);
+  return {
+    configured: missing.length === 0,
+    host: config.host,
+    port: config.port,
+    secure: config.secure,
+    from: config.from,
+    replyTo: maskEmail(config.replyTo),
+    smtpUser: maskEmail(config.user),
+    appUrl: config.appUrl,
+    timeoutMs: config.timeoutMs,
+    resolvedFrom: Object.fromEntries(
+      Object.entries(config.sources).filter((entry): entry is [string, EnvKey] => Boolean(entry[1])),
+    ) as EmailDiagnostics["resolvedFrom"],
+    missing,
+  };
+}
+
+export function isEmailConfigured(): boolean {
+  return getEmailDiagnostics().configured;
+}
+
+export function getDefaultNotificationEmail(): string {
+  return resolveEmailConfig().user ?? "info@actimise.co.uk";
 }
 
 async function sendMail(opts: {
@@ -48,30 +238,101 @@ async function sendMail(opts: {
   html: string;
   text: string;
   replyTo?: string;
-}): Promise<boolean> {
+}): Promise<EmailResult> {
+  const config = resolveEmailConfig();
   const t = getTransporter();
-  if (!t) return false;
+  if (!t) {
+    const missing = getEmailDiagnostics().missing.join(", ");
+    console.warn(`[email] SMTP not configured; email to ${opts.to} was not sent. Missing: ${missing}`);
+    return { sent: false, code: "smtp_not_configured", error: `SMTP is not configured. Missing ${missing}.` };
+  }
   try {
-    await t.sendMail({
-      from: FROM,
-      replyTo: opts.replyTo ?? ZOHO_USER,
+    const info = await withSmtpTimeout(t.sendMail({
+      from: config.from,
+      replyTo: opts.replyTo ?? config.replyTo,
+      envelope: config.user ? { from: config.user, to: opts.to } : undefined,
       to: opts.to,
       subject: opts.subject,
       html: opts.html,
       text: opts.text,
       headers: {
         "X-Mailer": "Actimise Platform",
-        "Precedence": "bulk",
       },
-    });
-    return true;
+    }), config.timeoutMs, "send");
+    const accepted = Array.isArray((info as any)?.accepted) ? (info as any).accepted.length : undefined;
+    const rejected = Array.isArray((info as any)?.rejected) ? (info as any).rejected.length : undefined;
+    const response = typeof (info as any)?.response === "string" ? (info as any).response : undefined;
+    if ((accepted ?? 0) === 0 && (rejected ?? 0) > 0) {
+      console.error(`[email] SMTP rejected all recipients for ${opts.to}: ${response ?? "No provider response"}`);
+      return { sent: false, code: "smtp_send_failed", error: response ?? "SMTP rejected all recipients.", accepted, rejected, response };
+    }
+    return { sent: true, accepted, rejected, response };
   } catch (err) {
-    console.error("[email] Zoho SMTP send failed:", err);
-    return false;
+    const failure = sanitizeError(err, "smtp_send_failed");
+    console.error(`[email] SMTP send failed to ${opts.to}: ${failure.error}`);
+    return { sent: false, ...failure };
   }
 }
 
-export type EmailResult = { sent: boolean; url?: string };
+export async function sendStrictMail(opts: Parameters<typeof sendMail>[0]): Promise<EmailResult> {
+  const result = await sendMail(opts);
+  if (!result.sent) throw new EmailDeliveryError(result);
+  return result;
+}
+
+export async function verifyEmailConnection(): Promise<EmailResult> {
+  const t = getTransporter();
+  if (!t) {
+    const missing = getEmailDiagnostics().missing.join(", ");
+    return { sent: false, code: "smtp_not_configured", error: `SMTP is not configured. Missing ${missing}.` };
+  }
+  try {
+    const config = resolveEmailConfig();
+    await withSmtpTimeout(t.verify(), config.timeoutMs, "verify");
+    return { sent: true };
+  } catch (err) {
+    return { sent: false, ...sanitizeError(err, "smtp_verify_failed") };
+  }
+}
+
+export function emailHttpStatus(result: EmailResult): number {
+  if (result.sent) return 200;
+  return result.code === "smtp_not_configured" ? 503 : 502;
+}
+
+export async function sendEmailDiagnosticsTest(opts: {
+  toEmail: string;
+  requestedBy?: string;
+}): Promise<EmailResult> {
+  const diagnostics = getEmailDiagnostics();
+  const html = emailWrap(
+    "Actimise email test",
+    `<h2>Email delivery test</h2>
+     <p>This is a test email from Actimise.</p>
+     <table>
+       <tr><td>SMTP host</td><td>${diagnostics.host}:${diagnostics.port}</td></tr>
+       <tr><td>Requested by</td><td>${opts.requestedBy ?? "Actimise admin"}</td></tr>
+       <tr><td>App URL</td><td>${diagnostics.appUrl}</td></tr>
+     </table>
+     <p>If this reached your inbox, Railway SMTP configuration is working.</p>`,
+    "This diagnostic email was requested by an Actimise administrator."
+  );
+  const text = [
+    "Actimise email delivery test",
+    "",
+    `SMTP host: ${diagnostics.host}:${diagnostics.port}`,
+    `Requested by: ${opts.requestedBy ?? "Actimise admin"}`,
+    `App URL: ${diagnostics.appUrl}`,
+    "",
+    "If this reached your inbox, Railway SMTP configuration is working.",
+  ].join("\n");
+  return sendMail({
+    to: opts.toEmail,
+    subject: "Actimise email delivery test",
+    html,
+    text,
+  });
+}
 
 function inviteUrl(token: string) {
   return `${APP_URL}/portal/accept-invite?token=${token}`;
@@ -173,13 +434,13 @@ export async function sendClientInvite(opts: {
     `Actimise Process Intelligence | info@actimise.co.uk`,
   ].join("\n");
 
-  const sent = await sendMail({
+  const result = await sendMail({
     to: opts.toEmail,
     subject: `${opts.fromName} has invited you to Actimise`,
     html,
     text,
   });
-  return { sent, url };
+  return { ...result, url };
 }
 
 export async function sendCollaboratorInvite(opts: {
@@ -223,13 +484,13 @@ export async function sendCollaboratorInvite(opts: {
     `Actimise Process Intelligence | info@actimise.co.uk`,
   ].join("\n");
 
-  const sent = await sendMail({
+  const result = await sendMail({
     to: opts.toEmail,
     subject: `${opts.fromName} added you to "${opts.engagementTitle}" on Actimise`,
     html,
     text,
   });
-  return { sent, url };
+  return { ...result, url };
 }
 
 export async function sendAccessRequestNotification(opts: {
@@ -240,7 +501,7 @@ export async function sendAccessRequestNotification(opts: {
   jobTitle: string;
   message?: string;
   reviewUrl: string;
-}): Promise<void> {
+}): Promise<EmailResult> {
   const html = emailWrap(
     "New access request",
     `<h2>New access request</h2>
@@ -271,7 +532,7 @@ export async function sendAccessRequestNotification(opts: {
     `Actimise Process Intelligence | info@actimise.co.uk`,
   ].filter(l => l !== undefined).join("\n");
 
-  await sendMail({
+  return sendMail({
     to: opts.toEmail,
     subject: `Access request from ${opts.requesterName} — Actimise`,
     html,
@@ -312,13 +573,13 @@ export async function sendAccessApproved(opts: {
     `Actimise Process Intelligence | info@actimise.co.uk`,
   ].join("\n");
 
-  const sent = await sendMail({
+  const result = await sendMail({
     to: opts.toEmail,
     subject: "Your Actimise access has been approved",
     html,
     text,
   });
-  return { sent, url };
+  return { ...result, url };
 }
 
 // ── Phase / workflow notification emails ──────────────────────────────────────
@@ -524,7 +785,7 @@ export async function sendEngagementCompleteNotification(opts: {
 export async function sendIntakeConfirmation(opts: {
   toEmail: string;
   toName: string;
-}): Promise<void> {
+}): Promise<EmailResult> {
   const firstName = opts.toName.split(" ")[0];
   const html = emailWrap(
     "We've received your process review request",
@@ -544,7 +805,7 @@ export async function sendIntakeConfirmation(opts: {
     ``,
     `— The Actimise Team`,
   ].join("\n");
-  await sendMail({ to: opts.toEmail, subject: "We've received your process review request — Actimise", html, text });
+  return sendMail({ to: opts.toEmail, subject: "We've received your process review request — Actimise", html, text });
 }
 
 // ── Staleness nudge emails ────────────────────────────────────────────────────
@@ -618,7 +879,7 @@ export async function sendPasswordResetEmail(opts: {
   toEmail: string;
   toName?: string;
   resetUrl: string;
-}): Promise<boolean> {
+}): Promise<EmailResult> {
   const firstName = opts.toName?.split(" ")[0];
   const greeting = firstName ? `Hi ${firstName},` : "Hello,";
   const html = emailWrap(
@@ -728,7 +989,7 @@ export async function sendPortalWelcomeEmail(opts: {
   engagementTitle: string;
   portalUrl: string;
   consultantName: string;
-}): Promise<boolean> {
+}): Promise<EmailResult> {
   const firstName = opts.toName.split(" ")[0];
   const html = emailWrap(
     "Your Actimise programme has started",
@@ -776,7 +1037,7 @@ export async function sendDiscoveryReminderEmail(opts: {
   toName: string;
   engagementTitle: string;
   portalUrl: string;
-}): Promise<boolean> {
+}): Promise<EmailResult> {
   const firstName = opts.toName.split(" ")[0];
   const html = emailWrap(
     "Your Discovery interview is waiting — 15 minutes is all it takes",
@@ -812,7 +1073,7 @@ export async function sendTrialWelcomeEmail(opts: {
   portalUrl: string;
   email: string;
   password: string;
-}): Promise<boolean> {
+}): Promise<EmailResult> {
   const html = emailWrap(
     "Your Actimise Free Trial is ready",
     `
@@ -865,7 +1126,7 @@ export async function sendTrialReminderEmail(opts: {
   name: string;
   companyName: string;
   portalUrl: string;
-}): Promise<boolean> {
+}): Promise<EmailResult> {
   const html = emailWrap(
     "Your process diagnostic is still waiting",
     `
@@ -901,19 +1162,18 @@ export async function sendTrialReminderEmail(opts: {
  * Verify the SMTP connection — called on startup to surface mis-configuration early.
  */
 export async function verifySmtpConnection(): Promise<boolean> {
-  const t = getTransporter();
-  if (!t) {
-    console.warn("[email] SMTP not configured — set ZOHO_SMTP_USER and ZOHO_SMTP_PASS to enable email delivery.");
+  const diagnostics = getEmailDiagnostics();
+  const result = await verifyEmailConnection();
+  if (!result.sent) {
+    if (result.code === "smtp_not_configured") {
+      console.warn(`[email] SMTP not configured - missing ${diagnostics.missing.join(", ")}.`);
+    } else {
+      console.error(`[email] SMTP connection failed (${diagnostics.host}:${diagnostics.port} as ${diagnostics.smtpUser ?? "unknown"}): ${result.error}`);
+    }
     return false;
   }
-  try {
-    await t.verify();
-    console.info(`[email] Zoho SMTP connected (${SMTP_HOST}:${SMTP_PORT}) as ${ZOHO_USER}`);
-    return true;
-  } catch (err) {
-    console.error("[email] Zoho SMTP connection failed:", err);
-    return false;
-  }
+  console.info(`[email] SMTP connected (${diagnostics.host}:${diagnostics.port}) as ${diagnostics.smtpUser ?? "configured user"}`);
+  return true;
 }
 
 export async function sendTrialDiscoveryCompleteNotification(opts: {

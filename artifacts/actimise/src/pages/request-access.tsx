@@ -7,7 +7,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { CheckCircle2, Loader2, ArrowLeft, Zap } from "lucide-react";
 import { useLocation } from "wouter";
-import { apiUrl } from "@/lib/api";
+import { apiUrl, fetchWithTimeout, isAbortError, PUBLIC_FORM_TIMEOUT_MESSAGE } from "@/lib/api";
 
 export default function RequestAccessPage() {
   const [, setLocation] = useLocation();
@@ -29,7 +29,7 @@ export default function RequestAccessPage() {
     }
     setSubmitting(true);
     try {
-      const res = await fetch(apiUrl("/access-requests"), {
+      const res = await fetchWithTimeout(apiUrl("/access-requests"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -41,7 +41,7 @@ export default function RequestAccessPage() {
       }
       setDone(true);
     } catch (err: any) {
-      setError(err.message ?? "Something went wrong. Please try again.");
+      setError(isAbortError(err) ? PUBLIC_FORM_TIMEOUT_MESSAGE : err.message ?? "Something went wrong. Please try again.");
     } finally {
       setSubmitting(false);
     }

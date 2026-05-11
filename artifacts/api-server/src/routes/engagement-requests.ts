@@ -136,7 +136,7 @@ router.post("/portal/engagement-requests", requireAuth, async (req, res): Promis
 
       if (notify.notifyEmailEngagementRequest) {
         for (const consultant of consultantsToNotify) {
-          await sendEngagementRequestNotification({
+          const emailResult = await sendEngagementRequestNotification({
             toEmail: consultant.email,
             toName: consultant.name,
             clientName: clientUserRow?.name ?? "A client",
@@ -148,11 +148,14 @@ router.post("/portal/engagement-requests", requireAuth, async (req, res): Promis
             message: message ?? undefined,
             requestId: request.id,
           });
+          if (!emailResult.sent) {
+            console.error(`[engagement-requests] request notification email failed for ${consultant.email}: ${emailResult.error ?? emailResult.code}`);
+          }
         }
       }
 
       if (notify.notifySlackEngagementRequest) {
-        const appUrl = process.env.APP_URL ?? "https://actimise.replit.app";
+        const appUrl = process.env.PUBLIC_APP_URL ?? process.env.APP_URL ?? "https://actimise.replit.app";
         await postToSlack(
           `📋 *New engagement request* — ${clientUserRow?.name ?? "A client"} (${companyName})`,
           [
@@ -234,7 +237,7 @@ router.get("/engagement-requests", requireAuth, requireConsultant, async (req, r
 
 // Consultant/Admin: approve a request → create the engagement
 router.patch("/engagement-requests/:id/approve", requireAuth, requireConsultant, async (req, res): Promise<void> => {
-  const id = parseInt(req.params.id, 10);
+  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
   const user = req.user!;
 
   const body = z.object({
@@ -309,7 +312,7 @@ router.patch("/engagement-requests/:id/approve", requireAuth, requireConsultant,
       const [clientUser] = await db.select({ name: usersTable.name, email: usersTable.email })
         .from(usersTable).where(eq(usersTable.id, request.clientUserId));
       if (clientUser) {
-        await sendEngagementRequestOutcome({
+        const emailResult = await sendEngagementRequestOutcome({
           toEmail: clientUser.email,
           toName: clientUser.name,
           approved: true,
@@ -317,6 +320,9 @@ router.patch("/engagement-requests/:id/approve", requireAuth, requireConsultant,
           consultantNotes: body.data.consultantNotes ?? undefined,
           engagementId: eng.id,
         });
+        if (!emailResult.sent) {
+          console.error(`[engagement-requests] approval email failed for ${clientUser.email}: ${emailResult.error ?? emailResult.code}`);
+        }
       }
     } catch (err) {
       console.error("[engagement-requests] outcome notification error:", err);
@@ -328,7 +334,7 @@ router.patch("/engagement-requests/:id/approve", requireAuth, requireConsultant,
 
 // Consultant/Admin: reject a request
 router.patch("/engagement-requests/:id/reject", requireAuth, requireConsultant, async (req, res): Promise<void> => {
-  const id = parseInt(req.params.id, 10);
+  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
   const user = req.user!;
 
   const body = z.object({
@@ -362,13 +368,16 @@ router.patch("/engagement-requests/:id/reject", requireAuth, requireConsultant, 
       const [clientUser] = await db.select({ name: usersTable.name, email: usersTable.email })
         .from(usersTable).where(eq(usersTable.id, request.clientUserId));
       if (clientUser) {
-        await sendEngagementRequestOutcome({
+        const emailResult = await sendEngagementRequestOutcome({
           toEmail: clientUser.email,
           toName: clientUser.name,
           approved: false,
           companyName: request.companyName,
           consultantNotes: body.success ? (body.data.consultantNotes ?? undefined) : undefined,
         });
+        if (!emailResult.sent) {
+          console.error(`[engagement-requests] rejection email failed for ${clientUser.email}: ${emailResult.error ?? emailResult.code}`);
+        }
       }
     } catch (err) {
       console.error("[engagement-requests] outcome notification error:", err);

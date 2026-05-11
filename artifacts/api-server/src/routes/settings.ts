@@ -16,6 +16,7 @@ import { eq, and } from "drizzle-orm";
 import { requireConsultant, requireAdmin, hashPassword } from "../lib/auth";
 import crypto from "crypto";
 import bcrypt from "bcryptjs";
+import { emailHttpStatus, getEmailDiagnostics, sendEmailDiagnosticsTest, verifyEmailConnection } from "../lib/email";
 
 const router = Router();
 
@@ -138,6 +139,51 @@ router.post("/settings/test-slack", requireConsultant, async (_req, res): Promis
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
+});
+
+router.get("/settings/email-status", requireAdmin, async (_req, res): Promise<void> => {
+  const diagnostics = getEmailDiagnostics();
+  if (!diagnostics.configured) {
+    res.json({
+      ...diagnostics,
+      verified: false,
+      error: "SMTP credentials are not configured in Railway environment variables.",
+    });
+    return;
+  }
+
+  const verification = await verifyEmailConnection();
+  res.status(verification.sent ? 200 : emailHttpStatus(verification)).json({
+    ...diagnostics,
+    verified: verification.sent,
+    error: verification.sent ? undefined : verification.error,
+    code: verification.sent ? undefined : verification.code,
+  });
+});
+
+router.post("/settings/email-test", requireAdmin, async (req, res): Promise<void> => {
+  const toEmail = typeof req.body?.toEmail === "string" && req.body.toEmail.trim()
+    ? req.body.toEmail.trim()
+    : req.user?.email;
+  if (!toEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(toEmail)) {
+    res.status(400).json({ error: "Please provide a valid test email address." });
+    return;
+  }
+
+  const result = await sendEmailDiagnosticsTest({
+    toEmail,
+    requestedBy: req.user?.email,
+  });
+  if (!result.sent) {
+    res.status(emailHttpStatus(result)).json({
+      sent: false,
+      error: result.error,
+      code: result.code,
+      diagnostics: getEmailDiagnostics(),
+    });
+    return;
+  }
+  res.json({ sent: true, toEmail });
 });
 
 // Password reset — generate a cryptographically secure reset link for a user

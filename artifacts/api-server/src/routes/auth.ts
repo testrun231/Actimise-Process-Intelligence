@@ -6,7 +6,7 @@ import { usersTable, passwordResetTokensTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { signToken, hashPassword, comparePassword, requireAuth, incrementTokenVersion } from "../lib/auth";
 import { LoginBody } from "@workspace/api-zod";
-import { sendPasswordResetEmail } from "../lib/email";
+import { getEmailDiagnostics, sendPasswordResetEmail } from "../lib/email";
 
 const router = Router();
 
@@ -105,7 +105,7 @@ router.post("/auth/revoke-all-sessions", requireAuth, async (req, res): Promise<
 
 const forgotPasswordLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
-  max: 3,
+  max: 10,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: "Too many password reset requests. Please try again later." },
@@ -128,7 +128,19 @@ router.post("/auth/forgot-password", forgotPasswordLimiter, async (req, res): Pr
       const appUrl = (process.env.PUBLIC_APP_URL ?? process.env.APP_URL ?? "http://localhost:5173").replace(/\/$/, "");
       const resetUrl = `${appUrl}/portal/accept-invite?token=${token}&reset=1`;
 
-      await sendPasswordResetEmail({ toEmail: normalised, toName: user.name ?? undefined, resetUrl });
+      const emailResult = await sendPasswordResetEmail({ toEmail: normalised, toName: user.name ?? undefined, resetUrl });
+      if (!emailResult.sent) {
+        await db.delete(passwordResetTokensTable).where(eq(passwordResetTokensTable.token, token));
+        const diagnostics = getEmailDiagnostics();
+        console.error(
+          `[auth/forgot-password] Reset email was not sent for user ${user.id}: ${emailResult.error ?? emailResult.code}; ` +
+          `smtp=${diagnostics.host}:${diagnostics.port} secure=${diagnostics.secure} user=${diagnostics.smtpUser ?? "missing"} ` +
+          `vars=${JSON.stringify(diagnostics.resolvedFrom)} missing=${diagnostics.missing.join(", ") || "none"}`,
+        );
+      } else {
+        const diagnostics = getEmailDiagnostics();
+        console.info(`[auth/forgot-password] Reset email queued for user ${user.id} via ${diagnostics.host}:${diagnostics.port} as ${diagnostics.smtpUser ?? "configured user"}`);
+      }
     }
   } catch (err) {
     console.error("[auth/forgot-password]", err);

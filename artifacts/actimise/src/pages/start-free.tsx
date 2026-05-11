@@ -6,7 +6,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import { Loader2, CheckCircle2, ArrowRight, ArrowLeft, Sparkles, Shield, BarChart3, MessageSquare, AlertCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { apiUrl } from "@/lib/api";
+import { apiUrl, fetchWithTimeout, isAbortError, PUBLIC_FORM_TIMEOUT_MESSAGE } from "@/lib/api";
 
 interface FormData {
   name: string;
@@ -70,7 +70,7 @@ export default function StartFreePage() {
     setSubmitting(true);
     setFieldError(null);
     try {
-      const res = await fetch(apiUrl("/trial/start"), {
+      const res = await fetchWithTimeout(apiUrl("/trial/start"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -80,7 +80,6 @@ export default function StartFreePage() {
       if (res.status === 409) {
         setFieldError("A trial account already exists for this email. Check your inbox or contact info@actimise.co.uk.");
         setStep(1);
-        setSubmitting(false);
         return;
       }
       if (!res.ok) {
@@ -88,7 +87,11 @@ export default function StartFreePage() {
       }
       setDone(true);
     } catch (err: any) {
-      toast({ title: "Something went wrong", description: err.message, variant: "destructive" });
+      toast({
+        title: "Something went wrong",
+        description: isAbortError(err) ? PUBLIC_FORM_TIMEOUT_MESSAGE : err.message,
+        variant: "destructive",
+      });
     } finally {
       setSubmitting(false);
     }

@@ -3,7 +3,7 @@ import { db } from "@workspace/db";
 import { usersTable, engagementsTable, engagementAccessTable, organisationsTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { trialRateLimit } from "../middleware/trialRateLimit";
-import { sendTrialWelcomeEmail } from "../lib/email";
+import { emailHttpStatus, sendTrialWelcomeEmail, verifyEmailConnection } from "../lib/email";
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import { z } from "zod";
@@ -41,53 +41,68 @@ router.post("/trial/start", trialRateLimit, async (req, res): Promise<void> => {
       return;
     }
 
+    const emailReady = await verifyEmailConnection();
+    if (!emailReady.sent) {
+      res.status(emailHttpStatus(emailReady)).json({
+        error: "We couldn't send account emails right now. Please try again shortly or contact info@actimise.co.uk.",
+        emailError: emailReady.error,
+      });
+      return;
+    }
+
     const rawPassword = crypto.randomBytes(16).toString("base64url");
     const hashedPassword = await bcrypt.hash(rawPassword, 12);
+    let createdIds: { organisationId?: number; userId?: number; engagementId?: number } = {};
 
-    const [org] = await db
-      .insert(organisationsTable)
-      .values({ name: companyName, sector: null })
-      .returning();
+    const { org, user, engagement } = await db.transaction(async (tx) => {
+      const [org] = await tx
+        .insert(organisationsTable)
+        .values({ name: companyName, sector: null })
+        .returning();
 
-    const [user] = await db
-      .insert(usersTable)
-      .values({
-        name: name.trim(),
-        email: lowerEmail,
-        passwordHash: hashedPassword,
+      const [user] = await tx
+        .insert(usersTable)
+        .values({
+          name: name.trim(),
+          email: lowerEmail,
+          passwordHash: hashedPassword,
+          role: "client_owner",
+          organisationId: org.id,
+          isFreeTrialUser: true,
+          tokenVersion: 0,
+          jobTitle: role,
+        })
+        .returning();
+
+      const [engagement] = await tx
+        .insert(engagementsTable)
+        .values({
+          title: `${companyName} — Free Process Diagnostic`,
+          status: "active",
+          currentPhase: 1,
+          isFreeTrialEngagement: true,
+          freeTrialEmail: lowerEmail,
+          organisationId: org.id,
+          deliveryMode: "reviewed",
+          autoReleaseEnabled: false,
+          clientCanAdvancePhase: false,
+          clientVisiblePhase: 1,
+        })
+        .returning();
+
+      await tx.insert(engagementAccessTable).values({
+        engagementId: engagement.id,
+        userId: user.id,
         role: "client_owner",
-        organisationId: org.id,
-        isFreeTrialUser: true,
-        tokenVersion: 0,
-        jobTitle: role,
-      })
-      .returning();
+      });
 
-    const [engagement] = await db
-      .insert(engagementsTable)
-      .values({
-        title: `${companyName} — Free Process Diagnostic`,
-        status: "active",
-        currentPhase: 1,
-        isFreeTrialEngagement: true,
-        freeTrialEmail: lowerEmail,
-        organisationId: org.id,
-        deliveryMode: "reviewed",
-        autoReleaseEnabled: false,
-        clientCanAdvancePhase: false,
-        clientVisiblePhase: 1,
-      })
-      .returning();
-
-    await db.insert(engagementAccessTable).values({
-      engagementId: engagement.id,
-      userId: user.id,
-      role: "client_owner",
+      return { org, user, engagement };
     });
+    createdIds = { organisationId: org.id, userId: user.id, engagementId: engagement.id };
 
     const appUrl = (process.env.PUBLIC_APP_URL ?? process.env.APP_URL ?? "http://localhost:5173").replace(/\/$/, "");
 
-    await sendTrialWelcomeEmail({
+    const emailResult = await sendTrialWelcomeEmail({
       to: lowerEmail,
       name: name.trim(),
       companyName,
@@ -95,6 +110,19 @@ router.post("/trial/start", trialRateLimit, async (req, res): Promise<void> => {
       email: lowerEmail,
       password: rawPassword,
     });
+    if (!emailResult.sent) {
+      await db.transaction(async (tx) => {
+        if (createdIds.engagementId) await tx.delete(engagementAccessTable).where(eq(engagementAccessTable.engagementId, createdIds.engagementId));
+        if (createdIds.engagementId) await tx.delete(engagementsTable).where(eq(engagementsTable.id, createdIds.engagementId));
+        if (createdIds.userId) await tx.delete(usersTable).where(eq(usersTable.id, createdIds.userId));
+        if (createdIds.organisationId) await tx.delete(organisationsTable).where(eq(organisationsTable.id, createdIds.organisationId));
+      });
+      res.status(emailHttpStatus(emailResult)).json({
+        error: "We couldn't send your trial login email, so no account was created. Please try again shortly or contact info@actimise.co.uk.",
+        emailError: emailResult.error,
+      });
+      return;
+    }
 
     res.status(201).json({ success: true });
   } catch (err: any) {

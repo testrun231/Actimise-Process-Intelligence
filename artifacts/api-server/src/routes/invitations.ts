@@ -61,7 +61,7 @@ router.post("/invitations", requireConsultant, async (req, res): Promise<void> =
 
   const inviterName = (req as any).user?.name ?? "The Actimise team";
 
-  let emailResult: { sent: boolean; url?: string };
+  let emailResult: { sent: boolean; url?: string; error?: string; code?: string };
   if (inviteType === "collaborator" && engagementTitle) {
     emailResult = await sendCollaboratorInvite({ toEmail: email, toName: inviteeName, fromName: inviterName, token, engagementTitle, message });
   } else {
@@ -72,7 +72,7 @@ router.post("/invitations", requireConsultant, async (req, res): Promise<void> =
     await db.update(invitationsTable).set({ emailSent: true }).where(eq(invitationsTable.id, inv.id));
   }
 
-  res.status(201).json({ ...inv, inviteUrl: inviteUrl(token), emailSent: emailResult.sent });
+  res.status(201).json({ ...inv, inviteUrl: inviteUrl(token), emailSent: emailResult.sent, emailError: emailResult.sent ? undefined : emailResult.error ?? emailResult.code });
 });
 
 // ── Resend invitation email (consultant) ────────────────────────────────────
@@ -97,7 +97,7 @@ router.post("/invitations/:id/resend", requireConsultant, async (req, res): Prom
     engagementTitle = eng?.title;
   }
 
-  let emailResult: { sent: boolean; url?: string };
+  let emailResult: { sent: boolean; url?: string; error?: string; code?: string };
   if (inv.inviteType === "collaborator" && engagementTitle) {
     emailResult = await sendCollaboratorInvite({ toEmail: inv.email, toName: inv.inviteeName ?? undefined, fromName: inviterName, token: newToken, engagementTitle, message: inv.message ?? undefined });
   } else {
@@ -106,7 +106,7 @@ router.post("/invitations/:id/resend", requireConsultant, async (req, res): Prom
 
   if (emailResult.sent) await db.update(invitationsTable).set({ emailSent: true }).where(eq(invitationsTable.id, id));
 
-  res.json({ success: true, inviteUrl: inviteUrl(newToken), emailSent: emailResult.sent });
+  res.json({ success: true, inviteUrl: inviteUrl(newToken), emailSent: emailResult.sent, emailError: emailResult.sent ? undefined : emailResult.error ?? emailResult.code });
 });
 
 // ── Revoke invitation (consultant) ─────────────────────────────────────────
@@ -262,7 +262,7 @@ router.post("/invitations/:token/accept", strictLimiter, async (req, res): Promi
               const [consultant] = await db.select({ name: usersTable.name }).from(usersTable).where(eq(usersTable.id, eng.leadConsultantId));
               if (consultant?.name) consultantName = consultant.name;
             }
-            const APP_URL = process.env.APP_URL ?? "https://actimise.replit.app";
+            const APP_URL = process.env.PUBLIC_APP_URL ?? process.env.APP_URL ?? "https://actimise.replit.app";
             const portalUrl = `${APP_URL}/portal/engagement/${inv.engagementId}/discovery`;
             await sendPortalWelcomeEmail({
               toEmail: user.email,
@@ -272,7 +272,9 @@ router.post("/invitations/:token/accept", strictLimiter, async (req, res): Promi
               consultantName,
             });
           }
-        } catch { /* ignore */ }
+        } catch (err) {
+          console.error("[accept-invite] welcome email error:", err);
+        }
       })();
     }
 
@@ -331,24 +333,34 @@ router.post("/access-requests", publicLimiter, async (req, res): Promise<void> =
     name, email, company, jobTitle, message: message ?? null, status: "pending",
   }).returning();
 
-  // Notify consultants/admins — always include primary contact
-  const PRIMARY_NOTIFY = "info@actimise.co.uk";
-  const admins = await db.select({ email: usersTable.email }).from(usersTable)
-    .where(eq(usersTable.role, "actimise_admin"));
-  const recipients = new Set([PRIMARY_NOTIFY, ...admins.map(a => a.email)]);
-  for (const toEmail of recipients) {
-    await sendAccessRequestNotification({
-      toEmail,
-      requesterName: name,
-      requesterEmail: email,
-      company,
-      jobTitle,
-      message,
-      reviewUrl: `${process.env.APP_URL ?? "https://actimise.replit.app"}/console/users?tab=requests`,
-    }).catch(() => {});
-  }
-
   res.status(201).json(req_);
+
+  // Notify consultants/admins after the public request has completed.
+  void (async () => {
+    try {
+      const PRIMARY_NOTIFY = "info@actimise.co.uk";
+      const admins = await db.select({ email: usersTable.email }).from(usersTable)
+        .where(eq(usersTable.role, "actimise_admin"));
+      const recipients = new Set([PRIMARY_NOTIFY, ...admins.map(a => a.email)]);
+      await Promise.all([...recipients].map(async (toEmail) => {
+        const emailResult = await sendAccessRequestNotification({
+          toEmail,
+          requesterName: name,
+          requesterEmail: email,
+          company,
+          jobTitle,
+          message,
+          reviewUrl: `${process.env.PUBLIC_APP_URL ?? process.env.APP_URL ?? "https://actimise.replit.app"}/console/users?tab=requests`,
+        }).catch((err) => ({ sent: false, error: err?.message ?? "Notification email failed" }));
+        if (!emailResult.sent) {
+          const error = emailResult.error ?? "Notification email failed";
+          console.error(`[access-requests] notification email failed for ${toEmail}: ${error}`);
+        }
+      }));
+    } catch (err) {
+      console.error("[access-requests] notification dispatch failed:", err);
+    }
+  })();
 });
 
 // List access requests (consultant) ────────────────────────────────────────
@@ -381,7 +393,7 @@ router.post("/access-requests/:id/approve", requireConsultant, async (req, res):
     reviewedByUserId: invitedByUserId,
   }).where(eq(accessRequestsTable.id, id));
 
-  res.json({ success: true, inviteUrl: inviteUrl(token), emailSent: emailResult.sent });
+  res.json({ success: true, inviteUrl: inviteUrl(token), emailSent: emailResult.sent, emailError: emailResult.sent ? undefined : emailResult.error ?? emailResult.code });
 });
 
 // Reject access request (consultant) ──────────────────────────────────────
@@ -420,7 +432,7 @@ router.post("/engagements/:engId/invite-collaborator", requireAuth, async (req, 
     engagementTitle: eng.title, message,
   });
 
-  res.status(201).json({ success: true, inviteUrl: inviteUrl(token), emailSent: emailResult.sent });
+  res.status(201).json({ success: true, inviteUrl: inviteUrl(token), emailSent: emailResult.sent, emailError: emailResult.sent ? undefined : emailResult.error ?? emailResult.code });
 });
 
 // ── Mark user as onboarded ─────────────────────────────────────────────────

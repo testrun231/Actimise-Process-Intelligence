@@ -10,6 +10,32 @@ export function getApiUrl(path: string): string {
   return apiUrl(path);
 }
 
+export const PUBLIC_FORM_TIMEOUT_MS = 15_000;
+export const PUBLIC_FORM_TIMEOUT_MESSAGE =
+  "Email service is taking too long. Please try again shortly.";
+
+export function isAbortError(err: unknown): boolean {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    (err as { name?: string }).name === "AbortError"
+  );
+}
+
+export async function fetchWithTimeout(
+  input: RequestInfo | URL,
+  options: RequestInit = {},
+  timeoutMs = PUBLIC_FORM_TIMEOUT_MS,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(input, { ...options, signal: controller.signal });
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
+}
+
 export async function checkApiConnection(): Promise<boolean> {
   try {
     const res = await fetch(apiUrl("/healthz"), { credentials: "include" });

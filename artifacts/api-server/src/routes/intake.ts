@@ -2,7 +2,7 @@ import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
 import { db } from "@workspace/db";
 import { accessRequestsTable } from "@workspace/db";
-import { sendAccessRequestNotification, sendIntakeConfirmation } from "../lib/email";
+import { getDefaultNotificationEmail, sendAccessRequestNotification, sendIntakeConfirmation } from "../lib/email";
 import { requireAuth } from "../lib/auth";
 import { getNotifySettings, postToSlack } from "../lib/slack";
 
@@ -52,14 +52,14 @@ router.post("/intake", intakeLimiter, async (req, res): Promise<void> => {
       status: "pending",
     }).returning();
 
-    const appUrl = process.env.APP_URL ?? "https://actimise.replit.app";
+    const appUrl = process.env.PUBLIC_APP_URL ?? process.env.APP_URL ?? "https://actimise.replit.app";
     const reviewUrl = `${appUrl}/console/users?tab=intake`;
 
     // Fire email and Slack based on configured notification settings
     const notify = await getNotifySettings();
 
     if (notify.notifyEmailNewIntake) {
-      const notifyEmail = process.env.ZOHO_SMTP_USER ?? "info@actimise.co.uk";
+      const notifyEmail = getDefaultNotificationEmail();
       sendAccessRequestNotification({
         toEmail: notifyEmail,
         requesterName: name.trim(),
@@ -72,6 +72,8 @@ router.post("/intake", intakeLimiter, async (req, res): Promise<void> => {
           urgency ? `Urgency: ${urgency}` : null,
         ].filter(Boolean).join(" | ") || undefined,
         reviewUrl,
+      }).then(result => {
+        if (!result.sent) console.error(`[intake] notification email failed: ${result.error ?? result.code}`);
       }).catch(err => console.error("[intake] email error:", err));
     }
 
@@ -103,6 +105,8 @@ router.post("/intake", intakeLimiter, async (req, res): Promise<void> => {
     sendIntakeConfirmation({
       toEmail: email.trim().toLowerCase(),
       toName: name.trim(),
+    }).then(result => {
+      if (!result.sent) console.error(`[intake] confirmation email failed: ${result.error ?? result.code}`);
     }).catch(err => console.error("[intake] confirmation email error:", err));
 
     res.status(201).json({ ok: true, id: request.id });
