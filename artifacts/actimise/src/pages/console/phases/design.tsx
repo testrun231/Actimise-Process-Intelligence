@@ -134,6 +134,7 @@ export default function DesignPage({ params }: Props) {
   const [savingRec, setSavingRec] = useState(false);
   const [showAddRecDialog, setShowAddRecDialog] = useState(false);
   const [addRecForm, setAddRecForm] = useState({ title: "", description: "", priority: "medium", effort: "medium", impact: "medium", expectedBenefit: "" });
+  const [designPackageStatus, setDesignPackageStatus] = useState<any>(null);
 
   // 3A/3B/3C new state
   const [rootCauses, setRootCauses] = useState<any[]>([]);
@@ -237,20 +238,37 @@ export default function DesignPage({ params }: Props) {
 
   const generate = async (type: string) => {
     setGenerating(type);
-    genStart(genKey, "design", type.charAt(0).toUpperCase() + type.slice(1));
+    genStart(genKey, "design", type === "recommendations" ? "Design Package" : type.charAt(0).toUpperCase() + type.slice(1));
     try {
       const endpoints: Record<string, string> = {
-        recommendations: `/design/${engId}/recommendations/generate`,
+        recommendations: `/design/${engId}/design-package/generate`,
         raci: `/design/${engId}/raci/generate`,
         changeImpact: `/design/${engId}/change-impact/generate`,
         marketIntelligence: `/design/${engId}/market-intelligence/generate`,
       };
-      await apiFetch(endpoints[type], token, { method: "POST" });
+      const result = await apiFetch<any>(endpoints[type], token, { method: "POST" });
       if (type === "recommendations") {
-        // Also regenerate tech recs alongside recommendations
-        await apiFetch(`/design/${engId}/tech-recommendations/generate`, token, { method: "POST" }).catch(() => {});
+        setDesignPackageStatus(result);
+        setData((prev: any) => ({
+          ...(prev ?? {}),
+          recommendations: result?.recommendations ?? prev?.recommendations ?? [],
+          techRecommendations: result?.techRecommendations ?? prev?.techRecommendations ?? [],
+          raciMatrix: result?.raciMatrix ?? prev?.raciMatrix ?? [],
+          changeImpacts: result?.changeImpacts ?? prev?.changeImpacts ?? [],
+          marketIntelligence: result?.marketIntelligence ?? prev?.marketIntelligence ?? null,
+          selectedApproach: result?.selectedApproach ?? prev?.selectedApproach ?? selectedApproach,
+          generatedWithApproach: result?.selectedApproach ?? prev?.generatedWithApproach ?? selectedApproach,
+        }));
+        if (Array.isArray(result?.tobeMap?.steps)) setTobeSteps(result.tobeMap.steps);
+        if (result?.sop !== undefined) setSop(result.sop);
+        if (result?.selectedApproach) setGeneratedWithApproach(result.selectedApproach as ApproachType);
+        toast({
+          title: result?.status === "complete" ? "Design package generated" : "Design package partially generated",
+          description: result?.blockers?.length ? `Needs attention: ${result.blockers.join(", ")}` : "Recommendations and design artefacts are ready to review.",
+        });
+      } else {
+        toast({ title: "Generated successfully" });
       }
-      toast({ title: "Generated successfully" });
       await loadAll();
     } catch (err: any) {
       toast({ title: "Generation failed", description: err.message, variant: "destructive" });
@@ -481,6 +499,16 @@ export default function DesignPage({ params }: Props) {
   const changeImpacts = data?.changeImpacts ?? [];
   const marketIntelligence = data?.marketIntelligence ?? null;
   const tobeAutoCount = tobeSteps.filter(s => s.isAutomationCandidate).length;
+  const designPackageReadiness = [
+    { key: "recommendations", label: "Recommendations", count: recommendations.length, ready: recommendations.length > 0, note: "process, governance, people and automation actions" },
+    { key: "technology", label: "Technology", count: techRecs.length, ready: selectedApproach === "lean" ? true : techRecs.length > 0, note: selectedApproach === "lean" ? "optional for Lean" : "proportionate tooling options" },
+    { key: "market", label: "Market context", count: marketIntelligence ? 1 : 0, ready: !!marketIntelligence, note: "evidence-safe industry context" },
+    { key: "raci", label: "RACI", count: raciMatrix.length, ready: raciMatrix.length > 0, note: "roles and ownership" },
+    { key: "change", label: "Change impact", count: changeImpacts.length, ready: changeImpacts.length > 0, note: "people, process and governance impacts" },
+    { key: "tobe", label: "TO-BE map", count: tobeSteps.length, ready: tobeSteps.length > 0, note: "future-state flow" },
+    { key: "sop", label: "SOP", count: sop ? 1 : 0, ready: !!sop, note: tobeSteps.length === 0 ? "needs TO-BE map first" : "staff-ready procedure" },
+  ];
+  const designPackageReadyCount = designPackageReadiness.filter(s => s.ready).length;
 
   if (loading) return (
     <EngagementLayout engagementId={engId} phaseName="Phase 4: Design" phaseKey="design">
@@ -524,16 +552,16 @@ export default function DesignPage({ params }: Props) {
               condition: recommendations.length === 0,
               emoji: "💡",
               priority: "urgent",
-              title: "Generate your improvement recommendations",
-              description: "This phase designs the improved version of your process. Start by clicking 'Generate Recommendations' — the AI will produce a set of specific, practical improvements based on everything captured and diagnosed so far.",
-              tip: "Recommendations are grouped into categories like process, technology, people, and governance. You can edit or remove any of them.",
+              title: "Generate your full design package",
+              description: "This phase designs the improved version of your process. Start by clicking 'Generate full design package' — Actimise will produce recommendations, ownership, change impact, market context, TO-BE flow and SOP drafts from the evidence captured so far.",
+              tip: "The package is grouped into process, technology, people, governance and implementation artefacts. You can edit or regenerate any section.",
             },
             {
               id: "no-tobe-map",
               condition: recommendations.length > 0 && tobeSteps.length === 0,
               emoji: "🗺️",
-              title: "Build your TO-BE process map",
-              description: `You have ${recommendations.length} recommendation${recommendations.length === 1 ? "" : "s"} — great! Now switch to the TO-BE Map tab to design what your improved process will look like as a step-by-step flow.`,
+              title: "Complete the remaining design artefacts",
+              description: `You have ${recommendations.length} recommendation${recommendations.length === 1 ? "" : "s"}. Use Generate full design package again to repair missing sections, or switch to the TO-BE Map tab for a targeted map generation.`,
             },
             {
               id: "all-done",
@@ -544,6 +572,58 @@ export default function DesignPage({ params }: Props) {
             },
           ]}
         />
+        <Card className="border-primary/20">
+          <CardHeader className="pb-3">
+            <div className="flex items-start justify-between gap-3 flex-wrap">
+              <div>
+                <CardTitle className="text-base flex items-center gap-2">
+                  <Layers className="h-4 w-4 text-primary" /> Design package status
+                </CardTitle>
+                <CardDescription>
+                  {designPackageReadyCount} of {designPackageReadiness.length} sections ready for the selected <span className="capitalize">{selectedApproach}</span> approach.
+                  {designPackageStatus?.status && <span className="ml-1">Last generation: {designPackageStatus.status}.</span>}
+                </CardDescription>
+              </div>
+              <Button onClick={() => generate("recommendations")} disabled={!!generating} className="shrink-0">
+                <Play className={cn("h-4 w-4 mr-2", generating === "recommendations" && "animate-pulse")} />
+                {generating === "recommendations" ? "Generating package..." : "Generate full design package"}
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              {designPackageReadiness.map(section => (
+                <div
+                  key={section.key}
+                  className={cn(
+                    "rounded-lg border p-3 min-h-[86px]",
+                    section.ready
+                      ? "bg-emerald-50/70 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/25"
+                      : "bg-muted/30 border-border"
+                  )}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold leading-tight">{section.label}</p>
+                      <p className="text-xs text-muted-foreground mt-1 leading-snug">{section.note}</p>
+                    </div>
+                    {section.ready
+                      ? <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
+                      : <AlertCircle className="h-4 w-4 text-amber-500 shrink-0" />}
+                  </div>
+                  <p className="text-xs text-muted-foreground mt-2">
+                    {section.ready ? `${section.count} item${section.count === 1 ? "" : "s"} ready` : "Missing or awaiting prerequisite"}
+                  </p>
+                </div>
+              ))}
+            </div>
+            {designPackageStatus?.blockers?.length > 0 && (
+              <div className="mt-3 rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
+                Needs attention: {designPackageStatus.blockers.join(", ")}
+              </div>
+            )}
+          </CardContent>
+        </Card>
         <Tabs defaultValue="recommendations">
           <TabsList>
             <TabsTrigger value="recommendations">
@@ -594,14 +674,14 @@ export default function DesignPage({ params }: Props) {
                 </Button>
                 <Button size="sm" onClick={() => generate("recommendations")} disabled={!!generating}>
                   <Play className={cn("h-4 w-4 mr-2", generating === "recommendations" && "animate-pulse")} />
-                  {generating === "recommendations" ? "Generating..." : recommendations.length ? "Regenerate" : "Generate"}
+                  {generating === "recommendations" ? "Generating package..." : recommendations.length ? "Repair package" : "Generate full package"}
                 </Button>
               </div>
             </div>
             {recommendations.length === 0 ? (
               <div className="text-center py-12 border-2 border-dashed rounded-lg text-muted-foreground">
                 <Lightbulb className="h-10 w-10 mx-auto mb-3 opacity-40" />
-                <p>No recommendations yet. Complete the Diagnose phase first, then generate recommendations.</p>
+                <p>No recommendations yet. Complete the Diagnose phase first, then generate the full Design package.</p>
               </div>
             ) : (() => {
               const blockedRecs = recommendations.filter((r: any) => r.clientApprovalStatus === "blocked");

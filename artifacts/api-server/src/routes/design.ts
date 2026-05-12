@@ -12,13 +12,15 @@ import {
   marketIntelligenceTable,
   marketResearchTable,
   sopDocumentsTable,
+  tobeIterationsTable,
   sopEntriesTable,
   engagementsTable,
   processContextTable,
   artefactReleasesTable,
   baselineMetricsTable,
+  processEdgesTable,
 } from "@workspace/db";
-import { eq, asc } from "drizzle-orm";
+import { and, eq, asc } from "drizzle-orm";
 import { requireAuth, requireEngagementAccess } from "../lib/auth";
 import { isClientVisible } from "../lib/release-policy";
 import { generateText, extractJsonObject, extractJsonArray } from "../lib/ai";
@@ -64,6 +66,776 @@ async function markGeneratedApproach(engId: number, approach: string | null) {
   } else {
     await db.insert(processContextTable).values({ engagementId: engId, designGeneratedWithApproach: approach });
   }
+}
+
+type DesignPackageStatus = "complete" | "partial" | "blocked";
+type DesignPackageSection = "recommendations" | "techRecommendations" | "raciMatrix" | "changeImpacts" | "marketIntelligence" | "tobeMap" | "sop";
+
+interface DesignEvidence {
+  selectedApproach: "lean" | "practical" | "optimal" | null;
+  rootCauses: any[];
+  analysis: any | null;
+  context: any | null;
+  metrics: any[];
+  asisSteps: any[];
+  tobeSteps: any[];
+  recommendations: any[];
+  techRecommendations: any[];
+  raciMatrix: any[];
+  changeImpacts: any[];
+  marketIntelligence: any | null;
+  sop: any | null;
+}
+
+interface DesignPackagePayload {
+  error?: string;
+  status: DesignPackageStatus;
+  generated: string[];
+  repaired: string[];
+  skipped: string[];
+  blockers: string[];
+  details: Record<string, string>;
+  recommendations: any[];
+  techRecommendations: any[];
+  raciMatrix: any[];
+  changeImpacts: any[];
+  marketIntelligence: any | null;
+  tobeMap: { steps: any[] };
+  sop: any | null;
+  selectedApproach: DesignEvidence["selectedApproach"];
+  evidenceSummary: string;
+}
+
+const PACKAGE_SECTIONS: DesignPackageSection[] = [
+  "recommendations",
+  "techRecommendations",
+  "raciMatrix",
+  "changeImpacts",
+  "marketIntelligence",
+  "tobeMap",
+  "sop",
+];
+
+function normaliseKey(value: unknown): string {
+  return String(value ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+function uniqueCompact(values: Array<unknown>): string[] {
+  const out: string[] = [];
+  for (const value of values) {
+    const text = String(value ?? "").trim();
+    if (!text) continue;
+    if (!out.some(existing => existing.toLowerCase() === text.toLowerCase())) out.push(text);
+  }
+  return out;
+}
+
+function splitLooseList(value: unknown): string[] {
+  if (!value) return [];
+  if (Array.isArray(value)) return uniqueCompact(value);
+  return uniqueCompact(String(value).split(/[,;\n]+/g).map(v => v.trim()));
+}
+
+function approachOrDefault(value: DesignEvidence["selectedApproach"]): "lean" | "practical" | "optimal" {
+  return value ?? "practical";
+}
+
+function deriveEvidenceSummary(evidence: DesignEvidence): string {
+  const facts = [
+    `${evidence.asisSteps.length} AS-IS step${evidence.asisSteps.length === 1 ? "" : "s"}`,
+    `${evidence.rootCauses.length} diagnosed root cause${evidence.rootCauses.length === 1 ? "" : "s"}`,
+  ];
+  const bottlenecks = evidence.asisSteps.filter(s => s.isBottleneck).length;
+  const rework = evidence.asisSteps.filter(s => s.isRework || s.pathType === "rework").length;
+  const exceptions = evidence.asisSteps.filter(s => s.exceptions || s.pathType === "exception").length;
+  if (bottlenecks) facts.push(`${bottlenecks} bottleneck step${bottlenecks === 1 ? "" : "s"}`);
+  if (rework) facts.push(`${rework} rework signal${rework === 1 ? "" : "s"}`);
+  if (exceptions) facts.push(`${exceptions} exception path signal${exceptions === 1 ? "" : "s"}`);
+  return facts.join(", ");
+}
+
+function classifyRecommendationSeed(seed: string, approach: "lean" | "practical" | "optimal") {
+  const text = normaliseKey(seed);
+  if (/owner|role|account|escalat|approval|sign off|govern/.test(text)) {
+    return {
+      category: "governance",
+      changeType: "governs",
+      implementationCategory: "requires_org_change",
+      title: "Clarify ownership and escalation",
+      description: "Define who owns each decision, when work should escalate, and what evidence is needed before approval. This reduces drift, removes informal chasing, and gives the team a clear route through exceptions.",
+    };
+  }
+  if (/document|missing|quality|data|input|complete|ubo|kyc/.test(text)) {
+    return {
+      category: "standardise",
+      changeType: "standardises",
+      implementationCategory: approach === "lean" ? "process_only" : "requires_system_config",
+      title: "Standardise upfront completeness checks",
+      description: "Introduce a clear completeness check before work moves downstream, with required fields, document rules, and rejection reasons captured consistently. This prevents poor-quality cases becoming rework later in the journey.",
+    };
+  }
+  if (/handoff|duplicate|re key|rekey|manual|copy|paste|system|integration/.test(text)) {
+    return {
+      category: approach === "lean" ? "consolidation" : "digitise",
+      changeType: approach === "lean" ? "consolidates" : "automates",
+      implementationCategory: approach === "lean" ? "process_only" : "requires_system_config",
+      title: approach === "lean" ? "Consolidate duplicate handoffs" : "Reduce duplicate data entry",
+      description: approach === "lean"
+        ? "Combine repeated handoffs into a single owned step and make the receiving role accountable for accepting complete work. This reduces delay without introducing new tooling."
+        : "Use the existing system estate first to move data once and reuse it downstream. Where a system handoff is unavoidable, define the source of truth and automate transfer or validation where evidence supports it.",
+    };
+  }
+  if (/rework|exception|drop|fail|reject|chase|wait|delay|sla/.test(text)) {
+    return {
+      category: "resequence",
+      changeType: "resequences",
+      implementationCategory: "process_only",
+      title: "Create managed exception paths",
+      description: "Separate standard work from exceptions, rework, and drop-off cases with named triggers and clear return points. This keeps the main flow clean while making exception handling visible and measurable.",
+    };
+  }
+  return {
+    category: "standardise",
+    changeType: "standardises",
+    implementationCategory: "process_only",
+    title: "Standardise the operating rhythm",
+    description: "Create a consistent working rhythm for the process: clear triggers, required inputs, decision rules, handoffs, and review points. This gives teams a shared way of working before adding heavier technology.",
+  };
+}
+
+function buildExpectedBenefit(evidence: DesignEvidence, rc: any | null): string {
+  const metric = evidence.metrics.find((m: any) => /cycle|time|rework|error|sla|quality|cost/i.test(`${m.metricName ?? ""} ${m.notes ?? ""}`));
+  if (rc?.expectedKpiEffect) return String(rc.expectedKpiEffect);
+  if (rc?.opportunitySize) return String(rc.opportunitySize);
+  if (metric?.currentValue) {
+    const unit = metric.unit ? ` ${metric.unit}` : "";
+    const target = metric.targetValue ? `, working towards ${metric.targetValue}${unit}` : "";
+    return `Improves ${metric.metricName} from the current ${metric.currentValue}${unit}${target}.`;
+  }
+  return "Expected to reduce rework, waiting time, and avoidable handoffs. Quantify the benefit once baseline volumes and timing are confirmed.";
+}
+
+function buildFallbackRecommendations(evidence: DesignEvidence): Array<Record<string, any>> {
+  const approach = approachOrDefault(evidence.selectedApproach);
+  const roots = evidence.rootCauses.length > 0
+    ? evidence.rootCauses
+    : evidence.asisSteps
+        .filter(s => s.isBottleneck || s.isRework || s.isAutomationCandidate || s.exceptions || s.evidenceGapFlag)
+        .slice(0, 6)
+        .map((s, idx) => ({
+          id: null,
+          title: s.stepName ?? `Process issue ${idx + 1}`,
+          description: [s.description, s.painPoints, s.exceptions].filter(Boolean).join(" "),
+          linkedStepNames: s.stepName,
+          expectedKpiEffect: null,
+          confidenceLevel: s.evidenceStatus === "observed" ? "likely" : "hypothesis",
+        }));
+
+  const seeds = roots.length > 0 ? roots : [{
+    id: null,
+    title: evidence.context?.targetProcess ?? "Current process",
+    description: evidence.context?.problemStatement ?? evidence.context?.painPoints ?? "The process has captured evidence but no formal root cause record yet.",
+    linkedStepNames: evidence.asisSteps.slice(0, 3).map(s => s.stepName).join(", "),
+  }];
+
+  const desiredMinimum = approach === "lean" ? 5 : approach === "optimal" ? 8 : 6;
+  const recommendations: Array<Record<string, any>> = [];
+
+  for (const rc of seeds) {
+    const classification = classifyRecommendationSeed(`${rc.title ?? ""} ${rc.description ?? ""} ${rc.whyChain ?? ""}`, approach);
+    recommendations.push({
+      title: classification.title,
+      description: classification.description,
+      linkedRootCauseId: rc.id ?? null,
+      priority: rc.severity === "critical" || rc.severity === "high" ? "high" : recommendations.length < 2 ? "high" : "medium",
+      effort: classification.implementationCategory === "requires_org_change" ? "medium" : "low",
+      impact: rc.severity === "low" ? "medium" : "high",
+      category: classification.category,
+      expectedBenefit: buildExpectedBenefit(evidence, rc),
+      affectedSteps: rc.linkedStepNames ?? rc.linkedCanonicalStepKeys?.join(", ") ?? null,
+      addressesRootCause: rc.title ?? null,
+      changeType: classification.changeType,
+      linkedRootCauseRationale: rc.description
+        ? `Addresses "${rc.title}" by targeting the observed symptom: ${String(rc.description).slice(0, 240)}`
+        : "Linked to captured process evidence and should be validated with the client before final commitment.",
+      implementationCategory: classification.implementationCategory,
+      changeManagementRisk: classification.implementationCategory === "requires_org_change" ? "medium" : "low",
+      quickWinEligible: classification.implementationCategory === "process_only",
+      isDraft: true,
+    });
+  }
+
+  const hasGovernance = recommendations.some(r => r.category === "governance");
+  const hasStandardise = recommendations.some(r => r.category === "standardise");
+  const hasProcess = recommendations.some(r => ["elimination", "consolidation", "resequence"].includes(r.category));
+  const hasAutomation = recommendations.some(r => ["automation", "digitise"].includes(r.category));
+  const additions: Array<Record<string, any>> = [];
+  const common = { linkedRootCauseId: seeds[0]?.id ?? null, priority: "medium", impact: "medium", effort: "low", isDraft: true };
+  if (!hasGovernance) additions.push({
+    ...common,
+    title: "Name a process owner",
+    description: "Assign one accountable owner for the end-to-end process and give them authority to resolve blockers across teams.",
+    category: "governance",
+    expectedBenefit: "Improves accountability and reduces unmanaged handoffs.",
+    implementationCategory: "requires_org_change",
+    changeManagementRisk: "medium",
+    quickWinEligible: true,
+  });
+  if (!hasStandardise) additions.push({
+    ...common,
+    title: "Create standard work rules",
+    description: "Document the trigger, required inputs, decision rules, and exception criteria so each case is handled consistently.",
+    category: "standardise",
+    expectedBenefit: "Reduces variation and improves first-time-right handling.",
+    implementationCategory: "process_only",
+    changeManagementRisk: "low",
+    quickWinEligible: true,
+  });
+  if (!hasProcess) additions.push({
+    ...common,
+    title: "Remove avoidable handoffs",
+    description: "Review each transfer of work and either remove it, combine it with a neighbouring step, or make the acceptance criteria explicit.",
+    category: "consolidation",
+    expectedBenefit: "Cuts waiting time and reduces rework caused by unclear ownership.",
+    implementationCategory: "process_only",
+    changeManagementRisk: "low",
+    quickWinEligible: true,
+  });
+  if (!hasAutomation && approach !== "lean") additions.push({
+    ...common,
+    title: "Automate status chasing",
+    description: "Use existing workflow or CRM capability first to trigger reminders, status updates, and SLA prompts for cases at risk of delay.",
+    category: "automation",
+    expectedBenefit: "Reduces manual chasing and makes delayed work visible earlier.",
+    implementationCategory: "requires_system_config",
+    changeManagementRisk: "medium",
+    quickWinEligible: approach === "practical",
+  });
+
+  const merged = [...recommendations, ...additions];
+  const seen = new Set<string>();
+  return merged.filter(rec => {
+    const key = normaliseKey(rec.title);
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, Math.max(desiredMinimum, 4));
+}
+
+async function loadDesignEvidence(engId: number): Promise<DesignEvidence> {
+  const [
+    selectedApproach,
+    rawRootCauses,
+    rawAnalysis,
+    rawContext,
+    rawSteps,
+    rawMetrics,
+    rawRecs,
+    rawTech,
+    rawRaci,
+    rawChange,
+    rawMi,
+    rawSop,
+  ] = await Promise.all([
+    fetchSelectedApproach(engId),
+    db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId)),
+    db.select().from(analysisResultsTable).where(eq(analysisResultsTable.engagementId, engId)),
+    db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId)),
+    db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId)).orderBy(asc(processStepsTable.sortOrder)),
+    db.select().from(baselineMetricsTable).where(eq(baselineMetricsTable.engagementId, engId)),
+    db.select().from(recommendationsTable).where(eq(recommendationsTable.engagementId, engId)).orderBy(asc(recommendationsTable.createdAt)),
+    db.select().from(techRecommendationsTable).where(eq(techRecommendationsTable.engagementId, engId)).orderBy(asc(techRecommendationsTable.createdAt)),
+    db.select().from(raciMatrixTable).where(eq(raciMatrixTable.engagementId, engId)),
+    db.select().from(changeImpactsTable).where(eq(changeImpactsTable.engagementId, engId)),
+    db.select().from(marketIntelligenceTable).where(eq(marketIntelligenceTable.engagementId, engId)),
+    db.select().from(sopDocumentsTable).where(eq(sopDocumentsTable.engagementId, engId)),
+  ]);
+
+  const steps = decryptMany(rawSteps, STEP_FIELDS);
+  return {
+    selectedApproach,
+    rootCauses: decryptMany(rawRootCauses, RC_FIELDS),
+    analysis: rawAnalysis[0] ? decryptFields(rawAnalysis[0], ANALYSIS_FIELDS) : null,
+    context: rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null,
+    metrics: decryptMany(rawMetrics, METRIC_FIELDS),
+    asisSteps: steps.filter((s: any) => s.layer === "asis"),
+    tobeSteps: steps.filter((s: any) => s.layer === "tobe"),
+    recommendations: decryptMany(rawRecs, REC_FIELDS),
+    techRecommendations: decryptMany(rawTech, TECH_FIELDS),
+    raciMatrix: decryptMany(rawRaci, RACI_FIELDS),
+    changeImpacts: decryptMany(rawChange, CI_FIELDS),
+    marketIntelligence: rawMi[0] ? decryptFields(rawMi[0], MI_FIELDS) : null,
+    sop: rawSop[0] ?? null,
+  };
+}
+
+async function ensureRecommendations(engId: number, evidence: DesignEvidence) {
+  const existing = evidence.recommendations;
+  const nonTech = existing.filter((r: any) => !["automation", "digitise"].includes(String(r.category ?? "").toLowerCase()));
+  const categoryCount = new Set(existing.map((r: any) => r.category).filter(Boolean)).size;
+  if (existing.length >= 4 && nonTech.length >= 3 && categoryCount >= 3) {
+    return { rows: existing, action: "skipped" as const, message: "Recommendations already cover multiple categories" };
+  }
+
+  const fallback = buildFallbackRecommendations(evidence);
+  const existingTitles = new Set(existing.map((r: any) => normaliseKey(r.title)));
+  const toInsert = fallback.filter(r => !existingTitles.has(normaliseKey(r.title)));
+  const inserted: any[] = [];
+  for (const rec of toInsert) {
+    const [row] = await db.insert(recommendationsTable).values(encryptFields({ engagementId: engId, ...rec } as any, REC_FIELDS)).returning();
+    inserted.push(decryptFields(row, REC_FIELDS));
+  }
+  const rows = [...existing, ...inserted];
+  return {
+    rows,
+    action: existing.length > 0 ? "repaired" as const : "generated" as const,
+    message: inserted.length ? `${inserted.length} evidence-based recommendations added` : "Recommendations already existed",
+  };
+}
+
+function pickExistingSystem(evidence: DesignEvidence): string | null {
+  const systems = uniqueCompact([
+    ...evidence.asisSteps.map((s: any) => s.systemTool),
+    ...splitLooseList(evidence.context?.systemsInUse),
+  ]);
+  return systems[0] ?? null;
+}
+
+async function ensureTechnologyRecommendations(engId: number, evidence: DesignEvidence, recommendations: any[]) {
+  if (evidence.techRecommendations.length > 0) {
+    return { rows: evidence.techRecommendations, action: "skipped" as const, message: "Technology recommendations already exist" };
+  }
+  const approach = approachOrDefault(evidence.selectedApproach);
+  const existingSystem = pickExistingSystem(evidence);
+  const relevant = recommendations.filter((r: any) =>
+    ["automation", "digitise"].includes(String(r.category ?? "")) ||
+    String(r.implementationCategory ?? "").includes("system")
+  );
+  if (approach === "lean" && !existingSystem) {
+    return { rows: [], action: "skipped" as const, message: "Lean approach selected and no existing systems recorded" };
+  }
+  const candidates = (relevant.length ? relevant : recommendations.slice(0, 3)).slice(0, approach === "optimal" ? 4 : 3);
+  const techRows = candidates.map((r: any, index: number) => {
+    const baseProduct = approach === "lean"
+      ? `${existingSystem ?? "Existing system"} workflow configuration`
+      : existingSystem && index === 0
+        ? `${existingSystem} workflow configuration`
+        : evidence.context?.companySize && /small|sme|startup|under|<\s*200/i.test(evidence.context.companySize)
+          ? "Zapier or Make workflow automation"
+          : "Microsoft Power Automate";
+    return {
+      engagementId: engId,
+      productName: baseProduct,
+      problemSolved: approach === "lean"
+        ? `Uses the tools already in place to make "${r.title}" easier to run without new procurement. The aim is clearer ownership, reminders, and status visibility rather than a new platform.`
+        : `Supports "${r.title}" by reducing manual chasing, repeated data entry, or delayed handoffs. This should be validated against the client's current licences before procurement decisions are made.`,
+      businessRelevance: r.affectedSteps ? `Applies around: ${r.affectedSteps}.` : "Applies to the highest-friction steps identified in the Design recommendations.",
+      keyFeatures: "Workflow reminders, status tracking, simple forms, audit trail",
+      linkedRootCauseId: r.linkedRootCauseId ?? null,
+      implementationComplexity: approach === "optimal" ? "medium" : "low",
+      priceTier: approach === "lean" ? "low-cost" : "low-cost",
+      integrationConsiderations: approach === "lean"
+        ? "Configure within existing licences only; do not introduce new procurement."
+        : "Confirm existing licences and data ownership before connecting systems.",
+      alternatives: existingSystem ? `Use ${existingSystem} manual dashboard; lightweight spreadsheet tracker` : "Manual tracker; existing CRM workflow",
+      procurementComplexity: approach === "lean" ? "simple" : "moderate",
+      regulatoryNote: evidence.context?.regulatoryContext ? "Confirm data protection, audit, and vendor due diligence requirements before processing regulated information." : null,
+      isDraft: true,
+    };
+  });
+
+  const inserted: any[] = [];
+  for (const tech of techRows) {
+    const [row] = await db.insert(techRecommendationsTable).values(encryptFields(tech as any, TECH_FIELDS)).returning();
+    inserted.push(decryptFields(row, TECH_FIELDS));
+  }
+  return { rows: inserted, action: "generated" as const, message: `${inserted.length} technology recommendations generated` };
+}
+
+async function ensureRaci(engId: number, evidence: DesignEvidence) {
+  if (evidence.raciMatrix.length > 0) return { rows: evidence.raciMatrix, action: "skipped" as const, message: "RACI already exists" };
+  const steps = (evidence.tobeSteps.length ? evidence.tobeSteps : evidence.asisSteps).filter((s: any) => !["start", "end"].includes(s.stepType));
+  if (steps.length === 0) return { rows: [], action: "blocked" as const, message: "No process steps available for RACI" };
+  const accountableOwner = evidence.context?.accountableOwner ?? evidence.context?.programSponsor ?? "Process owner";
+  const inserted: any[] = [];
+  for (const step of steps.slice(0, 30)) {
+    const role = step.ownerRole ?? step.swimlane ?? "Process team";
+    const consulted = step.stepType === "decision" || step.stepClass === "review" ? "Compliance / process owner" : "Upstream and downstream roles";
+    const plain = {
+      engagementId: engId,
+      processStep: step.stepName ?? "Process step",
+      responsible: role,
+      accountable: accountableOwner,
+      consulted,
+      informed: "Process owner, affected team members",
+    };
+    const [row] = await db.insert(raciMatrixTable).values(encryptFields(plain as any, RACI_FIELDS)).returning();
+    inserted.push(decryptFields(row, RACI_FIELDS));
+  }
+  return { rows: inserted, action: "generated" as const, message: `${inserted.length} RACI rows generated` };
+}
+
+async function ensureChangeImpacts(engId: number, evidence: DesignEvidence, recommendations: any[], techRecommendations: any[]) {
+  if (evidence.changeImpacts.length > 0) return { rows: evidence.changeImpacts, action: "skipped" as const, message: "Change impact already exists" };
+  if (recommendations.length === 0) return { rows: [], action: "blocked" as const, message: "Recommendations are required before change impact" };
+  const approach = approachOrDefault(evidence.selectedApproach);
+  const roles = uniqueCompact([
+    ...evidence.asisSteps.map((s: any) => s.ownerRole ?? s.swimlane),
+    evidence.context?.accountableOwner,
+    evidence.context?.programSponsor,
+  ]).slice(0, 6).join(", ") || "Process owner, operational team";
+  const hasTech = techRecommendations.length > 0;
+  const impacts = [
+    {
+      area: "Process",
+      description: `Teams will move from an inconsistent current flow to a clearer future-state process with standard triggers, handoffs, and exception paths. The change should be introduced around the highest-priority recommendations first.`,
+      impactLevel: approach === "optimal" ? "high" : "medium",
+      affectedRoles: roles,
+      mitigationActions: "- Walk through the new process with each role\n- Confirm exception triggers and handoff criteria\n- Pilot the new flow on a small set of cases before wider rollout",
+    },
+    {
+      area: "People and ownership",
+      description: "Decision rights, accountable ownership, and escalation routes will become more explicit. This may change who is expected to make decisions or chase delayed work.",
+      impactLevel: approach === "lean" ? "medium" : "high",
+      affectedRoles: roles,
+      mitigationActions: "- Publish a simple RACI\n- Confirm accountable owner sign-off\n- Brief managers on escalation expectations",
+    },
+    {
+      area: "Governance and controls",
+      description: "The improved process introduces clearer review points, quality checks, and visibility of exceptions so issues are managed before they become rework.",
+      impactLevel: "medium",
+      affectedRoles: "Process owner, reviewers, compliance or quality roles",
+      mitigationActions: "- Agree minimum evidence standards\n- Define review cadence\n- Track open exceptions during early adoption",
+    },
+  ];
+  if (hasTech) {
+    impacts.push({
+      area: "Technology",
+      description: "Technology recommendations should be treated as enabling changes, not the whole solution. Configuration, data ownership, and adoption need to be validated before rollout.",
+      impactLevel: approach === "lean" ? "low" : "medium",
+      affectedRoles: "Process owner, operational users, technology support",
+      mitigationActions: "- Confirm existing licence coverage\n- Run a security and data protection check\n- Pilot workflow changes before full deployment",
+    });
+  }
+  const inserted: any[] = [];
+  for (const impact of impacts) {
+    const [row] = await db.insert(changeImpactsTable).values(encryptFields({ engagementId: engId, ...impact } as any, CI_FIELDS)).returning();
+    inserted.push(decryptFields(row, CI_FIELDS));
+  }
+  return { rows: inserted, action: "generated" as const, message: `${inserted.length} change impact areas generated` };
+}
+
+async function ensureMarketIntelligence(engId: number, evidence: DesignEvidence) {
+  if (evidence.marketIntelligence) return { row: evidence.marketIntelligence, action: "skipped" as const, message: "Market intelligence already exists" };
+  const processName = evidence.context?.targetProcess ?? evidence.context?.processObject ?? "the process";
+  const sector = evidence.context?.sector ?? "the client's sector";
+  const plainMI = {
+    industryContext: `The relevant context for ${processName} in ${sector} is operational discipline: clear ownership, clean data capture, controlled handoffs, and visible exception management. This section is qualitative because no verified external research pack has been supplied for this engagement.`,
+    benchmarks: "Benchmark data not supplied. Relevant evidence to collect before making benchmark claims: end-to-end cycle time, first-time-right rate, rework rate, exception rate, SLA adherence, and cost per case.",
+    competitorPractices: "Competitor intelligence not supplied. Useful peer-practice areas to research: digital intake, workflow visibility, automated status updates, evidence quality checks, and exception routing.",
+    bestPractices: "- Define one accountable process owner\n- Separate standard flow from exception paths\n- Capture required inputs before work starts\n- Use a single source of truth for case status\n- Review bottlenecks and rework weekly during stabilisation",
+    gaps: `Based on current evidence (${deriveEvidenceSummary(evidence)}), the likely gaps are ownership clarity, evidence quality at intake, handoff discipline, exception visibility, and measurement cadence. Treat these as engagement-specific improvement themes, not external benchmark claims.`,
+    isDraft: true,
+  };
+  const [row] = await db.insert(marketIntelligenceTable).values(encryptFields({ engagementId: engId, ...plainMI } as any, MI_FIELDS)).returning();
+  return { row: decryptFields(row, MI_FIELDS), action: "generated" as const, message: "Evidence-safe market context generated" };
+}
+
+function buildDeterministicTobeSteps(evidence: DesignEvidence, recommendations: any[]) {
+  const approach = approachOrDefault(evidence.selectedApproach);
+  const content = evidence.asisSteps.filter((s: any) => !["start", "end"].includes(s.stepType));
+  const processName = evidence.context?.targetProcess ?? "process";
+  const owner = evidence.context?.accountableOwner ?? content[0]?.ownerRole ?? content[0]?.swimlane ?? "Process owner";
+  const existingSystem = pickExistingSystem(evidence);
+  const includeAutomation = approach !== "lean" && recommendations.some((r: any) => ["automation", "digitise"].includes(r.category));
+  const needsException = evidence.rootCauses.some((r: any) => /exception|rework|drop|missing|reject|delay/i.test(`${r.title} ${r.description}`)) ||
+    content.some((s: any) => s.isRework || s.exceptions || s.pathType === "exception");
+  const steps: any[] = [
+    {
+      stepName: `Start ${processName}`,
+      stepType: "start",
+      ownerRole: owner,
+      swimlane: owner,
+      description: `Trigger the improved ${processName} when a complete request or case is received.`,
+      isValueAdd: true,
+    },
+    {
+      stepName: "Validate required inputs",
+      stepType: "task",
+      ownerRole: content[0]?.ownerRole ?? owner,
+      swimlane: content[0]?.swimlane ?? content[0]?.ownerRole ?? owner,
+      systemTool: existingSystem,
+      isExistingSystem: true,
+      description: "Confirm the required information, documents, and case details before the process moves downstream.",
+      improvementNote: "Reduces rework caused by incomplete or poor-quality inputs.",
+      isAutomationCandidate: includeAutomation,
+      isValueAdd: true,
+    },
+  ];
+
+  const coreSteps = content
+    .filter((s: any) => !s.duplicateArtefactFlag)
+    .slice(0, approach === "lean" ? 8 : 12)
+    .map((s: any) => ({
+      stepName: s.isBottleneck ? `Resolve ${s.stepName}` : s.stepName,
+      stepType: s.stepType === "decision" ? "decision" : "task",
+      ownerRole: s.ownerRole ?? s.swimlane ?? owner,
+      swimlane: s.swimlane ?? s.ownerRole ?? owner,
+      systemTool: approach === "lean" ? (s.systemTool ?? null) : (s.systemTool ?? existingSystem),
+      isExistingSystem: true,
+      description: s.description
+        ? `${s.description} In the future state this step has clearer inputs, owner accountability, and a defined handoff.`
+        : "Run this activity with clear inputs, owner accountability, and a defined handoff to the next role.",
+      improvementNote: s.isBottleneck
+        ? "Addresses a current bottleneck by making the owner, timing, and acceptance criteria explicit."
+        : s.isRework
+          ? "Reduces rework by clarifying what must be complete before this activity begins."
+          : "Keeps the activity in the main flow with clearer controls and handoff criteria.",
+      isAutomationCandidate: includeAutomation && Boolean(s.isAutomationCandidate || s.stepClass === "manual"),
+      isValueAdd: s.isValueAdd !== false,
+    }));
+  steps.push(...coreSteps);
+  if (needsException) {
+    steps.push({
+      stepName: "Route exceptions and rework",
+      stepType: "decision",
+      ownerRole: owner,
+      swimlane: owner,
+      systemTool: existingSystem,
+      isExistingSystem: true,
+      description: "Separate standard cases from missing information, rework, escalation, and drop-off paths using clear rules.",
+      improvementNote: "Makes exception paths visible without breaking the main process flow.",
+      isAutomationCandidate: includeAutomation,
+      isValueAdd: true,
+    });
+  }
+  steps.push({
+    stepName: "Monitor performance and close case",
+    stepType: "task",
+    ownerRole: owner,
+    swimlane: owner,
+    systemTool: existingSystem,
+    isExistingSystem: true,
+    description: "Confirm the outcome, record completion, and review any exceptions or delays against the agreed metrics.",
+    improvementNote: "Creates a feedback loop for ongoing governance and measurement.",
+    isAutomationCandidate: includeAutomation,
+    isValueAdd: true,
+  });
+  steps.push({
+    stepName: `End ${processName}`,
+    stepType: "end",
+    ownerRole: owner,
+    swimlane: owner,
+    description: "The case is complete and the client or downstream team has been notified.",
+    isValueAdd: true,
+  });
+
+  const seen = new Set<string>();
+  return steps.filter((step, idx) => {
+    if (idx === 0 || idx === steps.length - 1) return true;
+    const key = normaliseKey(step.stepName);
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, 20);
+}
+
+async function rebuildSimpleTobeEdges(engId: number, steps: any[]) {
+  await db.delete(processEdgesTable).where(and(eq(processEdgesTable.engagementId, engId), eq(processEdgesTable.layer, "tobe")));
+  const sorted = [...steps].sort((a: any, b: any) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+  for (let i = 0; i < sorted.length - 1; i += 1) {
+    await db.insert(processEdgesTable).values({
+      engagementId: engId,
+      layer: "tobe",
+      fromStepId: sorted[i].id,
+      toStepId: sorted[i + 1].id,
+      label: i === 0 ? "Start" : null,
+      pathType: "main",
+      edgeType: "sequence",
+      evidenceStatus: "inferred",
+      confidence: 0.72,
+      notes: "Generated as part of the Design package.",
+    });
+  }
+}
+
+async function ensureTobeMap(engId: number, evidence: DesignEvidence, recommendations: any[]) {
+  if (evidence.tobeSteps.length > 0) return { rows: evidence.tobeSteps, action: "skipped" as const, message: "TO-BE map already exists" };
+  if (evidence.asisSteps.length === 0) return { rows: [], action: "blocked" as const, message: "AS-IS steps are required before TO-BE map generation" };
+  const stepDefs = buildDeterministicTobeSteps(evidence, recommendations);
+  await db.delete(processEdgesTable).where(and(eq(processEdgesTable.engagementId, engId), eq(processEdgesTable.layer, "tobe")));
+  const inserted = await db.insert(processStepsTable).values(stepDefs.map((s, i) => encryptFields({
+    engagementId: engId,
+    layer: "tobe",
+    stepName: String(s.stepName ?? "Step").slice(0, 120),
+    description: s.description ?? null,
+    ownerRole: s.ownerRole ?? null,
+    swimlane: s.swimlane ?? s.ownerRole ?? null,
+    systemTool: s.systemTool ?? null,
+    stepClass: s.isAutomationCandidate ? "automated" : "manual",
+    stepType: ["task", "decision", "start", "end", "subprocess"].includes(s.stepType) ? s.stepType : "task",
+    isAutomationCandidate: Boolean(s.isAutomationCandidate),
+    isValueAdd: s.isValueAdd !== false,
+    painPoints: s.improvementNote ?? null,
+    inputs: s.isExistingSystem === false ? "suggested" : s.systemTool ? "existing" : null,
+    evidenceStatus: "inferred",
+    stepStatus: "inferred",
+    aiGenerated: true,
+    sortOrder: i,
+  } as any, STEP_FIELDS))).returning();
+  const rows = decryptMany(inserted, STEP_FIELDS);
+  await rebuildSimpleTobeEdges(engId, inserted);
+  const iterations = await db.select().from(tobeIterationsTable).where(eq(tobeIterationsTable.engagementId, engId));
+  await db.insert(tobeIterationsTable).values({
+    engagementId: engId,
+    versionNumber: iterations.length + 1,
+    label: `v${iterations.length + 1} — Design package baseline`,
+    notes: `Generated from ${evidence.asisSteps.length} AS-IS steps, ${recommendations.length} recommendations, and the ${approachOrDefault(evidence.selectedApproach)} approach.`,
+    steps: rows as any,
+    statsSummary: {
+      stepsTotal: rows.length,
+      autoCount: rows.filter((s: any) => s.isAutomationCandidate).length,
+      source: "design-package",
+    } as any,
+    optionType: approachOrDefault(evidence.selectedApproach),
+    optionRationale: "Baseline future-state generated from captured evidence and selected programme approach.",
+  });
+  return { rows, action: "generated" as const, message: `${rows.length} TO-BE steps generated` };
+}
+
+async function ensureSop(engId: number, evidence: DesignEvidence, tobeSteps: any[]) {
+  if (evidence.sop) return { row: evidence.sop, action: "skipped" as const, message: "SOP already exists" };
+  if (tobeSteps.length === 0) return { row: null, action: "blocked" as const, message: "TO-BE map is required before SOP generation" };
+  const processName = evidence.context?.targetProcess ?? evidence.context?.processObject ?? "Improved process";
+  const today = new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "long", year: "numeric" });
+  const contentSteps = tobeSteps.filter((s: any) => !["start", "end"].includes(s.stepType));
+  const sopSteps = contentSteps.map((s: any, idx: number) => ({
+    stepNumber: idx + 1,
+    title: s.stepName,
+    description: s.description ?? "Complete this activity according to the agreed process standard and hand off only when required inputs are complete.",
+    role: s.ownerRole ?? s.swimlane ?? "Process team",
+    system: s.systemTool ?? null,
+    isAutomated: Boolean(s.isAutomationCandidate || s.stepClass === "automated"),
+    warning: s.painPoints ? `Validate this control: ${s.painPoints}` : null,
+  }));
+  const [row] = await db.insert(sopDocumentsTable).values({
+    engagementId: engId,
+    processName,
+    author: null,
+    department: contentSteps[0]?.swimlane ?? contentSteps[0]?.ownerRole ?? null,
+    approvedDate: today,
+    version: "1.0",
+    sopGoal: `Provide a consistent operating procedure for ${processName}, based on the selected Design approach and the captured process evidence. The SOP should be validated with the client before release.`,
+    steps: sopSteps as any,
+    notes: "• Use the agreed RACI for ownership and escalation.\n• Do not move work downstream until required inputs are complete.\n• Record exceptions and rework so the process owner can review trends.\n• Treat unverified assumptions as validation points before final rollout.",
+    isDraft: true,
+  }).returning();
+  return { row, action: "generated" as const, message: "SOP generated from TO-BE map" };
+}
+
+function addPackageAction(action: string, section: DesignPackageSection, generated: string[], repaired: string[], skipped: string[], blockers: string[]) {
+  if (action === "generated") generated.push(section);
+  else if (action === "repaired") repaired.push(section);
+  else if (action === "skipped") skipped.push(section);
+  else if (action === "blocked") blockers.push(section);
+}
+
+async function generateDesignPackage(engId: number): Promise<DesignPackagePayload> {
+  const generated: string[] = [];
+  const repaired: string[] = [];
+  const skipped: string[] = [];
+  const blockers: string[] = [];
+  const details: Record<string, string> = {};
+
+  const initialEvidence = await loadDesignEvidence(engId);
+  if (initialEvidence.asisSteps.length === 0 && initialEvidence.rootCauses.length === 0) {
+    return {
+      error: "Capture or Diagnose evidence is required before generating the Design package",
+      status: "blocked",
+      generated,
+      repaired,
+      skipped,
+      blockers: ["recommendations", "tobeMap", "raciMatrix", "changeImpacts", "sop"],
+      details,
+      recommendations: [],
+      techRecommendations: initialEvidence.techRecommendations,
+      raciMatrix: initialEvidence.raciMatrix,
+      changeImpacts: initialEvidence.changeImpacts,
+      marketIntelligence: initialEvidence.marketIntelligence,
+      tobeMap: { steps: initialEvidence.tobeSteps },
+      sop: initialEvidence.sop,
+      selectedApproach: initialEvidence.selectedApproach,
+      evidenceSummary: deriveEvidenceSummary(initialEvidence),
+    };
+  }
+
+  const recResult = await ensureRecommendations(engId, initialEvidence);
+  addPackageAction(recResult.action, "recommendations", generated, repaired, skipped, blockers);
+  details.recommendations = recResult.message;
+
+  const afterRecsEvidence = await loadDesignEvidence(engId);
+  const techResult = await ensureTechnologyRecommendations(engId, afterRecsEvidence, recResult.rows);
+  addPackageAction(techResult.action, "techRecommendations", generated, repaired, skipped, blockers);
+  details.techRecommendations = techResult.message;
+
+  const tobeResult = await ensureTobeMap(engId, afterRecsEvidence, recResult.rows);
+  addPackageAction(tobeResult.action, "tobeMap", generated, repaired, skipped, blockers);
+  details.tobeMap = tobeResult.message;
+
+  const afterTobeEvidence = await loadDesignEvidence(engId);
+  const raciResult = await ensureRaci(engId, afterTobeEvidence);
+  addPackageAction(raciResult.action, "raciMatrix", generated, repaired, skipped, blockers);
+  details.raciMatrix = raciResult.message;
+
+  const changeResult = await ensureChangeImpacts(engId, afterTobeEvidence, recResult.rows, techResult.rows);
+  addPackageAction(changeResult.action, "changeImpacts", generated, repaired, skipped, blockers);
+  details.changeImpacts = changeResult.message;
+
+  const miResult = await ensureMarketIntelligence(engId, afterTobeEvidence);
+  addPackageAction(miResult.action, "marketIntelligence", generated, repaired, skipped, blockers);
+  details.marketIntelligence = miResult.message;
+
+  const currentTobe = tobeResult.rows.length > 0 ? tobeResult.rows : afterTobeEvidence.tobeSteps;
+  const sopResult = await ensureSop(engId, afterTobeEvidence, currentTobe);
+  addPackageAction(sopResult.action, "sop", generated, repaired, skipped, blockers);
+  details.sop = sopResult.message;
+
+  const finalEvidence = await loadDesignEvidence(engId);
+  await markGeneratedApproach(engId, finalEvidence.selectedApproach);
+
+  const missingRequired = PACKAGE_SECTIONS.filter(section => {
+    if (section === "recommendations") return finalEvidence.recommendations.length === 0;
+    if (section === "techRecommendations") return approachOrDefault(finalEvidence.selectedApproach) !== "lean" && finalEvidence.techRecommendations.length === 0;
+    if (section === "raciMatrix") return finalEvidence.raciMatrix.length === 0;
+    if (section === "changeImpacts") return finalEvidence.changeImpacts.length === 0;
+    if (section === "marketIntelligence") return !finalEvidence.marketIntelligence;
+    if (section === "tobeMap") return finalEvidence.tobeSteps.length === 0;
+    if (section === "sop") return !finalEvidence.sop;
+    return false;
+  });
+  const status: DesignPackageStatus = missingRequired.length === 0
+    ? "complete"
+    : generated.length > 0 || repaired.length > 0 || skipped.length > 0
+      ? "partial"
+      : "blocked";
+
+  return {
+    status,
+    generated,
+    repaired,
+    skipped,
+    blockers: uniqueCompact([...blockers, ...missingRequired]),
+    details,
+    recommendations: finalEvidence.recommendations,
+    techRecommendations: finalEvidence.techRecommendations,
+    raciMatrix: finalEvidence.raciMatrix,
+    changeImpacts: finalEvidence.changeImpacts,
+    marketIntelligence: finalEvidence.marketIntelligence,
+    tobeMap: { steps: finalEvidence.tobeSteps },
+    sop: finalEvidence.sop,
+    selectedApproach: finalEvidence.selectedApproach,
+    evidenceSummary: deriveEvidenceSummary(finalEvidence),
+  };
 }
 
 router.get("/design/:engId", requireAuth, async (req, res): Promise<void> => {
@@ -252,155 +1024,21 @@ router.post("/design/:engId/recommendations/generate", requireAuth, async (req, 
     return;
   }
 
-  const [selectedApproach, rawRootCauses, rawAnalysis, rawContext, rawSteps, rawMetrics] = await Promise.all([
-    fetchSelectedApproach(engId),
-    db.select().from(rootCausesTable).where(eq(rootCausesTable.engagementId, engId)),
-    db.select().from(analysisResultsTable).where(eq(analysisResultsTable.engagementId, engId)),
-    db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId)),
-    db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId)),
-    db.select().from(baselineMetricsTable).where(eq(baselineMetricsTable.engagementId, engId)),
-  ]);
-
-  const approachBlock = selectedApproach ? buildApproachBlock(selectedApproach, "design") : "";
-  const rootCauses = decryptMany(rawRootCauses, RC_FIELDS);
-  const analysis = rawAnalysis[0] ? decryptFields(rawAnalysis[0], ANALYSIS_FIELDS) : null;
-  const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
-  const steps = decryptMany(rawSteps, STEP_FIELDS);
-  const metrics = decryptMany(rawMetrics, METRIC_FIELDS);
-  const asiSteps = steps.filter(s => s.layer === "asis");
-  const bottleneckCount = asiSteps.filter(s => s.isBottleneck).length;
-  const reworkCount = asiSteps.filter(s => s.isRework).length;
-  const automationCandidateCount = asiSteps.filter(s => s.isAutomationCandidate).length;
-
-  const metricsBlock = metrics.length > 0
-    ? metrics.map((m: any) => {
-        const parts = [`${m.metricName}: ${m.currentValue ?? "not recorded"}${m.unit ? ` ${m.unit}` : ""}`];
-        if (m.targetValue) parts.push(`target ${m.targetValue}${m.unit ? ` ${m.unit}` : ""}`);
-        if (m.notes) parts.push(`(${m.notes})`);
-        return parts.join(" — ");
-      }).join("\n")
-    : "None recorded — use directional language only, do not invent figures";
-
-  const prompt = `You are a senior management consultant with 50 years of BA/process improvement experience. Your recommendations are precise, experience-led, and calibrated to the client's chosen improvement approach.
-${approachBlock}
-Generate specific, ranked process improvement recommendations for this engagement that strictly follow the programme approach above.
-
-BASELINE METRICS (measured at engagement start — these are the client's actual "before" numbers; use them when writing expectedBenefit to show concrete improvement from a specific starting point):
-${metricsBlock}
-
-ROOT CAUSES IDENTIFIED (full diagnostic data — each recommendation MUST link to one of these):
-${JSON.stringify(rootCauses.map(r => ({
-  id: (r as any).id,
-  title: r.title,
-  description: r.description,
-  symptomDescription: (r as any).symptomDescription,
-  whyChain: r.whyChain,
-  severity: (r as any).severity,
-  confidenceLevel: (r as any).confidenceLevel,
-  rootCauseCategory: (r as any).rootCauseCategory,
-  opportunitySize: (r as any).opportunitySize,
-  expectedKpiEffect: (r as any).expectedKpiEffect,
-  linkedStepNames: (r as any).linkedStepNames,
-  impactedKpi: (r as any).impactedKpi,
-})), null, 2)}
-
-ANALYSIS SUMMARY:
-${JSON.stringify({
-  inefficiencyScore: (analysis as any)?.inefficiencyScore,
-  inefficiencyExplanation: (analysis as any)?.inefficiencyExplanation,
-  keyObservations: (analysis as any)?.keyObservations,
-  businessCaseEstimate: (analysis as any)?.businessCaseEstimate,
-  benchmarkComparison: (analysis as any)?.benchmarkComparison,
-  totalCycleTimeMinutes: (analysis as any)?.totalCycleTimeMinutes,
-  totalHandleTimeMinutes: (analysis as any)?.totalHandleTimeMinutes,
-  totalWaitTimeMinutes: (analysis as any)?.totalWaitTimeMinutes,
-  valueAddRatio: (analysis as any)?.valueAddRatio,
-  manualStepRatio: (analysis as any)?.manualStepRatio,
-  bottleneckCount: (analysis as any)?.bottleneckCount,
-  reworkCount: (analysis as any)?.reworkCount,
-}, null, 2)}
-
-CLIENT CONTEXT:
-${JSON.stringify(context ?? "Not available")}
-${(context as any)?.regulatoryContext ? `\nREGULATORY CONTEXT (must be reflected in governance recommendations):\n${(context as any).regulatoryContext}` : ""}
-${(context as any)?.knownResistors ? `\nKNOWN RESISTORS (flag change management implications in recommendations):\n${(context as any).knownResistors}` : ""}
-
-AS-IS PROCESS FACTS:
-- Total steps: ${asiSteps.length}
-- Bottlenecks: ${bottleneckCount}
-- Rework loops: ${reworkCount}
-- Automation candidates: ${automationCandidateCount}
-
-Generate 6-9 specific, actionable recommendations. Return ONLY a valid JSON array:
-[
-  {
-    "title": "Specific action title (max 10 words)",
-    "description": "Exactly what changes, how it changes, and why — be specific about the process impact",
-    "category": "automation|elimination|consolidation|resequence|digitise|governance|standardise",
-    "linkedRootCauseId": <integer id from root causes above — MUST be set for every recommendation>,
-    "linkedRootCauseRationale": "1-2 sentences explaining precisely why this recommendation addresses the linked root cause — reference the symptom, why-chain, or expected KPI effect from the root cause data above. Where baseline metrics are available, reference the specific current value being targeted for improvement.",
-    "priority": "high|medium|low",
-    "effort": "high|medium|low",
-    "impact": "high|medium|low",
-    "expectedBenefit": "Expected benefit grounded in evidence. If BASELINE METRICS above show a current value for the relevant KPI, state the improvement from that number specifically (e.g. 'Reduces cycle time from the current 34 days, targeting the 21-day industry benchmark'). If the metric has a target, frame improvement toward it. Use opportunitySize or expectedKpiEffect from the root cause data to quantify where possible. If no relevant metric is recorded, use directional language only — do not invent percentages.",
-    "affectedSteps": "Comma-separated names of specific process steps this addresses — use names from linkedStepNames in root cause data",
-    "implementationCategory": "<one of: process_only (just changing how people work), requires_system_config (existing system needs reconfiguration), requires_new_technology (new tool procurement needed), requires_org_change (role, authority, or structure change)>",
-    "changeManagementRisk": "<low (easy to adopt, no resistance expected) | medium (some retraining or role adjustment needed) | high (significant behavioural change, known resistors, or authority changes required)>",
-    "quickWinEligible": <true if this can be done in under 2 weeks with no procurement required, false otherwise>
-  }
-]
-
-Rules:
-- Every recommendation MUST link to one of the root causes above via linkedRootCauseId
-- linkedRootCauseRationale must explicitly reference the symptom or why-chain from the root cause data
-- Where baseline metrics are present, expectedBenefit MUST reference the specific current value — not vague directional language
-- Order by priority (high first), then by impact-to-effort ratio
-- category must be exactly one of: automation, elimination, consolidation, resequence, digitise, governance, standardise
-- Return JSON only, no markdown, no prose`;
-
-  const raw = await generateText("You are a senior process improvement consultant. Return only valid JSON arrays.", prompt, 4096);
-
-  let recs: Array<Record<string, unknown>> = [];
   try {
-    const jsonStr = extractJsonArray(raw);
-    if (jsonStr) recs = JSON.parse(jsonStr);
-  } catch {
-    res.status(500).json({ error: "Failed to parse AI response" });
-    return;
+    const packageResult = await generateDesignPackage(engId);
+    if (packageResult.status === "blocked" && packageResult.recommendations.length === 0) {
+      res.status(400).json({
+        error: packageResult.error ?? "Capture or Diagnose evidence is required before generating recommendations",
+        status: packageResult.status,
+        blockers: packageResult.blockers,
+      });
+      return;
+    }
+    res.json(packageResult.recommendations);
+  } catch (err: any) {
+    console.error("[recommendations/generate]", err);
+    res.status(500).json({ error: err?.message ?? "Failed to generate Design recommendations" });
   }
-
-  await db.delete(recommendationsTable).where(eq(recommendationsTable.engagementId, engId));
-  const inserted = [];
-  for (const r of recs) {
-    // Carry expectedKpiEffect forward from the linked root cause where available
-    const linkedRcId = (r.linkedRootCauseId as number | null) ?? null;
-    const linkedRc = linkedRcId ? rawRootCauses.find(rc => rc.id === linkedRcId) : null;
-    const inheritedKpiEffect = (linkedRc as any)?.expectedKpiEffect ?? null;
-    const inheritedEvidenceIds = (linkedRc as any)?.linkedEvidenceIds ?? null;
-    const plainRec = {
-      engagementId: engId,
-      title: (r.title as string) ?? "Recommendation",
-      description: (r.description as string) ?? "",
-      linkedRootCauseId: linkedRcId,
-      priority: (r.priority as string) ?? "medium",
-      effort: (r.effort as string) ?? "medium",
-      impact: (r.impact as string) ?? "medium",
-      category: (r.category as string) ?? null,
-      expectedBenefit: (r.expectedBenefit as string) ?? null,
-      affectedSteps: (r.affectedSteps as string) ?? null,
-      linkedRootCauseRationale: (r.linkedRootCauseRationale as string) ?? null,
-      expectedKpiEffect: inheritedKpiEffect,
-      linkedEvidenceIds: inheritedEvidenceIds,
-      implementationCategory: (r.implementationCategory as string) ?? null,
-      changeManagementRisk: (r.changeManagementRisk as string) ?? null,
-      quickWinEligible: r.quickWinEligible === true,
-      isDraft: true,
-    };
-    const [rec] = await db.insert(recommendationsTable).values(encryptFields(plainRec as any, REC_FIELDS)).returning();
-    inserted.push(decryptFields(rec, REC_FIELDS));
-  }
-  await markGeneratedApproach(engId, selectedApproach);
-  res.json(inserted);
 });
 
 router.post("/design/:engId/recommendations", requireAuth, async (req, res): Promise<void> => {
@@ -975,6 +1613,29 @@ ${sopSchema}`;
   }
 
   res.json(sop);
+});
+
+router.post("/design/:engId/design-package/generate", requireAuth, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  if (!checkAiRateLimit(engId, req.user!.userId)) {
+    res.status(429).json({ error: "Too many AI generations. Please wait before generating again." });
+    return;
+  }
+
+  try {
+    const packageResult = await generateDesignPackage(engId);
+    if (packageResult.status === "blocked" && packageResult.recommendations.length === 0) {
+      res.status(400).json({
+        error: packageResult.error ?? "Capture or Diagnose evidence is required before generating the Design package",
+        ...packageResult,
+      });
+      return;
+    }
+    res.json(packageResult);
+  } catch (err: any) {
+    console.error("[design-package/generate]", err);
+    res.status(500).json({ error: err?.message ?? "Failed to generate Design package" });
+  }
 });
 
 // Inline edit of market intelligence text fields (consultant override)
