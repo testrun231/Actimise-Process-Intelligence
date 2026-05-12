@@ -4,7 +4,8 @@ import nodemailer from "nodemailer";
  * SMTP transport.
  *
  * Canonical Railway env vars:
- *   SMTP_HOST / SMTP_PORT / SMTP_USER / SMTP_PASS
+ *   ZOHO_SMTP_HOST / ZOHO_SMTP_PORT / ZOHO_SMTP_USER / ZOHO_SMTP_PASS
+ *   SMTP_HOST / SMTP_PORT / SMTP_USER / SMTP_PASS are also supported
  *   PUBLIC_APP_URL - frontend URL used for links
  *
  * Zoho aliases are still supported for existing deployments.
@@ -28,6 +29,9 @@ type EnvKey =
 export type EmailFailureCode =
   | "smtp_not_configured"
   | "smtp_timeout"
+  | "smtp_auth_failed"
+  | "smtp_relay_rejected"
+  | "smtp_recipient_rejected"
   | "smtp_verify_failed"
   | "smtp_send_failed";
 
@@ -114,6 +118,15 @@ function sanitizeError(err: unknown, fallback: EmailFailureCode): { code: EmailF
   if (anyErr?.code === "SMTP_TIMEOUT" || anyErr?.code === "ETIMEDOUT" || /timed out|timeout/i.test(messageText)) {
     return { code: "smtp_timeout", error: messageText };
   }
+  if (anyErr?.code === "EAUTH" || anyErr?.responseCode === 535 || /auth|invalid credentials|authentication/i.test(messageText)) {
+    return { code: "smtp_auth_failed", error: anyErr?.responseCode ? `SMTP ${anyErr.responseCode} authentication failed` : messageText };
+  }
+  if (anyErr?.responseCode === 550 || anyErr?.responseCode === 553 || /sender|relay|mailbox unavailable/i.test(messageText)) {
+    return { code: "smtp_relay_rejected", error: anyErr?.responseCode ? `SMTP ${anyErr.responseCode} sender or relay rejected` : messageText };
+  }
+  if (/recipient|address rejected|user unknown/i.test(messageText)) {
+    return { code: "smtp_recipient_rejected", error: messageText };
+  }
   const providerCode = anyErr?.code ? ` (${anyErr.code})` : "";
   const response = anyErr?.responseCode ? `SMTP ${anyErr.responseCode}` : null;
   const command = anyErr?.command ? ` during ${anyErr.command}` : "";
@@ -145,7 +158,7 @@ function resolveEmailConfig() {
   const port = envFirst(SMTP_PORT_KEYS);
   const from = envFirst(SMTP_FROM_KEYS);
   const secureValue = envFirst(SMTP_SECURE_KEYS);
-  const smtpHost = host.value ?? "smtp.zoho.eu";
+  const smtpHost = host.value ?? "smtppro.zoho.com";
   const smtpPort = parsePort(port.value);
   const secure = smtpPort === 465 ? true : boolFromEnv(secureValue.value, false);
   const timeoutMs = parseTimeoutMs(process.env.SMTP_TIMEOUT_MS);

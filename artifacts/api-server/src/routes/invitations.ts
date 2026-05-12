@@ -2,9 +2,9 @@ import { Router } from "express";
 import { db } from "@workspace/db";
 import {
   invitationsTable, accessRequestsTable, usersTable, engagementAccessTable, engagementsTable,
-  passwordResetTokensTable,
+  organisationsTable, passwordResetTokensTable,
 } from "@workspace/db";
-import { eq, and, desc, gt, isNull } from "drizzle-orm";
+import { eq, desc } from "drizzle-orm";
 import { requireConsultant, requireAuth, hashPassword, incrementTokenVersion } from "../lib/auth";
 import crypto from "crypto";
 import { z } from "zod";
@@ -49,14 +49,19 @@ router.post("/invitations", requireConsultant, async (req, res): Promise<void> =
   const invitedByUserId = (req as any).user?.userId ?? null;
 
   let engagementTitle: string | undefined;
+  let organisationId: number | null = null;
   if (engagementId) {
-    const [eng] = await db.select({ title: engagementsTable.title }).from(engagementsTable).where(eq(engagementsTable.id, engagementId));
+    const [eng] = await db.select({
+      title: engagementsTable.title,
+      organisationId: engagementsTable.organisationId,
+    }).from(engagementsTable).where(eq(engagementsTable.id, engagementId));
     engagementTitle = eng?.title;
+    organisationId = eng?.organisationId ?? null;
   }
 
   const [inv] = await db.insert(invitationsTable).values({
     email, inviteeName: inviteeName ?? null, role, inviteType, engagementId: engagementId ?? null,
-    invitedByUserId, message: message ?? null, flowMode, token, status: "pending", expiresAt,
+    organisationId, invitedByUserId, message: message ?? null, flowMode, token, status: "pending", expiresAt,
   }).returning();
 
   const inviterName = (req as any).user?.name ?? "The Actimise team";
@@ -198,19 +203,44 @@ router.post("/invitations/:token/accept", strictLimiter, async (req, res): Promi
     if (inv.status !== "pending") { res.status(400).json({ error: "This invitation has already been used. If you already have an account, please sign in." }); return; }
     if (inv.expiresAt < new Date()) { res.status(400).json({ error: "This invitation has expired. Please ask your consultant to send a new one." }); return; }
 
+    let linkedEngagement: { id: number; organisationId: number; isFreeTrialEngagement: boolean } | null = null;
+    if (inv.engagementId) {
+      const [eng] = await db.select({
+        id: engagementsTable.id,
+        organisationId: engagementsTable.organisationId,
+        isFreeTrialEngagement: engagementsTable.isFreeTrialEngagement,
+      }).from(engagementsTable).where(eq(engagementsTable.id, inv.engagementId));
+      linkedEngagement = eng ?? null;
+    }
+    const inviteOrganisationId = inv.organisationId ?? linkedEngagement?.organisationId ?? null;
+
     const { name, password, jobTitle } = req.body as { name: string; password: string; jobTitle?: string };
     if (!name || !name.trim()) { res.status(400).json({ error: "Please enter your full name." }); return; }
     if (!password || password.length < 8) { res.status(400).json({ error: "Password must be at least 8 characters." }); return; }
 
     // Check if a user with this email already exists
-    const [existing] = await db.select({ id: usersTable.id }).from(usersTable).where(eq(usersTable.email, inv.email));
+    const [existing] = await db.select({
+      id: usersTable.id,
+      organisationId: usersTable.organisationId,
+    }).from(usersTable).where(eq(usersTable.email, inv.email));
     if (existing) {
+      const updates: Partial<typeof usersTable.$inferInsert> = {
+        isFreeTrialUser: linkedEngagement?.isFreeTrialEngagement ? true : undefined,
+        flowMode: inv.flowMode ?? "self_directed",
+      };
+      if (!existing.organisationId && inviteOrganisationId) updates.organisationId = inviteOrganisationId;
+      Object.keys(updates).forEach((key) => {
+        if ((updates as Record<string, unknown>)[key] === undefined) delete (updates as Record<string, unknown>)[key];
+      });
+      if (Object.keys(updates).length > 0) {
+        await db.update(usersTable).set(updates).where(eq(usersTable.id, existing.id));
+      }
       // If the user already exists just mark the invite accepted and return their info
       if (inv.engagementId) {
         await db.insert(engagementAccessTable).values({
           engagementId: inv.engagementId,
           userId: existing.id,
-          role: "client",
+          role: inv.role,
         }).onConflictDoNothing();
       }
       await db.update(invitationsTable).set({ status: "accepted" }).where(eq(invitationsTable.token, token));
@@ -224,8 +254,10 @@ router.post("/invitations/:token/accept", strictLimiter, async (req, res): Promi
       name: name.trim(),
       passwordHash,
       role: inv.role,
+      organisationId: inviteOrganisationId,
       jobTitle: jobTitle ?? null,
       flowMode: inv.flowMode ?? "self_directed",
+      isFreeTrialUser: linkedEngagement?.isFreeTrialEngagement ?? false,
       onboarded: false,
     }).returning({
       id: usersTable.id,
@@ -242,7 +274,7 @@ router.post("/invitations/:token/accept", strictLimiter, async (req, res): Promi
       await db.insert(engagementAccessTable).values({
         engagementId: inv.engagementId,
         userId: user.id,
-        role: "client",
+        role: inv.role,
       }).onConflictDoNothing();
     }
 
@@ -369,7 +401,7 @@ router.get("/access-requests", requireConsultant, async (req, res): Promise<void
   res.json(requests);
 });
 
-// Approve access request → creates invitation + sends email (consultant) ───
+// Approve access/trial request → creates trial workspace + invitation ──────
 router.post("/access-requests/:id/approve", requireConsultant, async (req, res): Promise<void> => {
   const id = parseInt(req.params.id as string);
   const [ar] = await db.select().from(accessRequestsTable).where(eq(accessRequestsTable.id, id));
@@ -380,20 +412,73 @@ router.post("/access-requests/:id/approve", requireConsultant, async (req, res):
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
   const invitedByUserId = (req as any).user?.userId ?? null;
 
-  await db.insert(invitationsTable).values({
-    email: ar.email, inviteeName: ar.name, role: "client_owner", inviteType: "client",
-    invitedByUserId, token, status: "pending", expiresAt,
+  const { organisation, engagement, invitation } = await db.transaction(async (tx) => {
+    const [organisation] = await tx.insert(organisationsTable).values({
+      name: ar.company,
+      sector: ar.sector ?? null,
+      country: ar.country ?? null,
+      size: ar.companySize ?? null,
+      primaryContactName: ar.name,
+      primaryContactRole: ar.jobTitle,
+      primaryContactEmail: ar.email.toLowerCase().trim(),
+      relationshipNotes: ar.message ?? null,
+    }).returning();
+
+    const [engagement] = await tx.insert(engagementsTable).values({
+      title: `${ar.company} — Free Process Diagnostic`,
+      description: ar.problemStatement ?? ar.message ?? null,
+      status: "active",
+      currentPhase: 1,
+      organisationId: organisation.id,
+      leadConsultantId: invitedByUserId,
+      isFreeTrialEngagement: true,
+      freeTrialEmail: ar.email.toLowerCase().trim(),
+      deliveryMode: "reviewed",
+      autoReleaseEnabled: false,
+      clientCanAdvancePhase: false,
+      clientVisiblePhase: 1,
+    }).returning();
+
+    const [invitation] = await tx.insert(invitationsTable).values({
+      email: ar.email.toLowerCase().trim(),
+      inviteeName: ar.name,
+      role: "client_owner",
+      inviteType: "client",
+      engagementId: engagement.id,
+      organisationId: organisation.id,
+      invitedByUserId,
+      message: "Your free trial workspace is ready. Use this invitation to set your password and enter the client portal.",
+      flowMode: "self_directed",
+      token,
+      status: "pending",
+      expiresAt,
+    }).returning();
+
+    await tx.update(accessRequestsTable).set({
+      status: "approved",
+      reviewedAt: new Date(),
+      reviewedByUserId: invitedByUserId,
+    }).where(eq(accessRequestsTable.id, id));
+
+    return { organisation, engagement, invitation };
   });
 
   const emailResult = await sendAccessApproved({ toEmail: ar.email, toName: ar.name, token });
+  if (emailResult.sent) {
+    await db.update(invitationsTable).set({ emailSent: true }).where(eq(invitationsTable.id, invitation.id));
+  } else {
+    console.error(`[access-requests] approval email failed for ${ar.email}: ${emailResult.error ?? emailResult.code}`);
+  }
 
-  await db.update(accessRequestsTable).set({
-    status: "approved",
-    reviewedAt: new Date(),
-    reviewedByUserId: invitedByUserId,
-  }).where(eq(accessRequestsTable.id, id));
-
-  res.json({ success: true, inviteUrl: inviteUrl(token), emailSent: emailResult.sent, emailError: emailResult.sent ? undefined : emailResult.error ?? emailResult.code });
+  res.json({
+    success: true,
+    organisationId: organisation.id,
+    engagementId: engagement.id,
+    invitationId: invitation.id,
+    inviteUrl: inviteUrl(token),
+    emailSent: emailResult.sent,
+    emailError: emailResult.sent ? undefined : emailResult.error ?? emailResult.code,
+  });
 });
 
 // Reject access request (consultant) ──────────────────────────────────────

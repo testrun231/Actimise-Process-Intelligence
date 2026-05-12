@@ -175,7 +175,7 @@ export default function UsersPage() {
   const [invRole, setInvRole] = useState("client_owner"); const [invEngId, setInvEngId] = useState("none");
   const [invFlowMode, setInvFlowMode] = useState("self_directed");
   const [invMessage, setInvMessage] = useState("");
-  const [inviteResult, setInviteResult] = useState<{ url: string; emailSent: boolean } | null>(null);
+  const [inviteResult, setInviteResult] = useState<{ url: string; emailSent: boolean; emailError?: string } | null>(null);
   const [resendingId, setResendingId] = useState<number | null>(null);
   const [revokingId, setRevokingId] = useState<number | null>(null);
   const [inviteSearch, setInviteSearch] = useState("");
@@ -186,7 +186,14 @@ export default function UsersPage() {
   const [loadingRequests, setLoadingRequests] = useState(false);
   const [approvingId, setApprovingId] = useState<number | null>(null);
   const [rejectingId, setRejectingId] = useState<number | null>(null);
-  const [approveResult, setApproveResult] = useState<{ url: string; emailSent: boolean; name: string } | null>(null);
+  const [approveResult, setApproveResult] = useState<{
+    url: string;
+    emailSent: boolean;
+    name: string;
+    emailError?: string;
+    organisationId?: number;
+    engagementId?: number;
+  } | null>(null);
   const [requestSearch, setRequestSearch] = useState("");
 
   // ── Intake Requests state ─────────────────────────────────────────────────
@@ -199,6 +206,7 @@ export default function UsersPage() {
     setCopied(key);
     setTimeout(() => setCopied(null), 2000);
   };
+  const inviteLink = (url: string) => url.startsWith("http://") || url.startsWith("https://") ? url : `${window.location.origin}${url}`;
 
   // ── Load ──────────────────────────────────────────────────────────────────
   const loadUsers = async () => {
@@ -345,7 +353,7 @@ export default function UsersPage() {
     if (!invEmail.trim()) return;
     setInviting(true);
     try {
-      const result = await apiFetch<{ inviteUrl: string; emailSent: boolean }>("/invitations", token, {
+      const result = await apiFetch<{ inviteUrl: string; emailSent: boolean; emailError?: string }>("/invitations", token, {
         method: "POST",
         body: JSON.stringify({
           email: invEmail.trim().toLowerCase(), inviteeName: invName.trim() || undefined,
@@ -364,7 +372,7 @@ export default function UsersPage() {
   const handleResend = async (id: number) => {
     setResendingId(id);
     try {
-      const result = await apiFetch<{ inviteUrl: string; emailSent: boolean }>(`/invitations/${id}/resend`, token, { method: "POST" });
+      const result = await apiFetch<{ inviteUrl: string; emailSent: boolean; emailError?: string }>(`/invitations/${id}/resend`, token, { method: "POST" });
       toast({ title: result.emailSent ? "Invitation resent by email" : "New invite link generated", description: result.emailSent ? "Email sent to the recipient." : "Copy the new link and share it manually." });
       await loadInvitations();
     } catch (err: any) { toast({ title: "Failed to resend", description: err.message, variant: "destructive" }); }
@@ -391,10 +399,24 @@ export default function UsersPage() {
   const handleApprove = async (id: number, name: string) => {
     setApprovingId(id);
     try {
-      const result = await apiFetch<{ inviteUrl: string; emailSent: boolean }>(`/access-requests/${id}/approve`, token, { method: "POST" });
+      const result = await apiFetch<{
+        inviteUrl: string;
+        emailSent: boolean;
+        emailError?: string;
+        organisationId?: number;
+        engagementId?: number;
+      }>(`/access-requests/${id}/approve`, token, { method: "POST" });
       setRequests(prev => prev.map(r => r.id === id ? { ...r, status: "approved", reviewedAt: new Date().toISOString() } : r));
-      setApproveResult({ url: result.inviteUrl, emailSent: result.emailSent, name });
+      setApproveResult({
+        url: result.inviteUrl,
+        emailSent: result.emailSent,
+        emailError: result.emailError,
+        organisationId: result.organisationId,
+        engagementId: result.engagementId,
+        name,
+      });
       await loadInvitations();
+      await loadUsers();
     } catch (err: any) { toast({ title: "Failed to approve", description: err.message, variant: "destructive" }); }
     finally { setApprovingId(null); }
   };
@@ -916,15 +938,15 @@ export default function UsersPage() {
               <div className={cn("flex items-start gap-3 p-3 rounded-lg border text-sm", inviteResult.emailSent ? "bg-green-50 dark:bg-green-500/10 border-green-200 dark:border-green-500/30 text-green-800 dark:text-green-300" : "bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30 text-amber-800 dark:text-amber-300")}>
                 {inviteResult.emailSent
                   ? <><MailCheck className="h-5 w-5 shrink-0 mt-0.5" /><div><p className="font-semibold">Email sent successfully</p><p className="text-xs mt-0.5">The invitation has been delivered to the recipient's inbox.</p></div></>
-                  : <><MailX className="h-5 w-5 shrink-0 mt-0.5" /><div><p className="font-semibold">No email service configured</p><p className="text-xs mt-0.5">Copy the link below and share it with the client manually.</p></div></>}
+                  : <><MailX className="h-5 w-5 shrink-0 mt-0.5" /><div><p className="font-semibold">Email not sent</p><p className="text-xs mt-0.5">{inviteResult.emailError ?? "Copy the link below and share it with the client manually."}</p></div></>}
               </div>
               <div>
                 <Label className="text-xs">Invite link</Label>
                 <div className="flex items-center gap-2 mt-1">
-                  <div className="flex-1 font-mono text-xs bg-muted px-3 py-2 rounded border truncate">{window.location.origin + inviteResult.url}</div>
+                  <div className="flex-1 font-mono text-xs bg-muted px-3 py-2 rounded border truncate">{inviteLink(inviteResult.url)}</div>
                   <button
                     type="button"
-                    onClick={() => copyText(window.location.origin + inviteResult.url, "invite-url")}
+                    onClick={() => copyText(inviteLink(inviteResult.url), "invite-url")}
                     className="p-2 rounded border hover:bg-muted shrink-0"
                   >
                     {copied === "invite-url" ? <Check className="h-4 w-4 text-green-600" /> : <Copy className="h-4 w-4 text-muted-foreground" />}
@@ -1004,22 +1026,28 @@ export default function UsersPage() {
       <Dialog open={!!approveResult} onOpenChange={open => { if (!open) setApproveResult(null); }}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2"><CheckCircle2 className="h-5 w-5 text-green-600" />Request Approved</DialogTitle>
-            <DialogDescription><strong>{approveResult?.name}</strong> has been approved and an invitation has been created.</DialogDescription>
+            <DialogTitle className="flex items-center gap-2"><CheckCircle2 className="h-5 w-5 text-green-600" />Trial Workspace Created</DialogTitle>
+            <DialogDescription><strong>{approveResult?.name}</strong> has been approved. The organisation, trial engagement, and invitation are ready.</DialogDescription>
           </DialogHeader>
           <div className={cn("flex items-start gap-3 p-3 rounded-lg border text-sm", approveResult?.emailSent ? "bg-green-50 dark:bg-green-500/10 border-green-200 dark:border-green-500/30 text-green-800 dark:text-green-300" : "bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30 text-amber-800 dark:text-amber-300")}>
             {approveResult?.emailSent
               ? <><MailCheck className="h-5 w-5 shrink-0 mt-0.5" /><div><p className="font-semibold">Email sent</p><p className="text-xs mt-0.5">The approval email has been sent to the applicant.</p></div></>
-              : <><MailX className="h-5 w-5 shrink-0 mt-0.5" /><div><p className="font-semibold">No email service — share the link manually</p></div></>}
+              : <><MailX className="h-5 w-5 shrink-0 mt-0.5" /><div><p className="font-semibold">Email not sent — share the link manually</p><p className="text-xs mt-0.5">{approveResult?.emailError ?? "Check Settings → Email Health for SMTP diagnostics."}</p></div></>}
           </div>
           {approveResult && (
-            <div>
-              <Label className="text-xs">Invite link</Label>
-              <div className="flex items-center gap-2 mt-1">
-                <div className="flex-1 font-mono text-xs bg-muted px-3 py-2 rounded border truncate">{window.location.origin + approveResult.url}</div>
-                <button type="button" onClick={() => copyText(window.location.origin + approveResult.url, "approve-url")} className="p-2 rounded border hover:bg-muted shrink-0">
-                  {copied === "approve-url" ? <Check className="h-4 w-4 text-green-600" /> : <Copy className="h-4 w-4 text-muted-foreground" />}
-                </button>
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                {approveResult.organisationId && <div className="rounded border bg-muted/30 px-2 py-1.5"><span className="text-muted-foreground">Org</span> #{approveResult.organisationId}</div>}
+                {approveResult.engagementId && <div className="rounded border bg-muted/30 px-2 py-1.5"><span className="text-muted-foreground">Engagement</span> #{approveResult.engagementId}</div>}
+              </div>
+              <div>
+                <Label className="text-xs">Invite link</Label>
+                <div className="flex items-center gap-2 mt-1">
+                  <div className="flex-1 font-mono text-xs bg-muted px-3 py-2 rounded border truncate">{inviteLink(approveResult.url)}</div>
+                  <button type="button" onClick={() => copyText(inviteLink(approveResult.url), "approve-url")} className="p-2 rounded border hover:bg-muted shrink-0">
+                    {copied === "approve-url" ? <Check className="h-4 w-4 text-green-600" /> : <Copy className="h-4 w-4 text-muted-foreground" />}
+                  </button>
+                </div>
               </div>
             </div>
           )}

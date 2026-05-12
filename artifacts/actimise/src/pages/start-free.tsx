@@ -70,19 +70,33 @@ export default function StartFreePage() {
     setSubmitting(true);
     setFieldError(null);
     try {
+      const payload = {
+        name: form.name.trim(),
+        email: form.email.trim().toLowerCase(),
+        companyName: form.companyName.trim(),
+        role: form.role.trim(),
+      };
       const res = await fetchWithTimeout(apiUrl("/trial/start"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify(form),
+        body: JSON.stringify(payload),
       });
       const body = await res.json().catch(() => ({}));
       if (res.status === 409) {
-        setFieldError("A trial account already exists for this email. Check your inbox or contact info@actimise.co.uk.");
+        setFieldError(body.error ?? "An account already exists for this email. Sign in, reset your password, or contact info@actimise.co.uk.");
         setStep(1);
         return;
       }
       if (!res.ok) {
+        const fieldErrors = body.fieldErrors as Partial<Record<keyof FormData, string[]>> | undefined;
+        const firstField = fieldErrors && (Object.keys(fieldErrors) as (keyof FormData)[]).find(key => fieldErrors[key]?.[0]);
+        if (firstField) {
+          const stepByField: Record<keyof FormData, number> = { name: 0, email: 1, companyName: 2, role: 3 };
+          setStep(stepByField[firstField]);
+          setFieldError(fieldErrors[firstField]?.[0] ?? body.error ?? "Please check this field.");
+          return;
+        }
         throw new Error(body.error ?? `Server error (${res.status})`);
       }
       setDone(true);
@@ -109,18 +123,18 @@ export default function StartFreePage() {
             <CheckCircle2 className="h-10 w-10 text-emerald-400" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold text-white">You're in, {form.name.split(" ")[0]}!</h1>
+            <h1 className="text-2xl font-bold text-white">Request received, {form.name.split(" ")[0]}.</h1>
             <p className="text-slate-300 mt-2 leading-relaxed">
-              Your free trial has been created. Check your inbox — we've sent your login credentials to <span className="text-white font-medium">{form.email}</span>.
+              We have your free trial request for <span className="text-white font-medium">{form.companyName}</span>. An Actimise admin will review it and send your secure invitation link to <span className="text-white font-medium">{form.email}</span>.
             </p>
           </div>
           <div className="bg-slate-800/60 border border-slate-700 rounded-xl p-4 text-left space-y-3">
             <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">What happens next</p>
-            {[
-              "Check your inbox — your login credentials are on their way",
-              "Log in to the client portal and start your process discovery immediately",
-              "Work through the discovery questions at your own pace",
-              "Book a consultation to unlock your full diagnostic summary",
+            {[ 
+              "We review the request and create your trial workspace",
+              "You receive an invitation link to set your own password",
+              "You enter the client portal and start your process discovery",
+              "Your consultant can then review and release the diagnostic outputs",
             ].map((item, i) => (
               <div key={i} className="flex items-start gap-3">
                 <span className="h-5 w-5 rounded-full bg-blue-500/20 border border-blue-500/30 text-blue-400 text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">{i + 1}</span>
@@ -134,7 +148,7 @@ export default function StartFreePage() {
           >
             Go to login
           </a>
-          <p className="text-xs text-slate-500">Didn't receive the email? Check your spam folder or contact us at <a href="mailto:info@actimise.co.uk" className="text-blue-400 hover:underline">info@actimise.co.uk</a></p>
+          <p className="text-xs text-slate-500">Need help? Contact us at <a href="mailto:info@actimise.co.uk" className="text-blue-400 hover:underline">info@actimise.co.uk</a></p>
         </div>
       </div>
     );
@@ -157,7 +171,7 @@ export default function StartFreePage() {
               Get your free<br />process health score
             </h1>
             <p className="text-slate-400 mt-3 leading-relaxed">
-              Answer 15 minutes of questions with our AI consultant. Get an instant process health score and gap analysis — no credit card, no commitment.
+              Request a guided process diagnostic workspace. Once approved, you can complete discovery and receive a reviewed process health score — no credit card, no commitment.
             </p>
           </div>
           <div className="space-y-4">
@@ -296,11 +310,11 @@ export default function StartFreePage() {
                   className="flex-1 gap-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold"
                 >
                   {submitting ? (
-                    <><Loader2 className="h-4 w-4 animate-spin" />Creating trial...</>
+                    <><Loader2 className="h-4 w-4 animate-spin" />Sending request...</>
                   ) : step < 3 ? (
                     <>Continue <ArrowRight className="h-4 w-4" /></>
                   ) : (
-                    <>Start free trial <Sparkles className="h-4 w-4" /></>
+                    <>Request free trial <Sparkles className="h-4 w-4" /></>
                   )}
                 </Button>
               </div>

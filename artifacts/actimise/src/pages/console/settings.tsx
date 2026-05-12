@@ -44,6 +44,23 @@ interface PlatformSettings {
   trialBookingUrl: string | null;
 }
 
+interface EmailStatus {
+  configured: boolean;
+  verified?: boolean;
+  host: string;
+  port: number;
+  secure: boolean;
+  from: string;
+  replyTo: string | null;
+  smtpUser: string | null;
+  appUrl: string;
+  timeoutMs: number;
+  resolvedFrom: Record<string, string>;
+  missing: string[];
+  error?: string;
+  code?: string;
+}
+
 const AI_MODELS = [
   { value: "gpt-4o", label: "GPT-4o (Recommended)" },
   { value: "gpt-4o-mini", label: "GPT-4o Mini (Faster)" },
@@ -145,6 +162,10 @@ export default function SettingsPage() {
   const [nudgeLoginEnabled, setNudgeLoginEnabled] = useState(true);
   const [nudgeAnalysisEnabled, setNudgeAnalysisEnabled] = useState(true);
   const [nudgePhaseStallEnabled, setNudgePhaseStallEnabled] = useState(true);
+  const [emailStatus, setEmailStatus] = useState<EmailStatus | null>(null);
+  const [emailLoading, setEmailLoading] = useState(false);
+  const [emailTesting, setEmailTesting] = useState(false);
+  const [emailTestTo, setEmailTestTo] = useState(user?.email ?? "");
 
   // Security status (admin only)
   type SecurityCheck = { label: string; detail: string; status: "active" | "warning" | "error"; note?: string };
@@ -159,6 +180,37 @@ export default function SettingsPage() {
       .then(data => { setSecurityChecks(data.checks); setSecurityCheckedAt(data.checkedAt); })
       .catch(() => {})
       .finally(() => setSecurityLoading(false));
+  };
+
+  const fetchEmailStatus = async () => {
+    if (!isAdmin) return;
+    setEmailLoading(true);
+    try {
+      const data = await apiFetch<EmailStatus>("/settings/email-status", token);
+      setEmailStatus(data);
+    } catch (err: any) {
+      if (err?.data?.host) setEmailStatus(err.data as EmailStatus);
+      else toast({ title: "Email status failed", description: err.message, variant: "destructive" });
+    } finally {
+      setEmailLoading(false);
+    }
+  };
+
+  const handleTestEmail = async () => {
+    setEmailTesting(true);
+    try {
+      const result = await apiFetch<{ sent: boolean; toEmail: string }>("/settings/email-test", token, {
+        method: "POST",
+        body: JSON.stringify({ toEmail: emailTestTo.trim() || user?.email }),
+      });
+      toast({ title: "Test email sent", description: `Delivered to ${result.toEmail}.` });
+      await fetchEmailStatus();
+    } catch (err: any) {
+      if (err?.data?.diagnostics) setEmailStatus({ ...(err.data.diagnostics as EmailStatus), verified: false, error: err.data.error, code: err.data.code });
+      toast({ title: "Test email failed", description: err.message, variant: "destructive" });
+    } finally {
+      setEmailTesting(false);
+    }
   };
 
   // Benchmark data (admin only)
@@ -212,12 +264,17 @@ export default function SettingsPage() {
   useEffect(() => { load(); }, []);
 
   useEffect(() => {
+    if (user?.email && !emailTestTo) setEmailTestTo(user.email);
+  }, [user?.email, emailTestTo]);
+
+  useEffect(() => {
     if (!isAdmin) return;
     setBenchmarkLoading(true);
     apiFetch<any[]>("/benchmarks", token).then(data => {
       setBenchmarks(data ?? []);
     }).catch(() => {}).finally(() => setBenchmarkLoading(false));
     fetchSecurityStatus();
+    fetchEmailStatus();
   }, [isAdmin]);
 
   const handleRebuildBenchmarks = async () => {
@@ -622,6 +679,108 @@ export default function SettingsPage() {
             </div>
           </CardContent>
         </Card>
+
+        {/* ── Email Health — admin only ───────────────────────────────────── */}
+        {isAdmin && (
+          <Card>
+            <CardHeader className="pb-3">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <Mail className="h-4 w-4 text-primary" />Email Health
+                  </CardTitle>
+                  <CardDescription>
+                    Live SMTP diagnostics from the current Railway runtime. Secrets are never shown.
+                  </CardDescription>
+                </div>
+                <Button variant="outline" size="sm" onClick={fetchEmailStatus} disabled={emailLoading} className="gap-1.5 shrink-0">
+                  {emailLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+                  {emailLoading ? "Checking..." : "Check now"}
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {emailLoading && !emailStatus ? (
+                <div className="flex items-center gap-2 text-sm text-muted-foreground py-2">
+                  <Loader2 className="h-4 w-4 animate-spin" />Checking SMTP configuration...
+                </div>
+              ) : !emailStatus ? (
+                <p className="text-sm text-muted-foreground">No email status loaded yet.</p>
+              ) : (
+                <>
+                  <div className="flex flex-wrap gap-2">
+                    <Badge className={cn("border-0 gap-1", emailStatus.configured ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400" : "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400")}>
+                      {emailStatus.configured ? <CheckCircle2 className="h-3 w-3" /> : <AlertTriangle className="h-3 w-3" />}
+                      {emailStatus.configured ? "Configured" : "Missing config"}
+                    </Badge>
+                    <Badge className={cn("border-0 gap-1", emailStatus.verified ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400" : "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400")}>
+                      {emailStatus.verified ? <CheckCircle2 className="h-3 w-3" /> : <AlertTriangle className="h-3 w-3" />}
+                      {emailStatus.verified ? "Provider verified" : "Not verified"}
+                    </Badge>
+                    <Badge variant="outline">{emailStatus.secure ? "SSL/TLS" : "STARTTLS"} on port {emailStatus.port}</Badge>
+                  </div>
+
+                  <div className="grid sm:grid-cols-2 gap-3 text-sm">
+                    {[
+                      ["SMTP host", `${emailStatus.host}:${emailStatus.port}`],
+                      ["SMTP user", emailStatus.smtpUser ?? "Not configured"],
+                      ["From", emailStatus.from],
+                      ["Reply-to", emailStatus.replyTo ?? "Not configured"],
+                      ["Public app URL", emailStatus.appUrl],
+                      ["Timeout", `${emailStatus.timeoutMs}ms`],
+                    ].map(([label, value]) => (
+                      <div key={label} className="rounded-lg border bg-muted/30 px-3 py-2">
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{label}</p>
+                        <p className="mt-0.5 truncate font-mono text-xs">{value}</p>
+                      </div>
+                    ))}
+                  </div>
+
+                  {emailStatus.missing.length > 0 && (
+                    <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">
+                      <p className="font-medium">Missing Railway variables</p>
+                      <p className="mt-1 text-xs">{emailStatus.missing.join(", ")}</p>
+                    </div>
+                  )}
+
+                  {emailStatus.error && (
+                    <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
+                      <p className="font-medium">{emailStatus.code ?? "Provider error"}</p>
+                      <p className="mt-1 text-xs">{emailStatus.error}</p>
+                    </div>
+                  )}
+
+                  <div className="rounded-lg border bg-muted/30 px-3 py-3 space-y-3">
+                    <div>
+                      <p className="text-sm font-medium">Railway / Zoho recommended values</p>
+                      <p className="text-xs text-muted-foreground mt-1">
+                        For an Actimise domain mailbox, use ZOHO_SMTP_HOST=smtppro.zoho.com, ZOHO_SMTP_PORT=465, full mailbox in ZOHO_SMTP_USER, and a Zoho app-specific password in ZOHO_SMTP_PASS.
+                      </p>
+                    </div>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <Input
+                        value={emailTestTo}
+                        onChange={e => setEmailTestTo(e.target.value)}
+                        placeholder="Send test to..."
+                        className="sm:flex-1"
+                        type="email"
+                      />
+                      <Button type="button" onClick={handleTestEmail} disabled={emailTesting || !emailTestTo.trim()} className="gap-2 sm:w-auto">
+                        {emailTesting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                        {emailTesting ? "Sending..." : "Send test email"}
+                      </Button>
+                    </div>
+                    {Object.keys(emailStatus.resolvedFrom).length > 0 && (
+                      <p className="text-[11px] text-muted-foreground">
+                        Resolved from: {Object.entries(emailStatus.resolvedFrom).map(([key, value]) => `${key}=${value}`).join(", ")}
+                      </p>
+                    )}
+                  </div>
+                </>
+              )}
+            </CardContent>
+          </Card>
+        )}
 
         {/* ── Nudge Settings ──────────────────────────────────────────────── */}
         <Card>
