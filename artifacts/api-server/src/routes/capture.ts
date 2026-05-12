@@ -53,6 +53,11 @@ import {
   detectMessyCsvColumnRoles,
   type ProcessGraphEdgeDraft,
 } from "../lib/messy-csv-process";
+import {
+  getTobeStepKey,
+  normaliseTobeGraphPackage,
+  type TobeGraphEdgeDraft,
+} from "../lib/tobe-graph";
 import { CAPTURE_ASIS_SYSTEM_PROMPT_V2, CAPTURE_ASIS_OUTPUT_SHAPE_V2 } from "../lib/prompts/capture-asis-v2";
 import { validateCaptureExtraction, type CaptureExtractionPayload } from "../lib/capture-validator";
 
@@ -5657,7 +5662,41 @@ Return valid JSON ONLY:
 
 // ── Shared helpers ─────────────────────────────────────────────────────────────
 
-async function upsertTobeSteps(engId: number, tobeStepDefs: any[]) {
+function tobeEdgeDraftsAsProcessDrafts(edges: TobeGraphEdgeDraft[]): ProcessGraphEdgeDraft[] {
+  return edges.map((edge) => ({
+    fromSourceStepId: edge.fromSourceStepId,
+    toSourceStepId: edge.toSourceStepId,
+    label: edge.label,
+    condition: edge.condition,
+    pathType: edge.pathType,
+    edgeType: edge.edgeType,
+    confidence: edge.confidence,
+    evidenceStatus: edge.evidenceStatus,
+    linkedSourceIds: edge.linkedSourceIds,
+    sourceGatewayId: edge.sourceGatewayId,
+    sourceLoopId: edge.sourceLoopId,
+    notes: edge.notes,
+  }));
+}
+
+function normaliseStepNameForEdgeMatch(value: unknown): string {
+  return String(value ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+async function upsertTobeSteps(engId: number, tobeInput: any[] | Record<string, unknown>) {
+  const graphPackage = normaliseTobeGraphPackage(tobeInput);
+  const tobeStepDefs = graphPackage.steps;
+  const existingTobeRaw = await db.select().from(processStepsTable)
+    .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "tobe")));
+  const existingTobe = decryptMany(existingTobeRaw, STEP_FIELDS);
+  const existingById = new Map<number, any>(existingTobe.map((step: any) => [step.id, step]));
+  const confirmedEdges = await db.select().from(processEdgesTable)
+    .where(and(
+      eq(processEdgesTable.engagementId, engId),
+      eq(processEdgesTable.layer, "tobe"),
+      eq(processEdgesTable.evidenceStatus, "confirmed"),
+    ));
+
   await db.delete(sopEntriesTable).where(eq(sopEntriesTable.engagementId, engId));
   await db.delete(processEdgesTable)
     .where(and(eq(processEdgesTable.engagementId, engId), eq(processEdgesTable.layer, "tobe")));
@@ -5680,11 +5719,97 @@ async function upsertTobeSteps(engId: number, tobeStepDefs: any[]) {
       isValueAdd: s.isValueAdd !== false,
       painPoints: s.improvementNote ?? null,
       inputs: s.isExistingSystem === false ? "suggested" : s.systemTool ? "existing" : null,
+      sourceStepId: getTobeStepKey(s, i),
+      pathType: s.pathType === "main" ? "normal" : (s.pathType ?? "normal"),
+      pathLabel: s.pathLabel ?? null,
+      branchLabels: s.branchLabels ?? null,
+      gatewayType: s.gatewayType ?? (s.stepType === "decision" ? "XOR" : null),
+      terminatesPath: Boolean(s.terminatesPath),
+      evidenceStatus: s.evidenceStatus ?? "inferred",
+      stepStatus: s.stepStatus ?? "inferred",
+      aiGenerated: true,
       sortOrder: i,
     } as any, STEP_FIELDS))
   ).returning();
-  await rebuildInferredProcessEdges(engId, "tobe", decryptMany(inserted, STEP_FIELDS));
-  return inserted;
+
+  const stepIdByKey = new Map<string, number>();
+  const stepIdByName = new Map<string, number>();
+  tobeStepDefs.forEach((step: any, index: number) => {
+    const insertedStep = inserted[index];
+    if (!insertedStep) return;
+    stepIdByKey.set(getTobeStepKey(step, index), insertedStep.id);
+    stepIdByKey.set(String(step.sourceStepId ?? ""), insertedStep.id);
+    stepIdByKey.set(String(step.stepKey ?? ""), insertedStep.id);
+    stepIdByName.set(normaliseStepNameForEdgeMatch(step.stepName), insertedStep.id);
+  });
+
+  for (let index = 0; index < tobeStepDefs.length; index += 1) {
+    const step = tobeStepDefs[index];
+    const parentKey = step.parentGatewayKey ?? step.parentGatewayStepKey ?? step.sourceGatewayId;
+    const parentId = parentKey ? stepIdByKey.get(String(parentKey)) : null;
+    if (parentId && inserted[index]?.id) {
+      await db.update(processStepsTable)
+        .set({ parentGatewayStepId: parentId } as any)
+        .where(eq(processStepsTable.id, inserted[index].id));
+    }
+  }
+
+  const sourceStepIdToDbId = new Map<string, number>();
+  tobeStepDefs.forEach((step: any, index: number) => {
+    const id = inserted[index]?.id;
+    if (!id) return;
+    for (const key of [
+      getTobeStepKey(step, index),
+      step.sourceStepId,
+      step.stepKey,
+      step.stepName,
+    ]) {
+      if (key != null && String(key).trim()) sourceStepIdToDbId.set(String(key), id);
+    }
+  });
+
+  const generatedEdges = draftEdgesToInserts(engId, "tobe", tobeEdgeDraftsAsProcessDrafts(graphPackage.edges), sourceStepIdToDbId);
+  const remappedConfirmedEdges: ProcessGraphEdgeInsert[] = confirmedEdges.flatMap((edge: any) => {
+    const oldFrom = existingById.get(edge.fromStepId);
+    const oldTo = existingById.get(edge.toStepId);
+    if (!oldFrom || !oldTo) return [];
+    const newFromId = stepIdByName.get(normaliseStepNameForEdgeMatch(oldFrom.stepName));
+    const newToId = stepIdByName.get(normaliseStepNameForEdgeMatch(oldTo.stepName));
+    if (!newFromId || !newToId || newFromId === newToId) return [];
+    return [{
+      engagementId: engId,
+      layer: "tobe" as const,
+      fromStepId: newFromId,
+      toStepId: newToId,
+      label: edge.label ?? null,
+      condition: edge.condition ?? null,
+      pathType: edge.pathType ?? "main",
+      edgeType: edge.edgeType ?? "sequence",
+      confidence: edge.confidence ?? null,
+      evidenceStatus: "confirmed",
+      linkedSourceIds: edge.linkedSourceIds ?? [],
+      sourceGatewayId: edge.sourceGatewayId ?? null,
+      sourceLoopId: edge.sourceLoopId ?? null,
+      notes: edge.notes ?? "Preserved confirmed TO-BE edge after map regeneration.",
+    }];
+  });
+
+  const seenEdgeKeys = new Set<string>();
+  const tobeEdgesToInsert = [...remappedConfirmedEdges, ...generatedEdges].filter((edge) => {
+    const key = processEdgeInsertKey(edge);
+    if (seenEdgeKeys.has(key)) return false;
+    seenEdgeKeys.add(key);
+    return true;
+  });
+
+  const edgeCount = await insertProcessEdgesPreservingConfirmed(engId, "tobe", tobeEdgesToInsert);
+  if (edgeCount === 0) {
+    await rebuildInferredProcessEdges(engId, "tobe", decryptMany(inserted, STEP_FIELDS));
+  }
+
+  return db.select().from(processStepsTable)
+    .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "tobe")))
+    .orderBy(asc(processStepsTable.sortOrder));
 }
 
 interface DeltaPayload {
@@ -5872,6 +5997,7 @@ async function saveIteration(engId: number, steps: any[], label: string, notes: 
 
 const TOBE_STEP_SCHEMA = `[
   {
+    "stepKey": "stable snake_case key used by graph edges, e.g. validate_inputs or document_exception_path",
     "stepName": "Concise name (max 5 words, no parentheses)",
     "stepType": "task|decision|start|end",
     "ownerRole": "Role name",
@@ -5883,10 +6009,47 @@ const TOBE_STEP_SCHEMA = `[
     "isRework": false,
     "isAutomationCandidate": true,
     "isValueAdd": true,
+    "pathType": "main|exception|rework|escalation|dropoff|handoff",
+    "pathLabel": "null for main path, otherwise the branch label such as Missing documents, EDD required, Rework required, Drop-off",
+    "parentGatewayKey": "stepKey of the decision/gateway that routes into this branch, or null",
+    "branchLabels": { "primary": "Standard path", "alternate": "Exception path" },
+    "terminatesPath": false,
     "improvementNote": "One sentence explaining what this step improves or fixes compared to the old process — null for start/end steps",
     "improvementRationale": "One sentence naming the specific root cause title (from ROOT CAUSES above) this step directly resolves, and the expected benefit — e.g. 'Resolves [Weak Approval Governance] root cause by introducing a single accountable reviewer, expected to reduce approval cycle time by 30-50%' — null for start/end steps or steps with no direct root cause link"
   }
 ]`;
+
+const TOBE_GRAPH_SCHEMA = `{
+  "steps": ${TOBE_STEP_SCHEMA},
+  "edges": [
+    {
+      "fromKey": "stepKey of the source step",
+      "toKey": "stepKey of the target step",
+      "label": "Visible connector label or null",
+      "condition": "Routing condition or null",
+      "pathType": "main|exception|rework|escalation|dropoff|handoff",
+      "edgeType": "sequence|decision_path|loop_back|escalation|termination|handoff"
+    }
+  ]
+}`;
+
+function parseTobeGraphResponse(raw: string): Record<string, unknown> | any[] | null {
+  const objectParsed = safeParseModelJson<Record<string, unknown>>(raw, {
+    expectedRoot: "object",
+    contextLabel: "TO-BE graph",
+  });
+  if (objectParsed.ok && Array.isArray((objectParsed.value as any).steps)) {
+    return objectParsed.value;
+  }
+
+  const arrayParsed = safeParseModelJson<any[]>(raw, {
+    expectedRoot: "array",
+    contextLabel: "TO-BE step list",
+  });
+  if (arrayParsed.ok) return arrayParsed.value;
+
+  return null;
+}
 
 // ── GET tobe map (current steps + iterations list) ────────────────────────────
 
@@ -6092,19 +6255,18 @@ Design an optimised TO-BE process. For each step provide:
 
 4. IMPROVEMENT RATIONALE: Cite the EXACT root cause title from the ROOT CAUSES list above that this step resolves. Include the expected benefit from the opportunitySize or expectedKpiEffect data. (null for start/end steps or steps not directly linked to a root cause).
 
-Return ONLY a valid JSON array: ${TOBE_STEP_SCHEMA}
+5. BRANCHING: Where the AS-IS evidence shows missing information, rejection, EDD/escalation, rework, waiting/chasing, or drop-off, design these as controlled branch paths with graph edges. Do not flatten exception work into the main sequence.
 
-Rules: Start with "start" step, end with "end" step, 6–20 steps total. Return JSON only.`;
+Return ONLY a valid JSON object matching this shape: ${TOBE_GRAPH_SCHEMA}
+
+Rules: Start with "start" step, end with "end" step, 6–24 steps total. Use edgeType="loop_back" for rework loops, edgeType="termination" for drop-off endings, and pathType="escalation" for EDD/senior-review routes. Return JSON only.`;
 
   const raw = await generateText("You are a process improvement expert. Return only valid JSON.", prompt, 4096);
-  const jsonMatch = raw.match(/\[[\s\S]*\]/);
-  if (!jsonMatch) { res.status(500).json({ error: "AI did not return a valid step list" }); return; }
+  const tobePayload = parseTobeGraphResponse(raw);
+  if (!tobePayload) { res.status(500).json({ error: "AI did not return a valid TO-BE graph" }); return; }
+  const tobeStepDefs = Array.isArray(tobePayload) ? tobePayload : ((tobePayload as any).steps ?? []);
 
-  let tobeStepDefs: any[];
-  try { tobeStepDefs = JSON.parse(jsonMatch[0]); }
-  catch { res.status(500).json({ error: "Failed to parse AI response" }); return; }
-
-  const newSteps = await upsertTobeSteps(engId, tobeStepDefs);
+  const newSteps = await upsertTobeSteps(engId, tobePayload);
 
   // Compute full delta model comparing AS-IS to generated TO-BE
   const delta = computeDeltaModel(asiSteps, tobeStepDefs);
@@ -6160,21 +6322,18 @@ USER REFINEMENT INSTRUCTION:
 
 Apply the instruction to refine the TO-BE process, keeping changes consistent with the programme approach above. Make targeted changes while keeping what's already good.
 For each step include a clear description (2-3 sentences, written for the client), the systemTool (with isExistingSystem=true if kept from before, false if newly recommended), and an improvementNote explaining what is better (null for start/end).
-Return the full updated TO-BE process as ONLY a valid JSON array: ${TOBE_STEP_SCHEMA}
+Preserve or improve branch paths for exceptions, rework, escalation/EDD and drop-off. Return graph edges so the TO-BE map can draw these branches cleanly.
+Return the full updated TO-BE process as ONLY a valid JSON object: ${TOBE_GRAPH_SCHEMA}
 
-Rules: Keep "start" and "end" steps, 6–20 steps total. Return JSON only.`;
+Rules: Keep "start" and "end" steps, 6–24 steps total. Return JSON only.`;
 
   const raw = await generateText("You are a process improvement expert. Apply the given refinement instruction. Return only valid JSON.", prompt, 4096);
-  const jsonMatch = raw.match(/\[[\s\S]*\]/);
-  if (!jsonMatch) { res.status(500).json({ error: "AI did not return a valid step list" }); return; }
-
-  let tobeStepDefs: any[];
-  try { tobeStepDefs = JSON.parse(jsonMatch[0]); }
-  catch { res.status(500).json({ error: "Failed to parse AI response" }); return; }
+  const tobePayload = parseTobeGraphResponse(raw);
+  if (!tobePayload) { res.status(500).json({ error: "AI did not return a valid TO-BE graph" }); return; }
 
   await saveIteration(engId, rawCurrentSteps, `Saved before refinement`, `Prior to: "${instruction.slice(0, 80)}"`, instruction);
 
-  const newSteps = await upsertTobeSteps(engId, tobeStepDefs);
+  const newSteps = await upsertTobeSteps(engId, tobePayload);
 
   const allIter = await db.select().from(tobeIterationsTable).where(eq(tobeIterationsTable.engagementId, engId));
   await saveIteration(engId, newSteps, `v${allIter.length + 1} — AI refined`, `"${instruction.slice(0, 100)}"`, instruction);
@@ -6909,18 +7068,16 @@ For each step provide:
 1. DESCRIPTION: 2-3 plain-English sentences explaining how this step works in the future state.
 2. SYSTEM TOOL: Follow the SYSTEM TOOL RULE above. Set isExistingSystem=true if already in use, false if new.
 3. IMPROVEMENT NOTE: One sentence on what this step fixes vs the AS-IS (null for start/end).
+4. BRANCHING: Include controlled exception, rework, escalation and drop-off branch metadata when the AS-IS evidence supports it.
 
-Return ONLY a valid JSON array: ${TOBE_STEP_SCHEMA}
+Return ONLY a valid JSON object: ${TOBE_GRAPH_SCHEMA}
 
-Rules: Start with "start" step, end with "end" step, 6–20 steps total. Return JSON only.`;
+Rules: Start with "start" step, end with "end" step, 6–24 steps total. Return JSON only.`;
 
     const raw = await generateText("You are a process improvement expert. Return only valid JSON.", prompt, 4096);
-    const jsonMatch = raw.match(/\[[\s\S]*\]/);
-    if (!jsonMatch) { res.status(500).json({ error: "AI did not return a valid step list" }); return; }
-
-    let tobeStepDefs: any[];
-    try { tobeStepDefs = JSON.parse(jsonMatch[0]); }
-    catch { res.status(500).json({ error: "Failed to parse AI response" }); return; }
+    const tobePayload = parseTobeGraphResponse(raw);
+    if (!tobePayload) { res.status(500).json({ error: "AI did not return a valid TO-BE graph" }); return; }
+    const tobeStepDefs = Array.isArray(tobePayload) ? tobePayload : ((tobePayload as any).steps ?? []);
 
     // Save directly as a named iteration (does NOT overwrite live tobe steps)
     const allIter = await db.select().from(tobeIterationsTable).where(eq(tobeIterationsTable.engagementId, engId));

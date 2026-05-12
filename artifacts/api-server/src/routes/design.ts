@@ -20,7 +20,7 @@ import {
   baselineMetricsTable,
   processEdgesTable,
 } from "@workspace/db";
-import { and, eq, asc } from "drizzle-orm";
+import { and, eq, asc, sql } from "drizzle-orm";
 import { requireAuth, requireEngagementAccess } from "../lib/auth";
 import { isClientVisible } from "../lib/release-policy";
 import { generateText, extractJsonObject, extractJsonArray } from "../lib/ai";
@@ -33,6 +33,11 @@ import {
 } from "@workspace/api-zod";
 import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
 import { checkAiRateLimit } from "../lib/ai-rate-limit";
+import {
+  getTobeStepKey,
+  normaliseTobeGraphPackage,
+  type TobeGraphEdgeDraft,
+} from "../lib/tobe-graph";
 
 const router = Router();
 
@@ -118,6 +123,10 @@ const PACKAGE_SECTIONS: DesignPackageSection[] = [
 
 function normaliseKey(value: unknown): string {
   return String(value ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+function slug(value: unknown): string {
+  return normaliseKey(value).replace(/\s+/g, "_") || "step";
 }
 
 function uniqueCompact(values: Array<unknown>): string[] {
@@ -548,18 +557,32 @@ function buildDeterministicTobeSteps(evidence: DesignEvidence, recommendations: 
   const owner = evidence.context?.accountableOwner ?? content[0]?.ownerRole ?? content[0]?.swimlane ?? "Process owner";
   const existingSystem = pickExistingSystem(evidence);
   const includeAutomation = approach !== "lean" && recommendations.some((r: any) => ["automation", "digitise"].includes(r.category));
+  const evidenceText = [
+    ...evidence.rootCauses.map((r: any) => `${r.title ?? ""} ${r.description ?? ""}`),
+    ...content.map((s: any) => `${s.stepName ?? ""} ${s.description ?? ""} ${s.pathType ?? ""} ${s.exceptions ?? ""}`),
+    evidence.context?.knownGaps,
+    evidence.context?.painPoints,
+  ].filter(Boolean).join(" ").toLowerCase();
   const needsException = evidence.rootCauses.some((r: any) => /exception|rework|drop|missing|reject|delay/i.test(`${r.title} ${r.description}`)) ||
     content.some((s: any) => s.isRework || s.exceptions || s.pathType === "exception");
+  const needsRework = /rework|resubmit|recheck|reject/.test(evidenceText) || content.some((s: any) => s.isRework);
+  const needsDropoff = /drop|abandon|no response|non response/.test(evidenceText);
+  const needsEscalation = /edd|enhanced due diligence|escalat|senior|ceo|high risk|ubo/.test(evidenceText);
+  const needsMissingInfo = /missing|document|incomplete|exception|chase|waiting/.test(evidenceText) || needsException;
+  const branchGatewayKey = "route_exceptions_and_rework";
   const steps: any[] = [
     {
+      stepKey: `start_${slug(processName)}`,
       stepName: `Start ${processName}`,
       stepType: "start",
       ownerRole: owner,
       swimlane: owner,
       description: `Trigger the improved ${processName} when a complete request or case is received.`,
+      pathType: "main",
       isValueAdd: true,
     },
     {
+      stepKey: "validate_required_inputs",
       stepName: "Validate required inputs",
       stepType: "task",
       ownerRole: content[0]?.ownerRole ?? owner,
@@ -569,6 +592,7 @@ function buildDeterministicTobeSteps(evidence: DesignEvidence, recommendations: 
       description: "Confirm the required information, documents, and case details before the process moves downstream.",
       improvementNote: "Reduces rework caused by incomplete or poor-quality inputs.",
       isAutomationCandidate: includeAutomation,
+      pathType: "main",
       isValueAdd: true,
     },
   ];
@@ -576,7 +600,8 @@ function buildDeterministicTobeSteps(evidence: DesignEvidence, recommendations: 
   const coreSteps = content
     .filter((s: any) => !s.duplicateArtefactFlag)
     .slice(0, approach === "lean" ? 8 : 12)
-    .map((s: any) => ({
+    .map((s: any, index: number) => ({
+      stepKey: `main_${index + 1}_${slug(s.stepName)}`,
       stepName: s.isBottleneck ? `Resolve ${s.stepName}` : s.stepName,
       stepType: s.stepType === "decision" ? "decision" : "task",
       ownerRole: s.ownerRole ?? s.swimlane ?? owner,
@@ -592,11 +617,13 @@ function buildDeterministicTobeSteps(evidence: DesignEvidence, recommendations: 
           ? "Reduces rework by clarifying what must be complete before this activity begins."
           : "Keeps the activity in the main flow with clearer controls and handoff criteria.",
       isAutomationCandidate: includeAutomation && Boolean(s.isAutomationCandidate || s.stepClass === "manual"),
+      pathType: "main",
       isValueAdd: s.isValueAdd !== false,
     }));
   steps.push(...coreSteps);
   if (needsException) {
     steps.push({
+      stepKey: branchGatewayKey,
       stepName: "Route exceptions and rework",
       stepType: "decision",
       ownerRole: owner,
@@ -606,10 +633,87 @@ function buildDeterministicTobeSteps(evidence: DesignEvidence, recommendations: 
       description: "Separate standard cases from missing information, rework, escalation, and drop-off paths using clear rules.",
       improvementNote: "Makes exception paths visible without breaking the main process flow.",
       isAutomationCandidate: includeAutomation,
+      pathType: "main",
+      branchLabels: { primary: "Standard path", alternate: "Exception path" },
+      gatewayType: "XOR",
       isValueAdd: true,
     });
+    if (needsMissingInfo) {
+      steps.push({
+        stepKey: "exception_request_corrected_information",
+        stepName: /document|ubo/.test(evidenceText) ? "Request corrected documents" : "Resolve exception case",
+        stepType: "task",
+        ownerRole: "Exception owner",
+        swimlane: "Exception owner",
+        systemTool: existingSystem,
+        isExistingSystem: true,
+        description: "Handle cases that cannot continue down the standard route because evidence, information, or acceptance criteria are incomplete. Record the reason and the action needed before the case can rejoin the process.",
+        improvementNote: "Makes exception work visible and accountable instead of letting it distort the main process.",
+        isAutomationCandidate: includeAutomation,
+        pathType: "exception",
+        pathLabel: "Exception",
+        parentGatewayKey: branchGatewayKey,
+        isValueAdd: true,
+      });
+    }
+    if (needsRework) {
+      steps.push({
+        stepKey: "rework_and_resubmit_case",
+        stepName: "Rework and resubmit case",
+        stepType: "task",
+        ownerRole: "Process team",
+        swimlane: "Process team",
+        systemTool: existingSystem,
+        isExistingSystem: true,
+        description: "Correct the issue that caused the case to fail a check, then return it to the right upstream control for reassessment. The rework reason is recorded so repeat failure patterns can be reviewed.",
+        improvementNote: "Turns rework into a controlled loop with a clear return point.",
+        isAutomationCandidate: includeAutomation,
+        pathType: "rework",
+        pathLabel: "Rework required",
+        parentGatewayKey: branchGatewayKey,
+        isRework: true,
+        isValueAdd: false,
+      });
+    }
+    if (needsEscalation) {
+      steps.push({
+        stepKey: "complete_escalation_review",
+        stepName: "Complete escalation review",
+        stepType: "task",
+        ownerRole: "Senior reviewer",
+        swimlane: "Senior reviewer",
+        systemTool: existingSystem,
+        isExistingSystem: true,
+        description: "Route higher-risk, UBO, EDD, or senior-approval cases to the accountable reviewer before they rejoin the approval route. The decision and rationale are captured for auditability.",
+        improvementNote: "Separates enhanced review from routine work while keeping governance visible.",
+        isAutomationCandidate: includeAutomation,
+        pathType: "escalation",
+        pathLabel: "Escalation / EDD",
+        parentGatewayKey: branchGatewayKey,
+        isValueAdd: true,
+      });
+    }
+    if (needsDropoff) {
+      steps.push({
+        stepKey: "close_drop_off_case",
+        stepName: "Close drop-off case",
+        stepType: "end",
+        ownerRole: owner,
+        swimlane: owner,
+        systemTool: existingSystem,
+        isExistingSystem: true,
+        description: "Close or suspend cases where the client does not respond or the case is formally abandoned. Record the drop-off reason so preventable abandonment can be reviewed.",
+        improvementNote: "Makes drop-off a clear terminal outcome rather than an indefinite waiting state.",
+        pathType: "dropoff",
+        pathLabel: "Drop-off",
+        parentGatewayKey: branchGatewayKey,
+        terminatesPath: true,
+        isValueAdd: false,
+      });
+    }
   }
   steps.push({
+    stepKey: "monitor_performance_and_close",
     stepName: "Monitor performance and close case",
     stepType: "task",
     ownerRole: owner,
@@ -619,51 +723,136 @@ function buildDeterministicTobeSteps(evidence: DesignEvidence, recommendations: 
     description: "Confirm the outcome, record completion, and review any exceptions or delays against the agreed metrics.",
     improvementNote: "Creates a feedback loop for ongoing governance and measurement.",
     isAutomationCandidate: includeAutomation,
+    pathType: "main",
     isValueAdd: true,
   });
   steps.push({
+    stepKey: `end_${slug(processName)}`,
     stepName: `End ${processName}`,
     stepType: "end",
     ownerRole: owner,
     swimlane: owner,
     description: "The case is complete and the client or downstream team has been notified.",
+    pathType: "main",
     isValueAdd: true,
   });
 
   const seen = new Set<string>();
-  return steps.filter((step, idx) => {
+  const deduped = steps.filter((step, idx) => {
     if (idx === 0 || idx === steps.length - 1) return true;
     const key = normaliseKey(step.stepName);
     if (!key || seen.has(key)) return false;
     seen.add(key);
     return true;
-  }).slice(0, 20);
+  });
+
+  const maxTobeSteps = 24;
+  if (deduped.length <= maxTobeSteps) return deduped;
+
+  const [first] = deduped;
+  const last = deduped[deduped.length - 1];
+  const middle = deduped.slice(1, -1);
+  const branchCount = middle.filter((step) => {
+    const path = classifyTobePath(step);
+    return path !== "main" && path !== "handoff";
+  }).length;
+  const mainSlots = Math.max(0, maxTobeSteps - 2 - branchCount);
+  let mainKept = 0;
+
+  return [
+    first,
+    ...middle.filter((step) => {
+      const path = classifyTobePath(step);
+      if (path !== "main" && path !== "handoff") return true;
+      if (mainKept >= mainSlots) return false;
+      mainKept += 1;
+      return true;
+    }),
+    last,
+  ];
 }
 
-async function rebuildSimpleTobeEdges(engId: number, steps: any[]) {
-  await db.delete(processEdgesTable).where(and(eq(processEdgesTable.engagementId, engId), eq(processEdgesTable.layer, "tobe")));
-  const sorted = [...steps].sort((a: any, b: any) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
-  for (let i = 0; i < sorted.length - 1; i += 1) {
-    await db.insert(processEdgesTable).values({
+function tobeEdgeInsertKey(edge: {
+  fromStepId?: number | null;
+  toStepId?: number | null;
+  label?: string | null;
+  pathType?: string | null;
+  edgeType?: string | null;
+}): string {
+  return [
+    edge.fromStepId ?? "null",
+    edge.toStepId ?? "null",
+    edge.label ?? "",
+    edge.pathType ?? "main",
+    edge.edgeType ?? "sequence",
+  ].join("|");
+}
+
+async function rebuildBranchAwareTobeEdges(engId: number, stepDefs: any[], insertedSteps: any[], providedEdges?: TobeGraphEdgeDraft[]) {
+  const graphPackage = normaliseTobeGraphPackage({ steps: stepDefs, edges: providedEdges ?? [] });
+  const sourceStepIdToDbId = new Map<string, number>();
+  graphPackage.steps.forEach((step: any, index: number) => {
+    const dbStep = insertedSteps[index];
+    if (!dbStep?.id) return;
+    for (const key of [getTobeStepKey(step, index), step.sourceStepId, step.stepKey, step.stepName]) {
+      if (key != null && String(key).trim()) sourceStepIdToDbId.set(String(key), dbStep.id);
+    }
+  });
+
+  const confirmed = await db.select().from(processEdgesTable)
+    .where(and(
+      eq(processEdgesTable.engagementId, engId),
+      eq(processEdgesTable.layer, "tobe"),
+      eq(processEdgesTable.evidenceStatus, "confirmed"),
+    ));
+  const confirmedKeys = new Set(confirmed.map((edge: any) => tobeEdgeInsertKey(edge)));
+
+  await db.delete(processEdgesTable)
+    .where(and(
+      eq(processEdgesTable.engagementId, engId),
+      eq(processEdgesTable.layer, "tobe"),
+      sql`${processEdgesTable.evidenceStatus} <> 'confirmed'`,
+    ));
+
+  const rows = graphPackage.edges.flatMap((edge) => {
+    const fromStepId = sourceStepIdToDbId.get(edge.fromSourceStepId);
+    const toStepId = sourceStepIdToDbId.get(edge.toSourceStepId);
+    if (!fromStepId || !toStepId || fromStepId === toStepId) return [];
+    const row = {
       engagementId: engId,
       layer: "tobe",
-      fromStepId: sorted[i].id,
-      toStepId: sorted[i + 1].id,
-      label: i === 0 ? "Start" : null,
-      pathType: "main",
-      edgeType: "sequence",
-      evidenceStatus: "inferred",
-      confidence: 0.72,
-      notes: "Generated as part of the Design package.",
-    });
-  }
+      fromStepId,
+      toStepId,
+      label: edge.label ?? null,
+      condition: edge.condition ?? edge.label ?? null,
+      pathType: edge.pathType ?? "main",
+      edgeType: edge.edgeType ?? "sequence",
+      evidenceStatus: edge.evidenceStatus ?? "inferred",
+      confidence: edge.confidence ?? 0.78,
+      linkedSourceIds: edge.linkedSourceIds ?? [],
+      sourceGatewayId: edge.sourceGatewayId ?? null,
+      sourceLoopId: edge.sourceLoopId ?? null,
+      notes: edge.notes ?? "Generated as part of the Design package.",
+    } as typeof processEdgesTable.$inferInsert;
+    return confirmedKeys.has(tobeEdgeInsertKey(row)) ? [] : [row];
+  });
+
+  const seen = new Set<string>();
+  const deduped = rows.filter((row) => {
+    const key = tobeEdgeInsertKey(row);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  if (deduped.length > 0) await db.insert(processEdgesTable).values(deduped);
+  return deduped.length;
 }
 
-async function ensureTobeMap(engId: number, evidence: DesignEvidence, recommendations: any[]) {
-  if (evidence.tobeSteps.length > 0) return { rows: evidence.tobeSteps, action: "skipped" as const, message: "TO-BE map already exists" };
-  if (evidence.asisSteps.length === 0) return { rows: [], action: "blocked" as const, message: "AS-IS steps are required before TO-BE map generation" };
-  const stepDefs = buildDeterministicTobeSteps(evidence, recommendations);
+async function replaceTobeMapForDesignPackage(engId: number, stepDefsInput: any[]) {
+  const graphPackage = normaliseTobeGraphPackage({ steps: stepDefsInput });
+  const stepDefs = graphPackage.steps;
   await db.delete(processEdgesTable).where(and(eq(processEdgesTable.engagementId, engId), eq(processEdgesTable.layer, "tobe")));
+  await db.delete(processStepsTable).where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "tobe")));
   const inserted = await db.insert(processStepsTable).values(stepDefs.map((s, i) => encryptFields({
     engagementId: engId,
     layer: "tobe",
@@ -678,13 +867,50 @@ async function ensureTobeMap(engId: number, evidence: DesignEvidence, recommenda
     isValueAdd: s.isValueAdd !== false,
     painPoints: s.improvementNote ?? null,
     inputs: s.isExistingSystem === false ? "suggested" : s.systemTool ? "existing" : null,
+    sourceStepId: getTobeStepKey(s, i),
+    pathType: s.pathType === "main" ? "normal" : (s.pathType ?? "normal"),
+    pathLabel: s.pathLabel ?? null,
+    branchLabels: s.branchLabels ?? null,
+    gatewayType: s.gatewayType ?? (s.stepType === "decision" ? "XOR" : null),
+    terminatesPath: Boolean(s.terminatesPath),
     evidenceStatus: "inferred",
     stepStatus: "inferred",
     aiGenerated: true,
     sortOrder: i,
   } as any, STEP_FIELDS))).returning();
-  const rows = decryptMany(inserted, STEP_FIELDS);
-  await rebuildSimpleTobeEdges(engId, inserted);
+
+  for (let index = 0; index < stepDefs.length; index += 1) {
+    const parentKey = stepDefs[index].parentGatewayKey ?? stepDefs[index].parentGatewayStepKey ?? stepDefs[index].sourceGatewayId;
+    if (!parentKey) continue;
+    const parentIndex = stepDefs.findIndex((candidate: any, candidateIndex: number) => getTobeStepKey(candidate, candidateIndex) === parentKey);
+    const parentId = parentIndex >= 0 ? inserted[parentIndex]?.id : null;
+    if (parentId && inserted[index]?.id) {
+      await db.update(processStepsTable).set({ parentGatewayStepId: parentId } as any).where(eq(processStepsTable.id, inserted[index].id));
+    }
+  }
+
+  await rebuildBranchAwareTobeEdges(engId, stepDefs, inserted, graphPackage.edges);
+  const rawRows = await db.select().from(processStepsTable)
+    .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "tobe")))
+    .orderBy(asc(processStepsTable.sortOrder));
+  return { rawRows, rows: decryptMany(rawRows, STEP_FIELDS), stepDefs, graphPackage };
+}
+
+async function ensureTobeMap(engId: number, evidence: DesignEvidence, recommendations: any[]) {
+  if (evidence.tobeSteps.length > 0) {
+    const branchEvidence = evidence.rootCauses.some((r: any) => /exception|rework|drop|missing|reject|edd|escalat|delay/i.test(`${r.title ?? ""} ${r.description ?? ""}`)) ||
+      evidence.asisSteps.some((s: any) => s.isRework || s.exceptions || /exception|rework|drop|missing|edd|escalat|chase/.test(`${s.stepName ?? ""} ${s.description ?? ""} ${s.pathType ?? ""}`.toLowerCase()));
+    const edgeRows = await db.select().from(processEdgesTable)
+      .where(and(eq(processEdgesTable.engagementId, engId), eq(processEdgesTable.layer, "tobe")));
+    const hasBranchEdges = edgeRows.some((edge: any) => !["main", "handoff"].includes(String(edge.pathType ?? "main").toLowerCase()));
+    if (!branchEvidence || hasBranchEdges) {
+      return { rows: evidence.tobeSteps, action: "skipped" as const, message: "TO-BE map already exists" };
+    }
+    const repaired = await replaceTobeMapForDesignPackage(engId, evidence.tobeSteps);
+    return { rows: repaired.rows, action: "repaired" as const, message: "TO-BE map repaired with branch-aware exception paths" };
+  }
+  if (evidence.asisSteps.length === 0) return { rows: [], action: "blocked" as const, message: "AS-IS steps are required before TO-BE map generation" };
+  const { rows } = await replaceTobeMapForDesignPackage(engId, buildDeterministicTobeSteps(evidence, recommendations));
   const iterations = await db.select().from(tobeIterationsTable).where(eq(tobeIterationsTable.engagementId, engId));
   await db.insert(tobeIterationsTable).values({
     engagementId: engId,

@@ -499,6 +499,20 @@ export default function DesignPage({ params }: Props) {
   const changeImpacts = data?.changeImpacts ?? [];
   const marketIntelligence = data?.marketIntelligence ?? null;
   const tobeAutoCount = tobeSteps.filter(s => s.isAutomationCandidate).length;
+  const tobeEdgeSummary = tobeGraphEdges.reduce((acc, edge) => {
+    const path = String(edge.pathType ?? "main").toLowerCase();
+    if (path.includes("exception")) acc.exception += 1;
+    else if (path.includes("rework") || String(edge.edgeType ?? "").toLowerCase().includes("loop")) acc.rework += 1;
+    else if (path.includes("drop")) acc.dropoff += 1;
+    else if (path.includes("escal")) acc.escalation += 1;
+    else acc.main += 1;
+    return acc;
+  }, { main: 0, exception: 0, rework: 0, escalation: 0, dropoff: 0 });
+  const asisHasExceptionEvidence = asiSteps.some((step: any) => {
+    const text = `${step.stepName ?? ""} ${step.description ?? ""} ${step.pathType ?? ""} ${step.exceptions ?? ""}`.toLowerCase();
+    return Boolean(step.isRework || step.exceptions || /exception|rework|drop|missing|edd|escalat|chase|waiting|no response/.test(text));
+  });
+  const tobeHasBranchEdges = tobeEdgeSummary.exception + tobeEdgeSummary.rework + tobeEdgeSummary.escalation + tobeEdgeSummary.dropoff > 0;
   const designPackageReadiness = [
     { key: "recommendations", label: "Recommendations", count: recommendations.length, ready: recommendations.length > 0, note: "process, governance, people and automation actions" },
     { key: "technology", label: "Technology", count: techRecs.length, ready: selectedApproach === "lean" ? true : techRecs.length > 0, note: selectedApproach === "lean" ? "optional for Lean" : "proportionate tooling options" },
@@ -1624,6 +1638,30 @@ export default function DesignPage({ params }: Props) {
 
                 <div className="flex gap-4">
                   <div className="flex-1 min-w-0 space-y-4">
+                    <div className="rounded-lg border bg-card p-3">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <Badge variant="outline" className="gap-1">
+                          <ArrowRight className="h-3 w-3" /> Main {tobeEdgeSummary.main}
+                        </Badge>
+                        <Badge variant="outline" className="gap-1 border-amber-400/50 text-amber-600 dark:text-amber-300">
+                          <AlertTriangle className="h-3 w-3" /> Exceptions {tobeEdgeSummary.exception}
+                        </Badge>
+                        <Badge variant="outline" className="gap-1 border-orange-400/50 text-orange-600 dark:text-orange-300">
+                          <RefreshCw className="h-3 w-3" /> Rework {tobeEdgeSummary.rework}
+                        </Badge>
+                        <Badge variant="outline" className="gap-1 border-violet-400/50 text-violet-600 dark:text-violet-300">
+                          <TriangleAlert className="h-3 w-3" /> Escalation {tobeEdgeSummary.escalation}
+                        </Badge>
+                        <Badge variant="outline" className="gap-1 border-red-400/50 text-red-600 dark:text-red-300">
+                          <XCircle className="h-3 w-3" /> Drop-off {tobeEdgeSummary.dropoff}
+                        </Badge>
+                      </div>
+                      {asisHasExceptionEvidence && !tobeHasBranchEdges && (
+                        <div className="mt-2 rounded-md border border-amber-300/60 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+                          AS-IS evidence contains exceptions, rework or drop-off, but this TO-BE map has no branch connectors yet. Regenerate the TO-BE map or full design package to repair the future-state paths.
+                        </div>
+                      )}
+                    </div>
                     <ProcessMapDiagram steps={tobeSteps} edges={tobeGraphEdges} title="TO-BE Process Map" layer="tobe" />
 
                     {/* TO-BE Step Editor */}
