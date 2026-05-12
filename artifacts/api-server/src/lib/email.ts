@@ -45,6 +45,17 @@ export type EmailResult = {
   response?: string;
 };
 
+export type EmailProbeResult = {
+  label: string;
+  host: string;
+  port: number;
+  secure: boolean;
+  ok: boolean;
+  code?: EmailFailureCode;
+  error?: string;
+  recommendation?: string;
+};
+
 export type EmailDiagnostics = {
   configured: boolean;
   host: string;
@@ -57,6 +68,7 @@ export type EmailDiagnostics = {
   timeoutMs: number;
   resolvedFrom: Partial<Record<"user" | "password" | "host" | "port" | "from" | "secure", string>>;
   missing: string[];
+  recommendation?: string;
 };
 
 class EmailDeliveryError extends Error {
@@ -134,6 +146,22 @@ function sanitizeError(err: unknown, fallback: EmailFailureCode): { code: EmailF
   return { code: fallback, error: message };
 }
 
+function smtpRecommendation(params: { code?: EmailFailureCode; host: string; port: number; secure: boolean }): string | undefined {
+  if (params.code === "smtp_timeout" && params.port === 465) {
+    return "Connection timed out before SMTP responded. Try port 587 STARTTLS or check Railway outbound SMTP/provider settings.";
+  }
+  if (params.code === "smtp_auth_failed") {
+    return "SMTP authentication failed. Check the full Zoho mailbox address and use a Zoho app-specific password if 2FA is enabled.";
+  }
+  if (params.code === "smtp_relay_rejected") {
+    return "SMTP rejected the sender or relay. Make sure the From address matches the authenticated Zoho mailbox or an approved alias.";
+  }
+  if (params.port === 587 && params.secure) {
+    return "Port 587 should normally use STARTTLS. Set ZOHO_SMTP_SECURE=false for Railway.";
+  }
+  return undefined;
+}
+
 async function withSmtpTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
@@ -194,22 +222,29 @@ console.info(`[email] Links will use base URL: ${APP_URL}`);
 let transporter: nodemailer.Transporter | null = null;
 let transporterKey = "";
 
+function createSmtpTransport(config: ReturnType<typeof resolveEmailConfig>, overrides?: { host?: string; port?: number; secure?: boolean }) {
+  const host = overrides?.host ?? config.host;
+  const port = overrides?.port ?? config.port;
+  const secure = overrides?.secure ?? config.secure;
+  return nodemailer.createTransport({
+    host,
+    port,
+    secure,
+    auth: { user: config.user, pass: config.pass },
+    tls: { rejectUnauthorized: true, servername: host },
+    requireTLS: !secure,
+    connectionTimeout: config.timeoutMs,
+    greetingTimeout: config.timeoutMs,
+    socketTimeout: config.timeoutMs,
+  });
+}
+
 function getTransporter(): nodemailer.Transporter | null {
   const config = resolveEmailConfig();
   if (!config.user || !config.pass) return null;
   const key = `${config.host}:${config.port}:${config.secure}:${config.user}`;
   if (!transporter || transporterKey !== key) {
-    transporter = nodemailer.createTransport({
-      host: config.host,
-      port: config.port,
-      secure: config.secure,
-      auth: { user: config.user, pass: config.pass },
-      tls: { rejectUnauthorized: true },
-      requireTLS: !config.secure,
-      connectionTimeout: config.timeoutMs,
-      greetingTimeout: config.timeoutMs,
-      socketTimeout: config.timeoutMs,
-    });
+    transporter = createSmtpTransport(config);
     transporterKey = key;
   }
   return transporter;
@@ -220,6 +255,12 @@ export function getEmailDiagnostics(): EmailDiagnostics {
   const missing: string[] = [];
   if (!config.user) missing.push(`one of ${SMTP_USER_KEYS.join("/")}`);
   if (!config.pass) missing.push(`one of ${SMTP_PASS_KEYS.join("/")}`);
+  const recommendation = smtpRecommendation({
+    code: undefined,
+    host: config.host,
+    port: config.port,
+    secure: config.secure,
+  });
   return {
     configured: missing.length === 0,
     host: config.host,
@@ -234,6 +275,7 @@ export function getEmailDiagnostics(): EmailDiagnostics {
       Object.entries(config.sources).filter((entry): entry is [string, EnvKey] => Boolean(entry[1])),
     ) as EmailDiagnostics["resolvedFrom"],
     missing,
+    recommendation,
   };
 }
 
@@ -282,8 +324,10 @@ async function sendMail(opts: {
     return { sent: true, accepted, rejected, response };
   } catch (err) {
     const failure = sanitizeError(err, "smtp_send_failed");
-    console.error(`[email] SMTP send failed to ${opts.to}: ${failure.error}`);
-    return { sent: false, ...failure };
+    const recommendation = smtpRecommendation({ ...failure, host: config.host, port: config.port, secure: config.secure });
+    const error = recommendation ?? failure.error;
+    console.error(`[email] SMTP send failed to ${opts.to}: ${failure.error}; host=${config.host}; port=${config.port}; secure=${config.secure}; timeoutMs=${config.timeoutMs}; user=${maskEmail(config.user) ?? "missing"}; code=${failure.code}`);
+    return { sent: false, ...failure, error };
   }
 }
 
@@ -304,8 +348,46 @@ export async function verifyEmailConnection(): Promise<EmailResult> {
     await withSmtpTimeout(t.verify(), config.timeoutMs, "verify");
     return { sent: true };
   } catch (err) {
-    return { sent: false, ...sanitizeError(err, "smtp_verify_failed") };
+    const config = resolveEmailConfig();
+    const failure = sanitizeError(err, "smtp_verify_failed");
+    return { sent: false, ...failure, error: smtpRecommendation({ ...failure, host: config.host, port: config.port, secure: config.secure }) ?? failure.error };
   }
+}
+
+export async function probeEmailTransports(): Promise<EmailProbeResult[]> {
+  const config = resolveEmailConfig();
+  if (!config.user || !config.pass) return [];
+
+  const candidates: Array<{ label: string; host: string; port: number; secure: boolean }> = [
+    { label: "Configured SMTP", host: config.host, port: config.port, secure: config.secure },
+  ];
+
+  const zoho587 = { label: "Zoho STARTTLS fallback", host: "smtppro.zoho.com", port: 587, secure: false };
+  const alreadyIncluded = candidates.some(candidate =>
+    candidate.host === zoho587.host && candidate.port === zoho587.port && candidate.secure === zoho587.secure,
+  );
+  if (!alreadyIncluded) candidates.push(zoho587);
+
+  const results: EmailProbeResult[] = [];
+  for (const candidate of candidates) {
+    const probeTransporter = createSmtpTransport(config, candidate);
+    try {
+      await withSmtpTimeout(probeTransporter.verify(), config.timeoutMs, "verify");
+      results.push({ ...candidate, ok: true });
+    } catch (err) {
+      const failure = sanitizeError(err, "smtp_verify_failed");
+      results.push({
+        ...candidate,
+        ok: false,
+        ...failure,
+        error: smtpRecommendation({ ...failure, ...candidate }) ?? failure.error,
+        recommendation: smtpRecommendation({ ...failure, ...candidate }),
+      });
+    } finally {
+      probeTransporter.close();
+    }
+  }
+  return results;
 }
 
 export function emailHttpStatus(result: EmailResult): number {

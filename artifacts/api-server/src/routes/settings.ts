@@ -16,7 +16,7 @@ import { eq, and } from "drizzle-orm";
 import { requireConsultant, requireAdmin, hashPassword } from "../lib/auth";
 import crypto from "crypto";
 import bcrypt from "bcryptjs";
-import { emailHttpStatus, getEmailDiagnostics, sendEmailDiagnosticsTest, verifyEmailConnection } from "../lib/email";
+import { emailHttpStatus, getEmailDiagnostics, probeEmailTransports, sendEmailDiagnosticsTest } from "../lib/email";
 
 const router = Router();
 
@@ -147,14 +147,22 @@ router.get("/settings/email-status", requireAdmin, async (_req, res): Promise<vo
     res.json({
       ...diagnostics,
       verified: false,
+      probes: [],
       error: "SMTP credentials are not configured in Railway environment variables.",
     });
     return;
   }
 
-  const verification = await verifyEmailConnection();
+  const probes = await probeEmailTransports();
+  const configuredProbe = probes[0];
+  const verification = {
+    sent: Boolean(configuredProbe?.ok),
+    code: configuredProbe?.code,
+    error: configuredProbe?.error,
+  };
   res.status(verification.sent ? 200 : emailHttpStatus(verification)).json({
     ...diagnostics,
+    probes,
     verified: verification.sent,
     error: verification.sent ? undefined : verification.error,
     code: verification.sent ? undefined : verification.code,

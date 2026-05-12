@@ -15,7 +15,7 @@ import { useToast } from "@/hooks/use-toast";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
   Clock, CheckCircle2, XCircle, Building2, User, MessageSquare,
-  Briefcase, ChevronDown, ChevronUp, ExternalLink, Loader2, FlaskConical, Star, Copy, AlertTriangle,
+  Briefcase, ChevronDown, ChevronUp, ExternalLink, Loader2, FlaskConical, Star, Copy, AlertTriangle, Send,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -43,6 +43,10 @@ interface EngagementRequest {
   urgency?: string | null;
   targetProcess?: string | null;
   problemStatement?: string | null;
+  invitationId?: number | null;
+  inviteUrl?: string | null;
+  emailSent?: boolean | null;
+  emailError?: string | null;
 }
 
 const STATUS_CONFIG = {
@@ -91,8 +95,10 @@ export default function EngagementRequestsPage() {
     emailError?: string;
     engagementId?: number;
     organisationId?: number;
+    invitationId?: number;
   } | null>(null);
   const [copiedInvite, setCopiedInvite] = useState(false);
+  const [resendingInvite, setResendingInvite] = useState(false);
 
   const loadRequests = async () => {
     setLoading(true);
@@ -115,6 +121,7 @@ export default function EngagementRequestsPage() {
     setEngagementType("full");
     setApprovalResult(null);
     setCopiedInvite(false);
+    setResendingInvite(false);
     setActionDialogOpen(true);
   };
 
@@ -125,6 +132,33 @@ export default function EngagementRequestsPage() {
     await navigator.clipboard?.writeText(fullInviteUrl(url));
     setCopiedInvite(true);
     setTimeout(() => setCopiedInvite(false), 1800);
+  };
+
+  const handleResendInvite = async () => {
+    if (!approvalResult?.invitationId) return;
+    setResendingInvite(true);
+    try {
+      const result = await apiFetch<{ inviteUrl: string; emailSent: boolean; emailError?: string }>(
+        `/invitations/${approvalResult.invitationId}/resend`,
+        token,
+        { method: "POST" },
+      );
+      setApprovalResult(prev => prev ? {
+        ...prev,
+        inviteUrl: result.inviteUrl,
+        emailSent: result.emailSent,
+        emailError: result.emailError,
+      } : prev);
+      toast({
+        title: result.emailSent ? "Invitation resent" : "Invite link refreshed",
+        description: result.emailSent ? "Email sent to the client." : "Email still failed. Copy the refreshed link manually.",
+        variant: result.emailSent ? "default" : "destructive",
+      });
+    } catch (err: any) {
+      toast({ title: "Resend failed", description: err.message ?? "Could not resend invitation.", variant: "destructive" });
+    } finally {
+      setResendingInvite(false);
+    }
   };
 
   const handleAction = async () => {
@@ -142,6 +176,7 @@ export default function EngagementRequestsPage() {
             emailError?: string;
             engagementId?: number;
             organisationId?: number;
+            invitationId?: number;
           }>(`/access-requests/${selectedRequest.id}/${actionType}`, token, {
             method: "POST",
             body,
@@ -158,6 +193,7 @@ export default function EngagementRequestsPage() {
           emailError: result.emailError,
           engagementId: result.engagementId,
           organisationId: result.organisationId,
+          invitationId: result.invitationId,
         });
         await loadRequests();
         return;
@@ -393,6 +429,7 @@ export default function EngagementRequestsPage() {
           if (!open) {
             setApprovalResult(null);
             setCopiedInvite(false);
+            setResendingInvite(false);
           }
         }}
       >
@@ -521,6 +558,17 @@ export default function EngagementRequestsPage() {
           <DialogFooter>
             {approvalResult ? (
               <>
+                {approvalResult.invitationId && (
+                  <Button
+                    variant="outline"
+                    className="gap-2"
+                    onClick={handleResendInvite}
+                    disabled={resendingInvite}
+                  >
+                    {resendingInvite ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                    {resendingInvite ? "Resending..." : "Resend invite email"}
+                  </Button>
+                )}
                 {approvalResult.engagementId && (
                   <Button
                     variant="outline"

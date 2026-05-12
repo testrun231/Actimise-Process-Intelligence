@@ -59,6 +59,17 @@ interface EmailStatus {
   missing: string[];
   error?: string;
   code?: string;
+  recommendation?: string;
+  probes?: Array<{
+    label: string;
+    host: string;
+    port: number;
+    secure: boolean;
+    ok: boolean;
+    code?: string;
+    error?: string;
+    recommendation?: string;
+  }>;
 }
 
 const AI_MODELS = [
@@ -750,12 +761,60 @@ export default function SettingsPage() {
                     </div>
                   )}
 
+                  {emailStatus.probes && emailStatus.probes.length > 0 && (
+                    <div className="rounded-lg border bg-muted/30 px-3 py-3 space-y-2">
+                      <p className="text-sm font-medium">SMTP connection probes</p>
+                      <div className="space-y-2">
+                        {emailStatus.probes.map((probe) => (
+                          <div key={`${probe.host}:${probe.port}:${probe.secure}`} className="rounded-md border bg-background/60 px-3 py-2 text-xs">
+                            <div className="flex items-center justify-between gap-3">
+                              <div>
+                                <p className="font-semibold text-sm">{probe.label}</p>
+                                <p className="font-mono text-muted-foreground">{probe.host}:{probe.port} · {probe.secure ? "SSL/TLS" : "STARTTLS"}</p>
+                              </div>
+                              <Badge className={cn("border-0 gap-1 shrink-0", probe.ok ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400" : "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400")}>
+                                {probe.ok ? <CheckCircle2 className="h-3 w-3" /> : <AlertTriangle className="h-3 w-3" />}
+                                {probe.ok ? "Connected" : "Failed"}
+                              </Badge>
+                            </div>
+                            {!probe.ok && (
+                              <div className="mt-2 text-muted-foreground">
+                                <p>{probe.error ?? probe.code ?? "SMTP probe failed."}</p>
+                                {probe.recommendation && <p className="mt-1 font-medium text-amber-700 dark:text-amber-300">{probe.recommendation}</p>}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   <div className="rounded-lg border bg-muted/30 px-3 py-3 space-y-3">
                     <div>
                       <p className="text-sm font-medium">Railway / Zoho recommended values</p>
-                      <p className="text-xs text-muted-foreground mt-1">
-                        For an Actimise domain mailbox, use ZOHO_SMTP_HOST=smtppro.zoho.com, ZOHO_SMTP_PORT=465, full mailbox in ZOHO_SMTP_USER, and a Zoho app-specific password in ZOHO_SMTP_PASS.
+                      <div className="mt-2 grid sm:grid-cols-2 gap-2 text-xs">
+                        {[
+                          ["ZOHO_SMTP_HOST", "smtppro.zoho.com"],
+                          ["ZOHO_SMTP_PORT", "465"],
+                          ["ZOHO_SMTP_USER", "info@actimise.co.uk"],
+                          ["ZOHO_SMTP_PASS", "Zoho app-specific password"],
+                          ["Fallback port", "587 with ZOHO_SMTP_SECURE=false"],
+                          ["SMTP_TIMEOUT_MS", "20000 if Railway/Zoho is slow"],
+                        ].map(([label, value]) => (
+                          <div key={label} className="rounded border bg-background/60 px-2 py-1.5">
+                            <span className="font-mono text-muted-foreground">{label}</span>
+                            <span className="block font-medium">{value}</span>
+                          </div>
+                        ))}
+                      </div>
+                      <p className="text-xs text-muted-foreground mt-2">
+                        Neon stores app data only. These SMTP variables must be set on the Railway API service, then redeployed.
                       </p>
+                      {(emailStatus.recommendation || emailStatus.probes?.some(p => p.recommendation)) && (
+                        <p className="text-xs font-medium text-amber-700 dark:text-amber-300 mt-2">
+                          {emailStatus.recommendation ?? emailStatus.probes?.find(p => p.recommendation)?.recommendation}
+                        </p>
+                      )}
                     </div>
                     <div className="flex flex-col sm:flex-row gap-2">
                       <Input
