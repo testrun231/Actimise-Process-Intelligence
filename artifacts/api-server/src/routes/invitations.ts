@@ -360,9 +360,16 @@ router.post("/access-requests", publicLimiter, async (req, res): Promise<void> =
   }
 
   const { name, email, company, jobTitle, message } = parsed.data;
+  const lowerEmail = email.toLowerCase().trim();
 
   const [req_] = await db.insert(accessRequestsTable).values({
-    name, email, company, jobTitle, message: message ?? null, status: "pending",
+    name: name.trim(),
+    email: lowerEmail,
+    company: company.trim(),
+    jobTitle: jobTitle.trim(),
+    message: message?.trim() || null,
+    source: "request_access",
+    status: "pending",
   }).returning();
 
   res.status(201).json(req_);
@@ -378,11 +385,11 @@ router.post("/access-requests", publicLimiter, async (req, res): Promise<void> =
         const emailResult = await sendAccessRequestNotification({
           toEmail,
           requesterName: name,
-          requesterEmail: email,
+          requesterEmail: lowerEmail,
           company,
           jobTitle,
           message,
-          reviewUrl: `${process.env.PUBLIC_APP_URL ?? process.env.APP_URL ?? "https://actimise.replit.app"}/console/users?tab=requests`,
+          reviewUrl: `${process.env.PUBLIC_APP_URL ?? process.env.APP_URL ?? "https://actimise.replit.app"}/console/engagement-requests`,
         }).catch((err) => ({ sent: false, error: err?.message ?? "Notification email failed" }));
         if (!emailResult.sent) {
           const error = emailResult.error ?? "Notification email failed";
@@ -407,6 +414,11 @@ router.post("/access-requests/:id/approve", requireConsultant, async (req, res):
   const [ar] = await db.select().from(accessRequestsTable).where(eq(accessRequestsTable.id, id));
   if (!ar) { res.status(404).json({ error: "Request not found" }); return; }
   if (ar.status !== "pending") { res.status(400).json({ error: "Request already reviewed" }); return; }
+
+  const body = z.object({
+    consultantNotes: z.string().max(2000).optional().nullable(),
+  }).safeParse(req.body ?? {});
+  const consultantNotes = body.success ? body.data.consultantNotes?.trim() : undefined;
 
   const token = crypto.randomBytes(32).toString("hex");
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
@@ -447,7 +459,7 @@ router.post("/access-requests/:id/approve", requireConsultant, async (req, res):
       engagementId: engagement.id,
       organisationId: organisation.id,
       invitedByUserId,
-      message: "Your free trial workspace is ready. Use this invitation to set your password and enter the client portal.",
+      message: consultantNotes || "Your free trial workspace is ready. Use this invitation to set your password and enter the client portal.",
       flowMode: "self_directed",
       token,
       status: "pending",

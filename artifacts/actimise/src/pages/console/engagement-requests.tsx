@@ -9,17 +9,22 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
   Clock, CheckCircle2, XCircle, Building2, User, MessageSquare,
-  Briefcase, ChevronDown, ChevronUp, ExternalLink, Loader2, FlaskConical, Star,
+  Briefcase, ChevronDown, ChevronUp, ExternalLink, Loader2, FlaskConical, Star, Copy, AlertTriangle,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
+type RequestKind = "portal_engagement" | "free_trial" | "request_access";
+
 interface EngagementRequest {
   id: number;
+  requestKind: RequestKind;
+  source: string | null;
   companyName: string;
   sector: string | null;
   size: string | null;
@@ -29,15 +34,27 @@ interface EngagementRequest {
   consultantNotes: string | null;
   engagementId: number | null;
   createdAt: string;
-  clientUserId: number;
+  reviewedAt: string | null;
+  clientUserId: number | null;
   clientName: string;
   clientEmail: string;
+  jobTitle: string | null;
+  country?: string | null;
+  urgency?: string | null;
+  targetProcess?: string | null;
+  problemStatement?: string | null;
 }
 
 const STATUS_CONFIG = {
   pending: { label: "Pending", color: "bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300", icon: Clock },
   approved: { label: "Approved", color: "bg-green-100 text-green-700 dark:bg-green-500/15 dark:text-green-300", icon: CheckCircle2 },
   rejected: { label: "Rejected", color: "bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300", icon: XCircle },
+};
+
+const SOURCE_CONFIG: Record<RequestKind, { label: string; color: string }> = {
+  free_trial: { label: "Free trial", color: "bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300" },
+  request_access: { label: "Request access", color: "bg-cyan-100 text-cyan-700 dark:bg-cyan-500/15 dark:text-cyan-300" },
+  portal_engagement: { label: "Portal request", color: "bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300" },
 };
 
 function relativeTime(dateStr: string) {
@@ -59,7 +76,7 @@ export default function EngagementRequestsPage() {
 
   const [requests, setRequests] = useState<EngagementRequest[]>([]);
   const [loading, setLoading] = useState(true);
-  const [expandedId, setExpandedId] = useState<number | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [filter, setFilter] = useState<"all" | "pending" | "approved" | "rejected">("pending");
 
   const [actionDialogOpen, setActionDialogOpen] = useState(false);
@@ -68,6 +85,14 @@ export default function EngagementRequestsPage() {
   const [consultantNotes, setConsultantNotes] = useState("");
   const [engagementType, setEngagementType] = useState<"full" | "trial">("full");
   const [actioning, setActioning] = useState(false);
+  const [approvalResult, setApprovalResult] = useState<{
+    inviteUrl: string;
+    emailSent: boolean;
+    emailError?: string;
+    engagementId?: number;
+    organisationId?: number;
+  } | null>(null);
+  const [copiedInvite, setCopiedInvite] = useState(false);
 
   const loadRequests = async () => {
     setLoading(true);
@@ -88,25 +113,63 @@ export default function EngagementRequestsPage() {
     setActionType(type);
     setConsultantNotes("");
     setEngagementType("full");
+    setApprovalResult(null);
+    setCopiedInvite(false);
     setActionDialogOpen(true);
+  };
+
+  const isPublicRequest = (req: EngagementRequest | null) => req?.requestKind === "free_trial" || req?.requestKind === "request_access";
+  const fullInviteUrl = (url: string) => url.startsWith("http://") || url.startsWith("https://") ? url : `${window.location.origin}${url}`;
+
+  const copyInvite = async (url: string) => {
+    await navigator.clipboard?.writeText(fullInviteUrl(url));
+    setCopiedInvite(true);
+    setTimeout(() => setCopiedInvite(false), 1800);
   };
 
   const handleAction = async () => {
     if (!selectedRequest) return;
     setActioning(true);
     try {
-      await apiFetch(`/engagement-requests/${selectedRequest.id}/${actionType}`, token, {
-        method: "PATCH",
-        body: JSON.stringify({
-          consultantNotes: consultantNotes.trim() || null,
-          ...(actionType === "approve" ? { engagementType } : {}),
-        }),
+      const body = JSON.stringify({
+        consultantNotes: consultantNotes.trim() || null,
+        ...(actionType === "approve" && !isPublicRequest(selectedRequest) ? { engagementType } : {}),
       });
+      const result = isPublicRequest(selectedRequest)
+        ? await apiFetch<{
+            inviteUrl?: string;
+            emailSent?: boolean;
+            emailError?: string;
+            engagementId?: number;
+            organisationId?: number;
+          }>(`/access-requests/${selectedRequest.id}/${actionType}`, token, {
+            method: "POST",
+            body,
+          })
+        : await apiFetch<{ engagementId?: number }>(`/engagement-requests/${selectedRequest.id}/${actionType}`, token, {
+            method: "PATCH",
+            body,
+          });
+
+      if (actionType === "approve" && isPublicRequest(selectedRequest) && result.inviteUrl) {
+        setApprovalResult({
+          inviteUrl: result.inviteUrl,
+          emailSent: Boolean(result.emailSent),
+          emailError: result.emailError,
+          engagementId: result.engagementId,
+          organisationId: result.organisationId,
+        });
+        await loadRequests();
+        return;
+      }
+
       toast({
         title: actionType === "approve" ? "Request approved" : "Request rejected",
-        description: actionType === "approve"
-          ? `${engagementType === "trial" ? "Trial" : "Full"} engagement created and the client notified.`
-          : "The client has been notified.",
+        description: actionType === "approve" && isPublicRequest(selectedRequest)
+          ? "Trial workspace created."
+          : actionType === "approve"
+            ? `${engagementType === "trial" ? "Trial" : "Full"} engagement created and the client notified.`
+            : "The request has been marked as rejected.",
       });
       setActionDialogOpen(false);
       loadRequests();
@@ -119,14 +182,15 @@ export default function EngagementRequestsPage() {
 
   const pendingCount = requests.filter(r => r.status === "pending").length;
   const filtered = filter === "all" ? requests : requests.filter(r => r.status === filter);
+  const selectedIsPublic = isPublicRequest(selectedRequest);
 
   return (
     <ConsoleLayout>
       <div className="space-y-6">
         <div className="flex items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight">Engagement Requests</h1>
-            <p className="text-muted-foreground">Review and approve new engagement requests from clients</p>
+            <h1 className="text-2xl font-bold tracking-tight">Requests</h1>
+            <p className="text-muted-foreground">Review public trial, access, and client engagement requests</p>
           </div>
           {pendingCount > 0 && (
             <Badge className="bg-amber-100 text-amber-700 text-sm px-3 py-1">
@@ -167,7 +231,7 @@ export default function EngagementRequestsPage() {
                 {filter === "pending" ? "No pending requests" : `No ${filter} requests`}
               </p>
               {filter === "pending" && (
-                <p className="text-sm text-muted-foreground mt-1">New requests from clients will appear here.</p>
+                <p className="text-sm text-muted-foreground mt-1">Start Free Trial, Request Access, and portal requests will appear here.</p>
               )}
             </CardContent>
           </Card>
@@ -176,10 +240,13 @@ export default function EngagementRequestsPage() {
             {filtered.map(req => {
               const cfg = STATUS_CONFIG[req.status as keyof typeof STATUS_CONFIG] ?? STATUS_CONFIG.pending;
               const StatusIcon = cfg.icon;
-              const isExpanded = expandedId === req.id;
+              const sourceCfg = SOURCE_CONFIG[req.requestKind] ?? SOURCE_CONFIG.request_access;
+              const rowKey = `${req.requestKind}:${req.id}`;
+              const isExpanded = expandedId === rowKey;
+              const publicRequest = isPublicRequest(req);
 
               return (
-                <Card key={req.id} className={cn(
+                <Card key={rowKey} className={cn(
                   "transition-all",
                   req.status === "pending" && "border-amber-200 dark:border-amber-500/20"
                 )}>
@@ -202,9 +269,14 @@ export default function EngagementRequestsPage() {
                       <div className="flex-1 min-w-0">
                         <div className="flex items-start justify-between gap-3 flex-wrap">
                           <div>
-                            <h3 className="font-semibold">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <h3 className="font-semibold">
                               {req.engagementTitle || `${req.companyName} — Process Improvement Programme`}
-                            </h3>
+                              </h3>
+                              <Badge className={cn("text-[11px] px-2 py-0.5", sourceCfg.color)}>
+                                {sourceCfg.label}
+                              </Badge>
+                            </div>
                             <div className="flex items-center gap-3 mt-0.5 flex-wrap">
                               <div className="flex items-center gap-1 text-xs text-muted-foreground">
                                 <Building2 className="h-3 w-3" />
@@ -232,12 +304,18 @@ export default function EngagementRequestsPage() {
                             <User className="h-3 w-3" />
                             {req.clientName} · {req.clientEmail}
                           </div>
+                          {req.jobTitle && (
+                            <div className="flex items-center gap-1 text-xs text-muted-foreground">
+                              <Briefcase className="h-3 w-3" />
+                              {req.jobTitle}
+                            </div>
+                          )}
                         </div>
 
                         {/* Expand/collapse */}
                         <button
                           className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground mt-2 transition-colors"
-                          onClick={() => setExpandedId(isExpanded ? null : req.id)}
+                          onClick={() => setExpandedId(isExpanded ? null : rowKey)}
                         >
                           {isExpanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
                           {isExpanded ? "Less detail" : "More detail"}
@@ -245,6 +323,12 @@ export default function EngagementRequestsPage() {
 
                         {isExpanded && (
                           <div className="mt-3 space-y-2 border-t pt-3">
+                            <div className="grid sm:grid-cols-2 gap-2 text-xs text-muted-foreground">
+                              <div><span className="font-semibold text-foreground/80">Source:</span> {sourceCfg.label}</div>
+                              {req.country && <div><span className="font-semibold text-foreground/80">Country:</span> {req.country}</div>}
+                              {req.targetProcess && <div><span className="font-semibold text-foreground/80">Target process:</span> {req.targetProcess}</div>}
+                              {req.urgency && <div><span className="font-semibold text-foreground/80">Urgency:</span> {req.urgency}</div>}
+                            </div>
                             {req.message && (
                               <div className="flex items-start gap-2">
                                 <MessageSquare className="h-3.5 w-3.5 text-muted-foreground shrink-0 mt-0.5" />
@@ -280,7 +364,7 @@ export default function EngagementRequestsPage() {
                           className="gap-1.5 bg-green-600 hover:bg-green-700 text-white"
                         >
                           <CheckCircle2 className="h-3.5 w-3.5" />
-                          Approve & Set Up
+                          {publicRequest ? "Approve & Create Trial" : "Approve & Set Up"}
                         </Button>
                         <Button
                           size="sm"
@@ -302,21 +386,69 @@ export default function EngagementRequestsPage() {
       </div>
 
       {/* Action dialog */}
-      <Dialog open={actionDialogOpen} onOpenChange={setActionDialogOpen}>
+      <Dialog
+        open={actionDialogOpen}
+        onOpenChange={(open) => {
+          setActionDialogOpen(open);
+          if (!open) {
+            setApprovalResult(null);
+            setCopiedInvite(false);
+          }
+        }}
+      >
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>
-              {actionType === "approve" ? "Approve Engagement Request" : "Decline Engagement Request"}
+              {approvalResult ? "Request approved" : actionType === "approve" ? "Approve Request" : "Decline Request"}
             </DialogTitle>
             <DialogDescription>
-              {actionType === "approve"
-                ? `This will create an engagement workspace for ${selectedRequest?.companyName} and notify the client.`
-                : `This will notify ${selectedRequest?.clientName} that their request cannot be processed at this time.`}
+              {approvalResult
+                ? `A trial workspace and invitation have been created for ${selectedRequest?.companyName}.`
+                : actionType === "approve" && selectedIsPublic
+                  ? `This will create a trial workspace for ${selectedRequest?.companyName} and generate an invitation link.`
+                  : actionType === "approve"
+                    ? `This will create an engagement workspace for ${selectedRequest?.companyName} and notify the client.`
+                    : `This will mark ${selectedRequest?.clientName}'s request as declined.`}
             </DialogDescription>
           </DialogHeader>
 
+          {approvalResult ? (
+            <div className="space-y-4 py-1">
+              <div className={cn(
+                "rounded-lg border p-3 text-sm",
+                approvalResult.emailSent
+                  ? "border-green-500/30 bg-green-500/10 text-green-700 dark:text-green-300"
+                  : "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+              )}>
+                <div className="flex items-start gap-2">
+                  {approvalResult.emailSent ? <CheckCircle2 className="h-4 w-4 mt-0.5" /> : <AlertTriangle className="h-4 w-4 mt-0.5" />}
+                  <div>
+                    <p className="font-semibold">
+                      {approvalResult.emailSent ? "Invitation email sent" : "Invitation created, email not sent"}
+                    </p>
+                    {!approvalResult.emailSent && (
+                      <p className="mt-1 text-xs opacity-90">
+                        Copy the invite link below and share it manually. Email detail: {approvalResult.emailError ?? "delivery failed"}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="invite-link">Invitation link</Label>
+                <div className="flex gap-2">
+                  <Input id="invite-link" readOnly value={fullInviteUrl(approvalResult.inviteUrl)} />
+                  <Button type="button" variant="outline" className="gap-2" onClick={() => copyInvite(approvalResult.inviteUrl)}>
+                    <Copy className="h-4 w-4" />
+                    {copiedInvite ? "Copied" : "Copy"}
+                  </Button>
+                </div>
+              </div>
+            </div>
+          ) : (
           <div className="space-y-4 py-1">
-            {actionType === "approve" && (
+            {actionType === "approve" && !selectedIsPublic && (
               <div>
                 <Label className="text-sm font-medium">Engagement type</Label>
                 <RadioGroup
@@ -384,24 +516,45 @@ export default function EngagementRequestsPage() {
               />
             </div>
           </div>
+          )}
 
           <DialogFooter>
-            <Button variant="outline" onClick={() => setActionDialogOpen(false)} disabled={actioning}>
-              Cancel
-            </Button>
-            <Button
-              onClick={handleAction}
-              disabled={actioning}
-              className={cn("gap-2", actionType === "approve"
-                ? "bg-green-600 hover:bg-green-700 text-white"
-                : "bg-red-600 hover:bg-red-700 text-white")}
-            >
-              {actioning
-                ? <><Loader2 className="h-4 w-4 animate-spin" />{actionType === "approve" ? "Approving…" : "Declining…"}</>
-                : actionType === "approve"
-                ? <>{engagementType === "trial" ? <FlaskConical className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />}Approve as {engagementType === "trial" ? "Trial" : "Full"}</>
-                : <><XCircle className="h-4 w-4" />Decline Request</>}
-            </Button>
+            {approvalResult ? (
+              <>
+                {approvalResult.engagementId && (
+                  <Button
+                    variant="outline"
+                    className="gap-2"
+                    onClick={() => setLocation(`/console/engagement/${approvalResult.engagementId}/discovery`)}
+                  >
+                    <ExternalLink className="h-4 w-4" />
+                    Open workspace
+                  </Button>
+                )}
+                <Button onClick={() => setActionDialogOpen(false)}>
+                  Done
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button variant="outline" onClick={() => setActionDialogOpen(false)} disabled={actioning}>
+                  Cancel
+                </Button>
+                <Button
+                  onClick={handleAction}
+                  disabled={actioning}
+                  className={cn("gap-2", actionType === "approve"
+                    ? "bg-green-600 hover:bg-green-700 text-white"
+                    : "bg-red-600 hover:bg-red-700 text-white")}
+                >
+                  {actioning
+                    ? <><Loader2 className="h-4 w-4 animate-spin" />{actionType === "approve" ? "Approving…" : "Declining…"}</>
+                    : actionType === "approve"
+                    ? <>{selectedIsPublic ? <FlaskConical className="h-4 w-4" /> : engagementType === "trial" ? <FlaskConical className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />}{selectedIsPublic ? "Approve & Create Trial" : `Approve as ${engagementType === "trial" ? "Trial" : "Full"}`}</>
+                    : <><XCircle className="h-4 w-4" />Decline Request</>}
+                </Button>
+              </>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

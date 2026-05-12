@@ -3,6 +3,7 @@ import { db } from "@workspace/db";
 import {
   engagementRequestsTable, usersTable, engagementsTable,
   engagementAccessTable, organisationsTable, invitationsTable,
+  accessRequestsTable,
 } from "@workspace/db";
 import { eq, desc, and, sql, inArray } from "drizzle-orm";
 import { requireAuth, requireConsultant } from "../lib/auth";
@@ -199,6 +200,7 @@ router.get("/portal/engagement-requests", requireAuth, async (req, res): Promise
 router.get("/engagement-requests", requireAuth, requireConsultant, async (req, res): Promise<void> => {
   const user = req.user!;
   let query = baseRequestQuery();
+  let canSeePortalRequests = true;
 
   if (user.role !== "actimise_admin") {
     // Consultants see only requests from clients in their engagements or sent by clients they invited
@@ -227,12 +229,67 @@ router.get("/engagement-requests", requireAuth, requireConsultant, async (req, r
       for (const row of matchedUsers) clientIds.add(row.id);
     }
 
-    if (clientIds.size === 0) { res.json([]); return; }
-    query = query.where(inArray(engagementRequestsTable.clientUserId, [...clientIds])) as typeof query;
+    if (clientIds.size === 0) {
+      canSeePortalRequests = false;
+    } else {
+      query = query.where(inArray(engagementRequestsTable.clientUserId, [...clientIds])) as typeof query;
+    }
   }
 
-  const requests = await query.orderBy(desc(engagementRequestsTable.createdAt));
-  res.json(requests);
+  const portalRequests = canSeePortalRequests
+    ? await query.orderBy(desc(engagementRequestsTable.createdAt))
+    : [];
+
+  const accessRequests = await db
+    .select()
+    .from(accessRequestsTable)
+    .orderBy(desc(accessRequestsTable.createdAt));
+
+  const unified = [
+    ...portalRequests.map((request) => ({
+      ...request,
+      requestKind: "portal_engagement" as const,
+      source: "portal_engagement",
+      jobTitle: null,
+      reviewedAt: null,
+      country: null,
+      urgency: null,
+      targetProcess: null,
+      problemStatement: null,
+    })),
+    ...accessRequests.map((request) => {
+      const source = request.source ?? "manual";
+      const requestKind = source === "free_trial" ? "free_trial" : "request_access";
+      return {
+        id: request.id,
+        requestKind,
+        source,
+        companyName: request.company,
+        sector: request.sector,
+        size: request.companySize,
+        engagementTitle: requestKind === "free_trial"
+          ? `${request.company} — Free Process Diagnostic`
+          : `${request.company} — Access request`,
+        message: request.problemStatement ?? request.message,
+        status: request.status,
+        consultantNotes: null,
+        engagementId: null,
+        createdAt: request.createdAt,
+        updatedAt: request.reviewedAt ?? request.createdAt,
+        reviewedAt: request.reviewedAt,
+        clientUserId: null,
+        clientName: request.name,
+        clientEmail: request.email,
+        jobTitle: request.jobTitle,
+        country: request.country,
+        urgency: request.urgency,
+        targetProcess: request.targetProcess,
+        problemStatement: request.problemStatement,
+      };
+    }),
+  ].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+  res.json(unified);
 });
 
 // Consultant/Admin: approve a request → create the engagement
