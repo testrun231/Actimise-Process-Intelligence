@@ -16,7 +16,7 @@ import {
 } from "@workspace/db";
 import { eq, asc, and } from "drizzle-orm";
 import { requireAuth, requireEngagementAccess, requireConsultant } from "../lib/auth";
-import { generateText, openai } from "../lib/ai";
+import { generateText } from "../lib/ai";
 import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
 import { checkAiRateLimit } from "../lib/ai-rate-limit";
 
@@ -169,23 +169,14 @@ FORMAT GUIDANCE:
 DRAFTING INSTRUCTION:
 When a consultant asks you to draft an email to a client, write a meeting agenda, or summarise the current engagement status — produce a complete ready-to-use draft immediately. Do not ask clarifying questions first. Write the draft and offer to adjust it. Consultants are time-pressured and need a starting point, not a dialogue.`;
 
-    const historyMessages = (Array.isArray(history) ? history.slice(-10) : []).map(h => ({
-      role: h.role as "user" | "assistant",
-      content: h.content,
-    }));
-
-    const response = await openai.chat.completions.create({
-      model: "gpt-4o",
-      messages: [
-        { role: "system", content: systemPrompt },
-        ...historyMessages,
-        { role: "user", content: message },
-      ],
-      temperature: 0.4,
-      max_tokens: 1000,
-    });
-
-    const reply = response.choices[0]?.message?.content ?? "I could not generate a response.";
+    const historyText = (Array.isArray(history) ? history.slice(-10) : [])
+      .map(h => `${h.role === "assistant" ? "ASSISTANT" : "USER"}: ${h.content}`)
+      .join("\n\n");
+    const reply = await generateText(
+      systemPrompt,
+      `${historyText ? `Recent conversation:\n${historyText}\n\n` : ""}USER: ${message}`,
+      1000,
+    );
     res.json({ reply });
   }
 );

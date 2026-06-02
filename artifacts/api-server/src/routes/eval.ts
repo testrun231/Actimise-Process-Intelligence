@@ -3,7 +3,7 @@ import { db } from "@workspace/db";
 import { evalTestCasesTable, evalRunsTable, evalResultsTable } from "@workspace/db";
 import { eq, desc, asc } from "drizzle-orm";
 import { requireAdmin } from "../lib/auth";
-import { generateText } from "../lib/ai";
+import { generateText, getConfiguredTextModelId } from "../lib/ai";
 
 const router = Router();
 
@@ -291,10 +291,11 @@ router.post("/eval/run", requireAdmin, async (req, res): Promise<void> => {
   const cases = await db.select().from(evalTestCasesTable).where(eq(evalTestCasesTable.active, true));
   if (cases.length === 0) { res.status(400).json({ error: "No active test cases" }); return; }
 
+  const modelUsed = await getConfiguredTextModelId();
   const [run] = await db.insert(evalRunsTable).values({
     label: label ?? `Run ${new Date().toISOString().slice(0, 16).replace("T", " ")}`,
     totalCases: cases.length,
-    modelUsed: "gpt-4o",
+    modelUsed,
   }).returning();
 
   const SYSTEM_PROMPT = `You are a process analysis AI. Given a process description and the expected analysis output, evaluate the process and return a JSON object with your findings. Be precise and honest. Return only valid JSON.`;
@@ -470,7 +471,7 @@ Data: ${tc.inputText}`;
       score,
       passed,
       failureReason: failureReason || null,
-      modelUsed: "gpt-5.2",
+      modelUsed,
     }).returning();
 
     return result;

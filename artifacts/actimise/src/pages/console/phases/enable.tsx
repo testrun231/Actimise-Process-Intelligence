@@ -838,7 +838,7 @@ export default function EnablePage({ params }: Props) {
               </div>
             ) : (
               <div className="space-y-3">
-                <AiDraftBanner message="AI-drafted SOPs — review accuracy before client handover. Click each SOP to expand the full procedure." />
+                <AiDraftBanner message="Draft SOPs — review accuracy before client handover. Click each SOP to expand the full procedure." />
                 {/* Document index */}
                 <div className="border rounded-lg overflow-hidden bg-card">
                   <div className="px-4 py-2.5 border-b bg-muted/40 flex items-center gap-2">
@@ -879,7 +879,7 @@ export default function EnablePage({ params }: Props) {
               </div>
             ) : (
               <div className="space-y-4">
-                <AiDraftBanner message="AI-drafted governance framework — validate process owner appointments and KPI targets with the client." />
+                <AiDraftBanner message="Draft governance framework — validate process owner appointments and KPI targets with the client." />
                 <GovernanceView governance={governance} />
 
                 {/* 5C — Owner Assignments */}
@@ -965,7 +965,7 @@ export default function EnablePage({ params }: Props) {
               </div>
             ) : (
               <div className="space-y-4">
-                <AiDraftBanner message="AI-drafted training materials — review before delivery. Export client packs and consultant guides separately." />
+                <AiDraftBanner message="Draft training materials — review before delivery. Export client packs and consultant guides separately." />
 
                 {clientTraining.length > 0 && (
                   <div>
@@ -1131,7 +1131,7 @@ export default function EnablePage({ params }: Props) {
               </div>
             ) : (
               <div className="space-y-4">
-                <AiDraftBanner message="AI Draft — Review and edit this plan with the client before using it." />
+                <AiDraftBanner message="Draft plan — review and edit this plan with the client before using it." />
                 {changePlan.planContent && (
                   <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-muted/20 p-4">
                     <div className="flex items-center justify-between gap-2 mb-3 pb-2 border-b border-slate-200 dark:border-slate-700">

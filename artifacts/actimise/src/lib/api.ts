@@ -1,6 +1,11 @@
-const API_BASE =
-  (import.meta.env.VITE_PUBLIC_API_URL as string | undefined)?.replace(/\/$/, "") ??
-  "";
+function normaliseApiBase(url: string | undefined): string {
+  return (url ?? "").replace(/\/+$/, "").replace(/\/api$/, "");
+}
+
+export const API_BASE = normaliseApiBase(
+  (import.meta.env.VITE_PUBLIC_API_URL as string | undefined) ??
+    (import.meta.env.VITE_API_BASE as string | undefined),
+);
 
 export function apiUrl(path: string): string {
   return `${API_BASE}/api${path}`;

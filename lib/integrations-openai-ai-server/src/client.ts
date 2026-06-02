@@ -2,8 +2,8 @@ import OpenAI from "openai";
 import Anthropic from "@anthropic-ai/sdk";
 
 // ──────────────────────────────────────────────────────────────────────────
-// OpenAI client — used only for audio transcription (Whisper).
-// All other AI work goes through the Anthropic client below.
+// OpenAI client — used when an OpenAI model is selected and for specialist
+// OpenAI-only tasks such as transcription.
 // ──────────────────────────────────────────────────────────────────────────
 
 if (!process.env.OPENAI_API_KEY) {
@@ -18,7 +18,7 @@ export const openai = new OpenAI({
 });
 
 // ──────────────────────────────────────────────────────────────────────────
-// Anthropic client — used for all extraction, validation, and chat.
+// Anthropic client — used when an Anthropic model is selected.
 // ──────────────────────────────────────────────────────────────────────────
 
 if (!process.env.ANTHROPIC_API_KEY) {

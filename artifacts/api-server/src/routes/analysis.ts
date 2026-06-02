@@ -31,6 +31,13 @@ import { generateText, safeParseModelJson } from "../lib/ai";
 import { CreateRootCauseBody, UpdateRootCauseBody } from "@workspace/api-zod";
 import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
 import { checkAiRateLimit } from "../lib/ai-rate-limit";
+import {
+  buildBusinessCaseEstimate,
+  clientSafeBusinessCase,
+  parseBusinessCaseEstimate,
+  type BusinessCaseCalculatorInputs,
+  type BusinessCasePublishStatus,
+} from "../lib/business-case-calculator";
 
 const router = Router();
 
@@ -381,27 +388,18 @@ function buildDeterministicAnalysis(params: {
       : `Review ${text(s.stepName) ?? "this step"} for workflow automation, standard prompts or system-triggered follow-up to reduce manual effort.`,
   }));
 
-  const estimateType = canQuantify ? "quantified" : totalCycleTime > 0 || hasText(context?.estimatedCycleTime) ? "scenario" : "insufficient_data";
-  const businessCaseEstimate = {
-    estimateType,
-    confidence: canQuantify ? "medium" : totalCycleTime > 0 ? "low" : "low",
+  const businessCaseEstimate = buildBusinessCaseEstimate({
+    steps: asisSteps,
+    metrics,
+    context,
+    processName,
     observedInputs: uniqueInputs.length > 0 ? uniqueInputs : [
       `${asisSteps.length} captured AS-IS steps`,
       `inefficiency score: ${deterministicScore}/100`,
       `manual steps: ${formatPercent(manualStepRatio)}`,
     ],
-    assumedInputs: estimateType === "quantified"
-      ? ["No improvement percentage has been assumed; savings should be validated against actual volumes before client commitment."]
-      : ["No cost saving has been assumed because volume and loaded cost inputs are not fully evidenced."],
-    missingInputs,
-    estimateSummary: estimateType === "insufficient_data"
-      ? "A reliable financial estimate cannot yet be produced. Capture case volumes, loaded hourly cost and rework frequency to quantify the opportunity."
-      : `The strongest business case is likely to come from reducing waiting, rework and manual handoffs in ${processName}. The current evidence supports prioritising those areas before committing a financial benefit figure.`,
-    workings: estimateType === "insufficient_data"
-      ? "Recommended formula once data is available: annual cases x avoidable minutes per case x loaded hourly cost, plus avoided rework or drop-off value where measured."
-      : `Use captured cycle time of ${formatMinutes(totalCycleTime)} and manual-step share of ${formatPercent(manualStepRatio)} as the baseline. Convert validated time removed per case into annual benefit using captured case volume and loaded cost.`,
-    validationNote: "Validate monthly or annual case volume, loaded hourly cost, rework frequency and the actual time removed by each recommended change.",
-  };
+    publishStatus: "draft",
+  });
 
   const benchmarkComparison = hasResearchData
     ? `Verified research has been captured for this engagement and should be used alongside the process metrics. ${text(research?.sectorBenchmarks) ?? text(research?.bestPractices) ?? "Review the research record before presenting external comparisons."}`
@@ -516,7 +514,6 @@ function mergeAnalysisWithFallback(parsed: AnalysisData | null, fallback: { anal
     "whatWeFoundSummary",
     "inefficiencyExplanation",
     "benchmarkComparison",
-    "businessCaseEstimate",
     "technicalDetail",
     "clientVsBenchmark",
     "automationOpportunities",
@@ -1069,10 +1066,15 @@ async function getAnalysisVisibilitySnapshot(engId: number, asClient: boolean): 
 
 router.get("/analysis/:engId", requireAuth, async (req, res): Promise<void> => {
   const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
-  const snapshot = await getAnalysisVisibilitySnapshot(engId, shouldReadAsClient(req));
+  const asClient = shouldReadAsClient(req);
+  const snapshot = await getAnalysisVisibilitySnapshot(engId, asClient);
+  const result = snapshot.visibleResult ? decryptFields(snapshot.visibleResult, ANALYSIS_FIELDS) : null;
+  if (asClient && result?.businessCaseEstimate) {
+    result.businessCaseEstimate = clientSafeBusinessCase(result.businessCaseEstimate);
+  }
 
   res.json({
-    result: snapshot.visibleResult ? decryptFields(snapshot.visibleResult, ANALYSIS_FIELDS) : null,
+    result,
     rootCauses: decryptMany(snapshot.visibleRootCauses, RC_FIELDS),
     visibility: snapshot.status,
   });
@@ -1644,6 +1646,82 @@ router.post("/analysis/:engId/repair", requireConsultant, async (req, res): Prom
     generationStatus: prepared.candidate.generationStatus,
     usedFallback: true,
     repaired: true,
+  });
+});
+
+async function buildBusinessCaseForEngagement(
+  engId: number,
+  overrides?: {
+    inputs?: BusinessCaseCalculatorInputs;
+    publishStatus?: BusinessCasePublishStatus;
+  },
+) {
+  const [rawSteps, rawContext, rawMetrics, rawProcCtx, rawAnalysis] = await Promise.all([
+    db.select().from(processStepsTable).where(eq(processStepsTable.engagementId, engId)),
+    db.select().from(clientContextTable).where(eq(clientContextTable.engagementId, engId)),
+    db.select().from(baselineMetricsTable).where(eq(baselineMetricsTable.engagementId, engId)),
+    db.select().from(processContextTable).where(eq(processContextTable.engagementId, engId)),
+    db.select().from(analysisResultsTable).where(eq(analysisResultsTable.engagementId, engId)),
+  ]);
+  const steps = decryptMany(rawSteps, STEP_FIELDS).filter((s: any) => s.layer === "asis");
+  const context = rawContext[0] ? decryptFields(rawContext[0], CTX_FIELDS) : null;
+  const metrics = decryptMany(rawMetrics, METRIC_FIELDS);
+  const procCtx = rawProcCtx[0] ? decryptFields(rawProcCtx[0], PROC_CTX_FIELDS) : null;
+  const existingResult = rawAnalysis[0] ? decryptFields(rawAnalysis[0], ANALYSIS_FIELDS) : null;
+  const existingBc = parseBusinessCaseEstimate(existingResult?.businessCaseEstimate);
+  const existingInputs = {
+    ...((existingBc?.calculator?.inputs ?? {}) as BusinessCaseCalculatorInputs),
+    ...(overrides?.inputs ?? {}),
+  };
+  const processName = text(procCtx?.processName) ?? text(context?.targetProcess) ?? "this process";
+  const observedInputs = [
+    `${steps.length} captured AS-IS steps`,
+    ...metrics.map((m: any) => `baseline metric: ${m.metricName} = ${m.currentValue}`).filter(Boolean),
+  ];
+
+  const estimate = buildBusinessCaseEstimate({
+    steps,
+    metrics,
+    context,
+    existingInputs,
+    processName,
+    observedInputs,
+    publishStatus: overrides?.publishStatus ?? (existingBc?.calculator?.publishStatus as BusinessCasePublishStatus | undefined) ?? "draft",
+  });
+
+  return {
+    estimate,
+    existingResult: rawAnalysis[0] ?? null,
+  };
+}
+
+router.get("/analysis/:engId/business-case", requireConsultant, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const { estimate } = await buildBusinessCaseForEngagement(engId);
+  res.json(estimate);
+});
+
+router.patch("/analysis/:engId/business-case", requireConsultant, async (req, res): Promise<void> => {
+  const engId = parseInt(Array.isArray(req.params.engId) ? req.params.engId[0] : req.params.engId, 10);
+  const publishStatus = ["draft", "needs_validation", "published"].includes(req.body?.publishStatus)
+    ? req.body.publishStatus as BusinessCasePublishStatus
+    : "draft";
+  const inputs = req.body?.inputs && typeof req.body.inputs === "object"
+    ? req.body.inputs as BusinessCaseCalculatorInputs
+    : {};
+  const { estimate, existingResult } = await buildBusinessCaseForEngagement(engId, { inputs, publishStatus });
+  if (!existingResult) {
+    res.status(404).json({ error: "No analysis result found - run or repair Diagnose first" });
+    return;
+  }
+
+  const [updated] = await db.update(analysisResultsTable)
+    .set(encryptFields({ businessCaseEstimate: JSON.stringify(estimate) } as any, ["businessCaseEstimate"] as any))
+    .where(eq(analysisResultsTable.engagementId, engId))
+    .returning();
+  res.json({
+    businessCaseEstimate: estimate,
+    result: decryptFields(updated, ANALYSIS_FIELDS),
   });
 });
 

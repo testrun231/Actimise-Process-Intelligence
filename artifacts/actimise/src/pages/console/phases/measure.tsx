@@ -135,7 +135,7 @@ export default function MeasurePage({ params }: Props) {
       await apiFetch(`/report/${engId}/override`, token, { method: "DELETE" });
       setOverrideFileName(null);
       setOverrideMimeType(null);
-      toast({ title: "Custom report removed", description: "The AI-generated report will be shown to the client." });
+      toast({ title: "Custom report removed", description: "The current report will be shown to the client." });
     } catch (e: any) {
       toast({ title: "Failed to remove override", description: e?.message, variant: "destructive" });
     } finally {
@@ -396,7 +396,7 @@ export default function MeasurePage({ params }: Props) {
           {generatedWithApproach && selectedApproach && generatedWithApproach !== selectedApproach && (
             <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-400">
               <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-              <p>Measure content was generated using the <strong className="capitalize">{generatedWithApproach}</strong> approach, but <strong className="capitalize">{selectedApproach}</strong> is now selected. Regenerate the ROI analysis or outcomes report to reflect the updated approach.</p>
+              <p>Measure content currently uses the <strong className="capitalize">{generatedWithApproach}</strong> approach, but <strong className="capitalize">{selectedApproach}</strong> is now selected. Refresh the ROI analysis or outcomes report to reflect the updated approach.</p>
             </div>
           )}
           <ProgrammeApproach phase="measure" selectedApproach={selectedApproach} onSelect={selectApproach} clientPreference={clientPreference} saving={savingApproach || !!generating} />
@@ -920,7 +920,7 @@ export default function MeasurePage({ params }: Props) {
               </div>
             ) : (
               <div className="space-y-3">
-                <AiDraftBanner message="AI Draft Report — For Consultant Review before client delivery." />
+                <AiDraftBanner message="Draft report — review before client delivery." />
 
                 {/* Delivery control */}
                 <Card className={cn("border", reportDelivered ? "border-green-500/40 bg-green-500/5" : "border-amber-500/30 bg-amber-500/5")}>
@@ -1004,7 +1004,7 @@ export default function MeasurePage({ params }: Props) {
                     <div>
                       <CardTitle className="text-sm font-semibold">Report Content</CardTitle>
                       <CardDescription className="text-xs mt-0.5">
-                        {editingReport ? "Edit the report below — supports Markdown formatting." : "Review the AI-generated content. Click Edit to make changes before releasing to the client."}
+                        {editingReport ? "Edit the report below — supports Markdown formatting." : "Review the report content. Click Edit to make changes before releasing to the client."}
                       </CardDescription>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">

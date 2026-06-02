@@ -109,7 +109,7 @@ function DiscoveryContent() {
       <div className="rounded-xl border bg-card p-5 space-y-3">
         <div className="flex items-center gap-2">
           <Zap className="h-4 w-4 text-primary" />
-          <p className="text-xs font-bold uppercase tracking-widest text-muted-foreground">AI-Generated Problem Statement</p>
+          <p className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Problem Statement</p>
         </div>
         <p className="text-sm leading-relaxed text-foreground">
           The Finance Purchase Order process at Meridian Holdings currently operates across four separate systems with no single point of oversight. Approval bottlenecks concentrate around two senior approvers who handle all orders above £5,000, creating a median cycle time of 11 days — 3× the industry benchmark. Manual re-keying of data between systems drives an error rate of approximately 14%, resulting in delayed payments, supplier relationship strain, and a documented spend leakage of ~£180k per annum. The opportunity for structured process improvement is significant.
@@ -227,7 +227,7 @@ function DesignContent() {
     { id: 2, actor: "System", action: "Automated approval routing by value tier (<£1k auto-approved, £1k–£5k line manager, >£5k finance)", type: "new" },
     { id: 3, actor: "Procurement", action: "PO generated and sent to supplier automatically", type: "improved" },
     { id: 4, actor: "Supplier", action: "Invoice submitted via supplier portal (structured data)", type: "new" },
-    { id: 5, actor: "System", action: "AI-assisted 3-way match (PO · GRN · Invoice) — exceptions flagged only", type: "new" },
+    { id: 5, actor: "System", action: "3-way match (PO · GRN · Invoice) — exceptions flagged only", type: "new" },
     { id: 6, actor: "AP Team", action: "Exception review only (~15% of invoices)", type: "improved" },
     { id: 7, actor: "System", action: "Scheduled payment run — straight-through for matched invoices", type: "new" },
     { id: 8, actor: "AP Team", action: "Reconciliation report auto-generated in Sage 200", type: "improved" },
@@ -619,7 +619,7 @@ export default function ShowcasePage() {
           </div>
           <h2 className="text-2xl font-bold">Ready to transform your processes?</h2>
           <p className="text-slate-300 text-sm leading-relaxed">
-            This is what your engagement looks like — fully transparent, AI-assisted, and delivered end-to-end with measurable results. Get in touch to discuss your process improvement opportunity.
+            This is what your engagement looks like — fully transparent and delivered end-to-end with measurable results. Get in touch to discuss your process improvement opportunity.
           </p>
           <div className="flex gap-3 justify-center flex-wrap pt-2">
             <Button asChild className="gap-2">

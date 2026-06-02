@@ -4215,7 +4215,7 @@ export default function CapturePage({ params }: Props) {
 
                   <ProcessMapDiagram
                     steps={steps.filter((s: any) => s.layer === "asis")}
-                    edges={processGraphEdges}
+                    edges={generatedFallbackEdges ? [] : processGraphEdges}
                     title="AS-IS Process Map"
                     layer="asis"
                     gateways={metaSummary?.gateways ?? []}
@@ -4333,7 +4333,7 @@ export default function CapturePage({ params }: Props) {
             {/* Executive layer */}
             {asIsLayer === "executive" && asIsSnapshot && (
               <div className="space-y-4">
-                <AiDraftBanner message="AI-generated executive summary — review before client presentation." />
+                <AiDraftBanner message="Executive summary — review before client presentation." />
                 {asIsSnapshot.executiveSummary && (
                   <Card>
                     <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><BarChart2 className="h-4 w-4 text-blue-600" />Executive Summary</CardTitle></CardHeader>
@@ -4363,7 +4363,7 @@ export default function CapturePage({ params }: Props) {
             {/* Operational layer */}
             {asIsLayer === "operational" && asIsSnapshot && (
               <div className="space-y-4">
-                <AiDraftBanner message="AI-generated operational analysis — verify step ownership with the client team." />
+                <AiDraftBanner message="Operational analysis — verify step ownership with the client team." />
                 {asIsSnapshot.operationalSteps && Array.isArray(asIsSnapshot.operationalSteps) && asIsSnapshot.operationalSteps.length > 0 && (
                   <div className="space-y-2">
                     <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Step-by-Step View</h4>
@@ -4488,7 +4488,7 @@ export default function CapturePage({ params }: Props) {
                 })() : null}
 
                 {/* AI diagnostic highlights */}
-                <AiDraftBanner message="AI-generated diagnostic layer — findings require validation against evidence." />
+                <AiDraftBanner message="Diagnostic layer — findings require validation against evidence." />
                 {asIsSnapshot.diagnosticHighlights && Array.isArray(asIsSnapshot.diagnosticHighlights) && asIsSnapshot.diagnosticHighlights.length > 0 && (
                   <div className="space-y-2">
                     {asIsSnapshot.diagnosticHighlights.map((h: any, i: number) => (
@@ -4642,7 +4642,7 @@ export default function CapturePage({ params }: Props) {
                     {asIsSnapshot.evidenceMatrix && Array.isArray(asIsSnapshot.evidenceMatrix) && asIsSnapshot.evidenceMatrix.length > 0 && (
                       <div className="pt-2">
                         <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">AI Evidence Notes</p>
-                        <AiDraftBanner message="AI-generated evidence notes — verify against source data." />
+                        <AiDraftBanner message="Evidence notes — verify against source data." />
                         <div className="space-y-2 mt-2">
                           {asIsSnapshot.evidenceMatrix.map((e: any, i: number) => (
                             <Card key={i} className="border-dashed">
@@ -4687,7 +4687,7 @@ export default function CapturePage({ params }: Props) {
               </div>
             ) : (
               <div className="space-y-4">
-                <AiDraftBanner message="AI-generated research — validate against primary sources before presenting." />
+                <AiDraftBanner message="Research notes — validate against primary sources before presenting." />
                 <div className="grid gap-4">
                   {([
                     { key: "sectorBenchmarks",             label: "Sector Benchmarks",         icon: "📊", accent: "border-amber-400 dark:border-amber-500",   bg: "bg-amber-50 dark:bg-amber-500/10",   text: "text-amber-800 dark:text-amber-300",   dot: "bg-amber-400" },
@@ -4717,7 +4717,7 @@ export default function CapturePage({ params }: Props) {
           {/* ── PROCEDURES ───────────────────────────────────────────────────── */}
           <TabsContent value="procedures" className="mt-4 space-y-4">
             <div className="flex items-center justify-between">
-              <div><h3 className="font-medium">Work Procedures</h3><p className="text-sm text-muted-foreground">AI-generated step-by-step procedures</p></div>
+              <div><h3 className="font-medium">Work Procedures</h3><p className="text-sm text-muted-foreground">Step-by-step procedures</p></div>
               <Button size="sm" onClick={generateProcedures} disabled={generatingProcedures || totalSteps === 0}>
                 {generatingProcedures ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <BookOpen className="h-4 w-4 mr-2" />}
                 {generatingProcedures ? "Generating..." : procedures.length ? "Regenerate" : "Generate"}
@@ -4731,7 +4731,7 @@ export default function CapturePage({ params }: Props) {
               </div>
             ) : (
               <div className="space-y-3">
-                <AiDraftBanner message="AI Draft Procedures — Review before use as official documentation." />
+                <AiDraftBanner message="Draft procedures — review before use as official documentation." />
                 {procedures.map((proc: any, i: number) => (
                   <Card key={proc.id ?? i}>
                     <CardHeader className="pb-2">
@@ -5632,7 +5632,7 @@ export default function CapturePage({ params }: Props) {
                   <CardTitle className="text-sm flex items-center gap-2"><ScanSearch className="h-4 w-4 text-primary" />Variant Analysis</CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <AiDraftBanner message="AI-generated variant analysis — validate against trace data before sharing." />
+                  <AiDraftBanner message="Variant analysis — validate against trace data before sharing." />
                   <p className="text-sm text-muted-foreground leading-relaxed whitespace-pre-line mt-2">{variantNarrative}</p>
                 </CardContent>
               </Card>

@@ -175,6 +175,18 @@ function BusinessInputGrid({ title, items, tone }: { title: string; items: unkno
   );
 }
 
+function formatCurrency(value: unknown): string {
+  const num = typeof value === "number" ? value : null;
+  if (num == null || !Number.isFinite(num)) return "Not calculated";
+  return `£${Math.round(num).toLocaleString("en-GB")}`;
+}
+
+function formatMetric(value: unknown, suffix = ""): string {
+  const num = typeof value === "number" ? value : null;
+  if (num == null || !Number.isFinite(num)) return "Not calculated";
+  return `${num.toLocaleString("en-GB", { maximumFractionDigits: 1 })}${suffix}`;
+}
+
 function BusinessCaseCard({ raw }: { raw: string | null }) {
   if (!raw) return null;
 
@@ -195,6 +207,8 @@ function BusinessCaseCard({ raw }: { raw: string | null }) {
   const tc = BC_TYPE_CONFIG[estimateType] ?? BC_TYPE_CONFIG.insufficient_data;
   const TypeIcon = tc.icon;
   const isInsufficient = estimateType === "insufficient_data";
+  const totals = parsed.calculator?.totals ?? null;
+  const isPublished = parsed.calculator?.publishStatus === "published";
 
   return (
     <div className="space-y-3">
@@ -220,6 +234,32 @@ function BusinessCaseCard({ raw }: { raw: string | null }) {
             <p className="text-sm leading-relaxed whitespace-pre-line">{parsed.estimateSummary}</p>
           </CardContent>
         </Card>
+      )}
+
+      {isPublished && totals && totals.grossAnnualBenefit != null && (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <Card>
+            <CardContent className="pt-4 pb-4">
+              <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Estimated annual cost saving</p>
+              <p className="text-2xl font-bold mt-1">{formatCurrency(totals.grossAnnualBenefit)}</p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="pt-4 pb-4">
+              <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Time saved</p>
+              <p className="text-2xl font-bold mt-1">{formatMetric(totals.timeSavedHoursAnnual)} hrs/year</p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="pt-4 pb-4">
+              <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Payback / ROI</p>
+              <p className="text-lg font-bold mt-1">
+                {totals.paybackMonths != null ? `${formatMetric(totals.paybackMonths)} months` : "Not calculated"}
+                {totals.roiPercent != null ? ` · ${formatMetric(totals.roiPercent, "%")}` : ""}
+              </p>
+            </CardContent>
+          </Card>
+        </div>
       )}
 
       {isInsufficient && Array.isArray(parsed.missingInputs) && parsed.missingInputs.length > 0 && (

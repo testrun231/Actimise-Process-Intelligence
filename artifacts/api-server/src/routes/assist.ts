@@ -10,7 +10,7 @@ import {
 } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { requireAuth, requireEngagementAccess } from "../lib/auth";
-import { openai } from "../lib/ai";
+import { streamText } from "../lib/ai";
 import { decryptFields, decryptMany } from "../lib/crypto";
 
 const router = Router();
@@ -124,35 +124,15 @@ RESPONSE GUIDELINES:
 - Keep responses practical and focused — not too long
 - Use British English throughout`;
 
-  const userContent: any[] = [{ type: "text", text: message }];
-
-  if (imageBase64 && imageMimeType) {
-    userContent.push({
-      type: "image_url",
-      image_url: {
-        url: `data:${imageMimeType};base64,${imageBase64}`,
-        detail: "high",
-      },
-    });
-  }
-
-  const messages: any[] = [
-    { role: "system", content: systemPrompt },
+  const messages: Array<{ role: "user" | "assistant"; content: string }> = [
     ...(history ?? []).slice(-8).map((m) => ({
       role: m.role,
       content: m.content,
     })),
-    { role: "user", content: userContent },
+    { role: "user" as const, content: message },
   ];
-
-  const response = await openai.chat.completions.create({
-    model: "gpt-4o",
-    store: false,
-    max_completion_tokens: 1500,
-    messages,
-  });
-
-  const reply = response.choices[0]?.message?.content ?? "I'm sorry, I couldn't generate a response. Please try again.";
+  const images = imageBase64 && imageMimeType ? [`data:${imageMimeType};base64,${imageBase64}`] : undefined;
+  const reply = await streamText(systemPrompt, messages, () => {}, images);
   res.json({ reply });
 });
 

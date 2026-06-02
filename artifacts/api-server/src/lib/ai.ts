@@ -1,4 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
+import { db, settingsTable } from "@workspace/db";
 import { anthropic, openai } from "@workspace/integrations-openai-ai-server";
 
 
@@ -11,6 +12,118 @@ export { anthropic, openai };
 
 const MODEL_PRIMARY = process.env.AI_MODEL_PRIMARY ?? "claude-sonnet-4-5-20250929";
 const MODEL_VALIDATOR = process.env.AI_MODEL_VALIDATOR ?? "claude-haiku-4-5-20251001";
+const OPENAI_LATEST_MODEL = "gpt-5.5";
+const SETTINGS_CACHE_MS = 60_000;
+
+type AiProvider = "anthropic" | "openai";
+
+type ResolvedAiModel = {
+  provider: AiProvider;
+  model: string;
+  source: "override" | "settings" | "environment";
+};
+
+let settingsModelCache: { text: string | null; vision: string | null; expiresAt: number } | null = null;
+
+function normaliseModelId(model: string | null | undefined): string | null {
+  const trimmed = model?.trim();
+  if (!trimmed) return null;
+  if (trimmed === "gpt-5.2" || trimmed === "gpt-5.2-mini") return OPENAI_LATEST_MODEL;
+  return trimmed;
+}
+
+function providerForModel(model: string): AiProvider {
+  const lower = model.toLowerCase();
+  if (lower.startsWith("gpt-") || lower.startsWith("o1") || lower.startsWith("o3") || lower.startsWith("o4")) {
+    return "openai";
+  }
+  return "anthropic";
+}
+
+async function getSettingsModels(): Promise<{ text: string | null; vision: string | null }> {
+  const now = Date.now();
+  if (settingsModelCache && settingsModelCache.expiresAt > now) {
+    return { text: settingsModelCache.text, vision: settingsModelCache.vision };
+  }
+
+  try {
+    const [settings] = await db
+      .select({ aiModelText: settingsTable.aiModelText, aiModelVision: settingsTable.aiModelVision })
+      .from(settingsTable)
+      .limit(1);
+    const value = {
+      text: normaliseModelId(settings?.aiModelText),
+      vision: normaliseModelId(settings?.aiModelVision),
+    };
+    settingsModelCache = { ...value, expiresAt: now + SETTINGS_CACHE_MS };
+    return value;
+  } catch (err) {
+    console.warn("[ai] Could not load AI model setting; falling back to AI_MODEL_PRIMARY.", {
+      error: err instanceof Error ? err.message : String(err),
+    });
+    const value = { text: null, vision: null };
+    settingsModelCache = { ...value, expiresAt: now + SETTINGS_CACHE_MS };
+    return value;
+  }
+}
+
+async function getSettingsTextModel(): Promise<string | null> {
+  return (await getSettingsModels()).text;
+}
+
+async function getSettingsVisionModel(): Promise<string | null> {
+  return (await getSettingsModels()).vision;
+}
+
+async function resolveTextModel(modelOverride?: string): Promise<ResolvedAiModel> {
+  const override = normaliseModelId(modelOverride);
+  if (override) {
+    return { provider: providerForModel(override), model: override, source: "override" };
+  }
+
+  const configured = await getSettingsTextModel();
+  if (configured) {
+    return { provider: providerForModel(configured), model: configured, source: "settings" };
+  }
+
+  return { provider: providerForModel(MODEL_PRIMARY), model: MODEL_PRIMARY, source: "environment" };
+}
+
+async function resolveVisionModel(modelOverride?: string): Promise<ResolvedAiModel> {
+  const override = normaliseModelId(modelOverride);
+  if (override) {
+    return { provider: providerForModel(override), model: override, source: "override" };
+  }
+
+  const configured = await getSettingsVisionModel();
+  if (configured) {
+    return { provider: providerForModel(configured), model: configured, source: "settings" };
+  }
+
+  return resolveTextModel();
+}
+
+export async function getConfiguredTextModelId(modelOverride?: string): Promise<string> {
+  const resolved = await resolveTextModel(modelOverride);
+  return resolved.model;
+}
+
+export async function getConfiguredOpenAiTextModelId(): Promise<string> {
+  const resolved = await resolveTextModel();
+  return resolved.provider === "openai" ? resolved.model : OPENAI_LATEST_MODEL;
+}
+
+function extractOpenAiResponsesText(response: any): string {
+  if (typeof response?.output_text === "string") return response.output_text;
+  const chunks: string[] = [];
+  for (const item of response?.output ?? []) {
+    for (const content of item?.content ?? []) {
+      if (typeof content?.text === "string") chunks.push(content.text);
+      if (typeof content?.value === "string") chunks.push(content.value);
+    }
+  }
+  return chunks.join("");
+}
 
 // ──────────────────────────────────────────────────────────────────────────
 // JSON parsing helpers — unchanged from previous version
@@ -147,8 +260,22 @@ export async function generateText(
   maxTokens = 8192,
   modelOverride?: string,
 ): Promise<string> {
+  const resolved = await resolveTextModel(modelOverride);
+
+  if (resolved.provider === "openai") {
+    const response = await (openai as any).responses.create({
+      model: resolved.model,
+      max_output_tokens: maxTokens,
+      input: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt },
+      ],
+    });
+    return extractOpenAiResponsesText(response);
+  }
+
   const response = await anthropic.messages.create({
-    model: modelOverride ?? MODEL_PRIMARY,
+    model: resolved.model,
     max_tokens: maxTokens,
     system: systemPrompt,
     messages: [{ role: "user", content: userPrompt }],
@@ -173,6 +300,35 @@ export async function streamText(
   onChunk: (chunk: string) => void,
   lastMessageImages?: string[],
 ): Promise<string> {
+  const resolved = lastMessageImages?.length ? await resolveVisionModel() : await resolveTextModel();
+  if (resolved.provider === "openai") {
+    const lastUser = [...messages].reverse().find((message) => message.role === "user");
+    const input = [
+      { role: "system", content: systemPrompt },
+      ...messages.map((message, index) => {
+        const isLastUser = message === lastUser && index === messages.lastIndexOf(lastUser as TextMessage);
+        if (isLastUser && lastMessageImages?.length) {
+          return {
+            role: message.role,
+            content: [
+              { type: "input_text", text: message.content },
+              ...lastMessageImages.slice(0, 4).map((imageUrl) => ({ type: "input_image", image_url: imageUrl })),
+            ],
+          };
+        }
+        return { role: message.role, content: message.content };
+      }),
+    ];
+    const response = await (openai as any).responses.create({
+      model: resolved.model,
+      max_output_tokens: 8192,
+      input,
+    });
+    const text = extractOpenAiResponsesText(response);
+    onChunk(text);
+    return text;
+  }
+
   // Convert plain text messages to Anthropic's format, attaching images to
   // the last user message if any are provided
   const formattedMessages = messages.map((m, idx) => {
@@ -198,7 +354,7 @@ export async function streamText(
   });
 
   const stream = await anthropic.messages.stream({
-    model: MODEL_PRIMARY,
+    model: resolved.model,
     max_tokens: 8192,
     system: systemPrompt,
     messages: formattedMessages,

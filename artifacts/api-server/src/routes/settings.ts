@@ -20,6 +20,11 @@ import { emailHttpStatus, getEmailDiagnostics, probeEmailTransports, sendEmailDi
 
 const router = Router();
 
+function normaliseAiModelSetting(value: unknown): unknown {
+  if (value === "gpt-5.2" || value === "gpt-5.2-mini") return "gpt-5.5";
+  return value;
+}
+
 router.get("/settings/brand", async (_req, res): Promise<void> => {
   try {
     const [settings] = await db.select().from(settingsTable);
@@ -73,8 +78,8 @@ router.patch("/settings", requireConsultant, async (req, res): Promise<void> => 
     const existing = await db.select().from(settingsTable);
     const updates: Record<string, unknown> = {};
     if (platformName !== undefined) updates.platformName = platformName;
-    if (aiModelText !== undefined) updates.aiModelText = aiModelText;
-    if (aiModelVision !== undefined) updates.aiModelVision = aiModelVision;
+    if (aiModelText !== undefined) updates.aiModelText = normaliseAiModelSetting(aiModelText);
+    if (aiModelVision !== undefined) updates.aiModelVision = normaliseAiModelSetting(aiModelVision);
     if (slackWebhookUrl !== undefined) {
       if (slackWebhookUrl && !slackWebhookUrl.startsWith("https://hooks.slack.com/")) {
         res.status(400).json({ error: "Slack webhook URL must start with https://hooks.slack.com/" });

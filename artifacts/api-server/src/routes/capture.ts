@@ -60,6 +60,7 @@ import {
 } from "../lib/tobe-graph";
 import { CAPTURE_ASIS_SYSTEM_PROMPT_V2, CAPTURE_ASIS_OUTPUT_SHAPE_V2 } from "../lib/prompts/capture-asis-v2";
 import { validateCaptureExtraction, type CaptureExtractionPayload } from "../lib/capture-validator";
+import { buildCsvActivityFallbackItems, buildCsvIntelligenceSummary } from "../lib/csv-activity-fallback";
 
 
 const router = Router();
@@ -399,6 +400,17 @@ function buildClassifiedStepInsert(
 }
 
 // ── Parse Phase A-E extraction output into RawExtractedItem[] ─────────────────
+function asExtractionString(value: unknown, fallback = ""): string {
+  if (typeof value === "string") return value.trim();
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  return fallback;
+}
+
+function asExtractionStringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.map((entry) => asExtractionString(entry)).filter(Boolean);
+}
+
 function parseExtractionOutputToItems(
   parsed: Record<string, unknown>,
   batchId: string,
@@ -409,55 +421,72 @@ function parseExtractionOutputToItems(
   const loops = (parsed.loops as any[] | undefined) ?? [];
 
   const swMap: Record<string, string> = {};
-  for (const sw of swimlanes) swMap[sw.id ?? ""] = sw.name ?? sw.id ?? "";
+  for (const sw of swimlanes) {
+    const id = asExtractionString(sw?.id);
+    if (!id) continue;
+    swMap[id] = asExtractionString(sw?.name, id);
+  }
 
   const stepNameById: Record<string, string> = {};
-  for (const s of steps) stepNameById[s.id ?? ""] = s.name ?? "";
+  for (const s of steps) {
+    const id = asExtractionString(s?.id);
+    if (id) stepNameById[id] = asExtractionString(s?.name);
+  }
 
   const gwEnrich: Record<string, { primary: string; alternate: string; altTarget: string | null }> = {};
   for (const gw of gateways) {
+    if (gw == null || typeof gw !== "object") continue;
     const paths = (gw.paths as any[]) ?? [];
     if (paths.length >= 2) {
-      const gwStepId = gw.id ?? gw.after_step_id ?? "";
-      const altTargetId = paths[1].to_step_id;
+      const gwStepId = asExtractionString(gw.id) || asExtractionString(gw.after_step_id);
+      const altTargetId = asExtractionString(paths[1]?.to_step_id);
+      if (!gwStepId) continue;
       gwEnrich[gwStepId] = {
-        primary: paths[0].label ?? "Yes",
-        alternate: paths[1].label ?? "No",
+        primary: asExtractionString(paths[0]?.label, "Yes"),
+        alternate: asExtractionString(paths[1]?.label, "No"),
         altTarget: altTargetId ? (stepNameById[altTargetId] ?? altTargetId) : null,
       };
     }
   }
   // Ensure gateway-type steps have enrichment
   for (const s of steps) {
-    if ((s.type === "gateway" || s.type === "decision") && !gwEnrich[s.id]) {
-      gwEnrich[s.id] = { primary: "Yes", alternate: "No", altTarget: null };
+    if (s == null || typeof s !== "object") continue;
+    const sourceStepId = asExtractionString(s.id);
+    if ((s.type === "gateway" || s.type === "decision") && sourceStepId && !gwEnrich[sourceStepId]) {
+      gwEnrich[sourceStepId] = { primary: "Yes", alternate: "No", altTarget: null };
     }
   }
 
   const loopEnrich: Record<string, { backToName: string | null }> = {};
   for (const loop of loops) {
-    loopEnrich[loop.from_step_id ?? ""] = {
-      backToName: loop.back_to_step_id ? (stepNameById[loop.back_to_step_id] ?? null) : null,
+    if (loop == null || typeof loop !== "object") continue;
+    const fromStepId = asExtractionString(loop.from_step_id);
+    const backToStepId = asExtractionString(loop.back_to_step_id);
+    if (!fromStepId) continue;
+    loopEnrich[fromStepId] = {
+      backToName: backToStepId ? (stepNameById[backToStepId] ?? null) : null,
     };
   }
 
   const rawItems: RawExtractedItem[] = steps
-    .filter((s: any) => s.type !== "loop_marker")
+    .filter((s: any) => s != null && typeof s === "object" && s.type !== "loop_marker")
     .map((s: any) => {
-      const stepType = (s.type === "gateway") ? "decision" : (s.type ?? "task");
-      const gw = gwEnrich[s.id];
-      const loop = loopEnrich[s.id];
+      const sourceStepId = asExtractionString(s.id);
+      const laneId = asExtractionString(s.lane_id);
+      const stepType = (s.type === "gateway") ? "decision" : asExtractionString(s.type, "task");
+      const gw = gwEnrich[sourceStepId];
+      const loop = loopEnrich[sourceStepId];
       return {
-        rawLabel: s.name ?? "Unnamed step",
+        rawLabel: asExtractionString(s.name, "Unnamed step"),
         hint: (s.type === "gateway" || s.type === "decision") ? "action" : (loop ? "rework" : "action"),
         abstractionHint: "action-level",
         stepType,
-        ownerRole: swMap[s.lane_id ?? ""] ?? (s.lane_id ?? null),
-        swimlane: swMap[s.lane_id ?? ""] ?? null,
-        systemTool: Array.isArray(s.systems_used) ? (s.systems_used as string[]).join(", ") : (s.systems_used ?? null),
+        ownerRole: swMap[laneId] ?? (laneId || null),
+        swimlane: swMap[laneId] ?? null,
+        systemTool: Array.isArray(s.systems_used) ? asExtractionStringArray(s.systems_used).join(", ") : (asExtractionString(s.systems_used) || null),
         frequencyCount: s.metrics?.event_count ?? null,
         avgDurationMinutes: s.metrics?.median_time_to_complete_mins ?? null,
-        description: s.description ?? null,
+        description: asExtractionString(s.description) || null,
         painPoints: null,
         isBottleneck: s.flags?.volume_bottleneck === true,
         ownershipBottleneck: s.flags?.ownership_bottleneck === true,
@@ -467,17 +496,17 @@ function parseExtractionOutputToItems(
         reworkRate: s.metrics?.rework_rate ?? null,
         ownerConcentration: s.owner_concentration ?? null,
         actionType: s.action_type ?? null,
-        evidenceStatus: s.evidence_status ?? null,
+        evidenceStatus: asExtractionString(s.evidence_status) || null,
         aiConfidence: s.confidence ?? null,
         branchLabelPrimary: gw?.primary ?? null,
         branchLabelAlternate: gw?.alternate ?? null,
         altBranchTargetLabel: gw?.altTarget ?? null,
         importBatchId: batchId,
-        sourceStepId: s.id ?? null,
-        pathLabel: s.path_label ?? null,
+        sourceStepId: sourceStepId || null,
+        pathLabel: asExtractionString(s.path_label) || null,
         isParallelTrack: s.is_parallel_track === true,
         terminatesPath: s.terminates_path === true,
-        gatewayType: s.gateway_type ?? null,
+        gatewayType: asExtractionString(s.gateway_type) || null,
       } as RawExtractedItem;
     });
 
@@ -582,123 +611,6 @@ async function parseExtractionJsonWithRepair(opts: {
   };
 }
 
-function median(nums: number[]): number | null {
-  if (nums.length === 0) return null;
-  const sorted = [...nums].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-}
-
-function guessColumn(headers: string[], patterns: RegExp[]): number {
-  return headers.findIndex((h) => patterns.some((p) => p.test(h.toLowerCase())));
-}
-
-function buildCsvIntelligenceSummary(fileName: string, csvText: string): {
-  rowCount: number;
-  rowsAnalysed: number;
-  summary: string;
-  promptContent: string;
-  warnings: string[];
-} {
-  const lines = csvText.split("\n").filter((l) => l.trim());
-  const headers = parseCSVRow(lines[0] ?? "");
-  const rows = lines.slice(1).map(parseCSVRow);
-  const rowCount = rows.length;
-  const warnings: string[] = [];
-  const roles = detectMessyCsvColumnRoles(headers);
-
-  const caseIdx = roles.caseIdx >= 0 ? roles.caseIdx : guessColumn(headers, [/case/, /ticket/, /claim/, /application/, /client.*id/, /^id$/]);
-  const activityIdx = roles.activityIdx;
-  const performerIdx = roles.actorRoleIdx >= 0 ? roles.actorRoleIdx : guessColumn(headers, [/performer/, /actor/, /owner/, /user/, /agent/, /team/, /role/]);
-  const systemIdx = roles.systemIdx >= 0 ? roles.systemIdx : guessColumn(headers, [/system/, /tool/, /application/, /app/, /platform/]);
-  const outcomeIdx = roles.statusIdx >= 0 ? roles.statusIdx : guessColumn(headers, [/outcome/, /result/, /decision/, /status/, /resolution/]);
-  const durationIdx = roles.touchTimeIdx >= 0 ? roles.touchTimeIdx : guessColumn(headers, [/duration/, /handle.*time/, /elapsed/, /minutes/, /mins/, /time.*spent/]);
-  const timestampIdx = roles.timestampIdx >= 0 ? roles.timestampIdx : guessColumn(headers, [/timestamp/, /created/, /completed/, /date/, /time/]);
-  if (roles.ignoredActivityCandidates.length > 0) {
-    warnings.push(`Ignored ordinal/control column(s) as activity candidates: ${roles.ignoredActivityCandidates.join(", ")}.`);
-  }
-
-  const activityCounts = new Map<string, number>();
-  const activityDurations = new Map<string, number[]>();
-  const activityPerformers = new Map<string, Map<string, number>>();
-  const activitySystems = new Map<string, Map<string, number>>();
-  const activityOutcomes = new Map<string, Map<string, number>>();
-  const casePaths = new Map<string, string[]>();
-
-  const bump = (map: Map<string, number>, key: string) => map.set(key, (map.get(key) ?? 0) + 1);
-  const nestedBump = (map: Map<string, Map<string, number>>, key: string, value: string) => {
-    if (!value) return;
-    if (!map.has(key)) map.set(key, new Map());
-    bump(map.get(key)!, value);
-  };
-
-  for (const row of rows) {
-    const activity = (activityIdx >= 0 ? row[activityIdx] : "")?.trim() || "Unlabelled activity";
-    bump(activityCounts, activity);
-    const duration = durationIdx >= 0 ? Number(String(row[durationIdx] ?? "").replace(/[^0-9.-]/g, "")) : NaN;
-    if (Number.isFinite(duration)) {
-      if (!activityDurations.has(activity)) activityDurations.set(activity, []);
-      activityDurations.get(activity)!.push(duration);
-    }
-    nestedBump(activityPerformers, activity, performerIdx >= 0 ? (row[performerIdx] ?? "").trim() : "");
-    nestedBump(activitySystems, activity, systemIdx >= 0 ? (row[systemIdx] ?? "").trim() : "");
-    nestedBump(activityOutcomes, activity, outcomeIdx >= 0 ? (row[outcomeIdx] ?? "").trim() : "");
-    if (caseIdx >= 0 && activityIdx >= 0) {
-      const caseId = (row[caseIdx] ?? "").trim();
-      if (caseId) {
-        if (!casePaths.has(caseId)) casePaths.set(caseId, []);
-        casePaths.get(caseId)!.push(activity);
-      }
-    }
-  }
-
-  const topEntries = (map: Map<string, number>, limit = 20) =>
-    [...map.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit);
-  const topNested = (map: Map<string, Map<string, number>>, key: string) =>
-    topEntries(map.get(key) ?? new Map(), 3).map(([v, c]) => `${v} (${c})`).join(", ");
-
-  const activitySummary = topEntries(activityCounts, 35).map(([activity, count]) => {
-    const durations = activityDurations.get(activity) ?? [];
-    const avg = durations.length ? durations.reduce((a, b) => a + b, 0) / durations.length : null;
-    return `- ${activity}: ${count} events; avg duration ${avg == null ? "n/a" : avg.toFixed(1)} mins; median ${median(durations) ?? "n/a"}; performers: ${topNested(activityPerformers, activity) || "n/a"}; systems: ${topNested(activitySystems, activity) || "n/a"}; outcomes: ${topNested(activityOutcomes, activity) || "n/a"}`;
-  }).join("\n");
-
-  const pathCounts = new Map<string, number>();
-  for (const path of casePaths.values()) bump(pathCounts, path.join(" → "));
-  const commonPaths = topEntries(pathCounts, 10).map(([path, count]) => `- ${count} cases: ${path}`).join("\n");
-
-  const indicators = rows.filter((row) => /rework|resubmit|reject|exception|fail|missing|delay|wait|escalat|chase|timeout|drop/i.test(row.join(" "))).slice(0, 25);
-  const sampleLimit = rowCount > 150 ? 120 : 150;
-  const sampleIndexes = new Set<number>();
-  const addRange = (start: number, count: number) => {
-    for (let i = Math.max(0, start); i < Math.min(rowCount, start + count); i += 1) sampleIndexes.add(i);
-  };
-  addRange(0, 40);
-  addRange(Math.floor(rowCount / 2) - 20, 40);
-  addRange(rowCount - 40, 40);
-  const sampledRows = rowCount > 150
-    ? [...sampleIndexes].sort((a, b) => a - b).slice(0, sampleLimit).map((i) => rows[i]).filter(Boolean)
-    : rows.slice(0, sampleLimit);
-  const rowsAnalysed = sampledRows.length;
-
-  if (rowCount > 150) warnings.push(`Large source summarised before AI (${rowCount} rows); ${rowsAnalysed} start/middle/end sample rows plus grouped statistics sent instead of raw rows.`);
-
-  const chunkSize = 150;
-  const chunkSummaries = rowCount > chunkSize
-    ? Array.from({ length: Math.ceil(rowCount / chunkSize) }, (_, idx) => {
-        const chunk = rows.slice(idx * chunkSize, (idx + 1) * chunkSize);
-        const chunkActivities = new Map<string, number>();
-        for (const row of chunk) bump(chunkActivities, (activityIdx >= 0 ? row[activityIdx] : "")?.trim() || "Unlabelled activity");
-        return `Chunk ${idx + 1}: ${chunk.length} rows; top activities: ${topEntries(chunkActivities, 8).map(([a, c]) => `${a} (${c})`).join(", ")}`;
-      }).join("\n")
-    : "Not chunked (<=150 rows).";
-
-  const summary = `File: ${fileName}\nRows: ${rowCount}\nColumns: ${headers.join(", ")}\nDetected columns: case=${headers[caseIdx] ?? "n/a"}; activity=${headers[activityIdx] ?? "n/a"}; performer=${headers[performerIdx] ?? "n/a"}; system=${headers[systemIdx] ?? "n/a"}; outcome=${headers[outcomeIdx] ?? "n/a"}; duration=${headers[durationIdx] ?? "n/a"}; timestamp=${headers[timestampIdx] ?? "n/a"}`;
-  const promptContent = `${summary}\n\nACTIVITY FREQUENCY / DURATION / OWNERSHIP SUMMARY:\n${activitySummary || "No activity column detected; infer from rows/columns."}\n\nCOMMON CASE PATHS:\n${commonPaths || "No case path column detected."}\n\nEXCEPTION / REWORK / WAIT INDICATOR ROWS (sample):\n${indicators.map((r) => r.join(",")).join("\n") || "None detected by keyword scan."}\n\nCHUNK SUMMARIES:\n${chunkSummaries}\n\nREPRESENTATIVE SAMPLE ROWS (not full file):\n${headers.join(",")}\n${sampledRows.map((r) => r.join(",")).join("\n")}`;
-
-  return { rowCount, rowsAnalysed, summary, promptContent, warnings };
-}
-
 // ── Multi-source intelligence context builder ─────────────────────────────────
 
 /** Reads existing extraction metas + steps for an engagement and produces a
@@ -725,7 +637,7 @@ async function buildExistingIntelBlock(engId: number, contextTargetProcess?: str
   }).from(processStepsTable)
     .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis")))
     .orderBy(asc(processStepsTable.sortOrder));
-  const steps = decryptMany(rawSteps, STEP_FIELDS);
+  const steps = decryptMany(rawSteps as any[], STEP_FIELDS);
 
   const allLaneNames: string[] = [];
   for (const m of metas) {
@@ -2594,7 +2506,7 @@ router.get("/capture/:engId/extraction-meta-summary", requireAuth, async (req, r
   }).from(processStepsTable)
     .where(and(eq(processStepsTable.engagementId, engId), eq(processStepsTable.layer, "asis")))
     .orderBy(asc(processStepsTable.sortOrder));
-  const steps = decryptMany(rawSteps, STEP_FIELDS) as any[];
+  const steps = decryptMany(rawSteps as any[], STEP_FIELDS) as any[];
 
   // Build AI step ID → DB step ID mapping
   // Primary: sourceStepId column (populated for imports after this fix)
@@ -3982,6 +3894,7 @@ function buildBatchPrompt(opts: {
   const branchAnalyses = analyseCSVBranches(sources);
   const branchMandateBlock = buildBranchMandateBlock(branchAnalyses);
   const hasSkeleton = false; // skeleton disabled — branch mandate alone is sufficient
+  const skeletonJson = "";
 
   const sourcesBlock = sampledSources
     .map(s => `=== SOURCE: ${s.fileName} (${s.rowCount.toLocaleString()} rows${s.truncated ? `, sampled to ${s.sampledRows}` : ""}) ===\n${s.content}`)
@@ -4145,9 +4058,11 @@ router.post("/capture/:engId/import-sessions/:sessionId/complete", requireAuth, 
     const rawSources = await db.select().from(captureDataSourcesTable)
       .where(inArray(captureDataSourcesTable.id, sourceIds));
 
+    const decryptedSources = rawSources.map((source) => decryptFields(source, DS_FIELDS));
+
     // Partition by processRole
-    const excludedSources = rawSources.filter(s => s.processRole === "excluded");
-    const primarySources = rawSources.filter(s => s.processRole !== "excluded");
+    const excludedSources = decryptedSources.filter(s => s.processRole === "excluded");
+    const primarySources = decryptedSources.filter(s => s.processRole !== "excluded");
     if (excludedSources.length > 0) {
       console.log(`[batch-import] Skipping ${excludedSources.length} excluded source(s): ${excludedSources.map(s => s.fileName).join(", ")}`);
     }
@@ -4311,7 +4226,7 @@ ${CAPTURE_ASIS_OUTPUT_SHAPE_V2.replace('"rowCount": 0', `"rowCount": ${source.ro
           continue;
         }
 
-        let payload = parsed.value;
+        let payload = parsed.value as Record<string, unknown>;
         let parsedItems: RawExtractedItem[] = [];
         let parsedMeta: ExtractionMeta | undefined;
         const batchIdForSource = `batch_${engId}_${sessionId}_${source.id}_${Date.now()}`;
@@ -4359,8 +4274,8 @@ ${sourceSummary.promptContent}`;
               rawAiResponseLength: recoveryRaw.length,
             },
           });
-          if (recoveryParsed.ok && Array.isArray(recoveryParsed.value.steps) && (recoveryParsed.value.steps as any[]).length > 0) {
-            payload = recoveryParsed.value;
+          if (recoveryParsed.ok && Array.isArray((recoveryParsed.value as any).steps) && ((recoveryParsed.value as any).steps as any[]).length > 0) {
+            payload = recoveryParsed.value as Record<string, unknown>;
             const recovered = parseExtractionOutputToItems(payload, batchIdForSource);
             parsedItems = recovered.rawItems;
             parsedMeta = recovered.extractionMeta;
@@ -4387,6 +4302,18 @@ ${sourceSummary.promptContent}`;
               fileName: source.fileName,
               fallbackSteps: parsedItems.length,
             }, "[Import Session] deterministic messy CSV fallback emitted steps");
+          }
+        }
+
+        const processItemsFromModel = parsedItems.length > 0 ? classifyItems(parsedItems).filter((c) => c.objectType === "process_step").length : 0;
+        const expectedActivityCoverage = sourceSummary.activityCandidates.length >= 5
+          ? Math.max(5, Math.ceil(sourceSummary.activityCandidates.length * 0.7))
+          : sourceSummary.activityCandidates.length;
+        if (sourceSummary.activityCandidates.length > 0 && processItemsFromModel < expectedActivityCoverage) {
+          const fallbackItems = buildCsvActivityFallbackItems(sourceSummary, batchIdForSource, parsedItems);
+          if (fallbackItems.length > 0) {
+            parsedItems.push(...fallbackItems);
+            sourceWarnings.push(`Added ${fallbackItems.length} CSV activity-derived step${fallbackItems.length === 1 ? "" : "s"} because model extraction covered ${processItemsFromModel} of ${sourceSummary.activityCandidates.length} detected activities.`);
           }
         }
 
@@ -4627,7 +4554,7 @@ ${sourceSummary.promptContent}`;
         processName: (extractedRaw.target_process_name as string) ?? "",
         summary: (extractedRaw.summary as string) ?? "",
         keyInsights: [],
-        warnings: failedSources.map((f) => `${f.sourceName}: ${f.error ?? "Extraction failed"}`),
+        warnings: valOutcome.status === "warn" ? [valOutcome.summary] : [],
         rowStats: `${totalRows.toLocaleString()} rows across ${sourcesWithContent.length} source${sourcesWithContent.length !== 1 ? "s" : ""}`,
         truncated: false,
         totalRowsInFile: totalRows,
@@ -5218,9 +5145,10 @@ router.post("/capture/:engId/data-sources/:dataSourceId/extract", requireAuth, a
     res.status(429).json({ error: "AI rate limit exceeded. Please wait before trying again." }); return;
   }
 
-  const [sourceRecord] = await db.select().from(captureDataSourcesTable)
+  const [rawSourceRecord] = await db.select().from(captureDataSourcesTable)
     .where(and(eq(captureDataSourcesTable.id, dataSourceId), eq(captureDataSourcesTable.engagementId, engId)));
-  if (!sourceRecord) { res.status(404).json({ error: "Data source not found" }); return; }
+  if (!rawSourceRecord) { res.status(404).json({ error: "Data source not found" }); return; }
+  const sourceRecord = decryptFields(rawSourceRecord, DS_FIELDS);
   if (!sourceRecord.contentEncrypted) { res.status(422).json({ error: "No readable source content found for this data source" }); return; }
 
   const csvText = decrypt(sourceRecord.contentEncrypted);
@@ -5310,11 +5238,11 @@ ${CAPTURE_ASIS_OUTPUT_SHAPE_V2.replace('"rowCount": 0', `"rowCount": ${sourceSum
     }
 
     const batchId = `batch_${engId}_${importSession.id}_${dataSourceId}_${Date.now()}`;
-    let payload = parsed.value;
+    let payload = parsed.value as Record<string, unknown>;
     let parsedOutput = Array.isArray(payload.steps) && (payload.steps as any[]).length > 0
-      ? parseExtractionOutputToItems(parsed.value, batchId)
+      ? parseExtractionOutputToItems(payload, batchId)
       : { rawItems: ((payload.items ?? []) as RawExtractedItem[]).map((item) => ({ ...item, importBatchId: batchId })), extractionMeta: undefined as ExtractionMeta | undefined };
-    let rawItems = parsedOutput.rawItems;
+    let rawItems: RawExtractedItem[] = parsedOutput.rawItems;
 
     if (rawItems.length === 0) {
       const fallback = buildDeterministicMessyCsvExtraction({
@@ -5338,6 +5266,17 @@ ${CAPTURE_ASIS_OUTPUT_SHAPE_V2.replace('"rowCount": 0', `"rowCount": ${sourceSum
       }
     }
 
+    const processItemsFromModel = rawItems.length > 0 ? classifyItems(rawItems).filter((c) => c.objectType === "process_step").length : 0;
+    const expectedActivityCoverage = sourceSummary.activityCandidates.length >= 5
+      ? Math.max(5, Math.ceil(sourceSummary.activityCandidates.length * 0.7))
+      : sourceSummary.activityCandidates.length;
+    if (sourceSummary.activityCandidates.length > 0 && processItemsFromModel < expectedActivityCoverage) {
+      const fallbackItems = buildCsvActivityFallbackItems(sourceSummary, batchId, rawItems);
+      if (fallbackItems.length > 0) {
+        rawItems.push(...fallbackItems);
+        sourceSummary.warnings.push(`Added ${fallbackItems.length} CSV activity-derived step${fallbackItems.length === 1 ? "" : "s"} because model extraction covered ${processItemsFromModel} of ${sourceSummary.activityCandidates.length} detected activities.`);
+      }
+    }
     const classified = classifyItems(rawItems);
     const processStepCount = classified.filter((c) => c.objectType === "process_step").length;
 

@@ -27,7 +27,7 @@ import { DisclaimerModal, DISCLAIMER_VERSION } from "@/components/DisclaimerModa
 import { useGeneration } from "@/context/generation";
 
 const PHASES = [
-  { key: "discovery",  label: "Discovery",  num: 1, desc: "Understand your process",  nextHint: "Make sure you've completed the discovery questionnaire and the AI has generated your problem statement." },
+  { key: "discovery",  label: "Discovery",  num: 1, desc: "Understand your process",  nextHint: "Make sure you've completed the discovery questionnaire and reviewed your problem statement." },
   { key: "capture",    label: "Capture",    num: 2, desc: "Map your current state",    nextHint: "Ensure you've mapped all the key steps in your process swimlane and reviewed the walkthrough summary." },
   { key: "analysis",   label: "Diagnose",   num: 3, desc: "Identify problems",          nextHint: "Review the full diagnosis output and confirm the pain points reflect your real experience." },
   { key: "design",     label: "Design",     num: 4, desc: "Shape the future state",    nextHint: "Confirm the TO-BE process map accurately reflects the future state you want to achieve." },
@@ -595,7 +595,7 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
               <div className="flex items-start gap-2 rounded-lg bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 px-3 py-2.5 mb-3">
                 <Loader2 className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0 animate-spin" />
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold text-amber-800 dark:text-amber-300 leading-tight">AI Generating…</p>
+                  <p className="text-xs font-semibold text-amber-800 dark:text-amber-300 leading-tight">Preparing content…</p>
                   {activeGenerations.map(g => (
                     <p key={g.key} className="text-[10px] text-amber-700 dark:text-amber-400 capitalize leading-tight mt-0.5">{g.label}</p>
                   ))}
@@ -863,7 +863,7 @@ export function PortalEngagementLayout({ engagementId, phaseKey, children }: Por
                         <p className="text-xs text-muted-foreground leading-relaxed max-w-md">
                           {clientSignOffRequired
                             ? "When you feel this phase is complete, let your consultant know — they'll review your work and unlock the next phase."
-                            : "When you feel this phase is complete, you can advance at any time. The AI Guide and assistant remain available throughout."
+                            : "When you feel this phase is complete, you can advance at any time. The guide and assistant remain available throughout."
                           }
                         </p>
                       </div>

@@ -595,7 +595,7 @@ export default function BlueprintViewPage() {
 
         <div className="flex items-start gap-2 p-3 rounded-lg bg-muted/30 border text-xs text-muted-foreground">
           <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-          <p><strong>Disclaimer:</strong> This blueprint is AI-assisted and intended as a guide only. Always test in a sandbox environment with dummy data and involve qualified technical staff before going live.</p>
+          <p><strong>Disclaimer:</strong> This blueprint is intended as a guide only. Always test in a sandbox environment with dummy data and involve qualified technical staff before going live.</p>
         </div>
       </main>
     </div>

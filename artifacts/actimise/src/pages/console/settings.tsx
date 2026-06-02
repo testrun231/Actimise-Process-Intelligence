@@ -73,10 +73,17 @@ interface EmailStatus {
 }
 
 const AI_MODELS = [
-  { value: "gpt-4o", label: "GPT-4o (Recommended)" },
-  { value: "gpt-4o-mini", label: "GPT-4o Mini (Faster)" },
-  { value: "gpt-5.2", label: "GPT-5.2 (Latest)" },
+  { value: "gpt-5.5", label: "OpenAI · GPT-5.5 (Latest)" },
+  { value: "claude-sonnet-4-5-20250929", label: "Anthropic · Claude Sonnet 4.5" },
+  { value: "claude-haiku-4-5-20251001", label: "Anthropic · Claude Haiku 4.5 (Faster)" },
+  { value: "gpt-4o", label: "OpenAI · GPT-4o (Compatible)" },
+  { value: "gpt-4o-mini", label: "OpenAI · GPT-4o Mini (Faster)" },
 ];
+
+function normaliseAiModelValue(value: string | null | undefined): string {
+  if (value === "gpt-5.2" || value === "gpt-5.2-mini") return "gpt-5.5";
+  return value || "gpt-5.5";
+}
 
 function EvalQualityCard({ token, apiFetch: fetch_ }: { token: string | null; apiFetch: typeof apiFetch }) {
   const { toast } = useToast();
@@ -156,8 +163,9 @@ export default function SettingsPage() {
 
   // Form state
   const [platformName, setPlatformName] = useState("");
-  const [aiModelText, setAiModelText] = useState("gpt-4o");
-  const [aiModelVision, setAiModelVision] = useState("gpt-4o");
+  const [aiModelText, setAiModelText] = useState("gpt-5.5");
+  const [aiModelVision, setAiModelVision] = useState("gpt-5.5");
+  const [legacyAiModelDetected, setLegacyAiModelDetected] = useState(false);
   const [slackWebhookUrl, setSlackWebhookUrl] = useState("");
   const [telegramBotToken, setTelegramBotToken] = useState("");
   const [telegramChatId, setTelegramChatId] = useState("");
@@ -243,8 +251,9 @@ export default function SettingsPage() {
       const data = await apiFetch<PlatformSettings>("/settings", token);
       setSettings(data);
       setPlatformName(data.platformName);
-      setAiModelText(data.aiModelText);
-      setAiModelVision(data.aiModelVision);
+      setLegacyAiModelDetected([data.aiModelText, data.aiModelVision].some(value => value === "gpt-5.2" || value === "gpt-5.2-mini"));
+      setAiModelText(normaliseAiModelValue(data.aiModelText));
+      setAiModelVision(normaliseAiModelValue(data.aiModelVision));
       setSlackWebhookUrl(data.slackWebhookUrl ?? "");
       setTelegramBotToken(data.telegramBotToken ?? "");
       setTelegramChatId(data.telegramChatId ?? "");
@@ -510,7 +519,14 @@ export default function SettingsPage() {
             <Bot className="h-4 w-4 text-primary" />
             <h2 className="text-base font-semibold">AI Models</h2>
           </div>
-          <p className="text-sm text-muted-foreground mb-4">Configure which OpenAI models power each part of the platform. Changes apply to all new requests — existing content is unaffected.</p>
+          <p className="text-sm text-muted-foreground mb-4">
+            Configure the default AI models for new requests. Provider API keys stay in Railway environment variables on the API service; this setting only chooses which configured model to use.
+          </p>
+          {legacyAiModelDetected && (
+            <div className="mb-4 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+              This workspace was using the old GPT-5.2 label. It has been upgraded on screen to GPT-5.5; save settings to persist the new default.
+            </div>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {/* Left — Text / Analysis */}
             <Card className="border-l-4 border-l-primary">
@@ -520,7 +536,7 @@ export default function SettingsPage() {
                   Text &amp; Analysis
                 </CardTitle>
                 <CardDescription className="text-xs">
-                  Powers discovery interviews, gap analysis, report generation, and all written AI output across phases.
+                  Used by the shared generation pipeline for discovery, analysis, reports, and written outputs across phases.
                 </CardDescription>
               </CardHeader>
               <CardContent>
@@ -533,6 +549,9 @@ export default function SettingsPage() {
                   </SelectContent>
                 </Select>
                 <p className="text-xs text-muted-foreground mt-2">Currently: <span className="font-medium text-foreground">{AI_MODELS.find(m => m.value === aiModelText)?.label ?? aiModelText}</span></p>
+                <p className="text-[11px] text-muted-foreground mt-1">
+                  Requires the matching Railway API variable: <span className="font-mono">OPENAI_API_KEY</span> for OpenAI, or <span className="font-mono">ANTHROPIC_API_KEY</span> for Anthropic.
+                </p>
               </CardContent>
             </Card>
 
@@ -544,7 +563,7 @@ export default function SettingsPage() {
                   Vision &amp; Image Analysis
                 </CardTitle>
                 <CardDescription className="text-xs">
-                  Powers process map reading, uploaded document analysis, and any task that requires understanding images.
+                  Preferred model for image-aware analysis. Some specialist capture routes may still use pinned models until migrated.
                 </CardDescription>
               </CardHeader>
               <CardContent>
@@ -557,6 +576,9 @@ export default function SettingsPage() {
                   </SelectContent>
                 </Select>
                 <p className="text-xs text-muted-foreground mt-2">Currently: <span className="font-medium text-foreground">{AI_MODELS.find(m => m.value === aiModelVision)?.label ?? aiModelVision}</span></p>
+                <p className="text-[11px] text-muted-foreground mt-1">
+                  Image-capable shared flows use this preference when possible; specialist capture OCR routes may still use pinned OpenAI calls.
+                </p>
               </CardContent>
             </Card>
           </div>

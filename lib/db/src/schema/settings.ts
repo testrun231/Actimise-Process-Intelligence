@@ -3,8 +3,8 @@ import { pgTable, text, serial, boolean, timestamp, numeric } from "drizzle-orm/
 export const settingsTable = pgTable("settings", {
   id: serial("id").primaryKey(),
   platformName: text("platform_name").notNull().default("Actimise Process Intelligence"),
-  aiModelText: text("ai_model_text").notNull().default("gpt-5.2"),
-  aiModelVision: text("ai_model_vision").notNull().default("gpt-5.2"),
+  aiModelText: text("ai_model_text").notNull().default("gpt-5.5"),
+  aiModelVision: text("ai_model_vision").notNull().default("gpt-5.5"),
   slackWebhookUrl: text("slack_webhook_url"),
   telegramBotToken: text("telegram_bot_token"),
   telegramChatId: text("telegram_chat_id"),

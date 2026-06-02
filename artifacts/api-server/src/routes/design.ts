@@ -34,6 +34,7 @@ import {
 import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
 import { checkAiRateLimit } from "../lib/ai-rate-limit";
 import {
+  classifyTobePath,
   getTobeStepKey,
   normaliseTobeGraphPackage,
   type TobeGraphEdgeDraft,

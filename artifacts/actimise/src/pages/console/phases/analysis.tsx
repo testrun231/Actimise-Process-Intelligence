@@ -175,10 +175,69 @@ function OpportunityEstimateTypeBadge({ type }: { type?: string | null }) {
   );
 }
 
+type BcProvenance = "captured" | "baseline_metric" | "step_timing" | "consultant_assumption" | "client_confirmed";
+type BcInputKey =
+  | "annualCaseVolume"
+  | "monthlyCaseVolume"
+  | "loadedHourlyCost"
+  | "currentManualMinutesPerCase"
+  | "avoidableMinutesPerCase"
+  | "reworkRatePercent"
+  | "avoidableReworkMinutesPerCase"
+  | "dropOffRatePercent"
+  | "recoveredCasesPerYear"
+  | "contributionPerRecoveredCase"
+  | "implementationCost"
+  | "engagementCost";
+
+const BC_INPUT_FIELDS: Array<{ key: BcInputKey; label: string; hint: string; unit?: string; optional?: boolean }> = [
+  { key: "annualCaseVolume", label: "Annual case volume", hint: "Cases, applications or transactions per year" },
+  { key: "monthlyCaseVolume", label: "Monthly case volume", hint: "Optional if annual volume is known", optional: true },
+  { key: "loadedHourlyCost", label: "Loaded hourly cost", hint: "Blended staff cost including on-costs", unit: "GBP/hour" },
+  { key: "currentManualMinutesPerCase", label: "Current manual minutes", hint: "Baseline manual effort per case", unit: "mins", optional: true },
+  { key: "avoidableMinutesPerCase", label: "Avoidable minutes", hint: "Validated time the proposed changes remove per case", unit: "mins" },
+  { key: "reworkRatePercent", label: "Rework rate", hint: "Share of cases needing avoidable rework", unit: "%", optional: true },
+  { key: "avoidableReworkMinutesPerCase", label: "Avoidable rework minutes", hint: "Extra minutes removed on affected cases", unit: "mins", optional: true },
+  { key: "dropOffRatePercent", label: "Drop-off rate", hint: "Shown separately from cost savings", unit: "%", optional: true },
+  { key: "recoveredCasesPerYear", label: "Recovered cases", hint: "Expected recovered cases per year", optional: true },
+  { key: "contributionPerRecoveredCase", label: "Contribution per recovered case", hint: "Revenue/contribution opportunity, not cost saving", unit: "GBP", optional: true },
+  { key: "implementationCost", label: "Implementation cost", hint: "Used for ROI/payback only", unit: "GBP", optional: true },
+  { key: "engagementCost", label: "Engagement cost", hint: "Used for ROI/payback only", unit: "GBP", optional: true },
+];
+
+const BC_PROVENANCE_OPTIONS: Array<{ value: BcProvenance; label: string }> = [
+  { value: "captured", label: "Captured" },
+  { value: "baseline_metric", label: "Baseline metric" },
+  { value: "step_timing", label: "Step timing" },
+  { value: "consultant_assumption", label: "Consultant assumption" },
+  { value: "client_confirmed", label: "Client confirmed" },
+];
+
+function parseBusinessCase(raw: string | null): Record<string, any> | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function formatCurrency(value: unknown): string {
+  const num = typeof value === "number" ? value : null;
+  if (num == null || !Number.isFinite(num)) return "Not calculated";
+  return `£${Math.round(num).toLocaleString("en-GB")}`;
+}
+
+function formatMetric(value: unknown, suffix = ""): string {
+  const num = typeof value === "number" ? value : null;
+  if (num == null || !Number.isFinite(num)) return "Not calculated";
+  return `${num.toLocaleString("en-GB", { maximumFractionDigits: 1 })}${suffix}`;
+}
+
 function BusinessCaseCard({ raw }: { raw: string | null }) {
   if (!raw) return null;
-  let parsed: Record<string, any> | null = null;
-  try { parsed = JSON.parse(raw); } catch {}
+  const parsed = parseBusinessCase(raw);
 
   if (!parsed || typeof parsed !== "object") {
     return (
@@ -210,6 +269,8 @@ function BusinessCaseCard({ raw }: { raw: string | null }) {
   const tc = typeConfig[estimateType] ?? typeConfig.insufficient_data;
   const TypeIcon = tc.icon;
   const cc = confidenceConfig[parsed.confidence ?? "low"];
+  const totals = parsed.calculator?.totals ?? null;
+  const publishStatus = parsed.calculator?.publishStatus ?? "draft";
 
   return (
     <Card>
@@ -225,10 +286,40 @@ function BusinessCaseCard({ raw }: { raw: string | null }) {
               {tc.label}
             </span>
             {parsed.confidence && <span className={cn("text-xs font-medium", cc.color)}>{cc.label}</span>}
+            <span className={cn("text-xs font-medium px-2 py-0.5 rounded-full border", {
+              "bg-green-50 dark:bg-green-500/10 border-green-200 dark:border-green-500/30 text-green-700 dark:text-green-400": publishStatus === "published",
+              "bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30 text-amber-700 dark:text-amber-400": publishStatus === "needs_validation",
+              "bg-slate-100 dark:bg-muted/40 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-400": publishStatus === "draft",
+            })}>
+              {publishStatus === "published" ? "Client-published" : publishStatus === "needs_validation" ? "Needs validation" : "Internal draft"}
+            </span>
           </div>
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
+        {totals && (
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+            <div className="rounded-lg border bg-muted/30 p-3">
+              <p className="text-[10px] uppercase tracking-wide text-muted-foreground font-semibold">Gross annual benefit</p>
+              <p className="text-lg font-bold">{formatCurrency(totals.grossAnnualBenefit)}</p>
+            </div>
+            <div className="rounded-lg border bg-muted/30 p-3">
+              <p className="text-[10px] uppercase tracking-wide text-muted-foreground font-semibold">Labour saving</p>
+              <p className="text-lg font-bold">{formatCurrency(totals.labourSavingAnnual)}</p>
+            </div>
+            <div className="rounded-lg border bg-muted/30 p-3">
+              <p className="text-[10px] uppercase tracking-wide text-muted-foreground font-semibold">Rework saving</p>
+              <p className="text-lg font-bold">{formatCurrency(totals.reworkSavingAnnual)}</p>
+            </div>
+            <div className="rounded-lg border bg-muted/30 p-3">
+              <p className="text-[10px] uppercase tracking-wide text-muted-foreground font-semibold">Payback / ROI</p>
+              <p className="text-sm font-bold">
+                {totals.paybackMonths != null ? `${formatMetric(totals.paybackMonths)} months` : "Not calculated"}
+                {totals.roiPercent != null ? ` · ${formatMetric(totals.roiPercent, "%")}` : ""}
+              </p>
+            </div>
+          </div>
+        )}
         {parsed.estimateSummary && (
           <div className="rounded-lg border bg-muted/30 p-3.5">
             <p className="text-sm leading-relaxed whitespace-pre-line">{parsed.estimateSummary}</p>
@@ -279,6 +370,153 @@ function BusinessCaseCard({ raw }: { raw: string | null }) {
         {parsed.validationNote && (
           <p className="text-xs text-muted-foreground border-t pt-3 italic">{parsed.validationNote}</p>
         )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function BusinessCaseCalculatorPanel({
+  engId,
+  token,
+  raw,
+  onSaved,
+}: {
+  engId: number;
+  token: string | null;
+  raw: string | null;
+  onSaved: () => Promise<any>;
+}) {
+  const { toast } = useToast();
+  const parsed = parseBusinessCase(raw);
+  const [inputs, setInputs] = useState<Record<string, any>>({});
+  const [savingStatus, setSavingStatus] = useState<string | null>(null);
+
+  useEffect(() => {
+    setInputs(parsed?.calculator?.inputs ?? {});
+  }, [raw]);
+
+  const updateInput = (key: BcInputKey, patch: Record<string, any>) => {
+    setInputs(prev => {
+      const existing = prev[key] ?? { value: null, provenance: "consultant_assumption" };
+      return { ...prev, [key]: { ...existing, ...patch } };
+    });
+  };
+
+  const loadCapturedValues = async () => {
+    if (!token) return;
+    setSavingStatus("prefill");
+    try {
+      const estimate = await apiFetch<any>(`/analysis/${engId}/business-case`, token);
+      setInputs(estimate?.calculator?.inputs ?? {});
+      toast({ title: "Captured values loaded", description: "Review the inputs, then save or publish the estimate." });
+    } catch (err: any) {
+      toast({ title: "Could not load captured values", description: err.message, variant: "destructive" });
+    } finally {
+      setSavingStatus(null);
+    }
+  };
+
+  const saveCalculator = async (publishStatus: "draft" | "needs_validation" | "published") => {
+    if (!token) return;
+    setSavingStatus(publishStatus);
+    try {
+      await apiFetch<any>(`/analysis/${engId}/business-case`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ inputs, publishStatus }),
+      });
+      await onSaved();
+      toast({
+        title: publishStatus === "published" ? "Client estimate published" : "Business case saved",
+        description: publishStatus === "published"
+          ? "The client will only see the formula-based estimate and its factual basis."
+          : "The calculator remains internal until you publish it.",
+      });
+    } catch (err: any) {
+      toast({ title: "Could not save business case", description: err.message, variant: "destructive" });
+    } finally {
+      setSavingStatus(null);
+    }
+  };
+
+  return (
+    <Card className="border-blue-200 dark:border-blue-500/30">
+      <CardHeader>
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <div>
+            <CardTitle className="text-base flex items-center gap-2">
+              <Target className="h-4 w-4 text-blue-600" />
+              Business Case Calculator
+            </CardTitle>
+            <CardDescription>
+              Use factual inputs and explicit provenance. Client-facing savings are published only from this calculator.
+            </CardDescription>
+          </div>
+          <Button size="sm" variant="outline" onClick={loadCapturedValues} disabled={!!savingStatus}>
+            {savingStatus === "prefill" ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <Database className="h-3.5 w-3.5 mr-1.5" />}
+            Use captured values
+          </Button>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+          {BC_INPUT_FIELDS.map(field => {
+            const input = inputs[field.key] ?? {};
+            return (
+              <div key={field.key} className="rounded-lg border bg-muted/20 p-3 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <Label className="text-xs font-semibold">{field.label}{field.optional ? "" : " *"}</Label>
+                    <p className="text-[11px] text-muted-foreground">{field.hint}</p>
+                  </div>
+                  {field.unit && <Badge variant="secondary" className="text-[10px]">{field.unit}</Badge>}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_180px] gap-2">
+                  <Input
+                    type="number"
+                    value={input.value ?? ""}
+                    placeholder="Not captured"
+                    onChange={event => updateInput(field.key, {
+                      value: event.target.value === "" ? null : Number(event.target.value),
+                    })}
+                  />
+                  <Select
+                    value={input.provenance ?? "consultant_assumption"}
+                    onValueChange={(value) => updateInput(field.key, { provenance: value as BcProvenance })}
+                  >
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {BC_PROVENANCE_OPTIONS.map(option => (
+                        <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                {input.sourceNote && (
+                  <p className="text-[11px] text-muted-foreground truncate">Source: {input.sourceNote}</p>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300">
+          Labour saving, rework saving and drop-off/revenue opportunity are calculated separately. Drop-off recovery is never presented as labour cost saving.
+        </div>
+
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" onClick={() => saveCalculator("draft")} disabled={!!savingStatus}>
+            {savingStatus === "draft" ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : null}
+            Save internal draft
+          </Button>
+          <Button variant="outline" onClick={() => saveCalculator("needs_validation")} disabled={!!savingStatus}>
+            {savingStatus === "needs_validation" ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : null}
+            Mark needs validation
+          </Button>
+          <Button onClick={() => saveCalculator("published")} disabled={!!savingStatus}>
+            {savingStatus === "published" ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5 mr-1.5" />}
+            Publish client estimate
+          </Button>
+        </div>
       </CardContent>
     </Card>
   );
@@ -1209,6 +1447,12 @@ export default function AnalysisPage({ params }: Props) {
 
             {/* Business case */}
             <BusinessCaseCard raw={result.businessCaseEstimate ?? null} />
+            <BusinessCaseCalculatorPanel
+              engId={engId}
+              token={token}
+              raw={result.businessCaseEstimate ?? null}
+              onSaved={async () => { await refetch(); await refreshVisibilityStatus(); }}
+            />
 
             {/* Benchmark comparison */}
             {result.benchmarkComparison && (
@@ -2144,7 +2388,7 @@ export default function AnalysisPage({ params }: Props) {
               Post-Diagnostic Proposal
             </DialogTitle>
             <DialogDescription>
-              AI-drafted proposal document for the client — review, edit in your word processor, then mark as sent.
+              Draft proposal document for the client — review, edit in your word processor, then mark as sent.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
@@ -2203,7 +2447,7 @@ export default function AnalysisPage({ params }: Props) {
               Follow-on Engagement Suggestion
             </DialogTitle>
             <DialogDescription>
-              AI-generated recommendation for a follow-on engagement based on findings from this programme.
+              Recommended follow-on engagement based on findings from this programme.
             </DialogDescription>
           </DialogHeader>
           <div className="rounded-lg border bg-muted/30 p-4 text-sm whitespace-pre-line leading-relaxed text-foreground">

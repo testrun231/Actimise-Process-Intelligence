@@ -437,7 +437,7 @@ function AutomationDisclaimerGate({
               Automation Builder — Liability Waiver
             </DialogTitle>
             <DialogDescription className="mt-1">
-              Before using the Automation Builder you must read and sign this disclaimer. AI-generated blueprints require expert review before implementation — please read carefully.
+              Before using the Automation Builder you must read and sign this disclaimer. Automation blueprints require expert review before implementation — please read carefully.
             </DialogDescription>
           </DialogHeader>
         </div>
@@ -1561,7 +1561,7 @@ export default function PortalAutomatePage({ params }: Props) {
         <div className="flex items-start gap-2 p-3 rounded-lg bg-muted/30 border text-xs text-muted-foreground">
           <Shield className="h-3.5 w-3.5 shrink-0 mt-0.5" />
           <p>
-            <strong>Beta disclaimer:</strong> Blueprints generated here are AI-assisted guides only. Actimise accepts no liability for outcomes resulting from their implementation. Always test in a sandbox environment, back up your data, and involve qualified technical staff before going live. Follow your organisation's change management processes.
+            <strong>Beta disclaimer:</strong> Blueprints generated here are guides only. Actimise accepts no liability for outcomes resulting from their implementation. Always test in a sandbox environment, back up your data, and involve qualified technical staff before going live. Follow your organisation's change management processes.
           </p>
         </div>
 
