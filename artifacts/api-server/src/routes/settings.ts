@@ -17,11 +17,12 @@ import { requireConsultant, requireAdmin, hashPassword } from "../lib/auth";
 import crypto from "crypto";
 import bcrypt from "bcryptjs";
 import { emailHttpStatus, getEmailDiagnostics, probeEmailTransports, sendEmailDiagnosticsTest } from "../lib/email";
+import { getAiRuntimeDiagnostics } from "../lib/ai";
 
 const router = Router();
 
 function normaliseAiModelSetting(value: unknown): unknown {
-  if (value === "gpt-5.2" || value === "gpt-5.2-mini") return "gpt-5.5";
+  if (value === "gpt-5.2" || value === "gpt-5.2-mini") return "gpt-5.4";
   return value;
 }
 
@@ -197,6 +198,17 @@ router.post("/settings/email-test", requireAdmin, async (req, res): Promise<void
     return;
   }
   res.json({ sent: true, toEmail });
+});
+
+router.get("/settings/ai-status", requireAdmin, async (_req, res): Promise<void> => {
+  try {
+    res.json(await getAiRuntimeDiagnostics());
+  } catch (err: any) {
+    res.status(500).json({
+      error: err?.message ?? "Could not read AI runtime diagnostics.",
+      code: "AI_DIAGNOSTICS_FAILED",
+    });
+  }
 });
 
 // Password reset — generate a cryptographically secure reset link for a user

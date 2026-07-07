@@ -91,14 +91,14 @@ export const requireAuth: RequestHandler = async (req, res, next) => {
   const cookieToken: string | undefined = (req as any).cookies?.actimise_token;
   const token = bearerToken ?? cookieToken;
   if (!token) {
-    res.status(401).json({ error: "Unauthorized" });
+    res.status(401).json({ error: "Unauthorized", code: "AUTH_REQUIRED" });
     return;
   }
   let payload: JwtPayload;
   try {
     payload = verifyTokenSignature(token);
   } catch {
-    res.status(401).json({ error: "Invalid or expired token" });
+    res.status(401).json({ error: "Invalid or expired token", code: "TOKEN_INVALID" });
     return;
   }
 
@@ -110,11 +110,11 @@ export const requireAuth: RequestHandler = async (req, res, next) => {
       .where(eq(usersTable.id, payload.userId));
 
     if (!user || user.tokenVersion !== payload.tokenVersion) {
-      res.status(401).json({ error: "Token has been revoked" });
+      res.status(401).json({ error: "Token has been revoked", code: "TOKEN_REVOKED" });
       return;
     }
   } catch {
-    res.status(503).json({ error: "Service temporarily unavailable" });
+    res.status(503).json({ error: "Service temporarily unavailable", code: "AUTH_SERVICE_UNAVAILABLE" });
     return;
   }
 

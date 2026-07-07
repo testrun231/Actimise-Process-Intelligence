@@ -6,27 +6,41 @@ import Anthropic from "@anthropic-ai/sdk";
 // OpenAI-only tasks such as transcription.
 // ──────────────────────────────────────────────────────────────────────────
 
-if (!process.env.OPENAI_API_KEY) {
+const openAiApiKey =
+  process.env.AI_INTEGRATIONS_OPENAI_API_KEY?.trim() ||
+  process.env.OPENAI_API_KEY?.trim();
+
+const openAiBaseUrl =
+  process.env.AI_INTEGRATIONS_OPENAI_BASE_URL ??
+  process.env.OPENAI_BASE_URL;
+
+const normalisedOpenAiBaseUrl = openAiBaseUrl?.trim().replace(/\/+$/, "");
+
+if (!openAiApiKey) {
   console.warn(
-    "[ai] OPENAI_API_KEY not set — audio transcription will not work. " +
-      "Set OPENAI_API_KEY to enable Whisper transcription.",
+    "[ai] OpenAI API key not set — OpenAI/Azure OpenAI calls will not work. " +
+      "Set AI_INTEGRATIONS_OPENAI_API_KEY or OPENAI_API_KEY.",
   );
 }
 
 export const openai = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY ?? "missing-openai-key",
+  apiKey: openAiApiKey ?? "missing-openai-key",
+  ...(normalisedOpenAiBaseUrl ? { baseURL: normalisedOpenAiBaseUrl } : {}),
 });
 
 // ──────────────────────────────────────────────────────────────────────────
 // Anthropic client — used when an Anthropic model is selected.
 // ──────────────────────────────────────────────────────────────────────────
 
-if (!process.env.ANTHROPIC_API_KEY) {
-  throw new Error(
-    "ANTHROPIC_API_KEY must be set. Generate a key at console.anthropic.com.",
+const anthropicApiKey = process.env.ANTHROPIC_API_KEY?.trim();
+
+if (!anthropicApiKey) {
+  console.warn(
+    "[ai] ANTHROPIC_API_KEY not set — Anthropic calls will not work. " +
+      "Set ANTHROPIC_API_KEY before selecting an Anthropic model.",
   );
 }
 
 export const anthropic = new Anthropic({
-  apiKey: process.env.ANTHROPIC_API_KEY,
+  apiKey: anthropicApiKey ?? "missing-anthropic-key",
 });

@@ -114,7 +114,45 @@ app.use(Sentry.Handlers.errorHandler());
 // Global error handler — catches any error passed to next(err) or thrown in async routes.
 // Must be defined last, after all routes.
 app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-  const status: number = err.status ?? 500;
+  const isAiProviderError =
+    typeof err?.code === "string" &&
+    err.code.startsWith("AI_PROVIDER_");
+  const upstreamProviderStatus = Number(err?.status ?? err?.statusCode ?? err?.response?.status);
+  const looksLikeRawAiProviderError =
+    [400, 401, 403, 404, 429].includes(upstreamProviderStatus) &&
+    /apierror|openai|anthropic/i.test(`${err?.name ?? ""} ${err?.constructor?.name ?? ""} ${err?.message ?? ""}`);
+  const rawAiProviderCode =
+    upstreamProviderStatus === 401 || upstreamProviderStatus === 403
+      ? "AI_PROVIDER_AUTH_ERROR"
+      : upstreamProviderStatus === 429
+        ? "AI_PROVIDER_RATE_LIMIT"
+        : upstreamProviderStatus === 400 || upstreamProviderStatus === 404
+          ? "AI_PROVIDER_MODEL_ERROR"
+          : "AI_PROVIDER_ERROR";
+  const rawAiProviderStatus = rawAiProviderCode === "AI_PROVIDER_RATE_LIMIT" ? 503 : 502;
+  const status: number = isAiProviderError
+    ? Number(err.status ?? 502)
+    : looksLikeRawAiProviderError
+      ? rawAiProviderStatus
+      : err.status ?? 500;
+
+  if (isAiProviderError || looksLikeRawAiProviderError) {
+    const message = isAiProviderError
+      ? err.message
+      : rawAiProviderCode === "AI_PROVIDER_RATE_LIMIT"
+        ? "AI provider rate limit reached. Please retry shortly or check provider quota."
+        : rawAiProviderCode === "AI_PROVIDER_MODEL_ERROR"
+          ? "AI provider model/deployment failed. Check the configured model or Azure deployment name."
+          : rawAiProviderCode === "AI_PROVIDER_AUTH_ERROR"
+            ? "AI provider authentication failed. Check AI provider key/base URL/model deployment."
+            : "AI provider request failed. Check AI provider configuration and try again.";
+    res.status(status).json({
+      error: message,
+      code: isAiProviderError ? err.code : rawAiProviderCode,
+    });
+    return;
+  }
+
   if (status >= 500) {
     console.error("[ERROR]", err?.message ?? err, err?.stack ?? "");
     Sentry.captureException(err);

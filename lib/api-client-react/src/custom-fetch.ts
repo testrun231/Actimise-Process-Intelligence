@@ -353,8 +353,9 @@ export async function customFetch<T = unknown>(
   // Authorization header has been explicitly provided.
   if (_authTokenGetter && !headers.has("authorization")) {
     const token = await _authTokenGetter();
-    if (token) {
-      headers.set("authorization", `Bearer ${token}`);
+    const trimmedToken = typeof token === "string" ? token.trim() : null;
+    if (trimmedToken) {
+      headers.set("authorization", `Bearer ${trimmedToken}`);
     }
   }
 

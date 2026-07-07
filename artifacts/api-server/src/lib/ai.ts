@@ -10,9 +10,23 @@ export { anthropic, openai };
 // Model selection — primary models for the platform
 // ──────────────────────────────────────────────────────────────────────────
 
-const MODEL_PRIMARY = process.env.AI_MODEL_PRIMARY ?? "claude-sonnet-4-5-20250929";
+const DEFAULT_TEXT_MODEL = "claude-sonnet-4-5-20250929";
 const MODEL_VALIDATOR = process.env.AI_MODEL_VALIDATOR ?? "claude-haiku-4-5-20251001";
-const OPENAI_LATEST_MODEL = "gpt-5.5";
+const OPENAI_API_KEY_ENV_KEYS = ["AI_INTEGRATIONS_OPENAI_API_KEY", "OPENAI_API_KEY"] as const;
+const OPENAI_BASE_URL_ENV_KEYS = ["AI_INTEGRATIONS_OPENAI_BASE_URL", "OPENAI_BASE_URL"] as const;
+const OPENAI_MODEL_ENV_KEYS = ["AI_INTEGRATIONS_OPENAI_MODEL", "OPENAI_MODEL"] as const;
+
+function firstEnvValue(keys: readonly string[]): { key: string | null; value: string | null } {
+  for (const key of keys) {
+    const value = process.env[key]?.trim();
+    if (value) return { key, value };
+  }
+  return { key: null, value: null };
+}
+
+const OPENAI_FALLBACK_MODEL =
+  firstEnvValue(OPENAI_MODEL_ENV_KEYS).value ||
+  "gpt-5.4";
 const SETTINGS_CACHE_MS = 60_000;
 
 type AiProvider = "anthropic" | "openai";
@@ -23,13 +37,54 @@ type ResolvedAiModel = {
   source: "override" | "settings" | "environment";
 };
 
+export class AiProviderRequestError extends Error {
+  readonly status: number;
+  readonly code:
+    | "AI_PROVIDER_AUTH_ERROR"
+    | "AI_PROVIDER_RATE_LIMIT"
+    | "AI_PROVIDER_MODEL_ERROR"
+    | "AI_PROVIDER_ERROR";
+  readonly provider: AiProvider;
+  readonly model: string;
+  readonly upstreamStatus: number | null;
+  readonly upstreamCode: string | null;
+  readonly expose = true;
+
+  constructor(opts: {
+    message: string;
+    code: AiProviderRequestError["code"];
+    status: number;
+    provider: AiProvider;
+    model: string;
+    upstreamStatus?: number | null;
+    upstreamCode?: string | null;
+  }) {
+    super(opts.message);
+    this.name = "AiProviderRequestError";
+    this.status = opts.status;
+    this.code = opts.code;
+    this.provider = opts.provider;
+    this.model = opts.model;
+    this.upstreamStatus = opts.upstreamStatus ?? null;
+    this.upstreamCode = opts.upstreamCode ?? null;
+  }
+}
+
 let settingsModelCache: { text: string | null; vision: string | null; expiresAt: number } | null = null;
 
 function normaliseModelId(model: string | null | undefined): string | null {
   const trimmed = model?.trim();
   if (!trimmed) return null;
-  if (trimmed === "gpt-5.2" || trimmed === "gpt-5.2-mini") return OPENAI_LATEST_MODEL;
+  if (trimmed === "gpt-5.2" || trimmed === "gpt-5.2-mini") return OPENAI_FALLBACK_MODEL;
   return trimmed;
+}
+
+function firstConfiguredModel(...models: Array<string | null | undefined>): string {
+  for (const model of models) {
+    const normalised = normaliseModelId(model);
+    if (normalised) return normalised;
+  }
+  return DEFAULT_TEXT_MODEL;
 }
 
 function providerForModel(model: string): AiProvider {
@@ -86,7 +141,12 @@ async function resolveTextModel(modelOverride?: string): Promise<ResolvedAiModel
     return { provider: providerForModel(configured), model: configured, source: "settings" };
   }
 
-  return { provider: providerForModel(MODEL_PRIMARY), model: MODEL_PRIMARY, source: "environment" };
+  const envModel = firstConfiguredModel(
+    process.env.AI_MODEL_PRIMARY,
+    process.env.AI_INTEGRATIONS_OPENAI_MODEL,
+    process.env.OPENAI_MODEL,
+  );
+  return { provider: providerForModel(envModel), model: envModel, source: "environment" };
 }
 
 async function resolveVisionModel(modelOverride?: string): Promise<ResolvedAiModel> {
@@ -110,7 +170,7 @@ export async function getConfiguredTextModelId(modelOverride?: string): Promise<
 
 export async function getConfiguredOpenAiTextModelId(): Promise<string> {
   const resolved = await resolveTextModel();
-  return resolved.provider === "openai" ? resolved.model : OPENAI_LATEST_MODEL;
+  return resolved.provider === "openai" ? resolved.model : OPENAI_FALLBACK_MODEL;
 }
 
 function extractOpenAiResponsesText(response: any): string {
@@ -123,6 +183,132 @@ function extractOpenAiResponsesText(response: any): string {
     }
   }
   return chunks.join("");
+}
+
+function getOpenAiBaseUrlConfigured(): boolean {
+  return Boolean(firstEnvValue(OPENAI_BASE_URL_ENV_KEYS).value);
+}
+
+function getOpenAiApiKeyConfigured(): boolean {
+  return Boolean(firstEnvValue(OPENAI_API_KEY_ENV_KEYS).value);
+}
+
+export async function getAiRuntimeDiagnostics(modelOverride?: string) {
+  const resolved = await resolveTextModel(modelOverride);
+  const primaryModel = firstEnvValue(["AI_MODEL_PRIMARY"]);
+  const openAiModel = firstEnvValue(OPENAI_MODEL_ENV_KEYS);
+  const openAiKey = firstEnvValue(OPENAI_API_KEY_ENV_KEYS);
+  const openAiBaseUrl = firstEnvValue(OPENAI_BASE_URL_ENV_KEYS);
+  const anthropicKey = firstEnvValue(["ANTHROPIC_API_KEY"]);
+  const missing: string[] = [];
+
+  if (resolved.provider === "openai" && !openAiKey.value) {
+    missing.push("AI_INTEGRATIONS_OPENAI_API_KEY or OPENAI_API_KEY");
+  }
+  if (resolved.provider === "anthropic" && !anthropicKey.value) {
+    missing.push("ANTHROPIC_API_KEY");
+  }
+
+  return {
+    selectedProvider: resolved.provider,
+    selectedModel: resolved.model,
+    selectedModelSource: resolved.source,
+    environmentModel: primaryModel.value ?? null,
+    environmentModelSource: primaryModel.key,
+    openAiModel: openAiModel.value ?? null,
+    openAiModelSource: openAiModel.key,
+    openAiApiKeyConfigured: Boolean(openAiKey.value),
+    openAiApiKeySource: openAiKey.key,
+    openAiBaseUrlConfigured: Boolean(openAiBaseUrl.value),
+    openAiBaseUrlSource: openAiBaseUrl.key,
+    anthropicApiKeyConfigured: Boolean(anthropicKey.value),
+    anthropicApiKeySource: anthropicKey.key,
+    validatorModel: MODEL_VALIDATOR,
+    missing,
+  };
+}
+
+function getErrorStatus(error: unknown): number | null {
+  const candidate =
+    (error as any)?.status ??
+    (error as any)?.statusCode ??
+    (error as any)?.response?.status;
+  const status = Number(candidate);
+  return Number.isFinite(status) ? status : null;
+}
+
+function getErrorCode(error: unknown): string | null {
+  const raw =
+    (error as any)?.code ??
+    (error as any)?.error?.code ??
+    (error as any)?.error?.type ??
+    (error as any)?.type;
+  return typeof raw === "string" && raw.trim() ? raw.trim() : null;
+}
+
+function sanitiseProviderErrorMessage(message: string): string {
+  return message
+    .replace(/sk-[A-Za-z0-9_-]{8,}/g, "sk-***")
+    .replace(/Bearer\s+[A-Za-z0-9._~+/-]+=*/gi, "Bearer ***")
+    .replace(/api[-_ ]?key\s*[:=]\s*[^,\s;]+/gi, "api key=***");
+}
+
+function classifyAiProviderError(
+  error: unknown,
+  resolved: ResolvedAiModel,
+): AiProviderRequestError {
+  const upstreamStatus = getErrorStatus(error);
+  const upstreamCode = getErrorCode(error);
+  const message = sanitiseProviderErrorMessage(error instanceof Error ? error.message : String(error));
+  const signature = `${upstreamCode ?? ""} ${message}`.toLowerCase();
+
+  let code: AiProviderRequestError["code"] = "AI_PROVIDER_ERROR";
+  let status = 502;
+  let publicMessage = "AI provider request failed. Check AI provider configuration and try again.";
+
+  if (
+    upstreamStatus === 401 ||
+    upstreamStatus === 403 ||
+    /auth|unauthori[sz]ed|forbidden|api[_ -]?key|invalid[_ -]?key|permission/.test(signature)
+  ) {
+    code = "AI_PROVIDER_AUTH_ERROR";
+    status = 502;
+    publicMessage = "AI provider authentication failed. Check AI provider key/base URL/model deployment.";
+  } else if (upstreamStatus === 429 || /rate[_ -]?limit|quota|too many requests/.test(signature)) {
+    code = "AI_PROVIDER_RATE_LIMIT";
+    status = 503;
+    publicMessage = "AI provider rate limit reached. Please retry shortly or check provider quota.";
+  } else if (
+    upstreamStatus === 400 ||
+    upstreamStatus === 404 ||
+    /model|deployment|not found|unsupported|invalid_request/.test(signature)
+  ) {
+    code = "AI_PROVIDER_MODEL_ERROR";
+    status = 502;
+    publicMessage = "AI provider model/deployment failed. Check the configured model or Azure deployment name.";
+  }
+
+  console.error("[ai] Provider request failed", {
+    provider: resolved.provider,
+    model: resolved.model,
+    modelSource: resolved.source,
+    upstreamStatus,
+    upstreamCode,
+    mappedStatus: status,
+    mappedCode: code,
+    openAiBaseUrlConfigured: resolved.provider === "openai" ? getOpenAiBaseUrlConfigured() : undefined,
+    message,
+  });
+
+  return new AiProviderRequestError({
+    message: publicMessage,
+    code,
+    status,
+    provider: resolved.provider,
+    model: resolved.model,
+    upstreamStatus,
+    upstreamCode,
+  });
 }
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -263,23 +449,32 @@ export async function generateText(
   const resolved = await resolveTextModel(modelOverride);
 
   if (resolved.provider === "openai") {
-    const response = await (openai as any).responses.create({
-      model: resolved.model,
-      max_output_tokens: maxTokens,
-      input: [
-        { role: "system", content: systemPrompt },
-        { role: "user", content: userPrompt },
-      ],
-    });
-    return extractOpenAiResponsesText(response);
+    try {
+      const response = await (openai as any).responses.create({
+        model: resolved.model,
+        max_output_tokens: maxTokens,
+        input: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt },
+        ],
+      });
+      return extractOpenAiResponsesText(response);
+    } catch (error) {
+      throw classifyAiProviderError(error, resolved);
+    }
   }
 
-  const response = await anthropic.messages.create({
-    model: resolved.model,
-    max_tokens: maxTokens,
-    system: systemPrompt,
-    messages: [{ role: "user", content: userPrompt }],
-  });
+  let response: Awaited<ReturnType<typeof anthropic.messages.create>>;
+  try {
+    response = await anthropic.messages.create({
+      model: resolved.model,
+      max_tokens: maxTokens,
+      system: systemPrompt,
+      messages: [{ role: "user", content: userPrompt }],
+    });
+  } catch (error) {
+    throw classifyAiProviderError(error, resolved);
+  }
 
   // Anthropic returns content as an array of blocks; we want concatenated text
   const text = response.content
@@ -319,14 +514,18 @@ export async function streamText(
         return { role: message.role, content: message.content };
       }),
     ];
-    const response = await (openai as any).responses.create({
-      model: resolved.model,
-      max_output_tokens: 8192,
-      input,
-    });
-    const text = extractOpenAiResponsesText(response);
-    onChunk(text);
-    return text;
+    try {
+      const response = await (openai as any).responses.create({
+        model: resolved.model,
+        max_output_tokens: 8192,
+        input,
+      });
+      const text = extractOpenAiResponsesText(response);
+      onChunk(text);
+      return text;
+    } catch (error) {
+      throw classifyAiProviderError(error, resolved);
+    }
   }
 
   // Convert plain text messages to Anthropic's format, attaching images to
@@ -353,23 +552,27 @@ export async function streamText(
     return { role: m.role, content: m.content };
   });
 
-  const stream = await anthropic.messages.stream({
-    model: resolved.model,
-    max_tokens: 8192,
-    system: systemPrompt,
-    messages: formattedMessages,
-  });
+  try {
+    const stream = await anthropic.messages.stream({
+      model: resolved.model,
+      max_tokens: 8192,
+      system: systemPrompt,
+      messages: formattedMessages,
+    });
 
-  let fullResponse = "";
-  for await (const event of stream) {
-    if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
-      const chunk = event.delta.text;
-      fullResponse += chunk;
-      onChunk(chunk);
+    let fullResponse = "";
+    for await (const event of stream) {
+      if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
+        const chunk = event.delta.text;
+        fullResponse += chunk;
+        onChunk(chunk);
+      }
     }
-  }
 
-  return fullResponse;
+    return fullResponse;
+  } catch (error) {
+    throw classifyAiProviderError(error, resolved);
+  }
 }
 
 // ──────────────────────────────────────────────────────────────────────────

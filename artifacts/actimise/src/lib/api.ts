@@ -4,8 +4,15 @@ function normaliseApiBase(url: string | undefined): string {
 
 export const API_BASE = normaliseApiBase(
   (import.meta.env.VITE_PUBLIC_API_URL as string | undefined) ??
-    (import.meta.env.VITE_API_BASE as string | undefined),
+    (import.meta.env.VITE_API_BASE as string | undefined) ??
+    (import.meta.env.PUBLIC_API_URL as string | undefined),
 );
+
+if (import.meta.env.PROD && !API_BASE) {
+  console.warn(
+    "[api] No public API base URL configured. Set VITE_PUBLIC_API_URL on the frontend service if the API is not served from the same origin.",
+  );
+}
 
 export function apiUrl(path: string): string {
   return `${API_BASE}/api${path}`;
@@ -61,6 +68,29 @@ export class ApiError extends Error {
   }
 }
 
+const NON_SESSION_ERROR_CODES = new Set([
+  "AI_PROVIDER_AUTH_ERROR",
+  "AI_PROVIDER_RATE_LIMIT",
+  "AI_PROVIDER_MODEL_ERROR",
+  "AI_PROVIDER_ERROR",
+]);
+
+const SESSION_AUTH_ERROR_CODES = new Set([
+  "AUTH_REQUIRED",
+  "TOKEN_INVALID",
+  "TOKEN_REVOKED",
+]);
+
+function isNonSessionAuthError(data: any): boolean {
+  const code = typeof data?.code === "string" ? data.code : null;
+  return Boolean(code && NON_SESSION_ERROR_CODES.has(code));
+}
+
+function isSessionAuthError(data: any): boolean {
+  const code = typeof data?.code === "string" ? data.code : null;
+  return Boolean(code && SESSION_AUTH_ERROR_CODES.has(code));
+}
+
 export async function apiFetch<T>(path: string, token: string | null, options: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -72,24 +102,26 @@ export async function apiFetch<T>(path: string, token: string | null, options: R
     headers,
     credentials: "include",
   });
-  if (res.status === 401) {
-    const currentPath = window.location.pathname;
-    const isPortal = currentPath.startsWith("/portal");
-    const loginPath = isPortal ? "/portal/login" : "/console/login";
-    // Only redirect and save the return path if we are NOT already on the login page.
-    // Redirecting from the login page itself (e.g. wrong password) would save
-    // "/portal/login" as the return target and cause an infinite loop.
-    const alreadyOnLogin = currentPath === loginPath || currentPath.startsWith(loginPath);
-    if (!alreadyOnLogin) {
-      // Clear stale cached auth so ProtectedRoute doesn't flash a false logged-in state
-      localStorage.removeItem("actimise_user");
-      sessionStorage.setItem("actimise-redirect-after-login", currentPath);
-      window.location.href = loginPath;
-    }
-    return undefined as T;
-  }
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));
+
+    if (res.status === 401 && isSessionAuthError(err) && !isNonSessionAuthError(err)) {
+      const currentPath = window.location.pathname;
+      const isPortal = currentPath.startsWith("/portal");
+      const loginPath = isPortal ? "/portal/login" : "/console/login";
+      // Only redirect and save the return path if we are NOT already on the login page.
+      // Redirecting from the login page itself (e.g. wrong password) would save
+      // "/portal/login" as the return target and cause an infinite loop.
+      const alreadyOnLogin = currentPath === loginPath || currentPath.startsWith(loginPath);
+      if (!alreadyOnLogin) {
+        // Clear stale cached auth so ProtectedRoute doesn't flash a false logged-in state
+        localStorage.removeItem("actimise_user");
+        sessionStorage.setItem("actimise-redirect-after-login", currentPath);
+        window.location.href = loginPath;
+      }
+      return undefined as T;
+    }
+
     throw new ApiError(err.error || `HTTP ${res.status}`, res.status, err);
   }
   if (res.status === 204) return undefined as T;

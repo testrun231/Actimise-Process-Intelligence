@@ -12,6 +12,9 @@ import * as zod from "zod";
  */
 export const HealthCheckResponse = zod.object({
   status: zod.string(),
+  environment: zod.string().optional(),
+  commitSha: zod.string().nullable().optional(),
+  serviceId: zod.string().nullable().optional(),
 });
 
 /**

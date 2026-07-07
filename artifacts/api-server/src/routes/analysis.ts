@@ -27,7 +27,7 @@ const GAP_FIELDS = ["gapDescription","questionsToAsk"] as const;
 import { eq, asc, and } from "drizzle-orm";
 import { requireAuth, requireEngagementAccess, requireConsultant } from "../lib/auth";
 import { isClientVisible } from "../lib/release-policy";
-import { generateText, safeParseModelJson } from "../lib/ai";
+import { generateText, getAiRuntimeDiagnostics, safeParseModelJson } from "../lib/ai";
 import { CreateRootCauseBody, UpdateRootCauseBody } from "@workspace/api-zod";
 import { encryptFields, decryptFields, decryptMany } from "../lib/crypto";
 import { checkAiRateLimit } from "../lib/ai-rate-limit";
@@ -1462,7 +1462,32 @@ Return valid JSON with this exact structure. All text must be clean British busi
   }
 }`;
 
-  const raw = await generateText("You are a management consultant AI. Produce grounded, evidence-based analysis.", prompt);
+  const aiDiagnostics = await getAiRuntimeDiagnostics();
+  const analysisLogContext = {
+    requestId: (req as any).id,
+    userId: req.user?.userId,
+    engagementId: engId,
+    provider: aiDiagnostics.selectedProvider,
+    model: aiDiagnostics.selectedModel,
+    modelSource: aiDiagnostics.selectedModelSource,
+    openAiBaseUrlConfigured: aiDiagnostics.openAiBaseUrlConfigured,
+    openAiApiKeyConfigured: aiDiagnostics.openAiApiKeyConfigured,
+  };
+  console.info("[analysis/run] Starting diagnostic generation", analysisLogContext);
+
+  let raw: string;
+  try {
+    raw = await generateText("You are a management consultant AI. Produce grounded, evidence-based analysis.", prompt);
+  } catch (err: any) {
+    console.error("[analysis/run] Diagnostic generation failed", {
+      ...analysisLogContext,
+      code: err?.code,
+      status: err?.status,
+      upstreamStatus: err?.upstreamStatus,
+      upstreamCode: err?.upstreamCode,
+    });
+    throw err;
+  }
   const parsed = await parseAnalysisJsonWithRepair(raw);
   const fallback = buildDeterministicAnalysis({
     asisSteps,

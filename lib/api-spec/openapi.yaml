@@ -2245,12 +2245,22 @@ components:
       properties:
         status:
           type: string
+        environment:
+          type: string
+        commitSha:
+          type: string
+          nullable: true
+        serviceId:
+          type: string
+          nullable: true
       required: [status]
 
     ErrorResponse:
       type: object
       properties:
         error:
+          type: string
+        code:
           type: string
       required: [error]
 

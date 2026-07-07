@@ -18,6 +18,7 @@ const apiProxyTarget = process.env.VITE_PUBLIC_API_URL
 
 export default defineConfig({
   base: basePath,
+  envPrefix: ["VITE_", "PUBLIC_"],
   plugins: [
     react(),
     tailwindcss(),

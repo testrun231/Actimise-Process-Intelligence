@@ -72,8 +72,26 @@ interface EmailStatus {
   }>;
 }
 
+interface AiStatus {
+  selectedProvider: "anthropic" | "openai";
+  selectedModel: string;
+  selectedModelSource: "override" | "settings" | "environment";
+  environmentModel: string | null;
+  environmentModelSource: string | null;
+  openAiModel: string | null;
+  openAiModelSource: string | null;
+  openAiApiKeyConfigured: boolean;
+  openAiApiKeySource: string | null;
+  openAiBaseUrlConfigured: boolean;
+  openAiBaseUrlSource: string | null;
+  anthropicApiKeyConfigured: boolean;
+  anthropicApiKeySource: string | null;
+  validatorModel: string;
+  missing: string[];
+}
+
 const AI_MODELS = [
-  { value: "gpt-5.5", label: "OpenAI · GPT-5.5 (Latest)" },
+  { value: "gpt-5.4", label: "OpenAI · GPT-5.4 (Azure/OpenAI deployment)" },
   { value: "claude-sonnet-4-5-20250929", label: "Anthropic · Claude Sonnet 4.5" },
   { value: "claude-haiku-4-5-20251001", label: "Anthropic · Claude Haiku 4.5 (Faster)" },
   { value: "gpt-4o", label: "OpenAI · GPT-4o (Compatible)" },
@@ -81,8 +99,8 @@ const AI_MODELS = [
 ];
 
 function normaliseAiModelValue(value: string | null | undefined): string {
-  if (value === "gpt-5.2" || value === "gpt-5.2-mini") return "gpt-5.5";
-  return value || "gpt-5.5";
+  if (value === "gpt-5.2" || value === "gpt-5.2-mini") return "gpt-5.4";
+  return value || "gpt-5.4";
 }
 
 function EvalQualityCard({ token, apiFetch: fetch_ }: { token: string | null; apiFetch: typeof apiFetch }) {
@@ -163,8 +181,8 @@ export default function SettingsPage() {
 
   // Form state
   const [platformName, setPlatformName] = useState("");
-  const [aiModelText, setAiModelText] = useState("gpt-5.5");
-  const [aiModelVision, setAiModelVision] = useState("gpt-5.5");
+  const [aiModelText, setAiModelText] = useState("gpt-5.4");
+  const [aiModelVision, setAiModelVision] = useState("gpt-5.4");
   const [legacyAiModelDetected, setLegacyAiModelDetected] = useState(false);
   const [slackWebhookUrl, setSlackWebhookUrl] = useState("");
   const [telegramBotToken, setTelegramBotToken] = useState("");
@@ -185,6 +203,8 @@ export default function SettingsPage() {
   const [emailLoading, setEmailLoading] = useState(false);
   const [emailTesting, setEmailTesting] = useState(false);
   const [emailTestTo, setEmailTestTo] = useState(user?.email ?? "");
+  const [aiStatus, setAiStatus] = useState<AiStatus | null>(null);
+  const [aiStatusLoading, setAiStatusLoading] = useState(false);
 
   // Security status (admin only)
   type SecurityCheck = { label: string; detail: string; status: "active" | "warning" | "error"; note?: string };
@@ -229,6 +249,19 @@ export default function SettingsPage() {
       toast({ title: "Test email failed", description: err.message, variant: "destructive" });
     } finally {
       setEmailTesting(false);
+    }
+  };
+
+  const fetchAiStatus = async () => {
+    if (!isAdmin) return;
+    setAiStatusLoading(true);
+    try {
+      const data = await apiFetch<AiStatus>("/settings/ai-status", token);
+      setAiStatus(data);
+    } catch (err: any) {
+      toast({ title: "AI status failed", description: err.message, variant: "destructive" });
+    } finally {
+      setAiStatusLoading(false);
     }
   };
 
@@ -295,6 +328,7 @@ export default function SettingsPage() {
     }).catch(() => {}).finally(() => setBenchmarkLoading(false));
     fetchSecurityStatus();
     fetchEmailStatus();
+    fetchAiStatus();
   }, [isAdmin]);
 
   const handleRebuildBenchmarks = async () => {
@@ -524,7 +558,7 @@ export default function SettingsPage() {
           </p>
           {legacyAiModelDetected && (
             <div className="mb-4 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
-              This workspace was using the old GPT-5.2 label. It has been upgraded on screen to GPT-5.5; save settings to persist the new default.
+              This workspace was using the old GPT-5.2 label. It has been upgraded on screen to GPT-5.4; save settings to persist the new deployment name.
             </div>
           )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -550,7 +584,7 @@ export default function SettingsPage() {
                 </Select>
                 <p className="text-xs text-muted-foreground mt-2">Currently: <span className="font-medium text-foreground">{AI_MODELS.find(m => m.value === aiModelText)?.label ?? aiModelText}</span></p>
                 <p className="text-[11px] text-muted-foreground mt-1">
-                  Requires the matching Railway API variable: <span className="font-mono">OPENAI_API_KEY</span> for OpenAI, or <span className="font-mono">ANTHROPIC_API_KEY</span> for Anthropic.
+                  Requires the matching Railway API variable: <span className="font-mono">AI_INTEGRATIONS_OPENAI_API_KEY</span> or <span className="font-mono">OPENAI_API_KEY</span> for OpenAI/Azure, or <span className="font-mono">ANTHROPIC_API_KEY</span> for Anthropic.
                 </p>
               </CardContent>
             </Card>
@@ -583,6 +617,82 @@ export default function SettingsPage() {
             </Card>
           </div>
         </div>
+
+        {/* AI Health - admin only */}
+        {isAdmin && (
+          <Card>
+            <CardHeader className="pb-3">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <Bot className="h-4 w-4 text-primary" />AI Health
+                  </CardTitle>
+                  <CardDescription>
+                    Live AI runtime diagnostics from the API service. API keys are only checked for presence and are never shown.
+                  </CardDescription>
+                </div>
+                <Button variant="outline" size="sm" onClick={fetchAiStatus} disabled={aiStatusLoading} className="gap-1.5 shrink-0">
+                  {aiStatusLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+                  {aiStatusLoading ? "Checking..." : "Check now"}
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {aiStatusLoading && !aiStatus ? (
+                <div className="flex items-center gap-2 text-sm text-muted-foreground py-2">
+                  <Loader2 className="h-4 w-4 animate-spin" />Checking AI runtime configuration...
+                </div>
+              ) : !aiStatus ? (
+                <p className="text-sm text-muted-foreground">No AI status loaded yet.</p>
+              ) : (
+                <>
+                  <div className="flex flex-wrap gap-2">
+                    <Badge className={cn("border-0 gap-1", aiStatus.selectedProvider === "openai" ? "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300" : "bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300")}>
+                      <Bot className="h-3 w-3" />
+                      {aiStatus.selectedProvider === "openai" ? "OpenAI / Azure" : "Anthropic"}
+                    </Badge>
+                    <Badge className={cn("border-0 gap-1", aiStatus.missing.length === 0 ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400" : "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400")}>
+                      {aiStatus.missing.length === 0 ? <CheckCircle2 className="h-3 w-3" /> : <AlertTriangle className="h-3 w-3" />}
+                      {aiStatus.missing.length === 0 ? "Ready" : "Missing config"}
+                    </Badge>
+                    <Badge variant="outline">Model source: {aiStatus.selectedModelSource}</Badge>
+                  </div>
+
+                  <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 text-sm">
+                    {[
+                      ["Selected model", aiStatus.selectedModel],
+                      ["Environment model", aiStatus.environmentModel ?? "Not set"],
+                      ["OpenAI model env", aiStatus.openAiModel ?? "Not set"],
+                      ["OpenAI/Azure key", aiStatus.openAiApiKeyConfigured ? `Configured via ${aiStatus.openAiApiKeySource}` : "Not configured"],
+                      ["OpenAI/Azure base URL", aiStatus.openAiBaseUrlConfigured ? `Configured via ${aiStatus.openAiBaseUrlSource}` : "Not configured"],
+                      ["Anthropic key", aiStatus.anthropicApiKeyConfigured ? `Configured via ${aiStatus.anthropicApiKeySource}` : "Not configured"],
+                    ].map(([label, value]) => (
+                      <div key={label} className="rounded-lg border bg-muted/30 px-3 py-2">
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{label}</p>
+                        <p className="mt-0.5 truncate font-mono text-xs">{value}</p>
+                      </div>
+                    ))}
+                  </div>
+
+                  {aiStatus.missing.length > 0 && (
+                    <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
+                      <p className="font-medium">Missing Railway variables</p>
+                      <p className="mt-1 text-xs">{aiStatus.missing.join(", ")}</p>
+                    </div>
+                  )}
+
+                  <div className="rounded-lg border bg-muted/30 px-3 py-3 text-xs text-muted-foreground">
+                    <p className="font-medium text-foreground">Azure/OpenAI Railway values for the current setup</p>
+                    <p className="mt-1 font-mono">AI_MODEL_PRIMARY=gpt-5.4</p>
+                    <p className="font-mono">AI_INTEGRATIONS_OPENAI_BASE_URL=https://actimise-portal.services.ai.azure.com/openai/v1/</p>
+                    <p className="font-mono">AI_INTEGRATIONS_OPENAI_MODEL=gpt-5.4</p>
+                    <p className="mt-2">Keep the API key in Railway only. Do not put provider keys in frontend variables.</p>
+                  </div>
+                </>
+              )}
+            </CardContent>
+          </Card>
+        )}
 
         {/* ── Notifications ───────────────────────────────────────────────── */}
         <Card>

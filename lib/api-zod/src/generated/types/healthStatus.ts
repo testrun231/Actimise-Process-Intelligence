@@ -8,4 +8,9 @@
 
 export interface HealthStatus {
   status: string;
+  environment?: string;
+  /** @nullable */
+  commitSha?: string | null;
+  /** @nullable */
+  serviceId?: string | null;
 }
